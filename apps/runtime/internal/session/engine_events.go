@@ -46,6 +46,7 @@ func (m *Manager) bindEngine() {
 			return
 		}
 		s.turnGeneration++
+		s.firstSteerOrder = 0
 		if source != "cron" && source != "goal" {
 			source = "notification"
 		}
@@ -334,14 +335,18 @@ func (m *Manager) onEngineMessage(exchange engine.Exchange) {
 }
 
 func (m *Manager) steerMessageID(s *LiveSession, message string) string {
+	if s.firstSteerOrder == 0 {
+		return ""
+	}
 	queue, err := m.deps.Store.Queue(s.stored.ID)
 	if err != nil {
 		return ""
 	}
 	var best *store.QueuedMessage
+	digest := steerInputDigest(message)
 	for i := range queue.Messages {
 		item := &queue.Messages[i]
-		if item.Steer == nil || attachmentMessage(store.QuotesInput(item.Text, store.MessageQuotes(item.Quote, item.Quotes)), item.Attachments, item.CanvasNodes) != message {
+		if item.Steer == nil || item.Steer.Order < s.firstSteerOrder || item.Steer.InputSHA256 != digest {
 			continue
 		}
 		if best == nil || item.Steer.Order < best.Steer.Order {
@@ -419,6 +424,7 @@ func (m *Manager) adoptChild(id, parentID string, params map[string]any) *LiveSe
 
 // finishChild：子会话结束，由父会话收尾。
 func (m *Manager) finishChild(child *LiveSession, status string, errText string) {
+	child.firstSteerOrder = 0
 	reason := "complete"
 	if status == "error" {
 		reason = "error"

@@ -38,6 +38,7 @@
 //   FAKE_ENGINE_ECHO_DELAY_MS         回显（"其它"那一类消息）之前先等这么久，给测试时间在这一轮里插入工具调用
 //   FAKE_ENGINE_STEER_MODE           missing: 接收但不发消费事件；reject-stopping/reject-stopped: 收尾后拒收；默认立即消费
 //   FAKE_ENGINE_DROP_STOPPED         丢掉前 N 条 turn/stopped，模拟引擎已结束但宿主没收到结束通知
+//   FAKE_ENGINE_DROP_STEER_ECHOES    前 N 次插话只回复接收，不回显；后续沿用所选模式
 //   FAKE_ENGINE_CANCEL_DELAY_MS      cancel 先回 stopped:false，延迟后才发 turn/stopped
 //   FAKE_ENGINE_BUSY_SENDS           前 N 次 session/sendMessage 回"Session is busy processing a previous message"，
 //                                    且不发任何轮次事件（模拟引擎占着会话但收尾事件不会来）
@@ -82,6 +83,7 @@ interface Pending {
 }
 
 interface Turn {
+  deferredSteers?: string[]
   id: string
   cancelled: boolean
   pending: Pending | null
@@ -134,6 +136,7 @@ const permissionTimeout = Number(env.FAKE_ENGINE_PERMISSION_TIMEOUT_MS ?? 0)
 /** 还有多少次 session/sendMessage 要回"忙"：模拟引擎里上一轮的收尾还没做完，而运行时这边看不到任何轮次 */
 let busySends = Number(env.FAKE_ENGINE_BUSY_SENDS ?? 0)
 let droppedStops = Number(env.FAKE_ENGINE_DROP_STOPPED ?? 0)
+let droppedSteerEchoes = Number(env.FAKE_ENGINE_DROP_STEER_ECHOES ?? 0)
 const MODES = new Set(['default', 'plan', 'auto', 'bypassPermissions'])
 const DEFAULT_CONTEXT_WINDOW = 128_000
 /** 真实引擎宿主候选工具的一部分；清单里按 builtin_tools 过滤标记（integration-guide "统一资源模式"） */
@@ -247,6 +250,8 @@ function parse(message: string): { kind: string; arg: string } {
 
 function finish(s: Session, turn: Turn, stopReason: string, extra: Json): void {
   if (s.turn !== turn) return
+  // 和真实引擎一样，在最后一次模型调用之后、停止回执之前保留插话。
+  for (const message of turn.deferredSteers ?? []) event(s, 'user_message', { message, source: 'steer' })
   s.turn = null
   if (droppedStops > 0) { droppedStops--; return }
   // turn/stopped 是会话空闲的权威信号（TurnStoppedParams）
@@ -646,7 +651,10 @@ function handle(req: Request): void {
         return
       }
       reply(id, { status: 'queued' })
-      if (mode !== 'missing') {
+      if (droppedSteerEchoes > 0) { droppedSteerEchoes--; return }
+      if (mode === 'on-stop') {
+        (s.turn.deferredSteers ??= []).push(String(p.message ?? ''))
+      } else if (mode !== 'missing') {
         event(s, 'user_message', { message: String(p.message ?? ''), source: 'steer' })
         event(s, 'model_start', {})
         stream(s, 'steered: ' + String(p.message ?? ''))

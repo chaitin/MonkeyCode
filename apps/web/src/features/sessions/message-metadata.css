@@ -30,6 +30,7 @@
 
 .message-footer[data-role='user'] {
   flex-direction: row-reverse;
+  flex-wrap: wrap;
   padding-right: 3px;
 }
 

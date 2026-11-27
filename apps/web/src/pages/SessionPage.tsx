@@ -204,6 +204,21 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
   const renderDeliverable = useCallback<NonNullable<ComponentProps<typeof SessionTools>['renderDeliverable']>>((item, origin) =>
     <DeliverableCard item={item} sessionId={origin.sessionId} cwd={origin.cwd} onOpenFile={workspace.openWorkspaceFile} onOpenBrowser={workspace.openBrowser} onAddToChat={ready ? addToChat : undefined} />,
   [workspace.openWorkspaceFile, workspace.openBrowser, ready, addToChat])
+  const resending = useRef(false)
+  const resendMessage = useCallback(async (message: ViewMessage) => {
+    if (!id || resending.current || message.origin?.type !== 'steer' || message.origin.state !== 'deferred') return
+    const quotes = messageQuotes(message)
+    resending.current = true
+    try {
+      // 只取这条历史输入，不混入用户正在写的草稿或当前画布选区。
+      const files = message.parts.flatMap(p => p.type === 'file' && !p.canvasNodeId && !p.fileSelection ? [{ name: p.name, uri: p.uri, fileRef: p.fileRef, browserAnnotation: p.browserAnnotation }] : [])
+      const nodes = message.parts.flatMap(p => p.type === 'canvas_node' ? [{ id: p.id, title: p.title, nodeType: p.nodeType }] : [])
+      const selections = message.parts.flatMap(p => p.type === 'file' && p.fileSelection ? [p.fileSelection] : [])
+      const text = message.parts.flatMap(p => p.type === 'text' ? [p.text] : []).join('\n\n')
+      await send(id, text, files, nodes, undefined, [...quotes], selections)
+    } catch (error) { toast.error(errorMessage(error)) }
+    finally { resending.current = false }
+  }, [id, send])
   const reuseMessage = useCallback((message: ViewMessage) => {
     const { text, files } = userMessageDraft(message)
     composerRef.current?.insertMessage(text, files, messageQuotes(message))
@@ -455,7 +470,7 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
     <div ref={transcriptRef} className="chat-body">
       <ConversationOutline sessionId={view.id} transcriptRef={transcriptRef} />
       <div className="chat-main">
-        <TranscriptView view={view} summariesEnabled={summariesEnabled} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onOpenBrowser={workspace.openBrowser} onOpenFeedback={showFeedback} onReuseMessage={reuseMessage} onAddToChat={ready ? addToChat : undefined} onQuoteMessage={quotesAvailable ? quoteMessage : undefined} onViewQuoteSource={quotesAvailable ? viewQuoteSource : undefined} renderQuestionCard={view.design ? props => <DesignProductionQuestion {...props} sessionId={view.id} designPath={view.design!.localDesignPath} /> : undefined} />
+        <TranscriptView view={view} summariesEnabled={summariesEnabled} onOpenFile={workspace.openFile} onOpenWorkspaceFile={workspace.openWorkspaceFile} onOpenBrowser={workspace.openBrowser} onOpenFeedback={showFeedback} onReuseMessage={reuseMessage} onResendMessage={ready && !awaitingUserChoice && !view.sending && !view.pendingExpertSwitch && !view.queue?.dispatchingId ? resendMessage : undefined} onAddToChat={ready ? addToChat : undefined} onQuoteMessage={quotesAvailable ? quoteMessage : undefined} onViewQuoteSource={quotesAvailable ? viewQuoteSource : undefined} renderQuestionCard={view.design ? props => <DesignProductionQuestion {...props} sessionId={view.id} designPath={view.design!.localDesignPath} /> : undefined} />
         {showStyleCard && <div className="chat-column shrink-0"><div className="design-style-card" role="group" data-interaction="question" aria-label={t('design.styleCard.ariaLabel')}>
           <strong>{t(view.design?.designType === 'slide_deck' ? 'design.styleCard.deckTitle' : 'design.styleCard.title')}</strong><span>{t(view.design?.designType === 'slide_deck' ? 'design.styleCard.deckHint' : 'design.styleCard.hint')}</span>
           <DesignStyleSuggestions request={initialRequest} designType={view.design?.designType === 'slide_deck' ? 'slide_deck' : 'prototype'} onSelect={chooseCardStyle} />

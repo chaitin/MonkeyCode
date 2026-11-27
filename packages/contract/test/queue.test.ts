@@ -6,10 +6,12 @@
  */
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { rmSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
+import type { StoredMessage, MessageQuote } from '@monkeyai/protocol'
 import { join } from 'node:path'
 import { client, newSession, prompt, scenario, turnStarted } from '../src/harness.ts'
-import { launchRuntime, type RuntimeProcess } from '../src/launch.ts'
+import { launchRuntime, type RuntimeProcess, WEB_ORIGIN } from '../src/launch.ts'
 import type { Wire } from '../src/wire.ts'
 
 // Port the TS session-events queue regressions through the public ACP surface.
@@ -200,6 +202,36 @@ test('steering consumes only the selected item and preserves its queue identity 
   assert.deepEqual((await history()).messages, before.messages)
 })
 
+test('暂停前插入的图片引用只留在历史，重开队列不重发', { timeout: 60_000 }, async t => {
+  const { rt } = await scenario(t, { env: { FAKE_ENGINE_STEER_MODE: 'on-stop' } })
+  const page = await client(rt, { origin: WEB_ORIGIN }), id = await newSession(page, rt)
+  const file = join(rt.root, 'image.png')
+  writeFileSync(file, 'quoted image fixture')
+  await queue(page, id, 'add', { id: 'first', text: 'hang', attachments: [{ name: 'image.png', uri: pathToFileURL(file).href }], sendIfIdle: true })
+  await turnStarted(page, id)
+  await waitQueue(page, id, q => !q.messages.length)
+  const history = async (wire: Wire) => (await wire.request<{ messages: StoredMessage[] }>('_monkeyai/session/messages', { sessionId: id })).messages
+  const source = (await history(page)).find(m => m.queueMessageId === 'first')!
+  const quote: MessageQuote = { sessionId: id, messageId: source.id, role: 'user', at: source.at, text: 'hang', attachments: [{ index: 0, name: 'image.png' }] }
+  await queue(page, id, 'add', { id: 'steer', text: '回退到这个版本', quote })
+  await queue(page, id, 'sendNow', { id: 'steer' })
+  await waitQueue(page, id, q => q.messages[0]?.steer?.state === 'pending')
+  const from = page.frames.length
+  page.notify('session/cancel', { sessionId: id })
+  await turnStarted(page, id, from) // 停止时才收到这条插话的正式回显。
+  await page.request('session/close', { sessionId: id })
+  const reopened = await client(rt, { origin: WEB_ORIGIN })
+  const messages = (await history(reopened)).filter(m => m.origin?.type === 'steer')
+  assert.equal(messages.length, 1)
+  assert.equal(messages[0]!.queueMessageId, 'steer')
+  assert.deepEqual(messages[0]!.origin, { type: 'steer', state: 'deferred' })
+  assert.deepEqual(messages[0]!.quote, quote)
+  assert.deepEqual((await queue(reopened, id)).messages, [])
+  await queue(reopened, id, 'resume')
+  assert.equal(sent(rt).length, 1)
+  assert.equal(requests(rt, 'session/steer').length, 1)
+})
+
 test('a steer with no consumption event stays unconfirmed across close and cannot be automatically resumed', { timeout: 60_000 }, async t => {
   const f = await fixture(t, ['b'], { FAKE_ENGINE_STEER_MODE: 'missing' })
   const accepted = await queue(f.page, f.id, 'sendNow', { id: 'b' })
@@ -216,6 +248,36 @@ test('a steer with no consumption event stays unconfirmed across close and canno
   await queue(f.page, f.id, 'add', { id: 'new', text: 'echo:new', sendIfIdle: true })
   await waitQueue(f.page, f.id, q => q.messages.length === 0)
   assert.deepEqual(sent(f.rt), ['hang', 'echo:new'])
+})
+
+for (const restart of [false, true]) test((restart ? '重启后' : '同一运行时') + '下一轮同文插队不认领旧的待确认项，同轮同文仍按提交顺序认领', { timeout: 60_000 }, async t => {
+  const { rt, cp } = await scenario(t, { env: { FAKE_ENGINE_STEER_MODE: 'on-stop', FAKE_ENGINE_DROP_STEER_ECHOES: '1' } })
+  const first = await client(rt), id = await newSession(first, rt)
+  const text = '回退到这个版本'
+  const previous = prompt(first, id, 'hang')
+  await turnStarted(first, id)
+  await queue(first, id, 'add', { id: 'old', text })
+  await queue(first, id, 'sendNow', { id: 'old' })
+  first.notify('session/cancel', { sessionId: id })
+  assert.equal((await previous).stopReason, 'cancelled')
+  await waitQueue(first, id, q => q.messages[0]?.steer?.state === 'unconfirmed')
+  if (restart) await rt.stop()
+  const again = restart ? await launchRuntime({ root: rt.root, serverUrl: cp!.url, env: { FAKE_ENGINE_STEER_MODE: 'on-stop' } }) : rt
+  try {
+    const page = await client(again), current = prompt(page, id, 'hang')
+    await turnStarted(page, id)
+    for (const key of ['one', 'two']) await queue(page, id, 'add', { id: key, text })
+    for (const key of ['two', 'one']) await queue(page, id, 'sendNow', { id: key })
+    page.notify('session/cancel', { sessionId: id })
+    assert.equal((await current).stopReason, 'cancelled')
+    const history = await page.request<{ messages: StoredMessage[] }>('_monkeyai/session/messages', { sessionId: id })
+    assert.deepEqual(history.messages.filter(m => m.origin?.type === 'steer').map(m => m.queueMessageId), ['two', 'one'])
+    const remaining = await queue(page, id)
+    assert.deepEqual(remaining.messages.map(m => [m.id, m.steer?.state]), [['old', 'unconfirmed']])
+    assert.equal(remaining.paused, true)
+    await assert.rejects(queue(page, id, 'resume'), /待确认/)
+    assert.deepEqual(sent(again), ['hang', 'hang'])
+  } finally { if (restart) await again.dispose() }
 })
 
 for (const mode of ['reject-stopping', 'reject-stopped']) test(`${mode}: a late rejected steer moves ahead of older queued messages and is sent once`, { timeout: 60_000 }, async t => {

@@ -64,6 +64,7 @@ test('conversation subscriptions keep snapshots stable while configuration loads
 })
 
 test('text workflow, delivery preview and file list navigation preserve the composer draft', async () => {
+  const Transcript = () => null
   const Canvas = () => null
   const Surface = () => null
   const Header = () => null
@@ -108,6 +109,8 @@ test('text workflow, delivery preview and file list navigation preserve the comp
     '@/entities/design-canvas/store': { useDesignCanvas },
     '@/features/design-canvas/DesignCanvas': { DesignCanvas: Canvas },
     '@/pages/SessionTools': { SessionTools: Surface },
+    '@/features/sessions/TranscriptView': { TranscriptView: Transcript },
+    '@monkeyai/protocol': { messageQuotes: (m: { quote?: unknown }) => m.quote ? [m.quote] : [] },
     '@/features/sessions/SessionHeader': { SessionHeader: Header },
     '@/features/workspace/WorkbenchPanels': { WorkbenchToolButtons: Tools },
     '@/features/design-canvas/canvas-groups': { canvasSelectedContentNodes: (nodes: any[], ids: string[]) => nodes.filter(node => ids.includes(node.id)) },
@@ -177,6 +180,12 @@ test('text workflow, delivery preview and file list navigation preserve the comp
   fail = false
   await props.onSendTextPrompt('重试请求')
   assert.equal(sent.length, 6)
+  const deferred = { id: 'steer', role: 'user', origin: { type: 'steer', state: 'deferred' }, quote: { messageId: 'first', attachments: [{ index: 0, name: 'image.png' }] }, parts: [{ type: 'text', text: '回退到这个版本' }, { type: 'file', name: 'notes.txt', uri: 'file:///notes.txt', fileRef: { path: 'notes.txt' } }] }
+  const resend = findElement(module.exports.SessionPage!(), Transcript)!.props.onResendMessage
+  await Promise.all([resend(deferred), resend(deferred)])
+  assert.equal(sent.length, 7, '同次点击不重复提交')
+  assert.deepEqual(sent.at(-1), ['s', '回退到这个版本', [{ name: 'notes.txt', uri: 'file:///notes.txt', fileRef: { path: 'notes.txt' }, browserAnnotation: undefined }], [], undefined, [deferred.quote], []])
+  assert.deepEqual(draft, { text: '还没写完的消息', files: [{ name: 'draft.txt', uri: 'file:///draft.txt' }] })
 })
 
 test('canvas media generation keeps progress on the canvas and only reports failures in the same scope', async () => {

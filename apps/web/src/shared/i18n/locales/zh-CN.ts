@@ -506,7 +506,7 @@ export default {
         before: '压缩前', after: '压缩后', trigger: '触发阈值', target: '目标上限',
       },
     },
-    steer: { received: '补充指令 · 等待模型读取', applied: '补充指令', deferred: '补充指令 · 本轮未应用', receivedHint: '已加入本轮对话，等待下一次模型调用。', appliedHint: '已加入这次模型调用的输入，不代表指令中的任务已经完成。', deferredHint: '本轮在模型读取前已结束；消息已保留在对话中。', queued: '已送达，等待插入', waitModel: '当前回复结束后读取', waitTool: '等待「{{tool}}」完成', waitAgent: '等待子代理「{{task}}」完成', waitApproval: '处理审批后读取', waitQuestion: '回答提问后读取', waitCompact: '整理上下文后读取', goApproval: '去处理', goQuestion: '去回答' },
+    steer: { received: '已送达，等待本轮读取', applied: '补充指令', deferred: '已送达，本轮未应用', sendAsNew: '作为新消息发送', receivedHint: '已加入本轮对话，等待下一次模型调用。', appliedHint: '已加入这次模型调用的输入，不代表指令中的任务已经完成。', deferredHint: '本轮在模型读取前已结束；消息已保留在对话中。', queued: '已送达，等待本轮读取', waitModel: '当前回复结束后读取', waitTool: '等待「{{tool}}」完成', waitAgent: '等待子代理「{{task}}」完成', waitApproval: '处理审批后读取', waitQuestion: '回答提问后读取', waitCompact: '整理上下文后读取', goApproval: '去处理', goQuestion: '去回答' },
     queue: { editing: '编辑中', editUnavailable: '这条消息已发送或删除，请刷新列表', editHint: 'Enter 保存修改 · Esc 取消', cancelEdit: '取消编辑', finishEditing: '请先保存或取消当前编辑', reorderHint: '拖动排序，或聚焦后按 Alt + ↑ / ↓', title: '待发送', add: '加入待发送', hint: 'Enter 加入待发送 · Esc 停止', sendNextHint: 'Enter 插队发送下一条待发送消息', paused: '已暂停', automatic: '按顺序自动发送', resume: '恢复', edit: '编辑', remove: '删除', up: '上移', down: '下移', sendNow: '立即发送', steerNow: '插入本轮', steerNowHint: '插入本轮：当前步骤完成后读取，不打断正在执行的操作', submitting: '正在提交…', uploading: '正在上传附件 {{sent}} / {{total}}', uploadingMany: '正在上传第 {{index}}/{{count}} 个附件 {{sent}} / {{total}}', uncertain: '发送结果待确认', uncertainHint: '上次提交未能确认结果，请先查看聊天记录，再删除或重发该条消息。', resend: '重发', editMessage: '编辑待发送消息' },
     cancel: '停止',
     attach: '附件',

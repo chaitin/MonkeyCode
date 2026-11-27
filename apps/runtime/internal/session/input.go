@@ -237,7 +237,7 @@ func (m *Manager) startPrompt(ctx context.Context, s *LiveSession, text string, 
 		discard()
 		return nil, err
 	}
-	if err := m.markDispatching(s, sub); err != nil {
+	if err := m.markDispatching(s, sub, ""); err != nil {
 		if rollbackErr := m.deps.Reporting.Rejected(s.stored.ID); rollbackErr != nil {
 			m.log("reporting unsent input rollback: " + rollbackErr.Error())
 		}
@@ -252,6 +252,7 @@ func (m *Manager) startPrompt(ctx context.Context, s *LiveSession, text string, 
 	turn.slot = sub.slot
 	s.turn = turn
 	s.turnGeneration++
+	s.firstSteerOrder = 0
 	s.streamed = ""
 	// 上一轮记下的错误不能带进这一轮
 	s.errorReason = ""
@@ -311,7 +312,7 @@ func (m *Manager) unarchive(s *LiveSession) {
 	m.deps.Clients.Broadcast("_monkeyai/session/state", map[string]any{"sessionId": s.stored.ID, "state": map[string]any{"archivedAt": nil}, "finish": false, "eventSeq": eventSeq})
 }
 
-func (m *Manager) markDispatching(s *LiveSession, sub *submission) error {
+func (m *Manager) markDispatching(s *LiveSession, sub *submission, steerDigest string) error {
 	if err := m.currentSubmission(s, sub); err != nil {
 		return err
 	}
@@ -325,10 +326,12 @@ func (m *Manager) markDispatching(s *LiveSession, sub *submission) error {
 		}
 		next := queue.Clone()
 		next.DispatchingID = sub.id
+		var steerOrder int64
 		for i := range next.Messages {
 			if next.Messages[i].ID == sub.id {
 				if sub.steer {
-					next.Messages[i].Steer = &store.QueueSteer{State: "pending", Order: m.deps.Store.Sequence(s.stored.ID)}
+					steerOrder = m.deps.Store.Sequence(s.stored.ID)
+					next.Messages[i].Steer = &store.QueueSteer{State: "pending", Order: steerOrder, InputSHA256: steerDigest}
 				} else {
 					next.Messages[i].Steer = nil
 				}
@@ -336,6 +339,9 @@ func (m *Manager) markDispatching(s *LiveSession, sub *submission) error {
 		}
 		if err := m.storeQueue(s, next); err != nil {
 			return err
+		}
+		if s.firstSteerOrder == 0 {
+			s.firstSteerOrder = steerOrder
 		}
 	}
 	sub.submitted = true
@@ -709,6 +715,7 @@ func (m *Manager) finishTurn(s *LiveSession, info *engine.TurnStopped) {
 		setPhase(s, PhaseReady, m.log)
 	}
 	workspace.ForgetIndex(s.stored.Cwd)
+	s.firstSteerOrder = 0
 	m.unconfirmSteers(s)
 	if info.StopReason != "complete" {
 		m.pauseQueue(s, false)

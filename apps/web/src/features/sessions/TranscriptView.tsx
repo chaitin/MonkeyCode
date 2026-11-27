@@ -148,13 +148,13 @@ export type { OpenWorkspaceFile } from '@/shared/workspace-reference'
 
 type QuestionCardRenderer = (props: QuestionCardProps) => ReactNode
 
-type TranscriptViewProps = { renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; summariesEnabled?: boolean; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; onAddToChat?: ComposerHandle['insertMessage']; onReuseMessage?: ReuseMessage; onQuoteMessage?: (quote: MessageQuote) => void; onViewQuoteSource?: (quote: MessageQuote) => void; onOpenFeedback?: () => void; /** 页面正以别的形式（设计会话的风格卡片）显示这个提问，这里就不再出问题卡 */ questionShownElsewhere?: boolean }
+type TranscriptViewProps = { renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; summariesEnabled?: boolean; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; onAddToChat?: ComposerHandle['insertMessage']; onReuseMessage?: ReuseMessage; onResendMessage?: ReuseMessage; onQuoteMessage?: (quote: MessageQuote) => void; onViewQuoteSource?: (quote: MessageQuote) => void; onOpenFeedback?: () => void; /** 页面正以别的形式（设计会话的风格卡片）显示这个提问，这里就不再出问题卡 */ questionShownElsewhere?: boolean }
 
 export function TranscriptView(props: TranscriptViewProps) {
   return <SessionTranscript key={props.view.id} {...props} />
 }
 
-function SessionTranscript({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onAddToChat, onReuseMessage, onQuoteMessage, onViewQuoteSource, onOpenFeedback, summariesEnabled = true, questionShownElsewhere = false, renderQuestionDetails, renderQuestionCard }: TranscriptViewProps) {
+function SessionTranscript({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onAddToChat, onReuseMessage, onResendMessage, onQuoteMessage, onViewQuoteSource, onOpenFeedback, summariesEnabled = true, questionShownElsewhere = false, renderQuestionDetails, renderQuestionCard }: TranscriptViewProps) {
   // 按会话重挂滚动容器：库里 initial 只对容器第一次长高生效，复用容器会让之后每次打开都走 resize 的弹簧动画，从顶部滑到底。
   // 初始定位始终 instant，历史可见后才允许流式输出平滑跟随。
   // 创建中页面已经显示首条输入，交接时不能再次隐藏它。
@@ -167,7 +167,7 @@ function SessionTranscript({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
     <StickToBottom key={view.id} className="conversation-transcript relative min-h-0 flex-1" resize={revealed && streaming ? 'smooth' : 'instant'} initial="instant">
       <ToolSearchContext.Provider value={toolSelection}>
       <ToolRecordReadingContext.Provider value={view.readingMemory?.sessionId === view.id ? view.readingMemory : undefined}>
-      <TranscriptContent view={view} revealed={revealed} onReveal={reveal} summariesEnabled={summariesEnabled} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} onAddToChat={onAddToChat} onReuseMessage={onReuseMessage} onQuoteMessage={onQuoteMessage} onViewQuoteSource={onViewQuoteSource} onOpenFeedback={onOpenFeedback} questionShownElsewhere={questionShownElsewhere} renderQuestionDetails={renderQuestionDetails} renderQuestionCard={renderQuestionCard} />
+      <TranscriptContent view={view} revealed={revealed} onReveal={reveal} summariesEnabled={summariesEnabled} onOpenFile={onOpenFile} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} onAddToChat={onAddToChat} onReuseMessage={onReuseMessage} onResendMessage={onResendMessage} onQuoteMessage={onQuoteMessage} onViewQuoteSource={onViewQuoteSource} onOpenFeedback={onOpenFeedback} questionShownElsewhere={questionShownElsewhere} renderQuestionDetails={renderQuestionDetails} renderQuestionCard={renderQuestionCard} />
       <ConversationSearch sessionId={view.id} files={files} streamingId={streaming ? view.messages.at(-1)?.id : undefined} />
       <LatestPill view={view} questionShownElsewhere={questionShownElsewhere} />
       <MarkReadOnEnd view={view} />
@@ -177,7 +177,7 @@ function SessionTranscript({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
   )
 }
 
-function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onAddToChat, onReuseMessage, onQuoteMessage, onViewQuoteSource, onOpenFeedback, summariesEnabled = true, questionShownElsewhere, renderQuestionDetails, renderQuestionCard }: { revealed: boolean; onReveal: () => void; renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; summariesEnabled?: boolean; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; onAddToChat?: ComposerHandle['insertMessage']; onReuseMessage?: ReuseMessage; onQuoteMessage?: (quote: MessageQuote) => void; onViewQuoteSource?: (quote: MessageQuote) => void; onOpenFeedback?: () => void; questionShownElsewhere: boolean }) {
+function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onAddToChat, onReuseMessage, onResendMessage, onQuoteMessage, onViewQuoteSource, onOpenFeedback, summariesEnabled = true, questionShownElsewhere, renderQuestionDetails, renderQuestionCard }: { revealed: boolean; onReveal: () => void; renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; summariesEnabled?: boolean; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; onAddToChat?: ComposerHandle['insertMessage']; onReuseMessage?: ReuseMessage; onResendMessage?: ReuseMessage; onQuoteMessage?: (quote: MessageQuote) => void; onViewQuoteSource?: (quote: MessageQuote) => void; onOpenFeedback?: () => void; questionShownElsewhere: boolean }) {
   const { t } = useTranslation()
   const { scrollRef, escapedFromLock, stopScroll, scrollToBottom, state: scrollState } = useStickToBottomContext()
   useSendScrollSpace(view)
@@ -695,6 +695,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
             onSelectVideo={selectVideo}
             summariesEnabled={summariesEnabled}
             onReuseMessage={onReuseMessage}
+            onResendMessage={onResendMessage}
             onQuoteMessage={onQuoteMessage}
             onViewQuoteSource={onViewQuoteSource}
             onOpenFeedback={onOpenFeedback}
@@ -923,6 +924,7 @@ interface MessageRowProps {
   summariesEnabled?: boolean
   /** 稳定引用：行是 memo 的，每次渲染换一个函数会让所有行重画 */
   onReuseMessage?: ReuseMessage
+  onResendMessage?: ReuseMessage
   onQuoteMessage?: (quote: MessageQuote) => void
   onViewQuoteSource?: (quote: MessageQuote) => void
   onOpenFeedback?: () => void
@@ -1094,7 +1096,7 @@ function PendingSteers({ view, onOpenWorkspaceFile, onViewQuoteSource }: { view:
   </UserMessage>)
 }
 
-const MessageRow = memo(function MessageRow({ restoreCalls, sessionId, index, messageId, arrivalId, template, previousAt, continued, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onAddToChat, inlineGeneratedImages, imageCalls, imageGroupKey, selectedImageId, onSelectImage, videoCalls, videoGroupKey, selectedVideoId, onSelectVideo, summariesEnabled, onReuseMessage, onQuoteMessage, onViewQuoteSource, onOpenFeedback, onBeforeToggle }: MessageRowProps) {
+const MessageRow = memo(function MessageRow({ restoreCalls, sessionId, index, messageId, arrivalId, template, previousAt, continued, streaming, submitting, running, cwd, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onAddToChat, inlineGeneratedImages, imageCalls, imageGroupKey, selectedImageId, onSelectImage, videoCalls, videoGroupKey, selectedVideoId, onSelectVideo, summariesEnabled, onReuseMessage, onResendMessage, onQuoteMessage, onViewQuoteSource, onOpenFeedback, onBeforeToggle }: MessageRowProps) {
   const { t } = useTranslation()
   const memory = useSessions(s => { const m = s.views[sessionId]?.readingMemory; return m?.sessionId === sessionId ? m : undefined })
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -1135,7 +1137,7 @@ const MessageRow = memo(function MessageRow({ restoreCalls, sessionId, index, me
       {day && day !== messageDay(previousAt) && <MessageDateSeparator at={message.at} />}
       {message.role === 'user' ? (
         <UserMessage sessionId={sessionId} id={message.id} arrivalId={message.origin?.type !== 'steer' && arrivalId === message.queueMessageId ? arrivalId : undefined} parts={message.parts} quote={message.quote} quotes={message.quotes} onViewQuoteSource={onViewQuoteSource} template={template} onOpenWorkspaceFile={onOpenWorkspaceFile} onBeforeToggle={onBeforeToggle}>
-          {submitting ? <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t('session.queue.submitting')}</div> : <MessageFooter message={message} onReuse={onReuseMessage} onQuote={onQuote} />}
+          {submitting ? <div className="message-footer" data-role="user" role="status"><Spinner className="size-3" />{t('session.queue.submitting')}</div> : <MessageFooter message={message} onReuse={onReuseMessage} onResend={onResendMessage} onQuote={onQuote} />}
         </UserMessage>
       ) : isSystemRecord(message) && visibleSystemParts(message).length > 0 ? (
         // 独立压缩记录只显示简短信息行，不附带时间和复制按钮。只有历史兼容提醒时不占行。

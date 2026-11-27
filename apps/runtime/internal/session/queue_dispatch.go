@@ -6,6 +6,8 @@ package session
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
@@ -17,6 +19,12 @@ import (
 
 // 引擎尚在收尾时退让，避免忙碌拒收后立即再次提交。
 const busyRetryDelay = time.Second
+
+// 引擎回显完整的插话而不带队列 ID；引用附件的实际路径只在准备后确定。
+func steerInputDigest(input string) string {
+	sum := sha256.Sum256([]byte(input))
+	return hex.EncodeToString(sum[:])
+}
 
 // kickQueue 在会话空闲时发出队首；锁外调用。
 func (m *Manager) kickQueue(s *LiveSession, sendIfPaused string) {
@@ -167,14 +175,15 @@ func (m *Manager) runDispatch(ctx context.Context, s *LiveSession, claim *dispat
 			if m.busy(s) {
 				sub.steer = true
 				m.unarchive(s)
-				if err := m.markDispatching(s, sub); err != nil {
+				input := attachmentMessage(quotedText, message.Attachments, message.CanvasNodes)
+				if err := m.markDispatching(s, sub, steerInputDigest(input)); err != nil {
 					m.mu.Unlock()
 					dispatchErr = err
 					return
 				}
 				steerGeneration = s.turnGeneration
 				m.mu.Unlock()
-				if err := m.deps.Engine.Steer(ctx, s.stored.ID, attachmentMessage(quotedText, message.Attachments, message.CanvasNodes)); err != nil {
+				if err := m.deps.Engine.Steer(ctx, s.stored.ID, input); err != nil {
 					dispatchErr = err
 					return
 				}

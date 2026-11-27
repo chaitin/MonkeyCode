@@ -148,7 +148,9 @@ type LiveSession struct {
 	activating      *activation
 	turn            *activeTurn
 	// turnGeneration 也记录自主轮次，防止旧请求的停止确认收掉后来开始的新轮次。
-	turnGeneration  uint64
+	turnGeneration uint64
+	// 本轮第一条插话的提交序号；新轮次和重开会话不继承旧的认领范围。
+	firstSteerOrder int64
 	submission      *submission
 	lastPreparation *preparationOutcome
 	// lateSteer：用户点了插入本轮但引擎已收尾的那条队列消息
