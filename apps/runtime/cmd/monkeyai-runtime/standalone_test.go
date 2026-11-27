@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实子进程、设备码 HTTP 替身、Go 中转替身和磁盘会话。
-// [OUTPUT]: 支持测试入口及真实发行程序的进程夹具，验证独立执行端以设备权限登录和发布、在线及离线目录保留已发布版本、读取旧会话、重启身份与进程互斥。
+// [OUTPUT]: 支持测试入口及真实发行程序的进程夹具，验证独立执行端以设备权限登录和发布、在线及离线目录保留已发布版本、读取旧会话和设备计划、重启身份与进程互斥。
 // [POS]: 独立命令的端到端回归；使用产品握手和 ACP，不代表真实服务端已验收。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package main
@@ -244,7 +244,8 @@ func (f *standaloneFixture) serveHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func TestStandaloneLoginServeRestartAndLogout(t *testing.T) {
-	f := newStandaloneFixture(t)
+	f := newStandaloneFixture(t, "files:read")
+	planID := uuid.NewString()
 	root := filepath.Join(t.TempDir(), "standalone")
 	login := startRuntimeChild(t, "login", "--device-code", "--state-dir", root, "--server", f.http.URL, "--name", "独立测试设备")
 	authorize := login.event(t, "authorize")
@@ -309,6 +310,7 @@ func TestStandaloneLoginServeRestartAndLogout(t *testing.T) {
 			t.Fatalf("online directory version %q, want %q", got, version)
 		}
 		sessionID = f.readRemoteSession(t, i.MachineID, sessionID)
+		f.checkRemoteSchedule(t, i.MachineID, planID, attempt == 0)
 		other := startRuntimeChild(t, "serve", "--state-dir", root, "--engine-bin", executable)
 		if event := other.event(t, "error"); string(event["reason"]) != `"installation_busy"` {
 			t.Fatalf("second process: %s", event)
@@ -406,10 +408,13 @@ func (f *standaloneFixture) waitDeviceStatus(t *testing.T, machine, status strin
 	}
 }
 
-func (f *standaloneFixture) readRemoteSession(t *testing.T, machine, session string) string {
+type workspaceTicket struct {
+	Base  string `json:"http_base"`
+	Token string `json:"ticket"`
+}
+
+func (f *standaloneFixture) dialWorkspace(t *testing.T, ctx context.Context, machine string) (*websocket.Conn, workspaceTicket) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
 	request, _ := http.NewRequestWithContext(ctx, http.MethodPost, f.http.URL+"/api/v1/endpoints/"+machine+"/connections", strings.NewReader("{}"))
 	request.Header.Set("Authorization", "Bearer "+f.controller)
 	response, err := f.http.Client().Do(request)
@@ -417,10 +422,7 @@ func (f *standaloneFixture) readRemoteSession(t *testing.T, machine, session str
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
-	var ticket struct {
-		Base  string `json:"http_base"`
-		Token string `json:"ticket"`
-	}
+	var ticket workspaceTicket
 	if response.StatusCode != http.StatusOK || json.NewDecoder(response.Body).Decode(&ticket) != nil {
 		t.Fatalf("connection ticket: %d", response.StatusCode)
 	}
@@ -429,6 +431,14 @@ func (f *standaloneFixture) readRemoteSession(t *testing.T, machine, session str
 	if err != nil {
 		t.Fatal(err)
 	}
+	return ws, ticket
+}
+
+func (f *standaloneFixture) readRemoteSession(t *testing.T, machine, session string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ws, ticket := f.dialWorkspace(t, ctx, machine)
 	defer ws.CloseNow()
 	for index, method := range []string{"initialize", "session/list"} {
 		data, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": index + 1, "method": method, "params": map[string]any{"protocolVersion": 1}})

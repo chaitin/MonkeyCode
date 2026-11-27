@@ -1,3 +1,7 @@
+// [INPUT]: 依赖单设备 SQLite 计划库、执行设备时钟及附件快照事务。
+// [OUTPUT]: 提供计划修订、到期登记、互斥领取、人工核查与可见会话查询。
+// [POS]: 调度器和设备工作台共用的持久化边界。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 // Package schedule owns device-local plans. A profile lock permits one runtime supervisor.
 package schedule
 
@@ -78,6 +82,7 @@ type Run struct {
 }
 type Store struct{ db *sql.DB }
 
+var ReviewRequired = errors.New("schedule_review_required")
 var Conflict = errors.New("schedule_conflict")
 var NoFutureRun = errors.New("schedule_no_future_run")
 
@@ -293,7 +298,7 @@ func (s *Store) Close() error { return s.db.Close() }
 
 // Review requires explicit confirmation that an uncertain run stopped; it never queues a replay.
 func (s *Store) Review(id string) error {
-	r, err := s.db.Exec("UPDATE runs SET status='reviewed' WHERE id=? AND status='unknown'", id)
+	r, err := s.db.Exec("UPDATE runs SET status='reviewed' WHERE id=? AND status IN ('unknown','reviewed')", id)
 	if err != nil {
 		return err
 	}
@@ -304,10 +309,10 @@ func (s *Store) Review(id string) error {
 	return nil
 }
 func (s *Store) Save(id string, rev int, spec Spec, on bool, now time.Time) error {
-	return s.SaveWithAttachments(id, rev, spec, on, now, attachmentSource)
+	return s.save(id, rev, spec, on, now, attachmentSource, nil)
 }
 
-func (s *Store) SaveWithAttachments(id string, rev int, spec Spec, on bool, now time.Time, read AttachmentReader) error {
+func (s *Store) save(id string, rev int, spec Spec, on bool, now time.Time, read AttachmentReader, source *CopySource) error {
 	if _, err := uuid.Parse(id); err != nil || !spec.Valid() {
 		return errors.New("invalid_schedule")
 	}
@@ -318,6 +323,17 @@ func (s *Store) SaveWithAttachments(id string, rev int, spec Spec, on bool, now 
 	defer tx.Rollback()
 	var next int64
 	var keepTiming bool
+	if read == nil {
+		read = attachmentSource
+	}
+	if source != nil {
+		if rev != 0 || source.ID == id || source.Revision <= 0 {
+			return Conflict
+		}
+		if err := source.validate(tx); err != nil {
+			return err
+		}
+	}
 	if rev != 0 {
 		prev, e := plan(tx.QueryRow("SELECT id,spec,revision,enabled,next FROM plans WHERE id=? AND deleted=0", id))
 		if errors.Is(e, sql.ErrNoRows) || (e == nil && prev.Revision != rev) {
@@ -344,7 +360,7 @@ func (s *Store) SaveWithAttachments(id string, rev int, spec Spec, on bool, now 
 			return NoFutureRun
 		}
 	}
-	spec.Attachments, err = snapshotAttachments(tx, id, spec.Attachments, read)
+	spec.Attachments, err = snapshotAttachments(tx, id, spec.Attachments, read, source)
 	if err != nil {
 		return err
 	}
@@ -476,7 +492,10 @@ const notStarted = `(status IN ('queued','missed','cancelled','skipped') OR
 	'session_unavailable','session_creation_failed','schedule_attachment_unavailable','input_not_sent')))`
 
 func (s *Store) RecentRuns(id string, historyOnly bool) ([]Run, error) {
-	rows, err := s.db.Query(`SELECT `+runCols+`,`+notStarted+` AS not_started FROM runs WHERE (?1='' OR plan=?1) AND `+visibleRun+` AND (NOT ?2 OR NOT not_started) ORDER BY due DESC,rowid DESC LIMIT 100`, id, historyOnly)
+	const scope = `(?1='' OR plan=?1) AND ` + visibleRun
+	rows, err := s.db.Query(`WITH recent AS (SELECT rowid FROM runs WHERE `+scope+` AND status<>'unknown' AND (NOT ?2 OR NOT `+notStarted+`) ORDER BY due DESC,rowid DESC LIMIT 100)
+	SELECT `+runCols+`,`+notStarted+` FROM runs WHERE rowid IN (SELECT rowid FROM recent UNION ALL SELECT rowid FROM runs WHERE status='unknown' AND `+scope+`)
+	ORDER BY (status='unknown') DESC,due DESC,rowid DESC`, id, historyOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -497,7 +516,15 @@ func (s *Store) Manual(id, key string, now time.Time) error {
 	if _, err := uuid.Parse(key); err != nil {
 		return errors.New("invalid_request_id")
 	}
-	res, err := s.db.Exec(`INSERT OR IGNORE INTO runs(id,plan,spec,due,status,manual) SELECT ?,id,spec,?,'queued',1 FROM plans WHERE id=? AND deleted=0 AND json_extract(spec,'$.rule')<>'adaptive'`, key, now.UnixMilli(), id)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT OR IGNORE INTO runs(id,plan,spec,due,status,manual)
+		SELECT ?1,id,spec,?2,'queued',1 FROM plans
+		WHERE id=?3 AND deleted=0 AND json_extract(spec,'$.rule')<>'adaptive'
+		AND NOT EXISTS(SELECT 1 FROM runs WHERE plan=?3 AND status='unknown')`, key, now.UnixMilli(), id)
 	if err != nil {
 		return err
 	}
@@ -506,15 +533,21 @@ func (s *Store) Manual(id, key string, now time.Time) error {
 		return err
 	}
 	if n == 1 {
-		return nil
+		return tx.Commit()
 	}
-	var p string
-	err = s.db.QueryRow("SELECT plan FROM runs WHERE id=? AND manual=1", key).Scan(&p)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	// 同一快照中区分回执重试、待核查和已删除计划。
+	var receipt, blocked bool
+	err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM runs WHERE id=?1 AND plan=?2 AND manual=1),
+		EXISTS(SELECT 1 FROM runs JOIN plans ON runs.plan=plans.id
+		WHERE plan=?2 AND plans.deleted=0 AND status='unknown')`, key, id).Scan(&receipt, &blocked)
+	if err != nil {
 		return err
 	}
-	if err == nil && p == id {
+	if receipt {
 		return nil
+	}
+	if blocked {
+		return ReviewRequired
 	}
 	return Conflict
 }
@@ -611,8 +644,7 @@ func (s *Store) RegisterWithResults(now time.Time, publish func(Run)) error {
 			err = terminalChanges(tx, &terminal, "UPDATE runs SET status='missed',detail='offline',spec=json_set(spec,'$.missedCount',1) WHERE plan=? AND manual=0 AND status='queued' AND due<?", p.ID, due.UnixMilli())
 		}
 		if err == nil && eligible {
-			err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM runs r WHERE plan=? AND (status IN ('queued','running') OR
-				(status='unknown' AND NOT EXISTS(SELECT 1 FROM runs m WHERE m.plan=r.plan AND m.manual=1 AND m.rowid>r.rowid))))`, p.ID).Scan(&active)
+			err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM runs WHERE plan=? AND status IN ('queued','running','unknown'))`, p.ID).Scan(&active)
 		}
 		if err == nil && eligible {
 			const insert = "INSERT OR IGNORE INTO runs(id,plan,spec,due,status,manual) VALUES(?,?,?,?,?,0)"
@@ -646,7 +678,7 @@ func (s *Store) Claim(ctx context.Context, now time.Time) (Run, error) {
 		r, err := run(tx.QueryRowContext(ctx, `UPDATE runs SET status='running',started=?1 WHERE id=(SELECT id FROM runs WHERE status='queued'
 		AND NOT EXISTS (SELECT 1 FROM busy_chat_runs b WHERE b.run=runs.id AND b.retry_at>?1)
 		AND (manual=1 OR NOT EXISTS (SELECT 1 FROM plans WHERE plans.id=runs.plan AND plans.next>runs.due AND plans.next<=?1))
-			AND NOT EXISTS (SELECT 1 FROM runs executing WHERE executing.plan=runs.plan AND executing.status='running')
+			AND NOT EXISTS (SELECT 1 FROM runs executing WHERE executing.plan=runs.plan AND executing.status IN ('running','unknown'))
 		ORDER BY due,rowid LIMIT 1) AND status='queued' RETURNING `+runCols, now.UnixMilli()))
 		if err != nil {
 			tx.Rollback()
@@ -727,7 +759,7 @@ func (s *Store) LastSession(planID string) (string, error) {
 // SessionIDs includes older runs beyond the history page and deduplicates shared chats.
 func (s *Store) SessionIDs() (map[string]bool, error) {
 	// 回到来源聊天的提醒不应把普通聊天归为自动创建的计划会话。
-	rows, err := s.db.Query("SELECT DISTINCT session FROM runs WHERE session<>'' AND session<>COALESCE(json_extract(spec,'$.originSession'),'')")
+	rows, err := s.db.Query("SELECT DISTINCT session FROM runs WHERE " + visibleRun + " AND session<>'' AND session<>COALESCE(json_extract(spec,'$.originSession'),'')")
 	if err != nil {
 		return nil, err
 	}

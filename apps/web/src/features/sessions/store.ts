@@ -85,7 +85,7 @@ interface SessionsState {
   reset(): void
   /** 关掉工具小结开关时收掉还挂在屏幕上的进度条；运行时那边已经不再下发了 */
   clearToolProgress(): void
-  refresh(): Promise<void>
+  refresh(force?: boolean): Promise<void>
   open(id: string, enterLatest?: boolean): Promise<void>
   readSteps(id: string, messageId: string): Promise<void>
   /** 往前拼一页更早的消息；已到开头或正在加载时什么都不做 */
@@ -699,8 +699,8 @@ export const useSessions = create<SessionsState>((set, get) => {
           : st,
       ),
 
-    refresh: async () => {
-      await list.refresh()
+    refresh: async (force = false) => {
+      await list.refresh(force)
       for (const session of get().sessions) {
         if (session.parent) continue
         attention.restore(session.id, session.status, { agentsRunning: session.agentsRunning, goal: session.goalSummary })

@@ -1,7 +1,10 @@
 # apps/web/src/pages/
 
-`SchedulesPage.tsx` 接本机运行时的计划与运行记录；结果复用现有会话路由，不复制聊天正文。`ScheduleEditor.tsx` 组合设置和项目目录；features/schedules/data.ts 读取计划和预览。
+`SchedulesPage.tsx` 读取当前执行设备的计划与运行记录；结果复用现有会话路由，不复制聊天正文。`ScheduleEditor.tsx` 组合设置和项目目录，复制时携带源计划修订。缺少所选模型目录项时可保留原模型与思考档位，由设备校验。features/schedules/data.ts 读取计划和预览。
 
+- `ScheduleRunActions.tsx` 提供删除记录和确认待核查轮次已停止的对话框。
+
+- `SessionRemindersPage.tsx`：云电脑工作台在任务列表下方展示旧会话提醒。只有提醒读取权限时单独展示此页，点击任务打开原聊天。打开页面、手动刷新和窗口重新获焦时重读。
 - `schedules.css`：任务列表与周历逐卡显示自定义标签色。周历使用局部配色，半透明标签叠在卡面上，壁纸仍可透过页眉。
 - `schedule-detail.css`：详情弹窗沿用计划标签色绘制日期戳，文字和边框跟随主题。
 从运行记录打开会话时，在页头「子任务」旁按需展开本计划的记录，不占用正文宽度。最近一次失败在入口标明；按时间倒序选择一行后收起，并打开对应会话或记录详情。

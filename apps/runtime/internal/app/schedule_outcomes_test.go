@@ -1,3 +1,7 @@
+// [INPUT]: 使用隔离的引擎进程生成终态、确认回执与中断。
+// [OUTPUT]: 验证计划结果、人工核查和手动重试的幂等性。
+// [POS]: 调度执行与计划库之间的回执回归。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
 
 import (
@@ -145,6 +149,10 @@ func TestScheduleTerminalReceiptsAndRetry(t *testing.T) {
 				if !v.Manual && v.Due == due.UnixMilli() && v.Status == want {
 					if status == "unknown" {
 						key := uuid.NewString()
+						if err := db.Manual(id, key, due); err != schedule.ReviewRequired {
+							t.Fatal(err)
+						}
+						check(db.Review(r.ID))
 						check(db.Manual(id, key, due))
 						next, err := db.Claim(ctx, due)
 						check(err)

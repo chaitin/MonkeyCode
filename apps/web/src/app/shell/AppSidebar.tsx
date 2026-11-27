@@ -4,7 +4,7 @@
  * 远程连接下方的知识库入口直接打开知识库管理列表。
  * 标题使用 SidebarTitle，按实际距离加减速滚动，并将关系样式限定到标题节点。
  * 历史任务按可见区域挂载，跨组共享本次导航的定位请求，归档不追滚；项目开合不重算会话分组与排序，短列表保留开合动画。
- * 桌面收起时保留搜索和新建，其下依次是远程连接、知识库和受支持的定时任务；空白处悬停预览完整侧栏，不改变固定开合偏好。
+ * 设备按连接能力展示任务工作台，云电脑兼容旧提醒。桌面收起时保留搜索和新建，其下依次是远程连接、知识库和受支持的定时任务；空白处悬停预览完整侧栏，不改变固定开合偏好。
  * 折叠列表的留白放在无内边距的裁切层内部，收起后高度归零，不露出首行高亮。项目与归档文件夹共用 15px 开合图标，收起时使用闭合轮廓，展开时使用前盖向右斜开的轮廓，不额外显示展开箭头。归档入口使用同尺寸的新版圆角归档箱，展开时仅盖子向上掀开，箱体保持不动。
  * [POS]: 工作台侧栏组合层；调宽手柄通过 rail 插槽挂在内容裁切层外，位于侧栏与主区间隙。品牌、账号卡片与名称表单由子组件承担，搜索在 SearchDialog 弹窗里。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -93,6 +93,7 @@ import { SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN } from '@/shared/prefs/store'
 import { useListReorder } from '@/shared/ui/useListReorder'
 import { IconButtonTip } from '@/shared/ui/IconButtonTip'
 import { useNewSession } from './useNewSession'
+import { clientSessionReads } from '@/services/acp/session-reads'
 import { supportsSchedules } from '@/services/acp'
 import { ListDropIndicator } from '@/shared/ui/ListDropIndicator'
 import { pointAnchor } from '@/shared/ui/pointAnchor'
@@ -209,8 +210,9 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
     if ((event.nativeEvent as PointerEvent).pointerType === 'touch') swallowClick.current = true
   }
 
-  const showSchedules = ready && supportsSchedules()
-  const { groups, tasks: projectTasks, archivedTree } = useSidebarSessionGroups(sessions, projects, showSchedules)
+  const hasScheduleHistory = ready && supportsSchedules()
+  const showSchedules = hasScheduleHistory || (ready && clientSessionReads.remindersAvailable())
+  const { groups, tasks: projectTasks, archivedTree } = useSidebarSessionGroups(sessions, projects, hasScheduleHistory)
   const currentSession = useMemo(() => pathname.startsWith('/sessions/') ? sessions.find(session => pathname === `/sessions/${session.id}`) : undefined, [pathname, sessions])
   const activeId = currentSession?.id
   const navigationReveal = useMemo(() => activeId ? { id: activeId, handled: false } : undefined, [activeId])

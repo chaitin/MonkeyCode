@@ -6,7 +6,14 @@
 
 `reading_history.go` 只为主动请求阅读投影的客户端拆分首屏、步骤清单和单次工具详情。首屏目标 64 KiB；超预算返回独立正文预览，不冒充历史快照。`reading_history_test.go` 通过真实远程 HTTP 验证首屏体积、续页、工具还原和超长正文。
 
-定时任务的本机保存、账号门禁、后台领取和执行结果通知在 `schedules.go`。保存不启动会话。到期后专用会话执行一次；真实引擎回归见 `schedules_integration_test.go` 和 `schedules_unattended_test.go`。
+- `session_reminders.go`：独立运行时通过会话只读通道汇总当前账号的引擎提醒。活跃实例保留到点后尚未完成的轮次，未载入的固定提醒按引擎恢复规则过滤。
+- `cloud_schedules_test.go`：验证签名连接下桌面与云电脑的计划读写、复制、设备隔离，覆盖目录和凭据就绪前的到期轮次。
+- `chat_schedule_engine_test.go`：用真实引擎验证删除最后一条旧提醒后同一聊天切换工具，以及两种部署的计划执行与结果回看。
+- `chat_schedule.go`：在来源会话的范围内读写计划并向授权工作台推送变更。
+- `chat_schedule_http.go`：签发会话范围的设备计划工具。云电脑仍有旧提醒的聊天继续使用原工具，最后一条旧提醒清空后，下一轮输入切换到设备工具。计划库打开失败时独立运行时保留原生工具。
+- `session_reminders_test.go`：验证独立设备握手、两个存储版本、账号会话索引边界和损坏文件的部分结果。
+
+`schedules.go` 由执行设备保存计划、领取轮次并通知已授权的窗口。远程桌面和云电脑通过签名租约接受 ACP 变更，计划正文和历史经 HTTP 读取。登记后的执行等待模型目录与网关凭据。删除和绑定结果会话后通知工作台刷新侧栏。到期后专用会话执行一次；真实引擎回归见 `schedules_integration_test.go` 和 `schedules_unattended_test.go`。
 
 `_monkeyai/config/display/set` 独立接受 `tool_summaries` 和 `tool_use_summaries`，先完整校验；生成偏好在串行锁内先由客户端逐会话调用正式摘要接口同步运行中引擎，再持久化，写盘失败回滚引擎并报告错误，不要求重启。`summary_generation_test.go` 验证独立存储与参数校验；`tool_summaries_integration_test.go` 用真实引擎验证当前会话运行中关闭、开启及再次关闭后进度摘要请求随开关变化且执行后批次摘要请求始终为零，工具执行与输出不受影响。
 

@@ -281,3 +281,21 @@ test('完整任务通知和轻量摘要使用同一后台运行标记，后台�
   assert.equal(f.store.getState().sessions[0].agentsRunning, false)
   assert.equal(f.store.getState().sessions[0].processesRunning, true)
 })
+
+test('计划归属变更后迟到的列表不能再次隐藏普通聊天', async t => {
+  const f = fixture()
+  t.after(() => f.store.getState().reset())
+  const reads: Array<(value: unknown) => void> = []
+  f.respond(() => new Promise(resolve => reads.push(resolve)))
+  const old = f.store.getState().refresh()
+  await new Promise(resolve => setImmediate(resolve))
+  const current = f.store.getState().refresh(true)
+  await new Promise(resolve => setImmediate(resolve))
+  const chat = {sessionId:'chat', cwd:'/target/workspace'}
+  reads[1]!({sessions:[chat]})
+  await current
+  reads[0]!({sessions:[{...chat, _meta:{scheduledSession:true}}]})
+  await old
+  assert.equal(f.store.getState().sessions[0].id,'chat')
+  assert.equal(f.store.getState().sessions[0].scheduledSession, undefined)
+})

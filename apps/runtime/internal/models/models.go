@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖内嵌引擎能力表、服务端模型目录、本机偏好与 serverhttp 已验证的产品 CA 源。
- * [OUTPUT]: 提供随包引擎版本、模型目录视图、按用途校验显式与默认媒体选择、网关模型身份、直连配置与思考设置校验；产品 CA 源自动携带引擎 insecure。
+ * [OUTPUT]: 提供随包引擎版本、模型目录及执行凭据就绪状态、按用途校验显式与默认媒体选择、网关模型身份、直连配置与思考设置校验；产品 CA 源自动携带引擎 insecure。
  * [POS]: runtime 的模型边界；将服务端资源转换为引擎所需配置，能力表随引擎版本同步。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -156,6 +156,15 @@ func NewRegistry(local Local, catalog Catalog) *Registry {
 	return &Registry{local: local, catalog: catalog}
 }
 
+// ExecutionReady 区分首次目录尚未同步、凭据尚未获取和已经同步的空目录。
+func (r *Registry) ExecutionReady() bool {
+	if r == nil || r.catalog == nil {
+		return false
+	}
+	list := r.catalog.Models()
+	return list != nil && (len(list) == 0 || (r.catalog.Gateway() != nil && r.catalog.Key() != nil))
+}
+
 // List 是目录里的全部模型。
 func (r *Registry) List() []Listing {
 	out := []Listing{}
@@ -256,16 +265,19 @@ func (r *Registry) ModelThinkingCapabilities(id string) (Capabilities, bool) {
 // RuntimeConfig 是给引擎的内联模型配置；没有这个模型、网关或密钥时为 nil。
 func (r *Registry) RuntimeConfig(id string, thinking *engine.Thinking) (*engine.ModelConfig, error) {
 	m := r.find(id)
-	if m == nil || !m.IsChat() || r.catalog.Gateway() == nil || r.catalog.Key() == nil {
+	if m == nil || !m.IsChat() {
 		return nil, nil
 	}
-	gateway := r.catalog.Gateway()
+	gateway, key := r.catalog.Gateway(), r.catalog.Key()
+	if gateway == nil || key == nil {
+		return nil, nil
+	}
 	preference, err := ValidateThinking(m.Protocol, thinking, UpstreamModel(m.ID, m.Model), gateway.BaseURL)
 	if err != nil {
 		return nil, err
 	}
 	supports := m.SupportsVision
-	return &engine.ModelConfig{Name: m.ID, Model: GatewayModel(m.ID, m.Model), Type: engineProtocol[m.Protocol], BaseURL: gateway.BaseURL, TLSInsecureSkipVerify: serverhttp.UsesProductCA(gateway.BaseURL), APIKey: r.catalog.Key().APIKey, ContextWindow: m.ContextWindowTokens, MaxOutput: m.MaxOutputTokens, SupportsImages: &supports, Thinking: &preference}, nil
+	return &engine.ModelConfig{Name: m.ID, Model: GatewayModel(m.ID, m.Model), Type: engineProtocol[m.Protocol], BaseURL: gateway.BaseURL, TLSInsecureSkipVerify: serverhttp.UsesProductCA(gateway.BaseURL), APIKey: key.APIKey, ContextWindow: m.ContextWindowTokens, MaxOutput: m.MaxOutputTokens, SupportsImages: &supports, Thinking: &preference}, nil
 }
 
 // GatewayTarget 是试调用已保存模型的目标。

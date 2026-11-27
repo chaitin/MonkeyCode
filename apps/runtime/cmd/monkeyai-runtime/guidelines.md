@@ -24,6 +24,7 @@
 - `standalone_status.go`：从安装锁和进程快照查询实际发布状态；进程退出或快照过期时不报告在线。
 - `system_unix.go`：uname 读取独立设备的内核版本，不执行外部命令。
 - `system_windows.go`：RtlGetVersion 读取独立设备的 Windows 版本和 build。
+- `standalone_schedule_test.go`：通过中转连接创建云电脑计划，核对独立进程重启后读到同一设备和修订。
 - `standalone_test.go`：真实子进程、HTTP 授权和 yamux 验证无 stdin 启动、旧会话读取、重启及退出互斥。在线和离线均核对目录版本与子进程报告一致。
 - `standalone_startup_test.go`：阻塞远程握手时以登录凭据上传会话和轮次。独立设备资料与网关密钥在证明后发送。
 - `standalone_engine_test.go`：可选真实引擎验证远程创建、消息执行和持久回复；模型 HTTP 使用本机替身。

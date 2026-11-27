@@ -50,7 +50,7 @@
 - `index.ts`：各客户端共享的协议入口；协议公共导出。导出 SessionGoalSummary。
 - `interactions.ts`：交互正文与投递校验；答案按 Go JSON 转义规则计量，限制提交字节。
 - `mcp.ts`：实现 mcp 的模块边界；入口 MaskedMcpKeys、LocalMcpServer、LocalMcpTestFailure、LocalMcpTestTool。本机 MCP 配置包含显式 tls_insecure_skip_verify 与凭据遮蔽标记。
-- `methods.ts`：图片请求可用 expectedPath 指明期望目录版本。默认资源单项写入使用 DefaultResourceChange，知识库按 ID 增减。客户端和 runtime 方法契约的唯一来源；ACP 方法表及导出描述，设备改名与移除携带完整的服务端、账号和设备身份；包含容器提示词的独立标题生成，contentOnly 可选布尔字段请求返回独立摘要标题。媒体模型设置接受配置观察版本。默认凭证经独立方法写入，仅传连接器和凭证标识。session/workspace 可返回活动轮次已消费消息的 inputSelection；空引用与无活动轮次分别用空数组和省略字段表达。 配置同步可指定模型或一种托管资源。目录写入可通过 _meta.catalogRefresh 约定回执时机。
+- `methods.ts`：图片请求可用 expectedPath 指明期望目录版本。默认资源单项写入使用 DefaultResourceChange，知识库按 ID 增减。计划支持按源修订复制附件，通知标明是否发起写入及是否需要刷新会话列表。客户端和 runtime 方法契约的唯一来源；ACP 方法表及导出描述，设备改名与移除携带完整的服务端、账号和设备身份；包含容器提示词的独立标题生成，contentOnly 可选布尔字段请求返回独立摘要标题。媒体模型设置接受配置观察版本。默认凭证经独立方法写入，仅传连接器和凭证标识。session/workspace 可返回活动轮次已消费消息的 inputSelection；空引用与无活动轮次分别用空数组和省略字段表达。 配置同步可指定模型或一种托管资源。目录写入可通过 _meta.catalogRefresh 约定回执时机。
 - `model-capabilities.ts`：实现 model-capabilities 的模块边界；入口 catalogCapabilities。
 - `model-gateway.ts`：网关调用标识。服务端目录的 model 经历过“等于资源 id”“等于上游型号”“上游型号@资源 id”三种取值。
 - `models.ts`：桌面与手机共用新建对话模型容量默认值和接入地址解析。发现、试调用与写入使用校验后的 HTTP(S) 地址。模型目录用于调用，UserModel 用于编辑；个人输入区分对话与图片/视频配置，不向媒体强加 Token 能力，model 和 model_id 的语义不同。 配置同步可选标记 connectionError 供工作台展示恢复入口。

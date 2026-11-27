@@ -485,6 +485,8 @@ session:read 用于会话与项目读取；session:control 用于任务变更和
 
 会话正文使用设备代理前缀下的 `POST /read/session`。这是 runtime 业务路由，不新增控制面资源。请求为 `{method, params}`，接受 `_monkeyai/session/messages`、`_monkeyai/session/tool_output`、`_monkeyai/session/state/get` 及 `_monkeyai/session/queue` 的 get 动作；参数沿用 ACP。队列的其他动作一律拒绝。成功返回 `{target, result}`，target 为完整 DeviceIdentity，result 保持原查询结构；失败返回 `{error}`，保留 JSON-RPC 的 code、message 和 data。中转鉴权错误沿用既有 HTTP 错误结构。
 
+独立运行时可协商 `sessionReminders.version=1`，查询 `_monkeyai/session/reminders`。桌面托管及独立运行时均可协商 `schedules.httpReads=true`，查询计划的 list、calendar、runs、preview 与 attachmentPreviews。计划查询及 ACP 变更均需 session:read、session:control 和 files:read。目标设备保存计划、领取轮次并持久化结果。
+
 runtime 初始化声明 `_meta.sessionReads={version:1,maxBytes:268435456}`。远程客户端声明 `_meta.historyHTTP=true` 后，`session/load` 只恢复观察关系与状态，并返回 `_meta.history.transport=http`；正文由客户端按原游标拉取。未协商时不改变既有回放。本机继续使用 ACP；新版远程客户端缺少该能力时提示读取不可用，不回退大控制帧。
 
 支持队列读取时，runtime 在 sessionReads 中另声明 `queue:true`。远程客户端声明 `_meta.queueHTTP=true` 后，ACP 队列响应为 `{sessionId,eventSeq,queueChanged:true}`；队列状态通知以 queueChanged 代替完整 queue。客户端通过数据通道读取 `{sessionId,queue,eventSeq}`。HTTP 读取不登记观察者、不广播，也不执行队列动作；观察关系仍由 ACP 建立。
@@ -503,7 +505,7 @@ runtime 通过 `sessionReads.refresh=true` 声明超大实时正文可刷新。�
 
 客户端的历史回放缓冲按条数及 UTF-8 JSON 字节计量：单会话 512 条、2 MiB；窗口合计 2048 条、8 MiB。超限后记录被移出事件的最大 eventSeq，不能用较旧页面替换当前视图。同一 eventSeq 的多条增量由该修订的完整快照一起覆盖。缺少有效序号的丢失无法证明覆盖，必须重试加载。一次加载最多三次查询，保持原游标和方向；仍追不上时显示 history_sync_overflow，不取消任务、不重放变更、不关闭控制连接。账号切换、删除视图及加载结束释放缓冲；编码临时对象、会话视图和 HTTP 正文不属于这项预算。
 
-入口只需 session:read，不要求 files:read。请求最多 64 KiB，读入限时 15 秒；每个 runtime 同时最多四次正文查询与传输，单次 JSON 响应最多 256 MiB。查询与传输使用两分钟 context；同步文件读取不能强制中断，名额等查询实际返回后释放。历史沿用存储层分页，不能截断单条消息。查询与编码会占用内存，该上限不是进程总内存上限。中转流式转发，保留 400、403、413、429，禁止 Cookie、重定向和缓存。访问撤销或客户端断线取消传输；客户端按连接代次拒绝迟到响应。
+通道入口校验 session:read。会话正文及旧提醒只需此权限。计划查询另校验上述权限。请求最多 64 KiB，读入限时 15 秒；每个 runtime 同时最多四次正文查询与传输，单次 JSON 响应最多 256 MiB。查询与传输使用两分钟 context；同步文件读取不能强制中断，名额等查询实际返回后释放。历史沿用存储层分页，不能截断单条消息。查询与编码会占用内存，该上限不是进程总内存上限。中转流式转发，保留 400、403、413、429，禁止 Cookie、重定向和缓存。访问撤销或客户端断线取消传输；客户端按连接代次拒绝迟到响应。
 
 配置全集通过 `POST /read/config` 读取，请求为 `{method:"_monkeyai/config/get",params:{}}`。此入口独立校验 resources:manage，会话读取权限不能代替。成功响应同样为 `{target,result}`。配置与会话正文共享上述四个并发名额、大小和期限预算，配置过载使用 config_read_busy。
 

@@ -1,3 +1,7 @@
+// [INPUT]: 使用设备时钟、持久化运行状态和日历规则。
+// [OUTPUT]: 验证离线补跑窗口及超出历史上限的待核查记录。
+// [POS]: 计划库恢复边界回归。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package schedule
 
 import (
@@ -70,16 +74,19 @@ func TestUnreviewedRunRemainsAccessibleOutsideHistory(t *testing.T) {
 	for _, filter := range []string{"", id} {
 		rows, e := s.Runs(filter)
 		mustOK(t, e)
-		if len(rows) != 100 || rows[0].Status != "skipped" {
+		if len(rows) != 101 || rows[0].ID != key || rows[0].Status != "unknown" {
 			t.Fatal("unexpected history order", len(rows))
 		}
 	}
-	mustOK(t, s.Manual(id, uuid.NewString(), start))
+	if err := s.Manual(id, uuid.NewString(), start); err != ReviewRequired {
+		t.Fatal(err)
+	}
 	old, e := s.RunByID(id, key)
 	mustOK(t, e)
 	if old.Status != "unknown" {
 		t.Fatal(old)
 	}
+	mustOK(t, s.Review(key))
 	rows, e := s.Runs(id)
 	mustOK(t, e)
 	if len(rows) != 100 || rows[0].Status != "skipped" {

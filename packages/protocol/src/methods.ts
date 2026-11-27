@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
- * [OUTPUT]: 登记本机引擎请求日志查询与开关、图片版本核对参数、交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑镜像等目录查询与幂等变更、设备改名与移除、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区；登记默认凭证与设备资源默认值的逐项写入入口。 登记仅向发起连接推送的专家导入进度。 配置同步可指定单类目录。设置写入可指定后台核对目录或等首份凭证提交。
+ * [OUTPUT]: 登记计划写入来源与会话列表变更通知、本机引擎请求日志查询与开关、图片版本核对参数、交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑镜像等目录查询与幂等变更、设备改名与移除、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区；登记默认凭证与设备资源默认值的逐项写入入口。 登记仅向发起连接推送的专家导入进度。 配置同步可指定单类目录。设置写入可指定后台核对目录或等首份凭证提交。
  * [POS]: 客户端和 runtime 方法契约的唯一来源；单段/多段引用互斥且限定同会话，历史支持稳定消息编号定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -375,12 +375,12 @@ export const MONKEYAI_METHODS = {
   schedulesReview: request<{id:string}>('_monkeyai/schedules/review', '确认已核查的轮次停止，不重发', shape(byId)),
   schedulesRemoveRun: request<{id:string;run:string}>('_monkeyai/schedules/removeRun', '只删除指定计划的一条已结束运行记录', shape({id:'string',run:'string'})),
   schedulesPreview: request<{rule:string;clock:string;endClock?:string;zone:string;startDate?:string;endDate?:string}>('_monkeyai/schedules/preview', '按执行设备日历预览下次时间', shape({rule:'string',clock:'string',endClock:'string?',zone:'string',startDate:'string?',endDate:'string?'})),
-  schedulesChanged: notify<Record<string,never>>('_monkeyai/schedules/changed','已提交任务修改，刷新当前任务视图'),
+  schedulesChanged: notify<{sessionListChanged?:boolean;fromWriter?:boolean}>('_monkeyai/schedules/changed','已提交任务修改，刷新当前任务视图'),
   schedulesSessionReady: notify<{id:string;plan:string;session:string}>('_monkeyai/schedules/sessionReady','手动执行的会话已可打开'),
   schedulesFinished: notify<{id:string;plan?:string;name:string;status:string;session?:string;body?:string}>('_monkeyai/schedules/finished','按计划偏好通知本机页面'),
   schedulesCalendar: request<{start:number;end:number}>('_monkeyai/schedules/calendar','读取所选周的计划安排',shape({start:'number',end:'number'})),
-  schedulesRuns: request<{id?:string;run?:string;historyOnly?:boolean}>('_monkeyai/schedules/runs', '最近一百条运行记录及指定轮次', shape({id:'string?',run:'string?',historyOnly:'boolean?'})),
-  schedulesSave: request<{id:string;revision:number;enabled:boolean;spec:object}>('_monkeyai/schedules/save', '按修订保存计划', shape({id:'string',revision:'number',enabled:'boolean',spec:'object'})),
+  schedulesRuns: request<{id?:string;run?:string;historyOnly?:boolean}>('_monkeyai/schedules/runs', '待核查记录、最近一百条其他记录及指定轮次', shape({id:'string?',run:'string?',historyOnly:'boolean?'})),
+  schedulesSave: request<{id:string;revision:number;enabled:boolean;spec:object;copyFrom?:{id:string;revision:number}}>('_monkeyai/schedules/save', '按修订保存计划，复制附件时核对源修订', shape({id:'string',revision:'number',enabled:'boolean',spec:'object',copyFrom:'object?'})),
   schedulesRemove: request<{id:string;revision:number}>('_monkeyai/schedules/remove', '删除指定修订的计划', shape({id:'string',revision:'number'})),
   schedulesRun: request<{id:string;requestId:string}>('_monkeyai/schedules/run', '手动运行一次', shape({id:'string',requestId:'string'})),
   projectsList: request<Record<string, never>>('_monkeyai/projects/list', '列出本机项目', shape({})),

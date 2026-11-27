@@ -1,4 +1,4 @@
-// [INPUT]: 依赖能力注册清单、会话身份、引擎资源配置与能力调用通道。
+// [INPUT]: 依赖能力注册清单、引擎实例的存活状态、会话身份、引擎资源配置与能力调用通道。
 // [OUTPUT]: 组装会话能力服务、规则与工具限制，把重置结果发布至对应注册实例，同步能力访问状态，保留 MCP 原始地址与请求头。
 // [POS]: session 的能力适配层；准备阶段收窄访问，激活后按引擎采用的配置开放访问。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -33,6 +33,7 @@ import (
 
 // CapabilityScope 是会话在装配时可见的身份；新建会话在拿到 ID 之前没有 ID。
 type CapabilityScope struct {
+	active       bool
 	adaptive     bool
 	unattended   bool
 	ID           string
@@ -44,6 +45,7 @@ type CapabilityScope struct {
 
 // sessionView 是生命周期请求要用的会话字段，在管理器锁内取出。
 type sessionView struct {
+	active         bool
 	adaptive       bool
 	unattended     bool
 	ID             string
@@ -56,7 +58,7 @@ type sessionView struct {
 
 // viewOf 在持管理器锁时调用。
 func viewOf(s *LiveSession) sessionView {
-	view := sessionView{ID: s.stored.ID, Cwd: s.stored.Cwd, Mode: s.stored.Mode, Parent: s.stored.Parent != nil, SupportsImages: s.capabilitySupportsImages}
+	view := sessionView{active: isActive(s), ID: s.stored.ID, Cwd: s.stored.Cwd, Mode: s.stored.Mode, Parent: s.stored.Parent != nil, SupportsImages: s.capabilitySupportsImages}
 	if s.stored.Capabilities != nil {
 		view.Capabilities = *s.stored.Capabilities
 	}
@@ -66,7 +68,7 @@ func viewOf(s *LiveSession) sessionView {
 }
 
 func (v sessionView) scope() CapabilityScope {
-	return CapabilityScope{ID: v.ID, Cwd: v.Cwd, Capabilities: v.Capabilities, unattended: v.unattended, adaptive: v.adaptive}
+	return CapabilityScope{active: v.active, ID: v.ID, Cwd: v.Cwd, Capabilities: v.Capabilities, unattended: v.unattended, adaptive: v.adaptive}
 }
 
 // ScopeOf 是会话的能力身份（持管理器锁时调用）。

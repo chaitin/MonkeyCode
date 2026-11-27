@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖运行记录、任务修订入口与确认对话框。
+ * [OUTPUT]: 提供记录菜单、删除和人工核查操作。
+ * [POS]: 工作台在用户确认后提交变更并刷新当前列表。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -22,19 +28,20 @@ export function ScheduleActionsMenu({name, run, onRemove, children}: {
   </DropdownMenu>
 }
 
-export function useRunRemoval(refresh: () => Promise<void>, afterRemove: (r: Run) => void) {
+export function useRunActions(refresh: () => Promise<void>, afterRemove: (r: Run) => void) {
   const {t, i18n} = useTranslation()
-  const [target, select] = useState<Run | null>(null), [busy, setBusy] = useState(false)
+  const [target, select] = useState<{run: Run; review: boolean} | null>(null), [busy, setBusy] = useState(false)
   const lock = useRef(false)
-  async function remove(r: Run) {
+  async function submit(r: Run, review: boolean) {
     if (lock.current) return
     lock.current = true
     setBusy(true)
     try {
-      await scheduleRequest('removeRun', {id: r.plan, run: r.id})
+      if (review) await scheduleRequest('review', {id:r.id})
+      else await scheduleRequest('removeRun', {id: r.plan, run: r.id})
       select(null)
-      afterRemove(r)
-      toast(t('schedule.removedRun'))
+      if (!review) afterRemove(r)
+      toast(t(review ? 'schedule.reviewed' : 'schedule.removedRun'))
     } catch (e) {
       toast.error(t(scheduleWriteError(e)))
     } finally {
@@ -43,15 +50,16 @@ export function useRunRemoval(refresh: () => Promise<void>, afterRemove: (r: Run
       setBusy(false)
     }
   }
+  const action = target?.review ? 'schedule.reviewRun' : 'schedule.removeRun'
   const dialog = target && <Dialog open onOpenChange={open => {if (!open && !lock.current) select(null)}}>
     <DialogContent className="schedule-confirm-dialog" showCloseButton={false}>
-      <DialogTitle>{t('schedule.removeRun')}</DialogTitle>
-      <DialogDescription>{t('schedule.confirmRemoveRun', {name: target.name, time: dateText(target.due, i18n.language)})}</DialogDescription>
+      <DialogTitle>{t(action)}</DialogTitle>
+      <DialogDescription>{t(target.review ? 'schedule.confirmReview' : 'schedule.confirmRemoveRun', {name: target.run.name, time: dateText(target.run.due, i18n.language)})}</DialogDescription>
       <div className="schedule-confirm">
         <button disabled={busy} onClick={() => select(null)}>{t('schedule.cancel')}</button>
-        <button disabled={busy} onClick={() => void remove(target)}>{t('schedule.removeRun')}</button>
+        <button disabled={busy} onClick={() => void submit(target.run, target.review)}>{t(action)}</button>
       </div>
     </DialogContent>
   </Dialog>
-  return {ask: select, dialog}
+  return {ask: (run: Run) => select({run, review:false}), review: (run: Run) => select({run, review:true}), dialog}
 }

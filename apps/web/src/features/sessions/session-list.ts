@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 ACP 列表查询、连接代次、设计负载转换与摘要读写入口。
  * [OUTPUT]: 提供含专家身份与命令、子代理运行标记的会话摘要增删改与合并读取，重放读取期间的变更并按配置版本保护专家身份；创建回执仅补缺项。 精简目标状态按持久版本合并。
- * [POS]: 侧栏列表同步边界；并发读取共用请求，断线与账号切换丢弃旧快照。
+ * [POS]: 侧栏列表同步边界；普通并发读取共用请求，计划归属变更可强制重读，断线与账号切换丢弃旧快照。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { SessionInfo } from '@agentclientprotocol/sdk'
@@ -68,9 +68,9 @@ export function createSessionList({ get, set, connection }: Options) {
     ensure: (summary: SessionSummary) => change(sessions => sessions.some(s => s.id === summary.id) ? sessions : [summary, ...sessions]),
     remove: (ids: Set<string>) => change(sessions => sessions.filter(s => !ids.has(s.id))),
     clear: () => { loading = null },
-    refresh: (): Promise<void> => {
+    refresh: (force = false): Promise<void> => {
       const epoch = connection.epoch()
-      if (loading?.epoch === epoch) return loading.promise
+      if (!force && loading?.epoch === epoch) return loading.promise
       const read = { epoch, changes: [] as Change[], promise: Promise.resolve() }
       loading = read
       read.promise = (async () => {

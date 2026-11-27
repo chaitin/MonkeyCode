@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 任务指令及其聊天来源标记。
+ * [OUTPUT]: 识别明确分隔的步骤，保留引号内的正文。
+ * [POS]: 供计划详情排版，原指令仍由计划库保存。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 // 只为详情页排版；不把从旧正文识别出的步骤写回任务。
 export function instructionSteps(prompt: string, fromChat: boolean): { lead?: string; items: string[] } | null {
   const lines = prompt.trim().split(/\r?\n/)

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号资源目录、引擎、能力、会话工作目录与管理器的状态锁。
- * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记；下发知识库配置前绑定会话范围及工作目录；资源快照先比较配置修订再比较执行器内版本，接收快照与配置后同步工具身份；展示清单原子写入并记录错误，部署身份与客户端展示及输出语言纳入热更新指纹，明确切换记为默认绑定，创建完成只初始化缺省绑定。
+ * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记；挂载设备计划工具时排除同名引擎工具。下发知识库配置前绑定会话范围及工作目录；资源快照先比较配置修订再比较执行器内版本，接收快照与配置后同步工具身份；展示清单原子写入并记录错误，部署身份与客户端展示及输出语言纳入热更新指纹，明确切换记为默认绑定，创建完成只初始化缺省绑定。
  * [POS]: 资源协调器的组合边界；旧会话迁移不继承默认知识库；共用目录重试规则覆盖删除、凭证失效和不支持绑定的授权方式变更；准备、激活、选择及状态投影由职责文件承接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -21,6 +21,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -34,14 +35,16 @@ import (
 // NewSessionPreparationMs 是新建会话准备资源的总时限。
 const NewSessionPreparationMs = 120_000
 
+// 失败重试与快速路径共用工具归属，避免重发上一套定时工具。
 type pendingStamp struct {
-	adaptive     bool
-	unattended   bool
-	identity     string
-	language     string
-	preferences  int64
-	catalog      int64
-	capabilities int64
+	deviceSchedules bool
+	adaptive        bool
+	unattended      bool
+	identity        string
+	language        string
+	preferences     int64
+	catalog         int64
+	capabilities    int64
 }
 
 // Prepared 是新建会话前准备好的资源。
@@ -63,7 +66,7 @@ type Configuration struct {
 
 // resourcesDeps 是协调器从管理器拿的依赖。
 type resourcesDeps struct {
-	scheduleTools func(string, bool) *engine.MCPServer
+	scheduleTools func(id string, adaptive, active bool) *engine.MCPServer
 	knowledge     *knowledge.Gateway
 	engine        *engine.OhMyAgent
 	library       *Library
@@ -176,7 +179,18 @@ func newResources(deps resourcesDeps) *Resources {
 func (r *Resources) library() *Library { return r.deps.library }
 
 // decorate 按会话把部署身份与在线能力装进配置；普通与单轮会话共用。
+func (r *Resources) scheduleServer(scope CapabilityScope) *engine.MCPServer {
+	if r.deps.scheduleTools == nil || scope.ID == "" || scope.NamedOnly || (scope.unattended && !scope.adaptive) {
+		return nil
+	}
+	return r.deps.scheduleTools(scope.ID, scope.adaptive, scope.active)
+}
+
 func (r *Resources) decorate(config *engine.ResourceConfig, preferences store.ResourcePreferences, scope CapabilityScope, expert *CompiledExpert, language string) *engine.ResourceConfig {
+	return r.decorateWithSchedule(config, preferences, scope, expert, language, r.scheduleServer(scope))
+}
+
+func (r *Resources) decorateWithSchedule(config *engine.ResourceConfig, preferences store.ResourcePreferences, scope CapabilityScope, expert *CompiledExpert, language string, server *engine.MCPServer) *engine.ResourceConfig {
 	servers := config.MCPConfig.Servers[:0]
 	knowledgeEnabled := false
 	for _, server := range config.MCPConfig.Servers {
@@ -205,10 +219,10 @@ func (r *Resources) decorate(config *engine.ResourceConfig, preferences store.Re
 			config.Rules[len(config.Rules)-1] = scheduledTextRef(r.deps.profileDir, adaptiveRule)
 		}
 	}
-	if r.deps.scheduleTools != nil && scope.ID != "" && !scope.NamedOnly && (!scope.unattended || scope.adaptive) {
-		if server := r.deps.scheduleTools(scope.ID, scope.adaptive); server != nil {
-			config.MCPConfig.Servers = append(config.MCPConfig.Servers, *server)
-		}
+	if server != nil {
+		config.MCPConfig.Servers = append(config.MCPConfig.Servers, *server)
+		// 同一聊天只保留一套定时工具，旧聊天的引擎调度器仍可独立执行。
+		config.BuiltinTools.Blacklist = append(slices.Clone(config.BuiltinTools.Blacklist), "CronCreate", "CronList", "CronDelete", "ScheduleWakeup")
 	}
 	return config
 }
@@ -656,19 +670,19 @@ func fingerprint(config *engine.ResourceConfig) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (r *Resources) configurationStamp(s *LiveSession) string {
-	stamp := r.pendingStamp(s)
+func (r *Resources) configurationStamp(s *LiveSession, deviceSchedules bool) string {
+	stamp := r.pendingStamp(s, deviceSchedules)
 	var summary any
 	if r.deps.capabilities != nil {
 		summary = r.deps.capabilities.Summary()
 	}
-	data, _ := json.Marshal([]any{[]any{stamp.preferences, stamp.catalog, stamp.capabilities}, r.deps.apiKey(), summary, stamp.identity, stamp.language, stamp.unattended, stamp.adaptive})
+	data, _ := json.Marshal([]any{[]any{stamp.preferences, stamp.catalog, stamp.capabilities}, r.deps.apiKey(), summary, stamp.identity, stamp.language, stamp.unattended, stamp.adaptive, stamp.deviceSchedules})
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
 
-func (r *Resources) pendingStamp(s *LiveSession) pendingStamp {
-	stamp := pendingStamp{preferences: preferencesRevision(s), catalog: r.library().CurrentRevision()}
+func (r *Resources) pendingStamp(s *LiveSession, deviceSchedules bool) pendingStamp {
+	stamp := pendingStamp{deviceSchedules: deviceSchedules, preferences: preferencesRevision(s), catalog: r.library().CurrentRevision()}
 	scope := ScopeOf(s)
 	stamp.unattended, stamp.adaptive = scope.unattended, scope.adaptive
 	stamp.identity = r.identity()

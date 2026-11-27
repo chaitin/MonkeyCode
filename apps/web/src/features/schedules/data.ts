@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖当前设备协商的计划能力、会话数据通道和连接通知。
+ * [OUTPUT]: 提供计划、运行记录、查询及修订写入接口。
+ * [POS]: 任务页面共用的设备数据入口。远程计划正文通过 HTTP 读取，变更与慢读取按视图合并。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import {
   useCallback,
   useEffect,
@@ -5,7 +11,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import { connect, onConnection, onSchedulesChanged, supportsSchedules, supportsPlanAttachments, supportsPlanMediaModels } from '@/services/acp'
+import { clientSessionReads, connect, onConnection, onSchedulesChanged, supportsSchedules, supportsPlanAttachmentCopy, supportsPlanAttachments, supportsPlanMediaModels } from '@/services/acp'
 import { presetLabelColors } from './label-color'
 export interface ScheduleAttachment { name: string; uri: string; preview?: {image?: string; text?: string} }
 export interface Spec {
@@ -81,9 +87,10 @@ export async function scheduleRequest<T>(
 ) {
   const agent = await connect()
   if (!supportsSchedules()) throw new Error('unsupported')
+  if (name === 'save' && params.copyFrom && !supportsPlanAttachmentCopy()) throw new Error('schedule_copy_unsupported')
   if (name === 'save' && (params.spec as Spec | undefined)?.mediaModels && !supportsPlanMediaModels()) throw new Error('schedule_media_unsupported')
   if (name === 'save' && (params.spec as Spec | undefined)?.attachments?.length && !supportsPlanAttachments()) throw new Error('schedule_attachment_unsupported')
-  return agent.request<T>('_monkeyai/schedules/' + name, params)
+  return clientSessionReads.scheduleRequest<T>(agent, name, params)
 }
 export function scheduleWriteError(e: unknown): string {
   switch ((e as { data?: { reason?: string } } | null)?.data?.reason ?? (e instanceof Error ? e.message : '')) {
@@ -93,6 +100,8 @@ export function scheduleWriteError(e: unknown): string {
     case 'schedule_attachment_limit': return 'schedule.attachmentLimit'
     case 'unsupported_thinking_effort': return 'schedule.invalidEffort'
     case 'model_unavailable': return 'schedule.invalidModel'
+    case 'schedule_review_required': return 'schedule.reviewRequired'
+    case 'schedule_copy_unsupported': return 'schedule.copyUnsupported'
     case 'schedule_conflict': return 'schedule.conflict'
     case 'schedule_no_future_run': return 'schedule.noFutureHint'
     default: return 'schedule.failedWrite'
@@ -142,30 +151,41 @@ export function useScheduleData(view: ScheduleView) {
     setData(null)
     setError(false)
     if (!supported) return
-    let seq = 0, pending = false
-    async function load(force = false) {
-      // 轮询和获焦不抢占慢请求；写入后的刷新必须读到写入之后的结果。
-      if (pending && !force) return
-      const id = ++seq
-      pending = true
+    let disposed = false, invalidated = false
+    let loading: Promise<void> | null = null
+    async function read() {
       try {
-        const [plans, runs, events] = await Promise.all([
-          kind === 'history' && !plan ? [] : scheduleRequest<Plan[]>('list'),
-          kind === 'detail' || kind === 'plan' || kind === 'history' ? scheduleRequest<Run[]>('runs', { ...(plan ? {id:plan} : {}), ...(exact ? {run:exact} : {}), ...(kind !== 'plan' ? {historyOnly:true} : {}) }) : [],
-          kind === 'week' ? scheduleRequest<Occurrence[]>('calendar',{start,end}) : [],
-        ])
-        if (id === seq) {
-          setData({ key, plans, runs, events })
-          setError(false)
-        }
-      } catch {
-        if (id === seq) setError(true)
+        do {
+          invalidated = false
+          const [plans, runs, events] = await Promise.allSettled([
+            kind === 'history' && !plan ? [] : scheduleRequest<Plan[]>('list'),
+            kind === 'detail' || kind === 'plan' || kind === 'history' ? scheduleRequest<Run[]>('runs', { ...(plan ? {id:plan} : {}), ...(exact ? {run:exact} : {}), ...(kind !== 'plan' ? {historyOnly:true} : {}) }) : [],
+            kind === 'week' ? scheduleRequest<Occurrence[]>('calendar',{start,end}) : [],
+          ])
+          if (disposed) return
+          if (invalidated) continue
+          if (plans.status === 'rejected' || runs.status === 'rejected' || events.status === 'rejected') {
+            setError(true)
+          } else {
+            setData({key, plans:plans.value, runs:runs.value, events:events.value})
+            setError(false)
+          }
+        } while (invalidated)
       } finally {
-        if (id === seq) pending = false
+        loading = null
       }
     }
+    function load(force = false) {
+      if (loading) {
+        if (force) invalidated = true
+        return loading
+      }
+      // 单个视图最多一组在途读取。写入期间的多个变更合成一次后续读取。
+      loading = read()
+      return loading
+    }
     reload.current = () => load(true)
-    const unsubscribe = onSchedulesChanged(()=>{void load(true)})
+    const unsubscribe = onSchedulesChanged((_sessions, fromWriter) => { if (!fromWriter) void load(true) })
     const onFocus = () => { void load() }
     void load()
     const timer = window.setInterval(() => {
@@ -173,7 +193,7 @@ export function useScheduleData(view: ScheduleView) {
     }, 4000)
     window.addEventListener('focus', onFocus)
     return () => {
-      seq++
+      disposed = true
       reload.current = null
       unsubscribe()
       window.clearInterval(timer)

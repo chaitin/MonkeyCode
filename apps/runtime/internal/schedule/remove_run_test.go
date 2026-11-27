@@ -1,3 +1,7 @@
+// [INPUT]: 依赖计划库、运行回执、日历和结果会话归属查询。
+// [OUTPUT]: 验证删除历史后可见入口、幂等回执及复用行为。
+// [POS]: 删除计划与运行记录的回归。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package schedule
 
 import (
@@ -114,4 +118,36 @@ func TestRemovedScheduledRunKeepsSlotWithoutRedispatch(t *testing.T) {
 	if _, err = s.Claim(context.Background(), due); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("duplicate dispatch", err)
 	}
+}
+
+func TestSessionIDsFollowLastVisibleRun(t *testing.T) {
+	s, err := Open(t.TempDir(), "owner")
+	mustOK(t, err)
+	defer s.Close()
+	now := time.Now()
+	create := func() (string, string) {
+		plan, key := uuid.NewString(), uuid.NewString()
+		mustOK(t, s.Save(plan, 0, testSpec(), false, now))
+		mustOK(t, s.Manual(plan, key, now))
+		_, err := s.Claim(t.Context(), now)
+		mustOK(t, err)
+		mustOK(t, s.Bind(key, "shared"))
+		mustOK(t, s.Finish(key, "completed", ""))
+		return plan, key
+	}
+	plan, _ := create()
+	other, run := create()
+	check := func(want bool) {
+		t.Helper()
+		ids, err := s.SessionIDs()
+		mustOK(t, err)
+		if ids["shared"] != want {
+			t.Fatal(ids)
+		}
+	}
+	check(true)
+	mustOK(t, s.Remove(plan, 1))
+	check(true)
+	mustOK(t, s.RemoveRun(other, run))
+	check(false)
 }

@@ -1,4 +1,4 @@
-// [INPUT]: 依赖交付范围网关、引擎、会话存储、知识库范围网关、资源与上报依赖。
+// [INPUT]: 依赖按引擎会话存活状态选择的设备定时工具、交付范围网关、引擎、会话存储、知识库范围网关、资源与上报依赖。
 // [OUTPUT]: 组装 Manager，向临时会话注入父元数据存储；维护会话与客户端索引，输入前刷新部署身份与专家展示语言。
 // [POS]: session 的组合层；待决交互变化在会话锁内读取并广播摘要。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -49,7 +49,7 @@ func ModeState(mode string) map[string]any {
 
 // Deps 是管理器的依赖。
 type Deps struct {
-	ScheduleTools  func(string, bool) *engine.MCPServer
+	ScheduleTools  func(id string, adaptive, active bool) *engine.MCPServer
 	Knowledge      *knowledge.Gateway
 	Reporting      *reporting.Service
 	Engine         *engine.OhMyAgent
@@ -201,6 +201,14 @@ func (m *Manager) Status() []map[string]any {
 		out = append(out, map[string]any{"id": s.stored.ID, "status": s.stored.Status, "phase": string(s.phase), "engineActive": isActive(s)})
 	}
 	return out
+}
+
+// EngineActive 仅读取已载入的会话，不创建或恢复实例。
+func (m *Manager) EngineActive(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.sessions[id]
+	return s != nil && isActive(s)
 }
 
 // HasRunning 是正在跑的会话数。

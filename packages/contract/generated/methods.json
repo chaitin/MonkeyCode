@@ -950,7 +950,7 @@
       "name": "_monkeyai/schedules/runs",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "最近一百条运行记录及指定轮次",
+      "summary": "待核查记录、最近一百条其他记录及指定轮次",
       "params": {
         "fields": {
           "id": {
@@ -972,7 +972,7 @@
       "name": "_monkeyai/schedules/save",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "按修订保存计划",
+      "summary": "按修订保存计划，复制附件时核对源修订",
       "params": {
         "fields": {
           "id": {
@@ -986,6 +986,10 @@
           },
           "spec": {
             "type": "object"
+          },
+          "copyFrom": {
+            "type": "object",
+            "optional": true
           }
         }
       }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实正文读取器、可信端点请求和可控 HTTP 流。
- * [OUTPUT]: 验证大历史、换票、断流恢复、撤销、总期限及写入不重放。
+ * [OUTPUT]: 验证大历史、换票、断流恢复、撤销、总期限及写入不重放。提醒读取绑定单独协商的设备能力。
  * [POS]: 数据通道客户端回归；本机 ACP 与远程能力协商分别验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -376,4 +376,56 @@ test('state detail reads need negotiation and validate their session and complet
   await assert.rejects(f.service.request(f.agent, '_monkeyai/session/state/get', { sessionId: 's' }), /session_read_failed/)
   f.service.detach()
   assert.equal(f.service.stateAvailable(), false)
+})
+
+test('独立设备协商会话提醒，换目标和断线时拒绝消费旧结果', async t => {
+  const f = fixture(t)
+  assert.equal(f.service.remindersAvailable(), false)
+  await assert.rejects(f.service.readReminders(f.agent), /session_reads_unavailable/)
+  f.service.attach(f.agent, f.endpoint, {version: 1, maxBytes: 4096}, {version: 1})
+  assert.equal(f.service.remindersAvailable(), true)
+  const result = {items: [{id:'aaaaaaaa', sessionId:'chat', prompt:'任务', rule:'once', next:1, stopped:false}], unreadable:0}
+  let target = f.identity
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    assert.equal(String(url), f.endpoint.httpBase + 'read/session')
+    assert.deepEqual(JSON.parse(String(init.body)), {method:'_monkeyai/session/reminders', params:{}})
+    return Response.json({target, result})
+  })
+  assert.deepEqual(await f.service.readReminders(f.agent), result)
+  target = {...target, machineId: randomUUID()}
+  await assert.rejects(f.service.readReminders(f.agent), /device_target_changed/)
+  f.service.detach()
+  assert.equal(f.service.remindersAvailable(), false)
+})
+
+test('云电脑计划通过数据通道读取，变更只发给当前设备的控制连接', async t => {
+  const f = fixture(t)
+  const requests: string[] = []
+  const run = {id:'r', plan:'p', name:'提醒', due:1, started:0, status:'queued', session:'', detail:'', manual:false}
+  const plan = {id:'p', revision:1, enabled:true, next:1, newChat:true, name:'提醒', prompt:'执行', project:'', rule:'daily', clock:'09:00', zone:'UTC', model:'', effort:'default', notice:'all'}
+  const valid: Record<string,unknown> = {list:[plan], calendar:[{plan:'p',due:1,run}], runs:[run], preview:0, attachmentPreviews:{attachment:'preview'}}
+  let result: unknown
+  t.mock.method(globalThis, 'fetch', async (_url: URL, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)).method)
+    return Response.json({target: f.identity, result})
+  })
+  for (const name of ['list', 'calendar', 'runs', 'preview', 'attachmentPreviews']) {
+    result = valid[name]
+    assert.deepEqual(await f.service.scheduleRequest(f.agent, name, {}),result)
+    assert.equal(requests.at(-1), '_monkeyai/schedules/' + name)
+  }
+  for (const [method,invalid] of [
+    ['list',{}], ['list',[null]], ['list',[{...plan, attachments:[{name:'附件'}]}]], ['list',[{...plan, zone:'invalid/zone'}]],
+    ['runs',[{...run, session:{}}]], ['calendar',[{plan:'p',due:'1'}]], ['calendar',[{plan:'p',due:1,run:{}}]],
+    ['preview',[]], ['preview',-1], ['attachmentPreviews',[]], ['attachmentPreviews',{key:42}],
+  ] as const) {
+    result = invalid
+    await assert.rejects(f.service.scheduleRequest(f.agent,method,{}), /session_read_failed/)
+  }
+  assert.equal(f.calls.length, 0)
+  await f.service.scheduleRequest(f.agent, 'save', {id:'cloud'})
+  assert.deepEqual(f.calls, [['_monkeyai/schedules/save', {id:'cloud'}]])
+  f.service.detach()
+  await assert.rejects(f.service.scheduleRequest(f.agent, 'run', {}), /session_reads_unavailable/)
+  assert.equal(f.calls.length, 1)
 })

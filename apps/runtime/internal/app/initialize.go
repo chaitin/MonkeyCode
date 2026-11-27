@@ -1,5 +1,5 @@
 // [INPUT]: 消息引用版本与多段能力、ACP 初始化参数、连接身份和各子系统的能力声明。
-// [OUTPUT]: 声明显式交付版本；协商当前连接的读取、写入和头像保存、ZIP 导入支持；区分 runtime 能力与服务端可用性，并声明 Goal 模式能力。
+// [OUTPUT]: 声明显式交付版本；协商当前连接的读取、写入和头像保存、ZIP 导入支持；区分 runtime 能力与服务端可用性，并声明 Goal 模式、云电脑计划读写和旧会话提醒读取能力。
 // [POS]: App 的握手边界；methods.go 注册入口，业务请求继续核对权限。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -53,10 +53,10 @@ func (a *App) registerInitialize() {
 		}
 		a.clients.SetCapability(conn, capability)
 		meta := map[string]any{"fileSelections": 1, "browserAnnotations": map[string]any{"version": 1}, "capabilities": a.capabilityMeta(), "resourceSupport": map[string]any{"expertAvatar": 1}, "goalMode": map[string]any{"version": 1}, "messageQuotes": map[string]any{"version": 1, "multiple": true, "attachments": true, "fileVersions": 1, "maxQuotes": store.MaxMessageQuotes}, "deliverables": map[string]any{"version": 1}}
+		if a.schedules != nil && !capability && a.scheduleClient(conn) {
+			meta["schedules"] = map[string]any{"version": 1, "httpReads": access.FromContext(ctx) != nil, "calendar": true, "planFields": true, "customColors": true, "attachments": true, "copyAttachments": true, "onboardingSamples": true, "intervals": true, "timeRanges": true, "mediaModels": true}
+		}
 		if access.FromContext(ctx) == nil {
-			if a.schedules != nil && a.clients.IsPage(conn) && !capability {
-				meta["schedules"] = map[string]any{"version": 1, "calendar": true, "planFields": true, "customColors": true, "attachments": true, "onboardingSamples": true, "intervals": true, "timeRanges": true, "mediaModels": true}
-			}
 			meta["resourceSupport"].(map[string]any)["expertImportAvatar"] = 1
 		}
 		if !capability {
@@ -69,6 +69,9 @@ func (a *App) registerInitialize() {
 		}
 		if access.FromContext(ctx) != nil && a.operations != nil {
 			meta["interactionReads"] = map[string]any{"version": 1, "maxBytes": readMaxBytes}
+		}
+		if auth := access.FromContext(ctx); auth.Allows(access.SessionRead) && a.sessionReaders[sessionRemindersMethod] != nil {
+			meta["sessionReminders"] = map[string]any{"version": 1}
 		}
 		if access.FromContext(ctx) != nil && len(a.sessionReaders) != 0 {
 			meta["sessionReads"] = map[string]any{"version": 1, "maxBytes": readMaxBytes, "queue": a.sessionReaders["_monkeyai/session/queue"] != nil, "refresh": true, "state": 1}

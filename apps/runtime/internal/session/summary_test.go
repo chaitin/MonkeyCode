@@ -21,7 +21,7 @@ func TestSidebarStateKeepsTaskAndQueueSummaryWithoutDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(disk.FlushAll)
-	if _, err := disk.Create(&store.SessionInfo{ID: "s", Cwd: t.TempDir(), ExpertID: "expert-first", ConfigurationRevision: 3, Mode: "auto", Status: "running"}); err != nil {
+	if _, err := disk.Create(&store.SessionInfo{ID: "s", ScheduledSession: true, Cwd: t.TempDir(), ExpertID: "expert-first", ConfigurationRevision: 3, Mode: "auto", Status: "running"}); err != nil {
 		t.Fatal(err)
 	}
 	info, _ := disk.Live("s")
@@ -62,6 +62,9 @@ func TestSidebarStateKeepsTaskAndQueueSummaryWithoutDetails(t *testing.T) {
 	large := strings.Repeat("任务正文", 20_000)
 	notice := write(store.StatePatch{"status": "idle", "tasks": []store.Task{{ID: "agent", Type: "agent", Status: "running", Subject: large}, {ID: "proc", Type: "process", Status: "running"}}, "files": []store.FileChange{{Path: "result.txt", Operation: "created"}}}, true)
 	state := notice["state"].(map[string]any)
+	if _, exists := state["scheduledSession"]; exists {
+		t.Fatal("后续摘要覆盖了工作台当前的计划归属")
+	}
 	if state["expertId"] != "expert-first" || state["configurationRevision"] != float64(3) {
 		t.Fatalf("lost expert identity: %+v", state)
 	}

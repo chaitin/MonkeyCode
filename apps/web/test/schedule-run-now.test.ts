@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖工作台、手动回执及设备通知替身。
+ * [OUTPUT]: 验证重试、运行跳转和会话归属变更后的侧栏刷新。
+ * [POS]: 运行记录与普通会话入口的交互回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { act, createElement, type ReactNode } from 'react'
@@ -123,7 +129,9 @@ test('运行通知直接打开已有聊天，没有聊天的通知不提供打�
   let emit!: (n:Notice)=>void
   let account: {id:string; server:{url:string}} | null = {id:'a', server:{url:'s'}}
   const abnormal = (_title:string, opts:{action?:{onClick:()=>void}}) => { if (opts.action) actions.push(opts.action.onClick) }
-  const acp = {onScheduleFinished:(fn:typeof emit)=>{emit=fn;return ()=>{}}}
+  let changed!: (changed:boolean)=>void
+  const refreshes:boolean[] = []
+  const acp = {onSchedulesChanged:(fn:typeof changed)=>{changed=fn;return ()=>{}},onScheduleFinished:(fn:typeof emit)=>{emit=fn;return ()=>{}}}
   const loader = createSourceLoader({
     'react-router':{useNavigate:()=> (url:string)=>routes.push(url)}, 'react-i18next':fakeTranslation(),
     '@/entities/account/store':{useAuth:{getState:()=>({account})}},
@@ -132,11 +140,13 @@ test('运行通知直接打开已有聊天，没有聊天的通知不提供打�
       bodies.push(opts.description); if (opts.action) actions.push(opts.action.onClick)
     }})},
     '@/services/host':{host:{showSessionNotification:async (n:typeof native[number])=>{native.push(n);return true}}},
-    '@/services/acp':acp,'./ScheduleEditor':{},'./ScheduleWeek':{},'./ScheduleRunActions':{},'@/features/sessions/store':{useSessions:{getState:()=>({notificationScope:{accountId:'a',serverUrl:'s'}})}},
+    '@/services/acp':acp,'./ScheduleEditor':{},'./ScheduleWeek':{},'./ScheduleRunActions':{},'@/features/sessions/store':{useSessions:{getState:()=>({refresh:async(force:boolean)=>{refreshes.push(force)},notificationScope:{accountId:'a',serverUrl:'s'}})}},
     '@hugeicons/react':{},'@hugeicons/core-free-icons':{},'@monkeyai/ui/components/dropdown-menu':{},'@monkeyai/ui/components/dialog':{},
   })
   const {ScheduleNotifications} = loader.load(loader.source('pages/SchedulesPage.tsx'))
   await act(async ()=>root.render(createElement(ScheduleNotifications)))
+  await act(async()=>{changed(false);changed(true)})
+  assert.deepEqual(refreshes,[true])
   const common = {name:'每日提醒',status:'completed'}
   for (const status of ['missed', 'skipped', 'cancelled']) {
     emit({...common, id:status, status, session:'chat'})

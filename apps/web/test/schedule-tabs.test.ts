@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖定时任务页面、React Router、DOM 测试环境和示例运行记录。
- * [OUTPUT]: 验证旧内核的页签切换、筛选保留和详情返回地址。
+ * [OUTPUT]: 验证旧内核的页签切换、筛选保留和详情返回地址，以及独立设备提醒打开原聊天。
  * [POS]: 定时任务路由的交互回归，使用页面按钮、详情弹窗和内存路由。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -28,6 +28,7 @@ test('Win7 从任务列表打开运行记录，再切回时保留原查询参数
     '@monkeyai/ui/components/sidebar': { useSidebar: () => ({ open: true }) },
     '@/features/sessions/store': { useSessions: (select: (state: object) => unknown) => select({ ready: true }) },
     '@/services/acp': {
+      clientSessionReads: { scheduleRequest: (agent: {request(method: string, params: object): Promise<unknown>}, name: string, params: object) => agent.request('_monkeyai/schedules/' + name, params) },
       supportsSchedules: () => true, supportsScheduleCalendar: () => true,
       onConnection: () => () => {}, onSchedulesChanged: () => () => {},
       connect: async () => ({ request: async (method: string) => method === '_monkeyai/schedules/runs'
@@ -75,4 +76,28 @@ test('Win7 从任务列表打开运行记录，再切回时保留原查询参数
     assert.equal(router.state.location.pathname, '/schedules')
     assert.equal(router.state.location.search, search)
   }
+})
+
+test('云电脑打开任务页读取已有提醒，点击后进入来源聊天', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    '@monkeyai/ui/components/sidebar': { useSidebar: () => ({ open: true }) },
+    '@/services/acp': { connect: async () => ({}) },
+    '@/services/acp/session-reads': {clientSessionReads: {readReminders: async () => ({
+      items: [{id:'abcd1234', sessionId:'cloud-chat', prompt:'检查日报', rule:'once', next:1, stopped:false}], unreadable:0,
+    })}},
+  })
+  const { SessionRemindersPage } = loader.load(loader.source('pages/SessionRemindersPage.tsx'))
+  const router = createMemoryRouter([
+    {path:'/schedules', element:createElement(SessionRemindersPage)}, {path:'/sessions/:id', element:createElement('div')},
+  ], {initialEntries:['/schedules']})
+  t.after(async () => { await act(async () => root.unmount()); router.dispose(); dom.close() })
+  await act(async () => root.render(createElement(RouterProvider, {router})))
+  const task = document.querySelector<HTMLButtonElement>('.schedule-name')
+  assert.equal(task?.textContent, '检查日报')
+  await act(async () => task!.click())
+  assert.equal(router.state.location.pathname, '/sessions/cloud-chat')
 })

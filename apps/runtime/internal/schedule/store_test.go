@@ -1,3 +1,7 @@
+// [INPUT]: 使用临时 SQLite 计划库和执行设备时钟。
+// [OUTPUT]: 验证领取互斥、回执幂等和设备重启后的人工核查。
+// [POS]: 计划库的持久状态回归。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package schedule
 
 import (
@@ -59,9 +63,18 @@ func TestClaimRecoveryAndIdentity(t *testing.T) {
 	defer s.Close()
 	runs, e := s.Runs(id)
 	mustOK(t, e)
-	if len(runs) != 2 || runs[1].Session != "previous" || runs[1].Status != "unknown" {
+	if len(runs) != 2 || runs[0].Session != "previous" || runs[0].Status != "unknown" {
 		t.Fatal(runs)
 	}
+	if _, e = s.Claim(t.Context(), now); !errors.Is(e, sql.ErrNoRows) {
+		t.Fatal("重启前排队的手动轮次绕过核查", e)
+	}
+	mustOK(t, s.Manual(id, second, now))
+	if e := s.Manual(id, uuid.NewString(), now); !errors.Is(e, ReviewRequired) {
+		t.Fatal(e)
+	}
+	mustOK(t, s.Review(key))
+	mustOK(t, s.Review(key))
 	r, e := s.Claim(context.Background(), now)
 	mustOK(t, e)
 	if r.ID != second {

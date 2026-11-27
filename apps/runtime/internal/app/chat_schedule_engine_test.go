@@ -1,3 +1,7 @@
+// [INPUT]: 使用真实引擎、测试模型网关、会话工具和设备计划库。
+// [OUTPUT]: 验证本机与云电脑中聊天工具、页面修改、到期投递和手动运行的一致性。
+// [POS]: 从模型发现工具到工作台进入结果会话的端到端回归。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
 
 import (
@@ -6,7 +10,7 @@ import (
 	"fmt"
 	"github.com/chaitin/MonkeyAI/runtime/internal/access"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
-	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
+	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/remote"
 	"github.com/chaitin/MonkeyAI/runtime/internal/schedule"
 	"github.com/chaitin/MonkeyAI/runtime/internal/session"
@@ -15,6 +19,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -27,6 +32,12 @@ func TestChatScheduleThroughEngine(t *testing.T) {
 	if bin == "" {
 		t.Skip("需要本机引擎")
 	}
+	for _, mode := range []string{remote.DesktopManaged, remote.Standalone} {
+		t.Run(mode, func(t *testing.T) { checkChatScheduleEngine(t, bin, mode) })
+	}
+}
+
+func checkChatScheduleEngine(t *testing.T, bin, mode string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	defer cancel()
 	var step atomic.Int32
@@ -56,6 +67,12 @@ func TestChatScheduleThroughEngine(t *testing.T) {
 			s := step.Add(1)
 			var tool, arguments string
 			switch s {
+			case -1:
+				tool, arguments = "CronDelete", `{"id":"c10dc10d"}`
+			case 0:
+				if last := req.Messages[len(req.Messages)-1]; !strings.Contains(string(last.Content), "Deleted cron job c10dc10d") {
+					t.Errorf("旧提醒删除失败：%.1000s", last.Content)
+				}
 			case 1:
 				day := time.Now().UTC().AddDate(0, 0, 1).Format(time.DateOnly)
 				tool, arguments = "mcp__desktop_schedules__CronCreate", fmt.Sprintf(`{"rule":"daily","clock":"09:30","startDate":%q,"endDate":%q,"recurring":false,"zone":"UTC","prompt":"提醒我看构建","new_chat":false}`, day, day)
@@ -84,7 +101,7 @@ func TestChatScheduleThroughEngine(t *testing.T) {
 					if item.Function.Name == tool {
 						found = true
 					}
-					if item.Function.Name == "CronCreate" {
+					if s > 0 && item.Function.Name == "CronCreate" {
 						t.Error("暴露了旧计时器")
 					}
 				}
@@ -108,18 +125,16 @@ func TestChatScheduleThroughEngine(t *testing.T) {
 		io.WriteString(w, "data: [DONE]\n\n")
 	}))
 	defer model.Close()
-	a, _ := operationAppWithSessionDeps(t, cancelIntegrationCatalog{url: model.URL}, engine.Options{Bin: bin, Env: map[string]string{"OHMYAGENT_DISABLE_CRON": "1"}}, func(a *App, d *session.Deps) {
+	options := engine.Options{Bin: bin}
+	if mode == remote.DesktopManaged {
+		options.Env = map[string]string{"OHMYAGENT_DISABLE_CRON": "1"}
+	}
+	a, auth := operationAppWithSessionDeps(t, cancelIntegrationCatalog{url: model.URL}, options, func(a *App, d *session.Deps) {
 		a.scheduleKey = newScheduleKey()
 		d.ScheduleTools = a.sessionScheduleTools
-	}, access.SessionRead)
-	a.opts.DeploymentMode = remote.DesktopManaged
-	a.opts.MachineID = "fixture"
-	a.opts.UserID = "fixture"
-	a.opts.ServerURL = model.URL
-	a.identity = identity.New(identity.Options{ServerURL: model.URL, UserID: "fixture", Ephemeral: true, ProfileDir: a.opts.ProfileDir, Log: func(string) {}})
-	if err := a.identity.Adopt(&identity.Credentials{Server: model.URL, UserID: "fixture", Tokens: &identity.TokenSet{AccessToken: "fixture"}}); err != nil {
-		t.Fatal(err)
-	}
+	}, access.SessionRead, access.SessionControl, access.FilesRead)
+	a.opts.DeploymentMode = mode
+	adoptScheduleIdentity(t, a)
 	a.startSchedules()
 	a.registerSchedules()
 	gateway := httptest.NewServer(http.HandlerFunc(a.ScheduleHTTP))
@@ -137,24 +152,56 @@ func TestChatScheduleThroughEngine(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
+	if mode == remote.Standalone {
+		if err := a.sessions.CloseSession(ctx, sid); err != nil {
+			t.Fatal(err)
+		}
+		// 重开一段确有旧提醒的聊天。之后两次输入使用同一个引擎会话实例。
+		dir := filepath.Join(a.engine.EngineDir, "sessions", sid)
+		data := fmt.Sprintf(`{"version":2,"jobs":[{"id":"c10dc10d","kind":"fixed","state":"waiting","cron":"15 9 * * *","prompt":"旧提醒","next_run_at":%q}]}`, time.Now().UTC().Add(24*time.Hour).Format(time.RFC3339))
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "cron.json"), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		step.Store(-2)
+		ask("取消旧提醒 c10dc10d")
+		if !a.sessions.EngineActive(sid) || a.usesLegacyReminderTools(sid, true) {
+			t.Fatal("旧提醒未在当前会话清空")
+		}
+	}
 	ask("创建提醒，到点在这段聊天里提醒我")
 	page := newRemoteTestTransport()
 	page.out = make(chan []byte, 256)
-	conn := a.Connect(ctx, page, true)
+	var conn *jsonrpc.Conn
+	var raw json.RawMessage
+	if mode == remote.Standalone {
+		conn, err = a.ConnectRemote(ctx, page, auth)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw = readCloudSchedule(t, a, auth, "list", nil)
+	} else {
+		conn = a.Connect(ctx, page, true)
+		raw = page.call(t, "_monkeyai/schedules/list", map[string]any{}).Result
+	}
 	defer conn.Close()
-	reply := page.call(t, "_monkeyai/schedules/list", map[string]any{})
 	var plans []schedule.Plan
-	if json.Unmarshal(reply.Result, &plans) != nil || len(plans) != 1 || plans[0].OriginSession != sid {
-		t.Fatalf("创建后页面列表：%s", reply.Result)
+	if json.Unmarshal(raw, &plans) != nil || len(plans) != 1 || plans[0].OriginSession != sid {
+		t.Fatalf("创建后页面列表：%s", raw)
 	}
 	p := plans[0]
 	p.Prompt = "页面改过的指令"
 	p.Clock = "10:30"
-	reply = page.call(t, "_monkeyai/schedules/save", map[string]any{"id": p.ID, "revision": p.Revision, "enabled": true, "spec": p.Spec})
+	reply := page.call(t, "_monkeyai/schedules/save", map[string]any{"id": p.ID, "revision": p.Revision, "enabled": true, "spec": p.Spec})
 	if reply.Error != nil {
 		t.Fatal(reply.Error)
 	}
 	ask("查询提醒")
+	if mode == remote.Standalone {
+		conn.Close()
+	}
 	if err := a.schedules.Register(time.UnixMilli(p.Next).Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +229,37 @@ func TestChatScheduleThroughEngine(t *testing.T) {
 			}
 		}
 	}
-	waitFinished(p.ID)
+	if mode == remote.Standalone {
+		// 关闭工作台后，云电脑仍可独立领取、投递并保存终态。
+		for {
+			runs, err := a.schedules.Runs(p.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(runs) == 1 && runs[0].Status == "completed" {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatal("关闭工作台后任务未完成", runs)
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+		page = newRemoteTestTransport()
+		page.out = make(chan []byte, 256)
+		conn, err = a.ConnectRemote(ctx, page, auth)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		var history []schedule.Run
+		raw := readCloudSchedule(t, a, auth, "runs", map[string]any{"id": p.ID})
+		if json.Unmarshal(raw, &history) != nil || len(history) != 1 || history[0].Session != sid || history[0].Status != "completed" {
+			t.Fatalf("重连后缺少运行记录：%s", raw)
+		}
+	} else {
+		waitFinished(p.ID)
+	}
 	ask("持续检查构建")
 	plans, err = a.schedules.Plans()
 	if err != nil || len(plans) != 2 || plans[0].Rule != "adaptive" {

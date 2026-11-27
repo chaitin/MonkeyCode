@@ -494,7 +494,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	if scheduledConfig == nil && videoChoice != "" && info.MediaVideoModelID == videoChoice {
 		m.rememberMediaModel("video", videoChoice)
 	}
-	m.notifySummary(live, nil)
+	m.notifySummary(live, map[string]any{"scheduledSession": info.ScheduledSession})
 	m.mu.Unlock()
 	m.resources.queue(ctx, live)
 	if scheduledConfig == nil {

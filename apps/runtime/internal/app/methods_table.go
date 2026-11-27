@@ -246,6 +246,7 @@ var methodFields = map[string][]fieldRule{
 		{Key: "revision", Type: "number"},
 		{Key: "enabled", Type: "boolean"},
 		{Key: "spec", Type: "object"},
+		{Key: "copyFrom", Type: "object", Optional: true},
 	},
 	"_monkeyai/schedules/remove": {
 		{Key: "id", Type: "string"},

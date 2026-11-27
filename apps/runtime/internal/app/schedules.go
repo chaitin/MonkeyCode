@@ -1,4 +1,7 @@
-// Scheduled runs enter the same session manager as an interactive turn. No window is required.
+// [INPUT]: 依赖设备计划库、会话管理器、账号身份和远程连接租约。
+// [OUTPUT]: 注册计划查询、修订写入和手动运行，并在目标设备领取和执行到期任务。
+// [POS]: 工作台和聊天共用的设备调度边界。远程列表与历史通过只读数据通道返回。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
 
 import (
@@ -15,7 +18,6 @@ import (
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/access"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
-	"github.com/chaitin/MonkeyAI/runtime/internal/remote"
 	"github.com/chaitin/MonkeyAI/runtime/internal/schedule"
 	"github.com/chaitin/MonkeyAI/runtime/internal/session"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
@@ -47,11 +49,34 @@ func sameResources(saved *store.ResourcePreferences, raw string) bool {
 	return true
 }
 
+// 计划详情包括附件预览，计划创建可在连接关闭后启动会话。
+func remoteScheduleController(auth *access.Context) bool {
+	return auth.Allows(access.SessionRead) &&
+		auth.Allows(access.SessionControl) && auth.Allows(access.FilesRead)
+}
+
+func (a *App) scheduleClient(c *jsonrpc.Conn) bool {
+	if auth := access.FromContext(c.Context()); auth != nil {
+		return remoteScheduleController(auth)
+	}
+	return a.clients.IsPage(c)
+}
+
 func (a *App) schedulesReady() bool {
+	if a.scheduleDeviceReady != nil {
+		select {
+		case <-a.scheduleDeviceReady:
+		default:
+			return false
+		}
+		if _, err := a.requireFiles(); err != nil {
+			return false
+		}
+	}
 	return a.schedules != nil && a.identity != nil && a.identity.HasTokens() && a.logoutEpoch.Load()%2 == 0 && !a.isClosing()
 }
-func (a *App) startSchedules() {
-	if a.identity == nil || a.opts.MachineID == "" || a.opts.DeploymentMode != remote.DesktopManaged {
+func (a *App) openSchedules() {
+	if a.identity == nil || a.opts.MachineID == "" {
 		return
 	}
 	owner, _ := json.Marshal([]string{a.opts.ServerURL, a.opts.UserID, a.opts.MachineID})
@@ -61,7 +86,6 @@ func (a *App) startSchedules() {
 		return
 	}
 	a.schedules = s
-	a.startScheduleDispatcher(5*time.Second, make(chan struct{}, 2))
 }
 
 func (a *App) startScheduleDispatcher(interval time.Duration, slots chan struct{}) {
@@ -107,6 +131,9 @@ func (a *App) scheduleLoop(ctx context.Context, interval time.Duration, slots ch
 			epoch := a.logoutEpoch.Load()
 			if epoch%2 != 0 || !a.schedulesReady() {
 				return denied()
+			}
+			if !a.models.ExecutionReady() {
+				break
 			}
 			slot := session.TryScheduledSlot(slots)
 			if slot == nil {
@@ -175,7 +202,7 @@ func (a *App) notifySchedule(r schedule.Run, epoch uint64) {
 		return
 	}
 	for _, c := range a.clients.All() {
-		if a.clients.IsPage(c) && access.FromContext(c.Context()) == nil {
+		if a.scheduleClient(c) {
 			notice := map[string]any{"id": r.ID, "plan": r.Plan, "name": r.Name, "status": r.Status}
 			if detail := schedule.VerificationDetail(r.Status, r.Detail); detail != "" {
 				notice["detail"] = detail
@@ -283,9 +310,12 @@ func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64
 		return "failed", "account_unavailable"
 	}
 	// 预留的 ID 还不能打开。到这里，新会话已创建成功，复用的会话也已绑定本轮。
+	if sid != r.Spec.OriginSession {
+		a.schedulesChanged(nil, true)
+	}
 	if r.Manual {
 		for _, c := range a.clients.All() {
-			if a.clients.IsPage(c) && access.FromContext(c.Context()) == nil {
+			if a.scheduleClient(c) {
 				c.Notify("_monkeyai/schedules/sessionReady", map[string]string{"id": r.ID, "plan": r.Plan, "session": sid})
 			}
 		}
@@ -387,17 +417,23 @@ func (a *App) projectScheduleRun(r *schedule.Run) error {
 }
 
 func (a *App) registerSchedules() {
-	route := func(name string, f func(params) (any, error)) {
+	route := func(name string, f func(context.Context, params) (any, error)) {
 		a.withParams("_monkeyai/schedules/"+name, func(ctx context.Context, c *jsonrpc.Conn, p params) (any, error) {
-			if access.FromContext(ctx) != nil || !a.clients.IsPage(c) || !a.schedulesReady() {
+			if !a.scheduleClient(c) || !a.schedulesReady() {
 				return nil, denied()
 			}
 			if n, ok := p["revision"].(float64); ok && (n < 0 || n > 1<<31 || n != float64(int(n))) {
 				return nil, jsonrpc.InvalidParams("invalid_revision")
 			}
-			value, err := f(p)
+			value, err := f(ctx, p)
 			if errors.Is(err, schedule.Conflict) {
 				return nil, jsonrpc.InvalidRequest("schedule_conflict")
+			}
+			if errors.Is(err, schedule.ReviewRequired) {
+				return nil, jsonrpc.InvalidRequest(err.Error())
+			}
+			if err == nil && (name == "remove" || name == "removeRun" || name == "save" || name == "review") {
+				a.schedulesChanged(c, name == "remove" || name == "removeRun")
 			}
 			if errors.Is(err, schedule.NoFutureRun) {
 				return nil, jsonrpc.InvalidParams(schedule.NoFutureRun.Error())
@@ -405,20 +441,36 @@ func (a *App) registerSchedules() {
 			return value, err
 		})
 	}
-	route("list", func(p params) (any, error) { return a.schedules.Plans() })
-	route("attachmentPreviews", func(p params) (any, error) { return a.schedules.DetailImagePreviews(p["id"].(string)) })
-	route("calendar", func(p params) (any, error) {
+	read := func(name string, f func(params) (any, error)) {
+		method := "_monkeyai/schedules/" + name
+		route(name, func(_ context.Context, p params) (any, error) { return f(p) })
+		a.sessionHTTPReader(method, func(ctx context.Context, raw json.RawMessage) (any, error) {
+			if !remoteScheduleController(access.FromContext(ctx)) || !a.schedulesReady() {
+				return nil, denied()
+			}
+			p, err := checkedParams(method, raw)
+			if err != nil {
+				return nil, err
+			}
+			return f(p)
+		})
+	}
+	read("list", func(p params) (any, error) { return a.schedules.Plans() })
+	read("attachmentPreviews", func(p params) (any, error) { return a.schedules.DetailImagePreviews(p["id"].(string)) })
+	read("calendar", func(p params) (any, error) {
 		start, end := p["start"].(float64), p["end"].(float64)
 		if start < 0 || end > 253402300799999 || start != float64(int64(start)) || end != float64(int64(end)) || end <= start || end-start > 8*24*60*60*1000 {
 			return nil, jsonrpc.InvalidParams("invalid_schedule_range")
 		}
 		return a.schedules.Calendar(int64(start), int64(end), time.Now())
 	})
-	route("review", func(p params) (any, error) { return map[string]any{}, a.schedules.Review(p["id"].(string)) })
-	route("removeRun", func(p params) (any, error) {
+	route("review", func(_ context.Context, p params) (any, error) {
+		return map[string]any{}, a.schedules.Review(p["id"].(string))
+	})
+	route("removeRun", func(_ context.Context, p params) (any, error) {
 		return map[string]any{}, a.schedules.RemoveRun(p["id"].(string), p["run"].(string))
 	})
-	route("preview", func(p params) (any, error) {
+	read("preview", func(p params) (any, error) {
 		s := schedule.Spec{Name: "-", Prompt: "-", Rule: p["rule"].(string), Clock: p["clock"].(string), Zone: p["zone"].(string), Effort: "default", Notice: "none"}
 		s.StartDate, _ = p["startDate"].(string)
 		s.EndClock, _ = p["endClock"].(string)
@@ -428,7 +480,7 @@ func (a *App) registerSchedules() {
 		}
 		return s.NextMillis(time.Now()), nil
 	})
-	route("runs", func(p params) (any, error) {
+	read("runs", func(p params) (any, error) {
 		id, _ := p["id"].(string)
 		historyOnly, _ := p["historyOnly"].(bool)
 		runs, err := a.schedules.RecentRuns(id, historyOnly)
@@ -459,7 +511,7 @@ func (a *App) registerSchedules() {
 		}
 		return runs, nil
 	})
-	route("save", func(p params) (any, error) {
+	route("save", func(ctx context.Context, p params) (any, error) {
 		raw, err := json.Marshal(p["spec"])
 		if err != nil {
 			return nil, err
@@ -491,16 +543,32 @@ func (a *App) registerSchedules() {
 		if err := a.validateScheduleSave(id, rev, spec, enabled); err != nil {
 			return nil, err
 		}
-		err = a.schedules.Save(id, rev, spec, enabled, time.Now())
+		var source *schedule.CopySource
+		if value, ok := p["copyFrom"]; ok {
+			raw, err := json.Marshal(value)
+			source = &schedule.CopySource{}
+			if err != nil || json.Unmarshal(raw, source) != nil || source.ID == "" || source.Revision < 1 || rev != 0 {
+				return nil, jsonrpc.InvalidParams("invalid_copy_source")
+			}
+		}
+		var reader schedule.AttachmentReader
+		if access.FromContext(ctx) != nil {
+			reader = schedule.SampleAttachmentReader
+		}
+		if source != nil {
+			err = a.schedules.CopyWithAttachments(id, *source, spec, enabled, time.Now(), reader)
+		} else {
+			err = a.schedules.SaveWithAttachments(id, rev, spec, enabled, time.Now(), reader)
+		}
 		if errors.Is(err, schedule.ErrAttachment) || errors.Is(err, schedule.ErrAttachmentLimit) {
 			return nil, jsonrpc.InvalidParams(err.Error())
 		}
 		return map[string]any{}, err
 	})
-	route("remove", func(p params) (any, error) {
+	route("remove", func(_ context.Context, p params) (any, error) {
 		return map[string]any{}, a.schedules.Remove(p["id"].(string), int(p["revision"].(float64)))
 	})
-	route("run", func(p params) (any, error) {
+	route("run", func(_ context.Context, p params) (any, error) {
 		plan, key := p["id"].(string), p["requestId"].(string)
 		if err := a.schedules.Manual(plan, key, time.Now()); err != nil {
 			return nil, err

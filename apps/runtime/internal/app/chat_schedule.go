@@ -1,3 +1,7 @@
+// [INPUT]: 依赖来源会话、计划修订与工作区附件读取器。
+// [OUTPUT]: 按聊天工具请求查询或修改当前聊天的计划，通知具备权限的工作台。
+// [POS]: 会话工具与设备计划库之间的写入边界。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
 
 import (
@@ -5,14 +9,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/chaitin/MonkeyAI/runtime/internal/access"
-	"github.com/chaitin/MonkeyAI/runtime/internal/schedule"
-	"github.com/chaitin/MonkeyAI/runtime/internal/store"
-	"github.com/google/uuid"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+	"github.com/chaitin/MonkeyAI/runtime/internal/schedule"
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
+	"github.com/google/uuid"
 )
 
 type chatScheduleInput struct {
@@ -32,10 +37,10 @@ type chatScheduleInput struct {
 	Stop                                                                             bool
 }
 
-func (a *App) schedulesChanged() {
+func (a *App) schedulesChanged(writer *jsonrpc.Conn, sessionListChanged bool) {
 	for _, c := range a.clients.All() {
-		if a.clients.IsPage(c) && access.FromContext(c.Context()) == nil {
-			c.Notify("_monkeyai/schedules/changed", map[string]any{})
+		if a.scheduleClient(c) {
+			c.Notify("_monkeyai/schedules/changed", map[string]bool{"sessionListChanged": sessionListChanged, "fromWriter": c == writer})
 		}
 	}
 }
@@ -280,7 +285,7 @@ func (a *App) chatSchedule(sid, mode, runID, tool string, in chatScheduleInput) 
 		if tool == "CronDelete" {
 			err = db.Remove(p.ID, p.Revision)
 			if err == nil {
-				a.schedulesChanged()
+				a.schedulesChanged(nil, true)
 			}
 			return map[string]bool{"cancelled": err == nil}, err
 		}
@@ -324,7 +329,7 @@ func (a *App) chatSchedule(sid, mode, runID, tool string, in chatScheduleInput) 
 	if err := db.SaveWithAttachments(p.ID, p.Revision, p.Spec, p.Enabled, now, schedule.WorkspaceAttachmentReader(info.Cwd)); err != nil {
 		return nil, err
 	}
-	a.schedulesChanged()
+	a.schedulesChanged(nil, false)
 	p, err = db.Plan(p.ID)
 	if err != nil {
 		return nil, err

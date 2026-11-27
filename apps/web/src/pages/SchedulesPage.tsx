@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 React Router 的位置与查询参数、定时任务数据及运行时通知。
  * [OUTPUT]: 导出 SchedulesPage、ScheduleRunMenu 和 ScheduleNotifications。
- * [POS]: 定时任务的路由入口，按地址展示任务、周历、运行记录或计划详情。详情从来源列表恢复查询条件。
+ * [POS]: 定时任务的路由入口，按地址展示任务、周历、运行记录或计划详情。本机与远程设备共用任务页，云电脑在列表显示旧会话提醒。详情从来源列表恢复查询条件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState } from 'react'
@@ -37,7 +37,7 @@ import { ScheduleDetail } from './ScheduleDetail'
 import { ScheduleChevron } from './ScheduleChevron'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
-import { ScheduleActionsMenu, useRunRemoval } from './ScheduleRunActions'
+import { ScheduleActionsMenu, useRunActions } from './ScheduleRunActions'
 import {
   blankPlan,
   useScheduleData,
@@ -52,12 +52,14 @@ import {
   type Plan,
   type Run,
 } from '@/features/schedules/data'
-import { onScheduleFinished, onScheduleSessionReady, supportsScheduleCalendar, supportsPlanFields, supportsCustomPlanColors, supportsPlanAttachments, supportsIntervalPlans, supportsPlanMediaModels } from '@/services/acp'
+import { onScheduleFinished, onScheduleSessionReady, onSchedulesChanged, supportsScheduleCalendar, supportsPlanFields, supportsCustomPlanColors, supportsPlanAttachments, supportsIntervalPlans, supportsPlanMediaModels } from '@/services/acp'
 import { SchedulePlanCard } from './SchedulePlanCard'
 import { DateMenu, WeekBoard, dateKey, fromDateKey, localDay, weekStart } from './ScheduleWeek'
 import { useSessions } from '@/features/sessions/store'
 import { useAuth } from '@/entities/account/store'
-import { host } from '@/services/host'
+import { host, windowTarget } from '@/services/host'
+import { clientSessionReads } from '@/services/acp/session-reads'
+import { SessionRemindersPage } from './SessionRemindersPage'
 import './schedules.css'
 
 function listSearchFromState(state: unknown): string {
@@ -86,6 +88,9 @@ function forgetReceipt(key:string, id:string) {
 export function ScheduleNotifications() {
   const { t } = useTranslation(),
     navigate = useNavigate()
+  useEffect(() => onSchedulesChanged(changed => {
+    if (changed) void useSessions.getState().refresh(true).catch(() => {})
+  }), [])
   useEffect(
     () =>
       onScheduleFinished((n) => {
@@ -141,10 +146,12 @@ function RecordList({
   runs,
   open,
   onRemove,
+  onReview,
 }: {
   runs: Run[]
   open: (r: Run) => void
   onRemove: (r: Run) => void
+  onReview: (r: Run) => void
 }) {
   const { t, i18n } = useTranslation()
   return (
@@ -168,6 +175,7 @@ function RecordList({
           </span>
           {badge}
         </button>
+        {r.status === 'unknown' && <button type="button" className="schedule-create" onClick={() => onReview(r)}>{t('schedule.reviewRun')}</button>}
         {r.removable && <button
           type="button"
           className="schedule-more"
@@ -276,11 +284,13 @@ export function SchedulesPage() {
   const listSearch = planId ? listSearchFromState(location.state) : location.search
   const back = '/schedules' + listSearch
   // 删掉当前弹窗正在展示的那条记录时，只清运行编号，弹窗留在原计划。
-  const removal = useRunRemoval(refresh, r => {if (planId && r.id === q.get('run')) {
+  const runActions = useRunActions(refresh, r => {if (planId && r.id === q.get('run')) {
     setQ(prev=>{const next=new URLSearchParams(prev);next.delete('run');return next},{replace:true,state:location.state})
   }})
-  const [editing, edit] = useState<Plan | null>(null),
-    [filter, setFilter] = useState('all'),
+  const [editor, setEditor] = useState<{plan: Plan; copyFrom?: Pick<Plan, 'id' | 'revision'>} | null>(null)
+  const editing = editor?.plan
+  const edit = (p: Plan | null) => setEditor(p && {plan:p})
+  const [filter, setFilter] = useState('all'),
     [confirm, setConfirm] = useState<{
       id: string
       revision: number
@@ -304,7 +314,7 @@ export function SchedulesPage() {
     void navigate('/schedules?tab=runs&plan=' + encodeURIComponent(p.id))
   }
   const duplicate = (p: Plan) => {
-    edit({ ...p, id: crypto.randomUUID(), revision: 0, enabled: false, next: 0, name: p.name + ' · ' + t('schedule.duplicatePlan') })
+    setEditor({plan: { ...p, id: crypto.randomUUID(), revision: 0, enabled: false, next: 0, name: p.name + ' · ' + t('schedule.duplicatePlan') }, copyFrom: {id:p.id, revision:p.revision}})
   }
   async function act(name: string, params: Record<string, unknown>) {
     if (lock.current) return
@@ -326,7 +336,9 @@ export function SchedulesPage() {
   async function runNow(p: Plan) {
     if (pendingRun.current?.plan === p.id) return
     pendingRun.current?.stop()
-    const key = 'schedule.receipt.' + JSON.stringify([scope?.serverUrl,scope?.accountId,p.id])
+    const target = windowTarget()
+    // 保留本机旧回执键；远程回执绑定执行设备。
+    const key = 'schedule.receipt.' + JSON.stringify([scope?.serverUrl, scope?.accountId, ...(target?.transport === 'relay' ? [target.serverId, target.machineId] : []), p.id])
     const previous = storedReceipt(key)
     const requestId = previous || crypto.randomUUID()
     rememberReceipt(key,requestId)
@@ -381,8 +393,12 @@ export function SchedulesPage() {
         if (!match) { forgetReceipt(key,requestId); toast(t('schedule.runConfirmed')); break }
         run = match
       }
-    } catch {
-      if (active()) toast(t(confirmed ? 'schedule.runStatusUnavailable' : 'schedule.runUnconfirmed'))
+    } catch (error) {
+      if (active() && scheduleWriteError(error) === 'schedule.reviewRequired') {
+        forgetReceipt(key,requestId)
+        toast(t('schedule.reviewRequired'))
+        openRecords(p)
+      } else if (active()) toast(t(confirmed ? 'schedule.runStatusUnavailable' : 'schedule.runUnconfirmed'))
     } finally {
       if (active()) stop()
     }
@@ -583,7 +599,7 @@ export function SchedulesPage() {
           <div className="history-summary"><small role="status">{filtered ? t('schedule.matchingRunCount',{count:visibleRuns.length}) : t('schedule.runTab')}</small>
             {filtered && <button onClick={() => changeQuery({keyword:'',status:'',trigger:'',plan:''})}>{t('schedule.resetFilters')}</button>}
           </div>
-          <RecordList runs={visibleRuns} open={openRun} onRemove={removal.ask} />
+          <RecordList runs={visibleRuns} open={openRun} onRemove={runActions.ask} onReview={runActions.review} />
           {!visibleRuns.length && <p className="schedule-empty">{t(filtered ? 'schedule.noMatchingRuns' : 'schedule.noRuns')}</p>}
         </section>
       ) : (
@@ -607,11 +623,12 @@ export function SchedulesPage() {
           )}
         </section>
       )}
+      {supported && !planId && !history && !weekMode && clientSessionReads.remindersAvailable() && <SessionRemindersPage embedded />}
       {editing && (
         <ScheduleEditor
           mediaModelsEnabled={supportsPlanMediaModels()}
-          intervals={supportsIntervalPlans()} fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments()} key={editing.id}
-          plan={editing}
+          intervals={supportsIntervalPlans()} fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments() && windowTarget()?.transport !== 'relay'} key={editing.id}
+          plan={editing} copyFrom={editor.copyFrom}
           close={() => edit(null)}
           saved={() => {
             if (editing.revision === 0) {
@@ -626,7 +643,7 @@ export function SchedulesPage() {
           }}
         />
       )}
-      {removal.dialog}
+      {runActions.dialog}
       {confirm && (
         <Dialog
           open

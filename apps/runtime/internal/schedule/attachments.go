@@ -1,3 +1,7 @@
+// [INPUT]: 依赖计划附件快照、内置样例与工作区根目录。
+// [OUTPUT]: 按来源读取附件，以源计划修订验证复制请求，为目标计划保存独立快照。
+// [POS]: 保存时按来源选择文件权限，执行时只读取计划绑定的快照。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package schedule
 
 import (
@@ -10,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
@@ -34,19 +39,24 @@ var onboardingNames = map[string]string{
 }
 
 func attachmentSource(ref Attachment, remaining int64) ([]byte, error) {
-	if key, sample := strings.CutPrefix(ref.URI, "schedule-sample:"); sample {
-		name, ok := onboardingNames[key]
-		if !ok || name != ref.Name {
-			return nil, ErrAttachment
-		}
-		lang, _, _ := strings.Cut(key, "/")
-		return onboardingSamples.ReadFile("onboarding/" + lang + "/" + name)
+	if strings.HasPrefix(ref.URI, "schedule-sample:") {
+		return SampleAttachmentReader(ref, remaining)
 	}
 	path, err := store.FileURLToPath(ref.URI)
 	if !strings.HasPrefix(ref.URI, "file:") || err != nil || !filepath.IsAbs(path) {
 		return nil, ErrAttachment
 	}
 	return readSnapshot(path, remaining)
+}
+
+// SampleAttachmentReader 只允许随包样例；同一计划已保存的引用由事务内的查询验证。
+func SampleAttachmentReader(ref Attachment, _ int64) ([]byte, error) {
+	key, ok := strings.CutPrefix(ref.URI, "schedule-sample:")
+	if name, found := onboardingNames[key]; !ok || !found || name != ref.Name {
+		return nil, ErrAttachment
+	}
+	lang, _, _ := strings.Cut(key, "/")
+	return onboardingSamples.ReadFile("onboarding/" + lang + "/" + ref.Name)
 }
 
 var ErrAttachment = errors.New("schedule_attachment_unavailable")
@@ -80,7 +90,50 @@ func WorkspaceAttachmentReader(cwd string) AttachmentReader {
 	}
 }
 
-func snapshotAttachments(tx *sql.Tx, plan string, files []Attachment, read AttachmentReader) ([]Attachment, error) {
+// CopySource 标明编辑器打开副本时看到的源计划修订。
+type CopySource struct {
+	ID       string `json:"id"`
+	Revision int    `json:"revision"`
+}
+
+// SaveWithAttachments 使用调用方指定的附件来源保存计划。
+func (s *Store) SaveWithAttachments(id string, rev int, spec Spec, on bool, now time.Time, read AttachmentReader) error {
+	return s.save(id, rev, spec, on, now, read, nil)
+}
+
+// CopyWithAttachments 在新计划的保存事务中核对源修订并复制所选快照。
+func (s *Store) CopyWithAttachments(id string, source CopySource, spec Spec, on bool, now time.Time, read AttachmentReader) error {
+	return s.save(id, 0, spec, on, now, read, &source)
+}
+
+func (source *CopySource) validate(tx *sql.Tx) error {
+	var revision int
+	err := tx.QueryRow("SELECT revision FROM plans WHERE id=? AND deleted=0", source.ID).Scan(&revision)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && revision != source.Revision) {
+		return Conflict
+	}
+	return err
+}
+
+func (source *CopySource) copyAttachment(tx *sql.Tx, plan string, file Attachment) (string, error) {
+	uri := attachmentPrefix + uuid.NewString()
+	res, err := tx.Exec(`INSERT INTO plan_attachments(plan,uri,name,sha256,content)
+		SELECT ?1,?2,a.name,a.sha256,a.content FROM plan_attachments a
+		JOIN plans p ON p.id=a.plan, json_each(p.spec,'$.attachments') f
+		WHERE p.id=?3 AND a.uri=?4 AND a.name=?5 AND json_extract(f.value,'$.uri')=a.uri LIMIT 1`,
+		plan, uri, source.ID, file.URI, file.Name)
+	if err != nil {
+		return "", err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return "", err
+	} else if n != 1 {
+		return "", ErrAttachment
+	}
+	return uri, nil
+}
+
+func snapshotAttachments(tx *sql.Tx, plan string, files []Attachment, read AttachmentReader, source *CopySource) ([]Attachment, error) {
 	if len(files) > 16 {
 		return nil, ErrAttachmentLimit
 	}
@@ -95,6 +148,13 @@ func snapshotAttachments(tx *sql.Tx, plan string, files []Attachment, read Attac
 		var size int64
 		switch {
 		case strings.HasPrefix(f.URI, attachmentPrefix):
+			if source != nil {
+				uri, err := source.copyAttachment(tx, plan, f)
+				if err != nil {
+					return nil, err
+				}
+				f.URI = uri
+			}
 			if err := tx.QueryRow("SELECT length(content) FROM plan_attachments WHERE plan=? AND uri=? AND name=?", plan, f.URI, f.Name).Scan(&size); err != nil {
 				return nil, ErrAttachment
 			}

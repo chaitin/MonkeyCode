@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖真实计划编辑表单、可控模型目录和保存请求。
+ * [OUTPUT]: 验证模型、有效期、源会话和附件复制的写入参数。
+ * [POS]: 工作台表单的协议回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { act, createElement, Fragment } from 'react'
@@ -405,4 +411,49 @@ test('来自聊天的工作日 cron 使用标准编辑框，只改标题保留�
   const weekdays=options.find(el=>el.textContent==='schedule.weekdays')!
   await act(async()=>{ weekdays.dispatchEvent(new window.MouseEvent('pointerdown',{bubbles:true})); weekdays.click() })
   assert.equal(document.querySelector('[aria-label="schedule.rule"]')?.textContent,'schedule.weekdays')
+})
+
+test('复制计划只为保留的设备快照提交源修订', async t => {
+  const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  t.after(async () => { await act(async () => root.unmount()); dom.close() })
+  const saves: Record<string, unknown>[] = []
+  const Editor = loadValidityEditor(async (method, args) => {
+    if (method === 'save') saves.push(args)
+    return Date.now() + 3600000
+  })
+  const copyFrom = {id:'source', revision:3}
+  const plan = {id:'copy', revision:0, enabled:false, name:'副本', prompt:'整理附件', rule:'daily', clock:'09:00', zone:'UTC', effort:'default', notice:'none'}
+  for (const uri of ['schedule-attachment:original', 'schedule-sample:zh/accounts']) {
+    const attachments = [{name:'账号开通指南.md', uri}]
+    await act(async () => root.render(createElement(Editor, {key:uri, plan:{...plan, attachments}, copyFrom, close(){}, saved(){}})))
+    await act(async () => document.querySelector('form')!.requestSubmit())
+    const request = saves.at(-1)!
+    const spec = request.spec as Record<string, unknown>
+    assert.deepEqual(spec.attachments, attachments)
+    assert.equal(Object.hasOwn(spec,'copyFrom'),false)
+    assert.deepEqual(request.copyFrom, uri.startsWith('schedule-attachment:') ? copyFrom : undefined)
+  }
+})
+
+test('缺少模型目录时可改名并保留原计划的非默认思考档位', async t => {
+  const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  t.after(async () => { await act(async () => root.unmount()); dom.close() })
+  const writes: Record<string,unknown>[] = []
+  const Editor = loadValidityEditor(async (method,params) => {
+    if (method === 'save') writes.push(params.spec as Record<string,unknown>)
+    return Date.now()+3600000
+  })
+  const plan = {id:'remote',revision:3,enabled:true,newChat:true,name:'旧标题',prompt:'执行',rule:'daily',clock:'09:00',zone:'UTC',model:'device-model',effort:'high',notice:'none'}
+  await act(async () => root.render(createElement(Editor,{plan,close(){},saved(){}})))
+  const title = document.querySelector<HTMLInputElement>('.schedule-task-title')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value')!.set!.call(title,'新标题')
+    title.dispatchEvent(new window.Event('input',{bubbles:true}))
+  })
+  const save = document.querySelector<HTMLButtonElement>('footer button[type=submit]')!
+  assert.equal(save.disabled,false)
+  await act(async () => save.click())
+  assert.deepEqual([writes[0]?.name,writes[0]?.model,writes[0]?.effort],['新标题','device-model','high'])
 })

@@ -1,3 +1,7 @@
+// [INPUT]: 依赖真实引擎、模拟网关、计划库和可控中断。
+// [OUTPUT]: 验证结果会话隔离、复用与中断后的显式核查。
+// [POS]: 执行设备上的端到端调度回归。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
 
 import (
@@ -233,7 +237,7 @@ data: [DONE]
 	check(db.Register(time.UnixMilli(p.Next)))
 	rows, err := db.Runs(plan)
 	check(err)
-	if len(rows) == 0 || rows[0].Status != "skipped" {
+	if len(rows) < 2 || rows[0].Status != "unknown" || rows[1].Status != "skipped" || rows[1].Due != p.Next {
 		t.Fatal("未确认的轮次不应被自动重跑", rows)
 	}
 }

@@ -62,16 +62,21 @@ func (wire *remoteTestTransport) call(t *testing.T, method string, params any) j
 		t.Fatal(err)
 	}
 	wire.in <- data
-	select {
-	case reply := <-wire.out:
-		var message jsonrpc.Message
-		if err := json.Unmarshal(reply, &message); err != nil {
-			t.Fatal(err)
+	timeout := time.After(time.Second)
+	for {
+		select {
+		case reply := <-wire.out:
+			var message jsonrpc.Message
+			if err := json.Unmarshal(reply, &message); err != nil {
+				t.Fatal(err)
+			}
+			if message.Method == "" && string(message.ID) == "1" {
+				return message
+			}
+		case <-timeout:
+			t.Fatal("no RPC response")
+			return jsonrpc.Message{}
 		}
-		return message
-	case <-time.After(time.Second):
-		t.Fatal("no RPC response")
-		return jsonrpc.Message{}
 	}
 }
 

@@ -35,6 +35,8 @@ tsconfig.base.json - TypeScript 共享配置。
 apps/runtime/go.mod - Go 运行时依赖。
 </config>
 
+定时任务由执行设备上的 runtime 保存、调度并记录结果。本机、获授权的远程桌面和云电脑窗口均读写当前设备的计划。
+
 架构边界以 [ARCHITECTURE.md](docs/ARCHITECTURE.md) 为准。
 存储布局以 [LOCAL-STORAGE.md](docs/LOCAL-STORAGE.md) 为准。
 

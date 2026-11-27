@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已验证访问上下文、现有 ACP 路由与客户端登记表。
-// [OUTPUT]: 展示回执与默认凭证写入要求会话控制权限；远程 ACP、正文读取、文件、上传、逐工具 MCP 和持久能力命令；专家切换要求会话控制权限，文件和交互分别核验读取与控制权限。允许经已有会话授权边界调用目标控制，设备默认预算与默认资源写入要求资源管理权限。
+// [OUTPUT]: 展示回执与默认凭证写入要求会话控制权限；独立设备的计划写入要求会话控制及计划页面权限；远程 ACP、正文读取、文件、上传、逐工具 MCP 和持久能力命令；专家切换要求会话控制权限，文件和交互分别核验读取与控制权限。允许经已有会话授权边界调用目标控制，设备默认预算与默认资源写入要求资源管理权限。
 // [POS]: 隧道授权到会话业务的边界；缺少权限时不能退回本机角色。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -82,7 +82,8 @@ var remoteScopes = func() map[string]string {
 		access.SessionRead: `initialize authenticate session/list session/load
 _monkeyai/capabilities/list _monkeyai/projects/list _monkeyai/session/messages
 _monkeyai/session/outline _monkeyai/session/tool_output _monkeyai/session/state/get _monkeyai/session/resources _monkeyai/drafts _monkeyai/operations/get`,
-		access.SessionControl: `session/new session/prompt session/cancel session/set_mode session/close session/delete _monkeyai/directories/list
+		access.SessionControl: `_monkeyai/schedules/save _monkeyai/schedules/remove _monkeyai/schedules/run _monkeyai/schedules/review _monkeyai/schedules/removeRun
+session/new session/prompt session/cancel session/set_mode session/close session/delete _monkeyai/directories/list
 _monkeyai/terminal/get _monkeyai/terminal/list _monkeyai/terminal/open _monkeyai/terminal/close
 _monkeyai/projects/create _monkeyai/projects/update _monkeyai/projects/remove _monkeyai/projects/move
 _monkeyai/session/rename _monkeyai/sessions/delete _monkeyai/session/compact _monkeyai/session/flags _monkeyai/session/subscribe

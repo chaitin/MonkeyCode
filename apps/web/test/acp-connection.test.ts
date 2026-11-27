@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖实际 ACP SDK、服务入口、Desktop 票据缓存和可控 WebSocket。
- * [OUTPUT]: 验证端点核验、通知隔离、账号切换、语言透传、资源写入分流及头像能力随握手绑定和清理。
+ * [OUTPUT]: 验证端点核验、通知隔离、账号切换、语言透传、资源写入分流、云电脑定时任务及头像能力随握手绑定和清理。
  * [POS]: ACP 客户端生命周期回归；操作存储保持按需打开。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -529,4 +529,25 @@ test('failed or cancelled remote endpoint revalidation cannot fall back to a cac
   complete({ ...RUNTIME, target, token: 'late-ticket' })
   await rejected
   assert.equal(f.sockets.length, 0, 'account switch rejects a late endpoint before WebSocket creation')
+})
+
+test('云电脑协议同时声明计划和读取通道时开放工作台，断开即收回', async t => {
+  const f = fixture(t)
+  const target: protocol.DeviceTarget = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003', transport: 'relay', name: '云电脑' }
+  f.setEndpoint(async () => ({ httpBase: 'https://control.test/proxy/', token: 'ticket', target }))
+  for (const [httpReads, sessionReads, supported] of [[false, true, false], [true, false, false], [true, true, true]]) {
+    const connecting = f.service.connect()
+    await settle()
+    const socket = f.sockets.at(-1)!
+    socket.open()
+    await settle()
+    const init = socket.sent.find(message => message.method === 'initialize')!
+    const meta = { schedules: {version: 1, calendar: true, httpReads}, sessionReads: sessionReads ? {version:1, maxBytes:4096} : undefined }
+    socket.receive(JSON.stringify({jsonrpc:'2.0', id:init.id, result:{protocolVersion:acp.PROTOCOL_VERSION, agentCapabilities:{_meta:meta}}}))
+    await connecting
+    assert.equal(f.service.supportsSchedules(), supported)
+    assert.equal(f.service.supportsScheduleCalendar(), supported)
+    f.service.disconnect()
+    assert.equal(f.service.supportsSchedules(), false)
+  }
 })

@@ -2,7 +2,7 @@
  * [INPUT]: 依赖 ACP SDK、宿主端点、WebSocket 流和操作恢复协调器。
  * [OUTPUT]: 分发目标能力快照与独立交付通知；会话连接、当前界面语言透传、请求预算与远程数据能力；超时经可选宿主记录方法、会话、传输类型与耗时；绑定和清理资源支持与文件引用验证，建连前核验票据与文件域名，握手失败最多再核验一次。 保留 Goal 模式的握手结果。 专家导入收到本次步骤通知后重新计时。
  * [POS]: 消息引用仅在当前连接声明版本 1 时启用，多段另需 multiple=true；当前设备工作台到固定执行目标的 ACP 接缝；显示容器变化不改变连接。
- * 手动执行的会话就绪通知只在当前连接分发。
+ * 远程计划管理和旧会话提醒按目标端点分别协商。附件复制需执行端声明能力。会话就绪和列表归属变化通知只在当前连接分发。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import * as acp from '@agentclientprotocol/sdk'
@@ -30,6 +30,7 @@ import type { SessionHistoryChangedNotification } from '@monkeyai/protocol'
 // 前端的 ACP client：用 WebSocket 直连运行时的本机 HTTP 面，地址和 token 由宿主给。
 // 会话数据的消费者（store）通过 setHandlers 注册回调，避免 service 反向依赖 store。
 
+export { clientSessionReads }
 export type SessionUpdateHandler = (n: acp.SessionNotification) => void
 export type PermissionHandler = (req: acp.RequestPermissionRequest) => Promise<acp.RequestPermissionResponse>
 let browserAnnotationsSupported = false
@@ -46,6 +47,8 @@ export const supportsPlanTimeRanges = () => supportsPlanFields() && timeRangesSu
 export const supportsIntervalPlans = () => supportsPlanFields() && intervalPlansSupported
 let customPlanColorsSupported = false
 let planAttachmentsSupported = false
+let planAttachmentCopySupported = false
+export const supportsPlanAttachmentCopy = () => supportsPlanAttachments() && planAttachmentCopySupported
 let onboardingSamplesSupported = false
 export const supportsOnboardingSamples = () => supportsPlanAttachments() && onboardingSamplesSupported
 export const supportsPlanAttachments = () => supportsSchedules() && planAttachmentsSupported
@@ -55,8 +58,8 @@ export const supportsScheduleCalendar = () => supportsSchedules() && calendarSup
 export const supportsSchedules = () => schedulesSupported && Boolean(connection && !connection.signal.aborted)
 export type ScheduleNotice = {id:string; plan?:string; name:string; status:string; detail?:string; session?:string; body?:string}
 const scheduleListeners = new Set<(notice:ScheduleNotice)=>void>()
-const changedListeners = new Set<()=>void>()
-export function onSchedulesChanged(listener:()=>void){changedListeners.add(listener);return ()=>{changedListeners.delete(listener)}}
+const changedListeners = new Set<(sessionListChanged: boolean, fromWriter: boolean)=>void>()
+export function onSchedulesChanged(listener:(sessionListChanged: boolean, fromWriter: boolean)=>void){changedListeners.add(listener);return ()=>{changedListeners.delete(listener)}}
 type ScheduleSessionReady = {id:string; plan:string; session:string}
 const readyListeners = new Set<(notice:ScheduleSessionReady)=>void>()
 export function onScheduleSessionReady(listener:(notice:ScheduleSessionReady)=>void) {
@@ -336,7 +339,7 @@ export function connect(): Promise<acp.ClientContext> {
         })
         .onNotification('_monkeyai/capabilities/changed', p => p as CapabilitiesSnapshot,
           ({ params }) => { if (active()) clientCapabilityWrites.update(params) })
-        .onNotification('_monkeyai/schedules/changed', ()=>({}), ()=>{if(active() && supportsSchedules())for(const listener of changedListeners)listener()})
+        .onNotification('_monkeyai/schedules/changed', p=>p as {sessionListChanged?: boolean; fromWriter?: boolean}, ({params})=>{if(active() && supportsSchedules())for(const listener of changedListeners)listener(params?.sessionListChanged === true, params?.fromWriter === true)})
         .onNotification('_monkeyai/schedules/sessionReady', p=>p as ScheduleSessionReady, ({params})=>{if(active() && supportsSchedules())for(const listener of readyListeners)listener(params)})
         .onNotification('_monkeyai/schedules/finished', p=>p as ScheduleNotice, ({params})=>{if(active() && supportsSchedules())for(const listener of scheduleListeners)listener(params)})
         .onNotification('_monkeyai/session/delivery', p => p as import('@monkeyai/protocol').SessionDeliveryNotification,
@@ -412,15 +415,17 @@ export function connect(): Promise<acp.ClientContext> {
         handlers.onDisconnect()
       })
       connection = conn
-      schedulesSupported = opened.endpoint?.target?.transport !== 'relay' && (initialized.agentCapabilities?._meta?.schedules as {version?:number} | undefined)?.version===1
-      planAttachmentsSupported = (initialized.agentCapabilities?._meta?.schedules as {attachments?:boolean} | undefined)?.attachments === true
-      onboardingSamplesSupported = (initialized.agentCapabilities?._meta?.schedules as {onboardingSamples?:boolean} | undefined)?.onboardingSamples === true
-      calendarSupported = (initialized.agentCapabilities?._meta?.schedules as {calendar?:boolean} | undefined)?.calendar === true
-      planFieldsSupported = (initialized.agentCapabilities?._meta?.schedules as {planFields?:boolean} | undefined)?.planFields === true
-      intervalPlansSupported = (initialized.agentCapabilities?._meta?.schedules as {intervals?:boolean} | undefined)?.intervals === true
-      timeRangesSupported = (initialized.agentCapabilities?._meta?.schedules as {timeRanges?:boolean} | undefined)?.timeRanges === true
-      planMediaModelsSupported = (initialized.agentCapabilities?._meta?.schedules as {mediaModels?:boolean} | undefined)?.mediaModels === true
-      customPlanColorsSupported = (initialized.agentCapabilities?._meta?.schedules as {customColors?:boolean} | undefined)?.customColors === true
+      const remote = opened.endpoint?.target?.transport === 'relay'
+      const plans = initialized.agentCapabilities?._meta?.schedules as Record<string, unknown> | undefined
+      planAttachmentsSupported = plans?.attachments === true
+      planAttachmentCopySupported = plans?.copyAttachments === true
+      onboardingSamplesSupported = plans?.onboardingSamples === true
+      calendarSupported = plans?.calendar === true
+      planFieldsSupported = plans?.planFields === true
+      intervalPlansSupported = plans?.intervals === true
+      timeRangesSupported = plans?.timeRanges === true
+      planMediaModelsSupported = plans?.mediaModels === true
+      customPlanColorsSupported = plans?.customColors === true
       const connectedAgent = withTimeouts(conn.agent, opened.endpoint?.target?.transport === 'relay')
       const quoteSupport = initialized.agentCapabilities?._meta?.messageQuotes as { version?: number; multiple?: boolean; attachments?: boolean; fileVersions?: number } | undefined
       browserAnnotationsSupported = (initialized.agentCapabilities?._meta?.browserAnnotations as { version?: number } | undefined)?.version === 1
@@ -436,7 +441,7 @@ export function connect(): Promise<acp.ClientContext> {
       clientFiles.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.fileLinks)
       clientFileReferences.attach(agentContext, opened.endpoint)
       clientDirectories.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.directories)
-      clientSessionReads.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.sessionReads)
+      clientSessionReads.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.sessionReads, initialized.agentCapabilities?._meta?.sessionReminders)
       clientConfigReads.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.configReads)
       clientInteractionReads.attach(opened.endpoint, initialized.agentCapabilities?._meta?.interactionReads)
       clientCapabilityWrites.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.capabilityWrites, initialized.agentCapabilities?._meta?.operations,
@@ -445,6 +450,7 @@ export function connect(): Promise<acp.ClientContext> {
       clientResourceWrites.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.resourceWrites)
       clientResourceSupport.attach(agentContext, initialized.agentCapabilities?._meta?.resourceSupport)
       clientTerminals.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.terminal)
+      schedulesSupported = plans?.version === 1 && (!remote || (plans.httpReads === true && clientSessionReads.connectedTo(agentContext)))
       announce(true)
       return agentContext
     } catch (error) {

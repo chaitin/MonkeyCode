@@ -1,4 +1,14 @@
+/**
+ * [INPUT]: 定时任务与会话提醒页面的翻译键。
+ * [OUTPUT]: 导出中文和英文词表。
+ * [POS]: 两种工作台共用任务名称，各自描述任务来源及操作。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 export const scheduleZh = {
+  legacyReminders: '旧版会话提醒',
+  sessionRemindersHelp: '这些提醒由原聊天执行。点击提醒可回到聊天查看或取消。',
+  sessionRemindersPartial: '有 {{count}} 个聊天的提醒读取失败。',
+  plannedTime: '计划时间', reminderStopped: '已停止',
   unsupportedRule:'无法识别的重复规则', chooseRule:'请选择重复规则', replaceUnknownRule:'原任务的重复规则无法使用。请重新选择后保存。',
   futureInstantHint:'请选择未来的日期和开始时间。',
   customRule:'自定义规则',
@@ -33,8 +43,8 @@ export const scheduleZh = {
   clockAdjustHint:'左右拖动数字，或直接输入时分。',
   setOngoing:'设为长期有效',
   timing:'运行安排', timeZone:'时区', enabledStatus:'已启用', runDetail:'本次运行', historyEmpty:'暂无运行记录', historyEmptyHint:'任务运行后，可在这里查看执行时间和结果。',
-  mediaUnsupported:'请更新本机工作台后再为定时任务选择图片或视频模型。',
-  customColor:'自定义颜色', attachmentUnsupported:'请更新本机工作台后再为定时任务添加附件。', attachmentLimit:'每个任务最多添加 16 个附件，总大小不能超过 64 MiB。', schedule_attachment_unavailable:'无法读取任务附件，请重新添加文件。',
+  mediaUnsupported:'请更新工作台和执行设备的运行时后再为定时任务选择图片或视频模型。',
+  customColor:'自定义颜色', attachmentUnsupported:'请更新工作台和执行设备的运行时后再为定时任务添加附件。', attachmentLimit:'每个任务最多添加 16 个附件，总大小不能超过 64 MiB。', schedule_attachment_unavailable:'无法读取任务附件，请重新添加文件。',
   checkingNext:'正在核对下次运行时间…', retryPreview:'重试', noFutureHint:'按当前时间和重复规则，有效期内已没有可运行的时刻。请点「有效期」改选时间或延长日期。', createdNext:'已创建，下次运行：{{time}}',
   removeRun:'删除这条记录', removedRun:'运行记录已删除', confirmRemoveRun:'删除 {{time}} 的「{{name}}」运行记录？其他记录、后续安排和已有聊天都会保留。',
   groupCount:'{{count}} 个任务', closeGroup:'关闭任务文件夹',
@@ -105,9 +115,11 @@ export const scheduleZh = {
   "cancelled": "已取消",
   "missed": "已错过",
   "skipped": "已跳过",
-  "unknown": "执行异常",
+  "unknown": "待核查",
+  reviewRun: '确认本轮已停止', confirmReview: '请先核对 {{time}} 的「{{name}}」已停止执行。确认后，这个计划可以继续执行后续轮次。',
+  reviewRequired: '请先在运行记录中确认上一轮已停止。', copyUnsupported: '请更新执行设备的运行时，再复制带附件的任务。',
   "reviewed": "已核查",
-  "unsupported": "此入口仅供支持定时任务的本机工作台使用。",
+  "unsupported": "当前设备或连接权限不支持定时任务。",
   "failedRead": "读取失败，请刷新重试。",
   "failedWrite": "未能确认操作结果，请刷新记录后再试。",
   "conflict": "任务已变更或上一轮未结束，请刷新后核对。",
@@ -131,7 +143,7 @@ export const scheduleZh = {
   "project_unavailable": "项目目录不可用。",
   "session_unavailable": "结果会话不可用。",
   adaptive_decision_missing:'本次检查没有安排下次时间，自动跟进已停止。',
-  "account_unavailable": "本机账号不可用。",
+  "account_unavailable": "执行设备上的账号不可用。",
   "offline": "设备离线期间错过运行。",
   "offlineMissed": "离线期间错过 {{count}} 次",
   "menu": "更多操作",
@@ -158,6 +170,10 @@ export const scheduleZh = {
   "doneTitle": "{{name}} · {{status}}"
 }
 export const scheduleEn = {
+  legacyReminders: 'Legacy chat reminders',
+  sessionRemindersHelp: 'These reminders run in their original chat. Select a reminder to open the chat or cancel it there.',
+  sessionRemindersPartial: 'Could not read reminders from {{count}} chats.',
+  plannedTime: 'Scheduled for', reminderStopped: 'Stopped',
   unsupportedRule:'Unrecognized repeat rule', chooseRule:'Choose a repeat rule', replaceUnknownRule:'This task has an unusable repeat rule. Choose a replacement before saving.',
   futureInstantHint:'Choose a date and start time in the future.',
   customRule:'Custom rule',
@@ -193,8 +209,8 @@ export const scheduleEn = {
   clockAdjustHint:'Drag the digits sideways or type a time.',
   setOngoing:'Remove end date',
   timing:'Schedule', timeZone:'Time zone', enabledStatus:'Enabled', runDetail:'Selected run', historyEmpty:'No runs yet', historyEmptyHint:'Once the task runs, its execution time and outcome will appear here.',
-  mediaUnsupported:'Update the local desktop app to select image or video models for scheduled tasks.',
-  customColor:'Custom color', attachmentUnsupported:'Update the local desktop app to attach files to scheduled tasks.', attachmentLimit:'A task can have up to 16 attachments, totaling up to 64 MiB.', schedule_attachment_unavailable:'Could not read a task attachment. Add the file again.',
+  mediaUnsupported:'Update the workspace app and device runtime to select image or video models for scheduled tasks.',
+  customColor:'Custom color', attachmentUnsupported:'Update the workspace app and device runtime to attach files to scheduled tasks.', attachmentLimit:'A task can have up to 16 attachments, totaling up to 64 MiB.', schedule_attachment_unavailable:'Could not read a task attachment. Add the file again.',
   checkingNext:'Checking the next run time…', retryPreview:'Try again', noFutureHint:'No runs remain in this date range with the selected time and repeat rule. Change the time or extend the date range.', createdNext:'Created. Next run: {{time}}',
   removeRun:'Delete this record', removedRun:'Run record deleted', confirmRemoveRun:'Delete the record for “{{name}}” at {{time}}? Other records, future runs and existing chats will be kept.',
   groupCount:'{{count}} tasks', closeGroup:'Close task folder',
@@ -265,9 +281,11 @@ export const scheduleEn = {
   "cancelled": "Cancelled",
   "missed": "Missed",
   "skipped": "Skipped",
-  "unknown": "Execution issue",
+  "unknown": "Needs review",
+  reviewRun: 'Confirm run stopped', confirmReview: 'Verify that “{{name}}” from {{time}} has stopped. Confirming allows subsequent runs of this plan to proceed.',
+  reviewRequired: 'Confirm the previous run has stopped in run history first.', copyUnsupported: 'Update the runtime on this device to copy a task with attachments.',
   "reviewed": "Reviewed",
-  "unsupported": "Scheduled tasks require a supported local workspace.",
+  "unsupported": "Scheduled tasks are unavailable for this device or connection.",
   "failedRead": "Could not load tasks. Refresh to retry.",
   "failedWrite": "The change was not confirmed. Refresh the records before retrying.",
   "conflict": "The task changed or a run is still active. Refresh to check.",
@@ -291,7 +309,7 @@ export const scheduleEn = {
   "project_unavailable": "Project directory unavailable.",
   "session_unavailable": "Result chat unavailable.",
   adaptive_decision_missing:'This check did not schedule another run. Automatic follow-up has stopped.',
-  "account_unavailable": "Local account unavailable.",
+  "account_unavailable": "The account on the execution device is unavailable.",
   "offline": "Missed while this device was offline.",
   "offlineMissed": "Missed while offline: {{count}}",
   "menu": "More actions",

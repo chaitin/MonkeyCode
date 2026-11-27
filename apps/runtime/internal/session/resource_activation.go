@@ -1,5 +1,5 @@
 // [INPUT]: 依赖引擎接口、资源快照和管理器状态锁。
-// [OUTPUT]: 恢复时重传最新摘要生成偏好；激活会话、按客户端展示语言合并热更新，保留长名称工具；专家切换期间暂停资源下发，资源引用保存失败时不下发，退出或关闭时回收资源任务。 恢复会话时同步真实目标快照并要求确认继续。
+// [OUTPUT]: 恢复时重传最新摘要生成偏好；激活会话、按客户端语言和当前定时工具归属合并热更新，保留长名称工具；专家切换期间暂停资源下发，资源引用保存失败时不下发，退出或关闭时回收资源任务。 恢复会话时同步真实目标快照并要求确认继续。
 // [POS]: 资源到引擎的生命周期边界；关闭时撤销交付与知识库会话凭据，选择存储由 resource_selection 承担。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -227,11 +227,28 @@ func (r *Resources) activateInEngine(ctx context.Context, s *LiveSession, config
 // queue 把当前选择同步给引擎；同一会话串行，请求期间的改动会再跑一轮。调用时不持锁；返回时本轮已结束。
 func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 	r.deps.lock()
-	if !isActive(s) || r.deps.closing() || s.expertSwitching || s.stored.PendingExpertSwitch != nil {
+	instance := s.resourceInstance
+	current := func() bool {
+		return !r.deps.closing() && !s.expertSwitching && s.stored.PendingExpertSwitch == nil && isActive(s) && s.resourceInstance == instance && r.deps.current(s)
+	}
+	if !current() {
 		r.deps.unlock()
 		return
 	}
-	stamp := r.configurationStamp(s)
+	// 在管理器锁外读取会话的 cron.json。旧提醒结束后，本轮即可换用设备工具。
+	scope := ScopeOf(s)
+	r.deps.unlock()
+	server := r.scheduleServer(scope)
+	r.deps.lock()
+	if !current() {
+		r.deps.unlock()
+		return
+	}
+	currentScope := ScopeOf(s)
+	if scope.unattended != currentScope.unattended || scope.adaptive != currentScope.adaptive {
+		server = r.scheduleServer(currentScope)
+	}
+	stamp := r.configurationStamp(s, server != nil)
 	r.mu.Lock()
 	applied := r.applied[s]
 	r.mu.Unlock()
@@ -248,24 +265,23 @@ func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 	}
 	task := make(chan struct{})
 	s.resourceTask = task
-	instance := s.resourceInstance
 	retryRules := r.ruleProblem(s) != ""
 	r.notify(s)
 	r.deps.unlock()
-	current := func() bool {
-		return !r.deps.closing() && !s.expertSwitching && s.stored.PendingExpertSwitch == nil && isActive(s) && s.resourceInstance == instance && r.deps.current(s)
-	}
 	syncedCatalogs := false
 	defer func() {
 		r.deps.lock()
 		if s.resourceTask == task {
 			s.resourceTask = nil
 		}
-		if current() && s.resourceError == "" && s.connectorError == "" && stamp == r.configurationStamp(s) {
-			r.mu.Lock()
+		applied := current() && s.resourceError == "" && s.connectorError == "" && stamp == r.configurationStamp(s, server != nil)
+		r.mu.Lock()
+		if applied {
 			r.applied[s] = stamp
-			r.mu.Unlock()
+		} else {
+			delete(r.applied, s)
 		}
+		r.mu.Unlock()
 		r.notify(s)
 		r.deps.unlock()
 		close(task)
@@ -287,8 +303,11 @@ func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 			}
 		}
 		// 失败后保留的请求只在选择与目录都没动过时原样重试；用户改了开关就必须作废
-		if s.resourcePending != nil && s.resourcePendingStamp != nil && *s.resourcePendingStamp != r.pendingStamp(s) {
-			r.clearPending(s, true)
+		if s.resourcePending != nil && s.resourcePendingStamp != nil {
+			server = r.scheduleServer(ScopeOf(s))
+			if *s.resourcePendingStamp != r.pendingStamp(s, server != nil) {
+				r.clearPending(s, true)
+			}
 		}
 		config := s.resourcePending
 		var resolvedConnectors []map[string]any
@@ -353,7 +372,8 @@ func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 			}
 			r.rememberConnections(s, resolved)
 			prefs := r.preferences(s)
-			config = r.decorate(r.library().Configuration(r.nextRevision(s), r.deps.apiKey(), s.resourceExpert, &prefs, resolved.Connectors), prefs, ScopeOf(s), s.resourceExpert, r.language(s.stored.ID))
+			server = r.scheduleServer(ScopeOf(s))
+			config = r.decorateWithSchedule(r.library().Configuration(r.nextRevision(s), r.deps.apiKey(), s.resourceExpert, &prefs, resolved.Connectors), prefs, ScopeOf(s), s.resourceExpert, r.language(s.stored.ID), server)
 			// 专家必需的连接器一个工具都下发不了：照常下发（服务已停用），拦住发送并说明原因
 			if problem := r.nameProblem(config, s.resourceExpert); problem != "" && s.connectorError == "" {
 				s.connectorError = problem
@@ -381,7 +401,7 @@ func (r *Resources) queue(ctx context.Context, s *LiveSession) {
 		}
 		retryRules = false
 		s.resourcePending = config
-		stampNow := r.pendingStamp(s)
+		stampNow := r.pendingStamp(s, server != nil)
 		s.resourcePendingStamp = &stampNow
 		if config.Revision > s.resourceAttempt {
 			s.resourceAttempt = config.Revision

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖计划草稿、执行设备能力、时间预览和保存请求。
+ * [OUTPUT]: 提供创建与修订表单。复制时携带源修订，缺少模型目录时保留原思考档位。
+ * [POS]: 工作台编辑入口，保存时提交用户保留的附件引用。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -44,11 +50,12 @@ function localInput(at:number) {
 }
 
 export function ScheduleEditor({
-  plan,
+  plan, copyFrom,
   close,
   saved, fields = false, customColors = false, attachmentsEnabled = false, intervals = false, mediaModelsEnabled = false,
 }: {
   plan: Plan
+  copyFrom?: Pick<Plan, 'id' | 'revision'>
   close: () => void
   fields?: boolean
   customColors?: boolean
@@ -114,7 +121,9 @@ export function ScheduleEditor({
   const model = models?.find(m => m.id === (draft.model || catalog?.default_model_id))
   const thinking = model && draft.effort !== 'default' ? thinkingFromValue(draft.effort as ThinkingChoice) : model ? thinkingForModel(catalog?.thinking?.[model.id], model, catalog?.status?.gatewayBaseUrl ?? undefined) : null
   const efforts = effortsFor(draft.model)
-  const validEffort = pinned || efforts.includes(draft.effort)
+  // 目标设备可能只开放计划读写。缺少所选模型资料时，已有配置由目标运行时校验。
+  const keepSavedEffort = !model && plan.revision > 0 && draft.model === plan.model && draft.effort === plan.effort
+  const validEffort = pinned || keepSavedEffort || efforts.includes(draft.effort)
   useEffect(() => {
     if (!useSettings.getState().config)
       void useSettings
@@ -206,6 +215,7 @@ export function ScheduleEditor({
         id,
         enabled,
         revision,
+        ...(copyFrom && draft.attachments?.some(f => f.uri.startsWith('schedule-attachment:')) ? {copyFrom} : {}),
         spec: {
           ...spec,
           ...(draft.originSession && endClock ? {endClock} : {}),

@@ -1,3 +1,7 @@
+// [INPUT]: 使用本机源文件和计划内不可变快照。
+// [OUTPUT]: 验证保存、复制、归属、修订与删除后的内容。
+// [POS]: 附件生命周期的事务回归。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package schedule
 
 import (
@@ -41,6 +45,29 @@ func TestScheduledAttachmentSnapshot(t *testing.T) {
 	if e = s.Save(uuid.NewString(), 0, plan.Spec, true, now); !errors.Is(e, ErrAttachment) {
 		t.Fatal("不应跨计划复用", e)
 	}
+	copyID := uuid.NewString()
+	src := CopySource{ID: id, Revision: 1}
+	if err := s.CopyWithAttachments(copyID, src, plan.Spec, false, now, nil); !errors.Is(err, Conflict) {
+		t.Fatal("源修订已变更", err)
+	}
+	src.Revision = 2
+	mustOK(t, s.CopyWithAttachments(copyID, src, plan.Spec, false, now, nil))
+	copyPlan, e := s.Plan(copyID)
+	mustOK(t, e)
+	if copyPlan.Attachments[0].URI == ref.URI {
+		t.Fatal("副本复用了源引用")
+	}
+	invalid := plan.Spec
+	invalid.Attachments = append([]Attachment{ref}, copyPlan.Attachments[0])
+	rejected := uuid.NewString()
+	if err := s.CopyWithAttachments(rejected, src, invalid, false, now, nil); !errors.Is(err, ErrAttachment) {
+		t.Fatal("接受其他计划的附件", err)
+	}
+	var count int
+	mustOK(t, s.db.QueryRow("SELECT count(*) FROM plan_attachments WHERE plan=?", rejected).Scan(&count))
+	if count != 0 {
+		t.Fatal("失败的复制遗留了附件")
+	}
 	due := now.Add(time.Minute)
 	mustOK(t, s.Register(due))
 	run, e := s.Claim(context.Background(), due)
@@ -52,6 +79,11 @@ func TestScheduledAttachmentSnapshot(t *testing.T) {
 		t.Fatal("已领取的定时轮次丢失原图")
 	}
 	mustOK(t, s.Finish(run.ID, "completed", ""))
+	got, _, e = s.AttachmentContent(copyID, copyPlan.Attachments[0])
+	mustOK(t, e)
+	if string(got) != string(original) {
+		t.Fatal("源计划删除后副本内容丢失")
+	}
 	_, _, e = s.AttachmentContent(id, ref)
 	if !errors.Is(e, sql.ErrNoRows) {
 		t.Fatal("无人使用的附件未释放", e)

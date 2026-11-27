@@ -1,3 +1,7 @@
+// [INPUT]: 依赖已绑定的回环 HTTP 地址、会话身份及工具目录。
+// [OUTPUT]: 计划库可用时按会话签发定时任务 MCP，并校验工具调用。
+// [POS]: 新计划进入设备计划库，独立运行时已有引擎提醒的聊天沿用原工具。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
 
 import (
@@ -10,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
+	"github.com/chaitin/MonkeyAI/runtime/internal/remote"
 	"io"
 	"net/http"
 	"strings"
@@ -21,8 +26,12 @@ func (a *App) scheduleToken(sid string, adaptive bool) string {
 	fmt.Fprintf(mac, "%d:%t:%s", a.logoutEpoch.Load(), adaptive, sid)
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
-func (a *App) sessionScheduleTools(sid string, adaptive bool) *engine.MCPServer {
-	if a.scheduleKey == "" || sid == "" {
+func (a *App) sessionScheduleTools(sid string, adaptive, active bool) *engine.MCPServer {
+	if a.schedules == nil || a.scheduleKey == "" || sid == "" {
+		return nil
+	}
+	// 已有引擎提醒的旧聊天保留原工具，以便继续执行、续约和取消。
+	if a.opts.DeploymentMode == remote.Standalone && !adaptive && a.usesLegacyReminderTools(sid, active) {
 		return nil
 	}
 	f, err := a.requireFiles()

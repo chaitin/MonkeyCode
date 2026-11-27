@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖计划工作台、运行记录与确认弹窗。
+ * [OUTPUT]: 验证删除和人工核查只提交用户确认的轮次。
+ * [POS]: 工作台运行记录操作回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {act, createElement, type ReactNode} from 'react'
@@ -75,8 +81,15 @@ test('周历进入对应计划详情，删记录不删安排，手动运行不�
   await act(async ()=>btn('schedule.removeRun',document.querySelector('.schedule-confirm')!).click())
   assert.deepEqual(calls,[['removeRun',{id:'old',run:'run-25'}]])
   assert.equal(history().length,2)
-  runs[0]!.removable=false; await act(async () => render())
+  runs[0]!.status='unknown'; runs[0]!.removable=false; await act(async () => render())
   assert.equal(removeButton(history()[0]!),null)
+  await act(async()=>btn('schedule.reviewRun',history()[0]!).click())
+  assert.equal(calls.length,1)
+  await act(async()=>btn('schedule.cancel').click())
+  assert.equal(calls.length,1)
+  await act(async()=>btn('schedule.reviewRun',history()[0]!).click())
+  await act(async()=>btn('schedule.reviewRun',document.querySelector('.schedule-confirm')!).click())
+  assert.deepEqual(calls.at(-1),['review',{id:'run-14'}])
   runs=[]; q=new URLSearchParams('tab=runs&plan=deleted-id'); await act(async () => render())
   assert.equal(document.querySelector('[data-filter="plan"]')?.textContent,'schedule.missingPlan')
   await act(async () => btn('schedule.resetFilters').click())
