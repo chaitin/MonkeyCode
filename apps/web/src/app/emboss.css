@@ -1637,7 +1637,54 @@
   box-shadow: var(--emboss-raise-sm);
 }
 
-/* 画布主工具条只让整块底板浮起，内部按钮保持平整；右上角导航保留独立按钮。 */
+/* 图层面板只留一圈淡线；阴影不再叠 1px 环，避免两条边挤成粗边。 */
+:root[data-theme='century-blue'] .design-canvas-asset-sidebar {
+  border-color: color-mix(in oklab, var(--emboss-edge) 32%, transparent);
+  box-shadow: 0 6px 18px color-mix(in oklab, var(--emboss-shade) 40%, transparent);
+}
+
+/* 图层面板的页签和搜索跟模型弹窗一样只靠浅底区分，选中的那格用白底浮起，不再描边。 */
+:root[data-theme='century-blue'] .design-canvas-asset-tabs {
+  background: #eef1f4;
+  box-shadow: none;
+}
+
+:root[data-theme='century-blue'] .design-canvas-asset-tabs [data-sliding-indicator] {
+  background: #fff;
+  box-shadow: none;
+}
+
+:root[data-theme='century-blue'] .design-canvas-asset-search input {
+  border-color: transparent;
+  background: #f1f4f6;
+  box-shadow: none;
+}
+
+:root[data-theme='century-blue'] .design-canvas-asset-upload {
+  border-color: color-mix(in oklab, var(--emboss-edge) 46%, transparent);
+}
+
+/* 合成提示条和图层面板用同一档淡线，不套控件那种发实的灰边。 */
+:root[data-theme='century-blue'] .design-canvas-compose-hint {
+  border-color: color-mix(in oklab, var(--emboss-edge) 32%, transparent);
+}
+
+:root[data-theme='century-blue'] .design-canvas-compose-hint.is-ready {
+  border-color: color-mix(in oklab, var(--primary-text) 24%, transparent);
+}
+
+/* 帮助菜单和教程弹窗原本各画两圈边（边框加 1px 阴影环），叠起来又粗又实；改成单圈淡线加轻阴影。 */
+:root[data-theme='century-blue'] .design-help-panel {
+  border-color: color-mix(in oklab, var(--emboss-edge) 32%, transparent);
+  box-shadow: 0 6px 18px color-mix(in oklab, var(--emboss-shade) 40%, transparent);
+}
+
+:root[data-theme='century-blue'] [data-slot='dropdown-menu-content'].design-help-menu {
+  border-color: color-mix(in oklab, var(--emboss-edge) 32%, transparent);
+  box-shadow: 0 6px 18px color-mix(in oklab, var(--emboss-shade) 40%, transparent);
+}
+
+/* 画布工具条只让整块底板浮起，内部按钮保持平整；冰川蓝用一圈淡细线加轻阴影，右上角导航保留独立按钮。 */
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
   .design-canvas-global-toolbar,
   .design-canvas-image-toolbar,
@@ -1657,7 +1704,9 @@
   .design-canvas-image-toolbar,
   .design-canvas-editing-toolbar
 ){
-  box-shadow: var(--emboss-raise);
+  border-color: transparent;
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--emboss-edge) 38%, transparent),
+    0 3px 10px color-mix(in oklab, var(--emboss-shade) 42%, transparent);
 }
 
 :root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
