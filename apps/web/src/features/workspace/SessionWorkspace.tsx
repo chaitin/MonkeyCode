@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖会话作用域、工具可见状态、界面偏好和 WorkspaceChatDock。
- * [OUTPUT]: 共用四边停靠、宽高与稳定对话容器。查看产物可将本会话工具放到对话右侧，不改全局停靠偏好。对话显隐按会话记住。
+ * [OUTPUT]: 共用四边停靠、宽高与稳定对话容器。查看产物可将本会话工具放到对话右侧，不改全局停靠偏好。仅在工具可见时应用本会话的对话隐藏偏好。
  * [POS]: AppShell 的唯一会话布局；页面向工具插槽提供所有工具内容，专家不参与布局判断，旧偏好只在恢复时读取。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -48,7 +48,7 @@ export function SessionWorkspace({ scope, visible, tools, children }: {
   const layout = current.key === key ? current.layout : restore(scope)
   const { side, width, height, hidden } = layout
   const band = side === 'top' || side === 'bottom'
-  const chatHidden = Boolean(scope.sessionId) && hidden
+  const chatHidden = visible && Boolean(scope.sessionId) && hidden
   const openToolsOnRight = useCallback(() => {
     const next = { ...restore({ accountId: scope.accountId, sessionId: scope.sessionId }), side: 'left' as const, hidden: false }
     setCurrent({ key, layout: next })

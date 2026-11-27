@@ -1,6 +1,6 @@
 /**
  * [INPUT]: WorkspaceChatDock、共用分栏样式与隔离 DOM 夹具。
- * [OUTPUT]: 验证拖动启动阈值、单击保持布局、Esc/取消/失焦恢复、左右停靠、宽度调整、指针结束后的尺寸提交、内边距约束、窗口缩小后的按键响应与拖动遮罩清理。向上或向下拖动不再改成上下停靠。另验证对话栏右上角关闭后按会话记住，工具面板左上角可重新打开，没有打开工具时不提供关闭。
+ * [OUTPUT]: 验证拖动启动阈值、单击保持布局、Esc/取消/失焦恢复、左右停靠、宽度调整、指针结束后的尺寸提交、内边距约束、窗口缩小后的按键响应与拖动遮罩清理。向上或向下拖动不再改成上下停靠。验证关闭最后一个工具及重开会话时对话可见，并保留有工具时的显隐偏好。
  * [POS]: 统一工作区分栏交互回归；真实浏览器另外验证抓手的可见范围和命中区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -292,7 +292,13 @@ test('closing the chat keeps the draft and the reopen control brings it back', a
     dom.close()
   })
   const scope = { accountId: 'account', sessionId: 'chat' }
-  await act(async () => root.render(createElement(SessionWorkspace, { scope, visible: true }, createElement(WorkspaceChatClose), createElement('textarea', { defaultValue: '先别发出去' }))))
+  const render = (visible: boolean) => act(async () => {
+    root.render(createElement(SessionWorkspace, { scope, visible },
+      createElement(WorkspaceChatClose),
+      createElement('textarea', { defaultValue: '先别发出去' }),
+    ))
+  })
+  await render(true)
   const close = container.querySelector<HTMLButtonElement>('.workspace-chat-close')
   assert.equal(close?.getAttribute('aria-label'), '关闭对话')
   const draft = container.querySelector('textarea')!
@@ -301,6 +307,14 @@ test('closing the chat keeps the draft and the reopen control brings it back', a
   assert.equal(container.querySelector('.session-workspace-chat')?.hasAttribute('hidden'), true)
   assert.equal(container.querySelector('textarea'), draft, '关闭不拆掉对话草稿')
   assert.match(memory.get('monkeyai.session-ui.account:chat') ?? '', /"workspaceChatHidden":true/)
+  await render(false)
+  assert.ok(!draft.closest('[hidden]'), '关闭最后一个工具立即恢复对话')
+  assert.equal(container.querySelector('textarea'), draft, '自动恢复时保留输入框和草稿')
+  await act(async () => root.render(null))
+  await render(false)
+  assert.ok(!container.querySelector('textarea')!.closest('[hidden]'), '重开无工具的旧布局时输入框可见')
+  await render(true)
+  assert.ok(container.querySelector('.session-workspace-chat[hidden]'), '工具恢复后仍遵循该会话的关闭偏好')
   const reopen = container.querySelector<HTMLButtonElement>('.window-chat-restore')
   assert.ok(reopen, '工具面板左上角留下重新打开的入口')
   await act(async () => reopen.click())
