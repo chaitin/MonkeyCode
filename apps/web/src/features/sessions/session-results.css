@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖工具进度、生成图片/视频与全局主题变量。
- * [OUTPUT]: 工具进度、单项预览与多媒体主预览及右侧滚动缩略图，图片状态和异常置于画面内，状态文字不铺底，冰川蓝未完成主图及缩略图保留浅底与细边，下载浮于右下角，保留完整画面和窄栏可用性。
+ * [OUTPUT]: 工具进度、单项预览与多媒体主预览及右侧滚动缩略图，图片状态和异常置于画面内，状态文字不铺底，冰川蓝未完成主图及缩略图改用只留一丝冷调的浅灰底与极淡细边，不再整块发蓝，下载浮于右下角，保留完整画面和窄栏可用性。
  * [POS]: 会话媒体及执行进度的共享样式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -83,9 +83,11 @@
   color: var(--muted-foreground);
   cursor: pointer;
 }
+/* 占位底和极淡细边只留一丝冷调：原来的控件灰和菜单边在浅色页面上整块发蓝，
+   失败与生成中的卡片像蒙了一层蓝灰，这里把色度压到几乎中性，描边也只比底色深一档。 */
 :where(:root[data-theme='century-blue']) .message-generated-image-thumbnail:where(:not([data-state='complete'])) {
-  border-color: var(--emboss-menu-border);
-  background: var(--emboss-control);
+  border-color: oklch(0.93 0.002 250);
+  background: oklch(0.951 0.002 250);
 }
 .message-generated-image-thumbnail:hover { border-color: var(--muted-foreground); }
 .message-generated-image-thumbnail[aria-pressed="true"] { border-color: var(--primary); outline: 1px solid var(--primary); }
@@ -107,12 +109,13 @@
 }
 .message-generated-images > .message-generated-image,
 .message-generated-images > .message-video { margin-block: 0; }
-/* 冰川蓝的 muted 与阅读面同色；同时换掉画框和点阵底色，不改主题变量或成图。 */
+/* 冰川蓝的 muted 与阅读面同色；同时换掉画框和点阵底色，不改主题变量或成图。
+   底色保留一丝冷调，细边只比底色深一档，避免占位面在浅色页面上发蓝、边框抢视线。 */
 :root[data-theme='century-blue'] .message-generated-image [data-slot='image-generation']:not([data-state='complete']) .bg-muted {
-  background: var(--emboss-control);
+  background: oklch(0.951 0.002 250);
 }
 :root[data-theme='century-blue'] .message-generated-image [data-slot='image-generation']:not([data-state='complete']) [role='img'] {
-  border: 1px solid var(--emboss-menu-border);
+  border: 1px solid oklch(0.93 0.002 250);
 }
 /* 动效可能把 none 留成 blur(0px)；完成态覆盖内联残值，避免 Chromium 108 重复合成。 */
 .message-generated-image [data-state="complete"] [data-image-media] {
