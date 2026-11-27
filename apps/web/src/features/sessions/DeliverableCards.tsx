@@ -13,7 +13,7 @@ import { deviceFileKey, sameDevice, type SessionDeliverable, type SessionDeliver
 import { toast } from 'sonner'
 import { Button } from '@monkeyai/ui/components/button'
 import type { OpenWorkspaceFile } from '@/shared/workspace-reference'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { host, windowTarget } from '@/services/host'
 import { notifyError } from '@/shared/notify-error'
 import { workspaceAbsolutePath } from '@/shared/workspace-path'
@@ -87,6 +87,7 @@ export function DeliverableCard({ item, sessionId, cwd, onOpenFile, onOpenBrowse
         <DropdownMenuContent side="bottom" align="start" className="deliverable-menu" finalFocus={() => addAfterClose.current === 'none'}>
           {canOpenFolder && host.openFileInDefaultApp && canOpenDocumentInDefaultApp(path) && <DropdownMenuItem onClick={() => void host.openFileInDefaultApp!(path).catch(error => notifyError(error))}><HugeiconsIcon icon={LinkSquare01Icon} size={16} />{t('deliverables.openDefault')}</DropdownMenuItem>}
           <DropdownMenuItem disabled={!canOpenFolder} onClick={openFolder}><HugeiconsIcon icon={useFinder ? AppleFinderIcon : FolderOpenIcon} size={16} />{t(useFinder ? 'deliverables.showInFinder' : 'deliverables.openFolder')}</DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DropdownMenuItem disabled={!canAddToChat} onClick={() => { addAfterClose.current = 'pending' }}><HugeiconsIcon icon={MessageAdd01Icon} size={16} />{t('deliverables.addToChat')}</DropdownMenuItem>
           <DropdownMenuItem onClick={copyPath}><HugeiconsIcon icon={Copy01Icon} size={16} />{t('files.reference.copy')}</DropdownMenuItem>
         </DropdownMenuContent>
