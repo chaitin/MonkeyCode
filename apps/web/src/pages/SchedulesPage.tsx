@@ -376,11 +376,7 @@ export function SchedulesPage() {
       if (active()) stop()
     }
   }
-  const toggle = (p: Plan) => p.enabled && p.next <= 0 ? (
-    <button type="button" className="schedule-adjust-validity" disabled={busy} onClick={() => edit(p)}>
-      {t('schedule.adjustValidity')}
-    </button>
-  ) : (
+  const toggle = (p: Plan) => p.enabled && p.next <= 0 ? null : (
     <input
       type="checkbox"
       role="switch"
@@ -406,7 +402,7 @@ export function SchedulesPage() {
         <DropdownMenuItem onClick={() => edit(p)}>
           <HugeiconsIcon icon={Edit02Icon} size={15} aria-hidden="true"/>{t('schedule.edit')}
         </DropdownMenuItem>
-        {p.rule!=='adaptive' && <DropdownMenuItem onClick={() => runNow(p)}>
+        {!planId && p.rule!=='adaptive' && <DropdownMenuItem onClick={() => runNow(p)}>
           <HugeiconsIcon icon={PlayIcon} size={15} aria-hidden="true"/>{t('schedule.run')}
         </DropdownMenuItem>}
         {!p.originSession && <DropdownMenuItem onClick={() => duplicate(p)}>
@@ -500,7 +496,11 @@ export function SchedulesPage() {
           name={selected?.name}
           status={plan && planStatus(plan)}
           repeat={plan?.rule ? ruleText(plan.rule, i18n.language, t) : undefined}
-          toggle={plan && toggle(plan)}
+          toggle={plan && (toggle(plan) ?? (
+            <button type="button" className="schedule-adjust-validity" disabled={busy} onClick={() => edit(plan)}>
+              {t('schedule.adjustValidity')}
+            </button>
+          ))}
           lastRun={latest}
           onClose={() => navigate(back, {replace:true})}
           controls={plan && <>
