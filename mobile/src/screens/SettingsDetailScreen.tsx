@@ -37,6 +37,7 @@ import { useRuntimeConnectionStatus } from '../store/runtime-status';
 import {
   setChatAlignTop,
   setChatDebug,
+  CHAT_DEBUG_DEFAULTS,
   uiSnapshot,
   setHaptics,
   setMessageAnchorBubble,
@@ -222,12 +223,12 @@ export function SettingsDetailScreen({
             ['disableVirtualScroll', '禁用虚拟滚动', '进入时只显示最近五轮；点击加载历史补充，已显示的消息不会因滚出屏幕而卸载。'],
           ] as const).map(([key, label, description]) => (
             <SettingsControlField key={key} testID={`settings-debug-${key}`} label={label}
-              description={description} value={ui.chatDebug[key]}
+              description={description + debugDefaultSuffix(CHAT_DEBUG_DEFAULTS[key])} value={ui.chatDebug[key]}
               onValueChange={value => setChatDebug(key, value)} />
           ))}
           {Platform.OS === 'android' ? (
             <SettingsControlField testID="settings-debug-disableAndroidBlur" label="禁用实时背景模糊"
-              description="暂停 Android 背景模糊采样，保留布局和侧栏动画。"
+              description={'暂停 Android 背景模糊采样，保留布局和侧栏动画。' + debugDefaultSuffix(CHAT_DEBUG_DEFAULTS.disableAndroidBlur)}
               value={ui.chatDebug.disableAndroidBlur}
               onValueChange={value => setChatDebug('disableAndroidBlur', value)} />
           ) : null}
@@ -236,6 +237,10 @@ export function SettingsDetailScreen({
     </SettingsPage>
   );
 }
+function debugDefaultSuffix(enabled: boolean): string {
+  return enabled ? ' (默认开)' : ' (默认关)';
+}
+
 function ToolSummaryPreference({
   machineId,
   deviceName,
