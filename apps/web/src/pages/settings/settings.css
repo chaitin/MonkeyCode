@@ -32,8 +32,16 @@
 
 /* 设置页的分组、列表和表格一直用外壳那档 0.8 的控件边；同一弹窗里的菜单已经收到 0.88，
    阅读面分隔线是 0.92，整片墙似的表格线就显得重。设置打开期间把通用边收一档，
-   门户到 body 的编辑弹窗也一起生效；输入、校验和焦点仍保留边界。 */
-:root[data-theme='century-blue'][data-settings-open] {
+   门户到 body 的编辑弹窗也一起生效；输入、校验和焦点仍保留边界。
+   只在设置页和门户弹窗内覆盖：改在根节点会牵连所有主题下的混色，Win7 转换无从选择。 */
+:root[data-theme='century-blue'][data-settings-open] :is(
+  [data-slot='dialog-content'],
+  [data-slot='alert-dialog-content'],
+  [data-slot='dropdown-menu-content'],
+  [data-slot='dropdown-menu-sub-content'],
+  [data-slot='popover-content'],
+  [data-slot='select-content']
+) {
   --border: oklch(0.9 0.006 250);
 }
 
