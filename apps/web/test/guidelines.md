@@ -88,6 +88,7 @@ ui-consistency 的 fields 场景使用真实字段控件。
 - `message-quotes-recovery.test.ts`：未确认提交的引用快照持久恢复、纯引用新草稿保护和旧端升级补写；恢复不自动重发。
 - `message-quotes-store.test.ts`：旧端门禁、发送字段、跨页稳定定位和来源失效后继续利用快照。
 - `message-quotes-multi.test.ts`：多段总预算与数量、同消息不同选段、去重、独立移除、全部提交、旧端保护、草稿重载、队列编辑、失败备份及持久操作上下文保真。
+- `message-quotes-resend.test.ts`：已发送消息的引用回填、修改后提交、现有引用去重与合并失败时的草稿保护。
 
 - `task-subjects.test.ts`：验证 TaskList 真实名称来源、未加载创建记录时的恢复、八页裁剪和区间替换、迟到名称及旧状态/旧历史隔离，更新/查看/停止与等待提示共用名称；未知名称仅显示动作，ID 仍留在原始详情；批次父子同时运行时等待真实活动子调用，覆盖 pending/in_progress、混合和嵌套批次、迟到名称、代理分类及子调用结束后的父脚本/模型回退，不改原始工具记录。
 
