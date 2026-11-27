@@ -121,6 +121,15 @@ describe('parts 映射', () => {
     expect(normalizePart({ type: 'tool_call' })).toBeNull();
   });
 
+  it('history_notice 与桌面端一致：不渲染成对话正文', () => {
+    expect(
+      normalizePart({
+        type: 'history_notice',
+        text: '部分旧思考未发送，对话和已保存的工具结果仍保留。',
+      }),
+    ).toBeNull();
+  });
+
   it('file / compaction / error 按各自字段归一', () => {
     expect(
       normalizePart({ type: 'file', name: 'a.png', uri: 'file:///a.png' }),

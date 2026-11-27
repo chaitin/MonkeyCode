@@ -350,6 +350,14 @@ export function applySessionUpdate(
       if (kind === 'agent_message_chunk' && reason) {
         const assistant = ensureAssistant(messages);
         const next = [...assistant.messages];
+      /*
+        历史兼容提示与桌面端一致：只作为系统记录，不进对话正文。
+        它由 runtime 在跨模型续接历史时生成，正文借 agent_message_chunk 下发；
+        重载时会变成 history_notice 分片并被归一丢弃，实时也不该显示。
+      */
+      if (chunkMeta?.historyNotice === true) {
+        return { messages, toolCalls, turnEnded: false };
+      }
         const current = next[assistant.index];
         /*
           壳里是「正文 + \n\n⚠️ reason」（纯错误时没有前半段）。

@@ -334,3 +334,34 @@ describe('runtime 工具描述', () => {
     );
   });
 });
+
+describe('applySessionUpdate: history notice', () => {
+  it('历史兼容提示不进对话正文，与重载后的表现一致', () => {
+    const before: ChatMessage[] = [
+      {
+        id: 'u',
+        role: 'user',
+        at: 1,
+        parts: [{ type: 'text', text: '继续' }],
+      },
+    ];
+    const untouched = applySessionUpdate(before, noTools, {
+      sessionUpdate: 'agent_message_chunk',
+      content: {
+        type: 'text',
+        text: '部分旧思考未发送。部分旧工具回合已转为历史记录，不会重新执行；原始记录仍保留。',
+      },
+      _meta: { historyNotice: true },
+    });
+    expect(untouched.messages).toBe(before);
+
+    const normal = applySessionUpdate(before, noTools, {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: '正常回复' },
+    });
+    expect(normal.messages).toHaveLength(2);
+    expect(normal.messages[1].parts).toEqual([
+      { type: 'text', text: '正常回复' },
+    ]);
+  });
+});

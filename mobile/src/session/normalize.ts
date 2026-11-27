@@ -302,6 +302,12 @@ export function normalizePart(raw: unknown): MessagePart | null {
     }
     default:
       return null;
+    /*
+      历史兼容提示由 runtime 生成，桌面端只存档不渲染。移动端同样忽略：
+      它不是助手正文，也不需要用户操作；重进会话时本来就应消失。
+    */
+    case 'history_notice':
+      return null;
   }
 }
 
