@@ -13,7 +13,7 @@ function Preview() {
   const [clock, setClock] = useState('09:00')
   const [start, setStart] = useState('2026-11-24'), [end,setEnd] = useState('')
   return <main className="range-demo">
-    <header><p>定时任务 <span>/</span> 编辑计划</p><h1>运行范围</h1><p>点「有效日期」，依次选择开始和结束日期，再点「确认」。</p></header>
+    <header><p>定时任务 <span>/</span> 编辑计划</p><h1>运行范围</h1><p>直接拖动开始时间的小时或分钟，也可以点数字后键入 0930。</p></header>
     <section className="schedule-editor range-demo-card" aria-label="计划设置">
       <div className="range-demo-title"><span>示例计划</span><h2>整理工作简报</h2></div>
       <div className="range-demo-controls">

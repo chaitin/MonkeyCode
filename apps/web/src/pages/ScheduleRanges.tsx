@@ -1,71 +1,27 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Popover, PopoverContent, PopoverTrigger } from '@monkeyai/ui/components/popover'
 import { dateKey, fromDateKey, localDay } from './ScheduleWeek'
 import { ScheduleChevron } from './ScheduleChevron'
-
-const twoDigits = (n: number) => String(n).padStart(2, '0')
-function readClock(text: string) {
-  const match = /^(\d{1,2}):?(\d{2})$/.exec(text.trim())
-  return match && +match[1]! < 24 && +match[2]! < 60 ? twoDigits(+match[1]!) + ':' + match[2] : ''
-}
-
-function ClockColumn({ label, count, value, onPick }: { label: string; count: number; value: number; onPick: (n: number) => void }) {
-  const list = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const el = list.current, selected = el?.children[value] as HTMLElement | undefined
-    if (el && selected) el.scrollTop = selected.offsetTop - (el.clientHeight - selected.offsetHeight) / 2
-  }, [value])
-  return <div className="schedule-clock-column"><span>{label}</span>
-    <div role="radiogroup" aria-label={label} ref={list}>
-      {Array.from({length:count}, (_, n) => <button key={n} type="button" role="radio" aria-checked={n===value} tabIndex={n===value ? 0 : -1}
-        onClick={()=>onPick(n)} onKeyDown={e=>{
-          const next = e.key==='ArrowDown' || e.key==='ArrowRight' ? (n+1)%count : e.key==='ArrowUp' || e.key==='ArrowLeft' ? (n+count-1)%count : e.key==='Home' ? 0 : e.key==='End' ? count-1 : null
-          if(next===null) return
-          e.preventDefault(); onPick(next); (list.current?.children[next] as HTMLElement | undefined)?.focus({preventScroll:true})
-        }}>{twoDigits(n)}</button>)}
-    </div>
-  </div>
-}
+import { ScheduleClockSegment, twoDigits } from './ScheduleClockSegment'
 
 export function StartTimePicker({ start, onChange }: {
   start: string; onChange: (start: string) => void
 }) {
   const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
-  const [from, setFrom] = useState(start)
-  const panel = useRef<HTMLDivElement>(null)
-  const toggle = (next: boolean) => {
-    if (next) setFrom(start)
-    setOpen(next)
-  }
-  const startValue = readClock(from), selectedClock = startValue || '00:00'
-  const badFormat = Boolean(from && !startValue)
-  const confirm = () => {
-    if (!startValue) return
-    onChange(startValue); toggle(false)
-  }
-  return <Popover open={open} onOpenChange={toggle}>
-    <PopoverTrigger type="button" className="schedule-time-trigger composer-card-field" aria-label={t('schedule.startTime')} aria-describedby="schedule-time-value" title={start} onClick={() => { if (!open) toggle(true) }}>
-      <span>{t('schedule.startTime')}</span><b id="schedule-time-value">{start}</b><ScheduleChevron />
-    </PopoverTrigger>
-    <PopoverContent ref={panel} tabIndex={-1} initialFocus={panel} align="start" side="top" sideOffset={8} className="schedule-validity-panel schedule-time-range-panel" aria-label={t('schedule.startTime')}>
-      <label className="schedule-start-time-input">
-        <span>{t('schedule.startTime')}</span>
-        <input type="text" inputMode="numeric" autoComplete="off" maxLength={5} placeholder="HH:MM"
-          value={from} aria-invalid={badFormat} onFocus={e=>e.currentTarget.select()} onChange={e=>setFrom(e.target.value)}
-          onBlur={()=>{if(startValue) setFrom(startValue)}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault(); confirm()}}}/>
-      </label>
-      <div className="schedule-clock-columns">
-        <ClockColumn label={t('schedule.hours')} count={24} value={+selectedClock.slice(0,2)} onPick={n=>setFrom(twoDigits(n)+selectedClock.slice(2))}/>
-        <ClockColumn label={t('schedule.minutes')} count={60} value={+selectedClock.slice(3)} onPick={n=>setFrom(selectedClock.slice(0,3)+twoDigits(n))}/>
-      </div>
-      {badFormat && <p role="alert">{t('schedule.clockFormatHint')}</p>}
-      <footer>
-        <button type="button" className="schedule-range-apply" disabled={!startValue} onClick={confirm}>{t('schedule.confirm')}</button>
-      </footer>
-    </PopoverContent>
-  </Popover>
+  const hours = useRef<HTMLInputElement>(null), minutes = useRef<HTMLInputElement>(null)
+  const [hour = '00', minute = '00'] = start.split(':')
+  const hint = t('schedule.clockAdjustHint')
+  return <div className="schedule-time-field composer-card-field" role="group" aria-label={t('schedule.startTime')} title={hint}>
+    <label htmlFor="schedule-start-hour">{t('schedule.startTime')}</label>
+    <span className="schedule-clock-face">
+      <ScheduleClockSegment id="schedule-start-hour" label={t('schedule.hours')} max={23} value={Number(hour)} input={hours} next={minutes}
+        onChange={n => onChange(twoDigits(n) + ':' + minute)} onPasteClock={onChange} />
+      <span className="schedule-clock-colon" aria-hidden="true">:</span>
+      <ScheduleClockSegment label={t('schedule.minutes')} max={59} value={Number(minute)} input={minutes} previous={hours}
+        onChange={n => onChange(twoDigits(Number(hour)) + ':' + twoDigits(n))} onPasteClock={onChange} />
+    </span>
+  </div>
 }
 
 export function DateRangePicker({
