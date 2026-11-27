@@ -742,6 +742,7 @@ function ActionRow({
 
 export interface AssistantMessageProps {
   deliveredItems?: SessionDeliverable[];
+  onOpenDeliveredFile?: (path: string) => void;
   readToolDetail?: (id: string, signal: AbortSignal) => Promise<{input?: unknown; output?: string}>;
   serverUrl?: string;
   message: ChatMessage;
@@ -772,6 +773,7 @@ export interface AssistantMessageProps {
 /** 助手消息：名行、过程与正文；当前 turn 结束后提供本条响应的复制原文操作。 */
 function AssistantMessageContent({
   deliveredItems,
+  onOpenDeliveredFile,
   readToolDetail,
   serverUrl,
   message,
@@ -952,7 +954,7 @@ function AssistantMessageContent({
         </Accordion.Item>
       </Accordion>
 
-      {showDeliveries && <DeliveryCards items={deliveredItems!} resolveLink={resolveLink} />}
+      {showDeliveries && <DeliveryCards items={deliveredItems!} onOpenFile={onOpenDeliveredFile} />}
 
       {!turnRunning && plainText.trim() ? (
         <MessageFlow>
@@ -1150,6 +1152,7 @@ function sameAssistantProps(
   if (
     a.message !== b.message ||
     a.deliveredItems !== b.deliveredItems ||
+    a.onOpenDeliveredFile !== b.onOpenDeliveredFile ||
     a.readToolDetail !== b.readToolDetail ||
     a.serverUrl !== b.serverUrl ||
     a.collapseIntermediate !== b.collapseIntermediate ||

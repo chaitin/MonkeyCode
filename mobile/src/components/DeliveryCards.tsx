@@ -1,29 +1,23 @@
 import React, { useState } from 'react';
 import { Alert, Linking, Text, View } from 'react-native';
-import type { DeviceFileRef, SessionDeliverable } from '@monkeyai/protocol';
-import type { FileTarget } from '../api/file-target';
+import type { SessionDeliverable } from '@monkeyai/protocol';
 import { t } from '../i18n';
 import { copyText } from '../lib/clipboard';
-import { uuidV4 } from '../lib/id';
-import { openRemoteDocument } from '../native/file-transfer';
 import { HapticPressable } from '../ui/HapticPressable';
 import { Icon } from '../ui/Icon';
 import { useTheme } from '../ui/ThemeProvider';
 import { showToast } from '../ui/toast';
 
-export function DeliveryCards({items, resolveLink}: {
+export function DeliveryCards({items, onOpenFile}: {
   items: SessionDeliverable[];
-  resolveLink?: (ref: DeviceFileRef) => Promise<FileTarget | null>;
+  onOpenFile?: (path: string) => void;
 }) {
   const theme = useTheme();
   const [expanded, setExpanded] = useState(false);
   const open = async (item: SessionDeliverable) => {
     try {
       if (item.kind === 'url' && !item.loopback && /^https?:\/\//i.test(item.target)) return await Linking.openURL(item.target);
-      if (item.kind === 'file' && item.fileRef) {
-        const target = await resolveLink?.(item.fileRef);
-        if (target) return await openRemoteDocument(item.target.split(/[\\/]/).pop() || item.title, target.url, uuidV4(), () => {}, target.authorization);
-      }
+      if (item.kind === 'file' && onOpenFile) return onOpenFile(item.target);
       showToast(t('tools.deliveryUnavailable'));
     } catch { showToast(t('vx.openFileFailed')); }
   };

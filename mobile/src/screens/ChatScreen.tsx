@@ -110,7 +110,9 @@ import { useChat } from '../store/chat';
 import { readSession } from '../api/session-reads';
 import { useUI } from '../store/ui';
 import { useMarkTaskRead } from '../store/task-reads';
-import { reportTaskRead } from '../store/sessions';
+import { acquireRuntime, ensureConnected, releaseRuntime, reportTaskRead, type SessionRuntime } from '../store/sessions';
+import { openSheet } from '../store/sheets';
+import { workspaceDownloadUrl } from '../api/workspace';
 import {
   archiveScopeFor,
   deviceOnlineState,
@@ -1262,6 +1264,28 @@ export function ChatScreen({
   const showEmpty = !showLoading && !showList && !error;
   const waitingForBottom = Boolean(tailId) && !initialBottomReady;
 
+  const openDeliveredFile = useCallback((path: string) => {
+    const account = archiveScopeFor(machineId);
+    // 面板可在聊天页失焦后继续下载；每次请求绑定交付时的账号、设备和会话。
+    async function withRuntime<T>(run: (runtime: SessionRuntime) => Promise<T>): Promise<T> {
+      if (archiveScopeFor(machineId) !== account) throw new Error(t('uiX.deviceNotReady'));
+      const runtime = acquireRuntime(machineId);
+      try {
+        await ensureConnected(runtime);
+        return await run(runtime);
+      } finally {
+        releaseRuntime(machineId);
+      }
+    }
+    openSheet({ kind: 'workspace-preview', path, cwd: sessionCwd ?? cwd ?? '',
+      machineId, sessionId, accountKey: account ?? undefined,
+      call: fn => withRuntime(runtime => fn(runtime.client)),
+      downloadTarget: (target, purpose) => withRuntime(async runtime =>
+        runtime.service.downloadTarget
+          ? runtime.service.downloadTarget(sessionId, target, purpose)
+          : { url: await workspaceDownloadUrl(runtime.client, { sessionId, path: target }) }),
+    });
+  }, [cwd, sessionCwd, machineId, sessionId]);
   const readToolDetail = useCallback(async (toolCallId: string, signal: AbortSignal) => {
     const ticket = await deviceService.ticket(machineId);
     if (signal.aborted) throw new Error('cancelled');
@@ -1282,6 +1306,7 @@ export function ChatScreen({
       ) : (
         <AssistantMessage
           deliveredItems={cards.get(item.id)}
+          onOpenDeliveredFile={openDeliveredFile}
           readToolDetail={readToolDetail}
           message={item}
           toolCalls={toolCalls}
@@ -1296,6 +1321,7 @@ export function ChatScreen({
     },
     [
       cards,
+      openDeliveredFile,
       readToolDetail,
       resolveFileLink,
       role,
