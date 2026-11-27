@@ -11,6 +11,8 @@
 
 > L2 | 父级: [guidelines.md](../guidelines.md)
 
+- `schedule-tabs.test.ts`：模拟 Chromium 108 缺少 `URLSearchParams.size`，核对页签切换、重复点击、带末尾斜杠的周历入口和关闭详情后恢复的筛选条件。
+
 - `composer-file-transfer.test.ts`：验证 Office 文本与图片/PDF 共存时放行原生粘贴，覆盖首页、会话、画布、桌面和浏览器；空白文本保留，附件忙碌或不可用不阻断文本，纯截图与复制文件仍作为附件；Escape 先取消拖入，再停止任务。
 
 - `style-choice-resume.test.ts`：真实页面回调验证选择/跳过保存后直接恢复风格工具与空容器等待，完成通知抢先到达也不补发；正文/创建尝试正常续发，正式问题保留回答/撤回，保存失败不发送。

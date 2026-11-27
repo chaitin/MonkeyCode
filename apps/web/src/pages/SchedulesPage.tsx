@@ -1,6 +1,12 @@
+/**
+ * [INPUT]: 依赖 React Router 的位置与查询参数、定时任务数据及运行时通知。
+ * [OUTPUT]: 导出 SchedulesPage、ScheduleRunMenu 和 ScheduleNotifications。
+ * [POS]: 定时任务的路由入口，按地址展示任务、周历、运行记录或计划详情。详情从来源列表恢复查询条件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { matchPath, parsePath, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { SidebarTrigger, useSidebar } from '@monkeyai/ui/components/sidebar'
@@ -54,7 +60,12 @@ import { useAuth } from '@/entities/account/store'
 import { host } from '@/services/host'
 import './schedules.css'
 
-function listLocation(state: unknown) {const from=(state as {from?:unknown}|null)?.from;return typeof from==='string' && (from==='/schedules'||from.startsWith('/schedules?'))?from:'/schedules'}
+function listSearchFromState(state: unknown): string {
+  const from = (state as { from?: unknown } | null)?.from
+  if (typeof from !== 'string') return ''
+  const { pathname = '', search = '' } = parsePath(from)
+  return matchPath('/schedules', pathname) ? search : ''
+}
 
 // 写请求可能已入库但回执丢失。同一窗口刷新或重连后仍用原编号核对。
 const pendingReceipts = new Map<string,string>()
@@ -172,7 +183,7 @@ function RecordList({
 }
 export function ScheduleRunMenu({ plan }: { plan: string }) {
   const navigate = useNavigate(), location = useLocation()
-  const [q] = useSearchParams(), selected = q.get('run'), back = listLocation(location.state)
+  const [q] = useSearchParams(), selected = q.get('run'), back = '/schedules' + listSearchFromState(location.state)
   const openRun = useOpenRun(back)
   const { data, error, refresh } = useScheduleData({kind:'detail', plan, exact:selected})
   const current = data?.plans.find(p => p.id === plan)
@@ -181,16 +192,15 @@ export function ScheduleRunMenu({ plan }: { plan: string }) {
       onDetails={() => navigate('/schedules/' + encodeURIComponent(plan), {state:{from:back}})} />
 }
 
-function ScheduleTabs() {
-  const { t } = useTranslation(), navigate = useNavigate(), location = useLocation()
-  const list = location.pathname === '/schedules' ? location.search : listLocation(location.state).slice('/schedules'.length)
-  const params = new URLSearchParams(list), history = params.get('tab') === 'runs'
+function ScheduleTabs({ search, inDetail }: { search: string; inDetail: boolean }) {
+  const { t } = useTranslation(), navigate = useNavigate()
+  const params = new URLSearchParams(search), history = params.get('tab') === 'runs'
   function openList(runs: boolean) {
-    if (location.pathname === '/schedules' && runs === history) return
+    if (!inDetail && runs === history) return
     const next = new URLSearchParams(params)
     if (runs) next.set('tab', 'runs')
     else next.delete('tab')
-    void navigate('/schedules' + (next.size ? '?' + next.toString() : ''))
+    void navigate({ pathname: '/schedules', search: next.toString() })
   }
   return <SlidingTrack className="schedule-tabs" indicatorClassName="schedule-tab-indicator">
     {(['taskList', 'history'] as const).map(key => <button key={key} type="button"
@@ -263,7 +273,8 @@ export function SchedulesPage() {
       return next
     }, {replace: true})
   }, [weekMode, createdId, data, setQ, t, i18n.language])
-  const back=planId?listLocation(location.state):location.pathname+location.search
+  const listSearch = planId ? listSearchFromState(location.state) : location.search
+  const back = '/schedules' + listSearch
   // 删掉当前弹窗正在展示的那条记录时，只清运行编号，弹窗留在原计划。
   const removal = useRunRemoval(refresh, r => {if (planId && r.id === q.get('run')) {
     setQ(prev=>{const next=new URLSearchParams(prev);next.delete('run');return next},{replace:true,state:location.state})
@@ -456,7 +467,7 @@ export function SchedulesPage() {
     <main className={'schedule-page'+(weekMode?' sw-page':'')} data-schedule-list={!planId && !weekMode || undefined}>
       <header className="schedule-header">
         {sidebarToggle}
-        <ScheduleTabs />
+        <ScheduleTabs search={listSearch} inDetail={Boolean(planId)} />
         {supported && !planId && history && (
           <button className="schedule-create" onClick={() => edit(blankPlan())}>
             <HugeiconsIcon icon={Add01Icon} size={16} />
