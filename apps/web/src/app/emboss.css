@@ -4,7 +4,7 @@
  * 项目与任务共用侧栏的文字和高亮规则，新建会话、置顶与归档项目文件夹、归档展开和添加项目入口同样使用平面圆角矩形高亮，展开项目不因通用按钮样式常驻铺底。
  * 设置中的普通按钮与下拉框使用无硬边浅底，导航选中用中性浅底；形状保留统一方圆矩形，输入框、校验和焦点仍保留边界。强调色只用于操作与状态，外壳、纸面、纹理和用户气泡不染色；已开启开关的滑块使用主色前景色，兼顾预设及自定义浅色。
  * 发送按钮复用共享实心圆形，移除金属外圈，禁用态以较淡主色区分。
- * 磨砂灰输入框的草稿附件仅用略浅的实色底与输入区分开。
+ * 磨砂灰输入框的草稿附件仅用略浅的实色底与输入区分开；无壁纸时四工具用平整炭黑，聊天阅读面不变。
  * 定时任务编辑弹窗每个字段只画一层边界；冰川蓝使用近白字段和浅灰外框。
  * 底色页签、素材视图、水印分段和生成方式的选中浮起改由滑板承担，选中按钮本身保持透明；设置弹窗里的页签滑板用平面悬停色。
  * 冰川蓝普通与设计对话输入卡片同步首页的微白底色、4% 黑色细描边和柔和阴影，内层透明，不重复铺底；壁纸仍沿用专用承托样式。
@@ -186,7 +186,7 @@
 :root[data-theme='textured-gray'] .workspace-pane-scroll,
 :root[data-theme='century-blue'] .workspace-tab-body,
 :root[data-theme='textured-gray'] .workspace-tab-body {
-  background: var(--emboss-paper);
+  background: var(--workbench-paper, var(--emboss-paper));
 }
 :root[data-theme='century-blue'] .workbench .workbench-pane:not([hidden]),
 :root[data-theme='textured-gray'] .workbench .workbench-pane:not([hidden]),
@@ -194,7 +194,17 @@
 :root[data-theme='textured-gray'] .session-workspace-tools.is-workbench .design-surface-pane,
 :root[data-theme='century-blue'] .session-workspace .workspace-panel .workspace-tab-body,
 :root[data-theme='textured-gray'] .session-workspace .workspace-panel .workspace-tab-body {
-  background: var(--emboss-paper);
+  background: var(--workbench-paper, var(--emboss-paper));
+}
+
+:root[data-theme='textured-gray']:not([data-custom-background]) .workbench-pane {
+  --workbench-paper: #26282b;
+}
+:root[data-theme='textured-gray']:not([data-custom-background]) .workbench-pane :is(
+  .workspace-panel, .file-panel, .files-tree, .file-source-gutter, .workspace-terminal,
+  .design-browser-chrome, .design-browser-tabs, .design-browser-nav, .design-browser-start
+) {
+  background-color: var(--workbench-paper);
 }
 
 /* 只由面板承载底色和圆角，内部画布铺满，不再嵌套一张卡片。 */
@@ -269,6 +279,9 @@
 /* 浅色默认画布比对话阅读面再白一点；自选底色和壁纸覆盖仍优先。 */
 :root:not(.dark) .design-canvas-viewport{
   --canvas-default-bg: #fff;
+}
+:root[data-theme='textured-gray']:not([data-custom-background]) .workbench-pane .design-canvas-viewport {
+  --canvas-default-bg: var(--workbench-paper);
 }
 
 /* 页头底色透明，颗粒从阅读面透上来。分割线统一读取根节点的 --workspace-divider。 */

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖独立终端槽位、xterm 显示器、主题、剪贴板和宿主错误提示。
- * [OUTPUT]: 提供单个终端的字符显示、剪贴板与异常恢复；壁纸背景使用 xterm 可解析的透明色值；本机链接显式展开浏览器面板，标签和生命周期入口由 TerminalPane 统一提供。
+ * [OUTPUT]: 提供单个终端的字符显示、剪贴板与异常恢复；壁纸和磨砂灰由面板铺底，字符层使用 xterm 可解析的透明色值；本机链接显式展开浏览器面板，标签和生命周期入口由 TerminalPane 统一提供。
  * [POS]: workspace 单个终端显示器；隐藏只解除附着，进程由目标 runtime 持有。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,23 +24,23 @@ import type { TerminalSession } from '@/services/terminal/client'
 import '@xterm/xterm/css/xterm.css'
 
 // 选区颜色跟随主题：xterm 默认是 30% 的白色，叠在浅色背景上看不出选中了什么
-export function terminalTheme(dark: boolean, wallpaper: boolean): ITheme {
+export function terminalTheme(dark: boolean, transparent: boolean): ITheme {
   // xterm 的命名色解析拒绝透明色；显式 RGBA 才不会回退到黑底。
-  const background = wallpaper ? '#00000000' : dark ? '#151515' : '#ffffff'
+  const background = transparent ? '#00000000' : dark ? '#151515' : '#ffffff'
   return dark
     ? { background, foreground: '#ddd', cursor: '#ddd', selectionBackground: 'rgba(221, 221, 221, 0.28)', selectionInactiveBackground: 'rgba(221, 221, 221, 0.16)' }
     : { background, foreground: '#252525', cursor: '#252525', selectionBackground: 'rgba(37, 37, 37, 0.18)', selectionInactiveBackground: 'rgba(37, 37, 37, 0.1)' }
 }
 
-function useWallpaper() {
+function useTransparentTerminal() {
   return useSyncExternalStore(
     onChange => {
       if (typeof MutationObserver === 'undefined') return () => {}
       const observer = new MutationObserver(onChange)
-      observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-custom-background'] })
+      observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-custom-background', 'data-theme'] })
       return () => observer.disconnect()
     },
-    () => document.documentElement.hasAttribute('data-custom-background'),
+    () => document.documentElement.matches('[data-custom-background], [data-theme="textured-gray"]'),
     () => false,
   )
 }
@@ -69,8 +69,8 @@ export function TerminalSessionPane({ scope, active, entry }: { scope: Workspace
   const container = useRef<HTMLDivElement>(null)
   const display = useRef<WorkspaceTerminalDisplay | null>(null)
   const dark = useIsDark()
-  const wallpaper = useWallpaper()
-  const theme = useRef({ dark, wallpaper }); theme.current = { dark, wallpaper }
+  const transparent = useTransparentTerminal()
+  const theme = useRef({ dark, transparent }); theme.current = { dark, transparent }
   const [visible, setVisible] = useState(document.visibilityState !== 'hidden')
   const [hasSelection, setHasSelection] = useState(false)
   const [linkNotice, setLinkNotice] = useState<string | null>(null)
@@ -80,7 +80,7 @@ export function TerminalSessionPane({ scope, active, entry }: { scope: Workspace
     document.addEventListener('visibilitychange', changed)
     return () => document.removeEventListener('visibilitychange', changed)
   }, [])
-  useEffect(() => { display.current?.theme(terminalTheme(dark, wallpaper)) }, [dark, wallpaper])
+  useEffect(() => { display.current?.theme(terminalTheme(dark, transparent)) }, [dark, transparent])
   useEffect(() => {
     if (!active || !visible || !support || !container.current) return
     let disposed = false
@@ -99,12 +99,12 @@ export function TerminalSessionPane({ scope, active, entry }: { scope: Workspace
     }
     const mount = async () => {
       const cached = entry.display as WorkspaceTerminalDisplay | null
-      const current = cached ?? await createTerminalDisplay({ theme: terminalTheme(theme.current.dark, theme.current.wallpaper), input: data => entry.input(data), link: openLink })
+      const current = cached ?? await createTerminalDisplay({ theme: terminalTheme(theme.current.dark, theme.current.transparent), input: data => entry.input(data), link: openLink })
       if (disposed || !container.current) { if (!cached) current.dispose(); return }
       display.current = current
       focused.current = false
       current.link(openLink)
-      current.theme(terminalTheme(theme.current.dark, theme.current.wallpaper)); current.mount(container.current)
+      current.theme(terminalTheme(theme.current.dark, theme.current.transparent)); current.mount(container.current)
       current.terminal.attachCustomKeyEventHandler(event => {
         const action = terminalShortcut(event, host.platform, current.terminal.hasSelection())
         if (!action) return true
