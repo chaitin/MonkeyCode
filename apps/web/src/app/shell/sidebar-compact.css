@@ -71,13 +71,16 @@
     --rail-selected: #f2f2f2;
     --rail-on-selected: #202020;
   }
-  :root[data-theme='century-blue']:not([data-custom-background]) .app-shell {
+  :root:is([data-theme='century-blue'], [data-theme='textured-gray']):not([data-custom-background]) .app-shell {
     --frame-base: var(--emboss-surface);
   }
-  /* 无壁纸时浮层用窗口的实色底，既与固定展开同色，也不透出正文。 */
+  :root[data-theme='textured-gray']:not([data-custom-background]) .app-shell {
+    /* 浮层和下排页签必须遮住正文；按窗口坐标绘制同一张颗粒，不在边缘重新起纹。 */
+    --frame-material: var(--frame-base) var(--emboss-grain) left top / 160px 160px repeat fixed;
+  }
   :root:not([data-custom-background]) .app-shell,
   :root:not([data-custom-background]) .app-shell .group[data-state='collapsed'][data-collapsible=''] .app-sidebar [data-slot='sidebar-inner'] {
-    background: var(--frame-base);
+    background: var(--frame-material, var(--frame-base));
   }
   /* 保留原生按钮占位和拖动热区，只让标题栏透出同一块底色。 */
   :root:not(.ohos-titlebar):has(.app-shell) .app-titlebar { background: transparent; }
@@ -97,8 +100,9 @@
   .app-shell[data-session-route] .session-workspace {
     background: transparent;
   }
-  /* 桌面外框已铺底，冰川蓝的会话外壳不应在面板圆角和间隙里再露出一层蓝灰色。 */
-  :root[data-theme='century-blue']:not([data-custom-background]) .app-shell[data-session-route] .session-workspace-shell {
+  /* 面板间隙透出连续的窗口材质；视口和会话外壳不另铺颗粒。 */
+  :root[data-theme='textured-gray']:not([data-custom-background]) .app-shell[data-session-route] > .app-viewport,
+  :root:is([data-theme='century-blue'], [data-theme='textured-gray']):not([data-custom-background]) .app-shell[data-session-route] .session-workspace-shell {
     background: transparent;
   }
   .app-shell .group[data-state='expanded'] ~ .app-viewport { margin-left: var(--frame-gap); }
@@ -183,7 +187,7 @@
     --local-tab-height: 28px;
     container-type: inline-size;
     display: flex; align-items: flex-end; flex: none; min-width: 0;
-    padding-inline: 12px; background: var(--frame-base);
+    padding-inline: 12px; background: var(--frame-material, var(--frame-base));
   }
   .panel-tab-area > .window-file-strip { position: static; max-width: 100%; }
   .panel-tab-area .window-file-item,
