@@ -74,7 +74,9 @@
   :root[data-theme='century-blue']:not([data-custom-background]) .app-shell {
     --frame-base: var(--emboss-surface);
   }
-  :root:not([data-custom-background]) .app-shell {
+  /* 无壁纸时浮层用窗口的实色底，既与固定展开同色，也不透出正文。 */
+  :root:not([data-custom-background]) .app-shell,
+  :root:not([data-custom-background]) .app-shell .group[data-state='collapsed'][data-collapsible=''] .app-sidebar [data-slot='sidebar-inner'] {
     background: var(--frame-base);
   }
   /* 保留原生按钮占位和拖动热区，只让标题栏透出同一块底色。 */
