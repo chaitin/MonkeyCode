@@ -6,7 +6,7 @@ set -euo pipefail
 registry="${CI_CARGO_REGISTRY:-sparse+https://mirror.nyist.edu.cn/crates.io-index/}"
 
 # 默认按 job 隔离；有可写持久盘的 job 可单独指定缓存目录。
-home="${CI_CARGO_CACHE:-$RUNNER_TEMP/cargo-nyist}"
+home="${CI_CARGO_CACHE:-$RUNNER_TEMP/cargo}"
 mkdir -p "$home"
 config=$(mktemp "$home/config.toml.XXXXXX")
 cat > "$config" <<TOML
