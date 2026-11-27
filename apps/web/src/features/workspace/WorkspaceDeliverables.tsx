@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 显式产物完整列表、来源会话与页面注入的产物行。
- * [OUTPUT]: 居中展示可折叠的产物数量与文件行，保留预览和三点菜单。
+ * [OUTPUT]: 多项产物按静态分组标题与数量展示，单项直接展示。
  * [POS]: WorkspacePanel 文件面板的临时总览；不读取目录或持久化产物，不跨 feature 引用卡片。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,14 +15,18 @@ export function WorkspaceDeliverables({ items, origin, renderItem }: {
   renderItem(item: SessionDeliverable, origin: FileOrigin): ReactNode
 }) {
   const { t } = useTranslation()
+  const list = <ul className="deliverables-list attachment-grid">
+    {items.map(item => <li key={item.id} className="workspace-deliverable min-w-0">{renderItem(item, origin)}</li>)}
+  </ul>
   return <section className="workspace-deliverables flex h-full min-h-0 flex-col" aria-label={t('deliverables.label')}>
     <div className="workspace-deliverables-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <details key={items[0]?.id} className="workspace-deliverables-column" open>
-        <summary className="workspace-deliverables-label">{t('deliverables.artifacts', { count: items.length })}</summary>
-        <ul className="deliverables-list attachment-grid">
-          {items.map(item => <li key={item.id} className="workspace-deliverable min-w-0">{renderItem(item, origin)}</li>)}
-        </ul>
-      </details>
+      {items.length > 1 ? <details className="workspace-deliverables-column" open>
+        <summary className="workspace-deliverables-label">
+          {t('deliverables.label')}
+          <span className="workspace-deliverables-count">{t('deliverables.itemTotal', { count: items.length })}</span>
+        </summary>
+        {list}
+      </details> : <div className="workspace-deliverables-column">{list}</div>}
     </div>
   </section>
 }

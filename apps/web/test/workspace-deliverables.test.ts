@@ -128,7 +128,7 @@ test('产物区复用无路径卡片及三点菜单，操作保留来源且不�
   const f = await fixture(t)
   await f.click('.deliverables-toggle')
   const overview = f.mount.querySelector('.workspace-deliverables')!
-  assert.equal(overview.querySelector('summary')?.textContent, 'deliverables.artifacts count=8')
+  assert.equal(overview.querySelector('summary')?.textContent, 'deliverables.labeldeliverables.itemTotal count=8')
   assert.doesNotMatch(overview.textContent!, /workspace.fileTree.all/)
   assert.equal(overview.querySelectorAll('.deliverable-card').length, 8)
   assert.equal(overview.querySelectorAll('.deliverable-more').length, 8)
