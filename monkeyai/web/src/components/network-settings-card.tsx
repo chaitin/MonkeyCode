@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react"
+import { useEffect, useState, type FormEvent, type ReactNode } from "react"
 import { Trans, useTranslation } from "react-i18next"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Add01Icon, Delete02Icon } from "@hugeicons/core-free-icons"
@@ -33,8 +33,10 @@ type Setting = { value: { blocked_cidrs: string[] } }
 
 export function NetworkSettingsCard({
   settingKey,
+  children,
 }: {
   settingKey: "mcp" | "model_network"
+  children?: ReactNode
 }) {
   const labels =
     settingKey === "mcp" ? "pages.security.mcpNetwork" : "pages.security.model"
@@ -111,6 +113,7 @@ export function NetworkSettingsCard({
         <CardTitle>{t(`${labels}.title`)}</CardTitle>
       </CardHeader>
       <CardContent>
+        {children}
         <Dialog open={open} onOpenChange={handleOpenChange}>
           <Item variant="outline">
             <ItemContent className="min-w-0">
