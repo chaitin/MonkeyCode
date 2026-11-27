@@ -23,7 +23,7 @@ import { DrawerPanBoundary } from '../ConversationDrawer';
 import { codeTextChildren, syntaxColors, useCodeLines } from '../SyntaxText';
 import { InlineContent, ParagraphContent } from './Inline';
 import { MarkdownTable } from './MarkdownTable';
-import { parseMarkdown, type BlockToken } from './parse';
+import { createStreamingMarkdownParser, type BlockToken } from './parse';
 import { t } from '../../i18n';
 import { showToast } from '../../ui/toast';
 
@@ -236,6 +236,7 @@ function Blocks({
 }
 export interface MarkdownProps {
   text: string;
+  streaming?: boolean;
   blocks?: BlockToken[];
   serverUrl?: string;
   /** 覆盖正文颜色；用户气泡的主色底需要固定白字。 */
@@ -243,11 +244,16 @@ export interface MarkdownProps {
 }
 export const Markdown = memo(function MarkdownContent({
   text,
+  streaming = false,
   blocks,
   serverUrl,
   textColor,
 }: MarkdownProps) {
-  const resolved = useMemo(() => blocks ?? parseMarkdown(text), [blocks, text]);
+  const parse = useMemo(() => createStreamingMarkdownParser(), []);
+  const resolved = useMemo(
+    () => blocks ?? parse(text, streaming),
+    [blocks, parse, streaming, text],
+  );
   if (!resolved.length) return null;
   return (
     <Blocks blocks={resolved} serverUrl={serverUrl} textColor={textColor} />
@@ -315,7 +321,10 @@ const makeStyles = (theme: Theme) =>
     check: {
       width: 16,
       height: 16,
-      marginTop: Math.max(2, (theme.typography.messageBody.lineHeight - 16) / 2),
+      marginTop: Math.max(
+        2,
+        (theme.typography.messageBody.lineHeight - 16) / 2,
+      ),
       borderRadius: 4,
       borderWidth: 1,
       borderColor: theme.color.borderStrong,

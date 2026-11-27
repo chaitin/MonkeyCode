@@ -14,6 +14,7 @@
 import { codeOf, createLogger, describeError } from '../lib/log';
 import { logEvent } from '../log';
 import { uuidV4 } from '../lib/id';
+import { createFramePublisher } from '../lib/frame-publisher';
 import type { FileTarget } from '../api/file-target';
 import { InteractionBridge } from '../session/interaction';
 import type { ModelOption } from '../session/models';
@@ -766,7 +767,7 @@ const state: ChatState = {
   configurationRevision: 0,
 };
 
-const listeners = new Set<() => void>();
+const listeners = new Set<(stream?: boolean) => void>();
 /** A read begun before a live update must never overwrite its newer status details. */
 let detailsRevision = 0;
 let bindingRevision = 0;
@@ -919,7 +920,10 @@ function consumeQueuedChunk(
 function queueKey(list: QueuedMessage[]): string {
   return list
     .map(
-      entry => `${entry.id}\u0000${entry.text}\u0000${entry.attachments.join('\u0001')}`,
+      entry =>
+        `${entry.id}\u0000${entry.text}\u0000${entry.attachments.join(
+          '\u0001',
+        )}`,
     )
     .join('\u0002');
 }
@@ -1112,8 +1116,8 @@ function armInteractionTimeout(
   interactionTimers.set(interactionKey(sessionId, request.requestId), timer);
 }
 
-function emit(): void {
-  for (const listener of [...listeners]) listener();
+function emit(stream = false): void {
+  for (const listener of [...listeners]) listener(stream);
 }
 
 function toError(error: unknown): ChatError {
@@ -2122,7 +2126,12 @@ function subscribe(runtime: SessionRuntime, sessionId: string): () => void {
           if (result.sessionInfo.status)
             state.status = result.sessionInfo.status;
         }
-        emit();
+        emit(
+          !result.turnEnded &&
+            (updateKind === 'agent_message_chunk' ||
+              updateKind === 'agent_thought_chunk' ||
+              updateKind === 'tool_call_update'),
+        );
       }),
     ),
   );
@@ -2306,9 +2315,7 @@ function subscribe(runtime: SessionRuntime, sessionId: string): () => void {
         if (timings.length) {
           let next = state.messages;
           for (const timing of timings) {
-            const index = next.findIndex(
-              message => message.id === timing.id,
-            );
+            const index = next.findIndex(message => message.id === timing.id);
             if (index < 0) continue;
             const current = next[index]!;
             if (
@@ -2483,9 +2490,21 @@ export function useChat(
     active = runtime;
     const unsubscribe = subscribe(runtime, sessionId);
 
-    const listener = () => {
+    // Protocol state is updated synchronously. Only visual stream snapshots are
+    // coalesced; completion, errors, permissions and navigation publish immediately.
+    let lastSnapshot: ChatSnapshot | undefined;
+    const publisher = createFramePublisher<ChatSnapshot>(value => {
       if (bindingMatches(machineId, sessionId))
-        setObserved({ machineId, sessionId, value: snapshot() });
+        setObserved({ machineId, sessionId, value });
+    });
+    const listener = (stream = false) => {
+      if (!bindingMatches(machineId, sessionId)) return;
+      const value = snapshot();
+      const keys = Object.keys(value) as (keyof ChatSnapshot)[];
+      if (lastSnapshot && keys.every(key => value[key] === lastSnapshot?.[key]))
+        return;
+      lastSnapshot = value;
+      publisher.publish(value, !stream);
     };
     listeners.add(listener);
     listener();
@@ -2618,6 +2637,7 @@ export function useChat(
       clearInterval(phaseTimer);
       unsubscribe();
       listeners.delete(listener);
+      publisher.cancel();
       if (listeners.size === 0) active = null;
       releaseRuntime(machineId);
     };
@@ -2858,7 +2878,10 @@ export function useChat(
       const insertAt =
         beforeId === null
           ? next.length
-          : Math.max(0, next.findIndex(entry => entry.id === beforeId));
+          : Math.max(
+              0,
+              next.findIndex(entry => entry.id === beforeId),
+            );
       next.splice(insertAt, 0, moving!);
       item.queued = next;
       item.queuePending.add(id);
@@ -3045,11 +3068,7 @@ export function useChat(
       }
       // 状态通知还没到（刚发出第一轮时最常见），本轮标识就还没确定
       if (bindingMatches(runtime.machineId, sessionId)) {
-        state.error = toError(
-          new Error(
-            t('chatErr.turnIdUnavailable'),
-          ),
-        );
+        state.error = toError(new Error(t('chatErr.turnIdUnavailable')));
         emit();
       }
       return;

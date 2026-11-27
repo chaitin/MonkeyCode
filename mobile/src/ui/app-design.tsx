@@ -10,7 +10,6 @@ import React, {
   type ReactNode,
 } from 'react';
 import {
-  Animated as LayoutAnimated,
   StyleSheet,
   Platform,
   Text,
@@ -109,38 +108,23 @@ export function useComposerRadius(): SharedValue<number> | null {
   return useContext(ComposerRadiusContext);
 }
 
-/** Feed Yoga each intermediate height so shrinking scroll content never clamps in one jump. */
-export function useComposerClearance(
-  targetHeight: number,
-): LayoutAnimated.Value {
-  const height = useRef(new LayoutAnimated.Value(targetHeight)).current;
-  const motionReduced = useMotionReduced();
-  useEffect(() => {
-    if (motionReduced) {
-      height.setValue(targetHeight);
-      return;
-    }
-    const animation = LayoutAnimated.timing(height, {
-      toValue: targetHeight,
-      duration: MORPH_DURATION,
-      easing: MORPH_EASING,
-      useNativeDriver: false,
-      // VirtualizedList must keep measuring cells while keyboard/composer geometry changes.
-      isInteraction: false,
-    });
-    animation.start();
-    return () => animation.stop();
-  }, [height, motionReduced, targetHeight]);
-  return height;
-}
-
-/** Relayout blur/tint children on every frame; a parent-only layout animation leaves a bottom gap. */
+/** Relayout blur/tint children on the UI thread without changing transcript clearance per frame. */
 export function ComposerBackdropFrame({ style, ...props }: ViewProps) {
-  const targetHeight = StyleSheet.flatten(style)?.height;
-  const height = useComposerClearance(
-    typeof targetHeight === 'number' ? targetHeight : 0,
-  );
-  return <LayoutAnimated.View {...props} style={[style, { height }]} />;
+  const rawHeight = StyleSheet.flatten(style)?.height;
+  const targetHeight = typeof rawHeight === 'number' ? rawHeight : 0;
+  const height = useSharedValue(targetHeight);
+  const reduced = useMotionReduced();
+  useEffect(() => {
+    height.value = reduced
+      ? targetHeight
+      : withTiming(targetHeight, {
+          duration: MORPH_DURATION,
+          easing: MORPH_EASING,
+        });
+    return () => cancelAnimation(height);
+  }, [height, reduced, targetHeight]);
+  const geometry = useAnimatedStyle(() => ({ height: height.value }));
+  return <Animated.View {...props} style={[style, geometry]} />;
 }
 
 /** Shared gutters only; animating this ancestor would move the pinned surface twice. */
@@ -177,11 +161,7 @@ export function ComposerFrame({
           而 Reanimated 的 layout 插值在鸿蒙上时灵时不灵，表现就是
           「有时平滑、有时瞬移」。位移显式做，才每次都走同一条路。
         */
-        style={[
-          style,
-          styles.frame,
-          followHoldingHand && styles.frameFollow,
-        ]}
+        style={[style, styles.frame, followHoldingHand && styles.frameFollow]}
       />
     </ComposerHandOffsetContext.Provider>
   );

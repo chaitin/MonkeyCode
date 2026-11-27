@@ -17,8 +17,6 @@ export interface MessageLayout {
   y: number;
   height: number;
 }
-export const PROCESS_COLLAPSE_DURATION_MS = 320;
-
 export class ProcessDisclosure {
   constructor(readonly scope = '') {}
   private groups = new Set<string>();
@@ -38,7 +36,9 @@ export class ProcessDisclosure {
 
   subscribeManual = (listener: () => void) => {
     this.manualListeners.add(listener);
-    return () => { this.manualListeners.delete(listener); };
+    return () => {
+      this.manualListeners.delete(listener);
+    };
   };
   beforeManualChange = () => {
     this.manualListeners.forEach(listener => listener());
@@ -224,6 +224,13 @@ export class ProcessDisclosure {
     }
   }
   recordLayout(id: string, layout: MessageLayout) {
+    const previous = this.layouts.get(id);
+    if (
+      previous?.index === layout.index &&
+      previous.y === layout.y &&
+      previous.height === layout.height
+    )
+      return;
     this.layouts.set(id, layout);
     this.layoutListeners.forEach(listener => listener());
   }

@@ -8,10 +8,7 @@
 import React from 'react';
 import { SettingsScope } from '../src/ui/settings/controls';
 import { Accordion } from 'heroui-native/accordion';
-import {
-  MessageFlow,
-  MESSAGE_LAYOUT_TRANSITION,
-} from '../src/ui/message-motion';
+import { MessageFlow } from '../src/ui/message-motion';
 import * as Motion from '../src/ui/motion';
 import { Clipboard, ScrollView, StyleSheet } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
@@ -161,6 +158,25 @@ function processMessage(): ChatMessage {
     ],
   };
 }
+
+it('unrelated tools and unused global usage keep historical content mounted without rendering; owned tools still update', () => {
+  const message = processMessage();
+  const rendered = render(<AssistantMessage message={message} toolCalls={toolCalls} />);
+  const group = () => rendered.root.findAllByType(Accordion).find(node => node.props.testID === 'process-group')!;
+  const before = group().props;
+  ReactTestRenderer.act(() => rendered.update(
+    <SettingsScope><AssistantMessage message={message} toolCalls={{ ...toolCalls,
+      other: { ...toolCalls['call-1'], id: 'other' },
+    }} totalTokens={999} /></SettingsScope>,
+  ));
+  expect(group().props).toBe(before);
+  ReactTestRenderer.act(() => rendered.update(
+    <SettingsScope><AssistantMessage message={message} toolCalls={{ ...toolCalls,
+      'call-1': { ...toolCalls['call-1'], status: 'failed' },
+    }} /></SettingsScope>,
+  ));
+  expect(group().props).not.toBe(before);
+});
 
 /* ---------------- 聚合规则 ---------------- */
 
@@ -618,13 +634,21 @@ describe('消息操作行', () => {
     try {
       const yesterday = new Date(2026, 10, 12, 13, 9).getTime();
       expect(
-        texts(render(<AssistantMessage message={stamped(yesterday)} toolCalls={{}} />)),
+        texts(
+          render(
+            <AssistantMessage message={stamped(yesterday)} toolCalls={{}} />,
+          ),
+        ),
       ).toEqual(
         expect.arrayContaining(['结束于 昨天 13:09 · 用时 1分钟 30秒']),
       );
       const daysAgo = new Date(2026, 10, 10, 13, 9).getTime();
       expect(
-        texts(render(<AssistantMessage message={stamped(daysAgo)} toolCalls={{}} />)),
+        texts(
+          render(
+            <AssistantMessage message={stamped(daysAgo)} toolCalls={{}} />,
+          ),
+        ),
       ).toEqual(
         expect.arrayContaining(['结束于 3 天前 13:09 · 用时 1分钟 30秒']),
       );
@@ -1168,16 +1192,12 @@ it('the unlimited outer process contains separate bounded tool cards and interve
     expect(texts(rendered)).toContain('中间正文');
     for (const flow of rendered.root.findAllByType(MessageFlow))
       expect(
-        flow.findAll(node => node.props.layout === MESSAGE_LAYOUT_TRANSITION)
-          .length,
-      ).toBeGreaterThan(0);
+        flow.findAll(node => node.props.layout !== undefined),
+      ).toHaveLength(0);
     expect(
       rendered.root
         .findAllByType(Accordion)
-        .every(
-          group =>
-            group.props.animation.layout.value === MESSAGE_LAYOUT_TRANSITION,
-        ),
+        .every(group => group.props.animation === 'disable-all'),
     ).toBe(true);
     press(rendered, 'process-toggle');
     expect(batches()).toHaveLength(0);
@@ -1204,7 +1224,7 @@ it('reduced motion disables accordion and surrounding prose movement together', 
     );
     for (const flow of rendered.root.findAllByType(MessageFlow)) {
       expect(
-        flow.findAll(node => node.props.layout === MESSAGE_LAYOUT_TRANSITION),
+        flow.findAll(node => node.props.layout !== undefined),
       ).toHaveLength(0);
     }
     press(rendered, 'process-toggle');
@@ -1349,10 +1369,12 @@ describe('工具活动合并', () => {
       input: { file_path: 'b.ts' },
     });
     const top = call('top');
-    const rows = groupProcessEntries(
-      entries(['exec', 'c1', 'c2', 'top']),
-      { exec: program, c1: first, c2: second, top },
-    );
+    const rows = groupProcessEntries(entries(['exec', 'c1', 'c2', 'top']), {
+      exec: program,
+      c1: first,
+      c2: second,
+      top,
+    });
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({
       kind: 'tools',

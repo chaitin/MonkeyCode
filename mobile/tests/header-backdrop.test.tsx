@@ -2,6 +2,7 @@ import React from 'react';
 import { Animated, StyleSheet, UIManager } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
 import Svg, { Image as SvgImage, Rect, Stop } from 'react-native-svg';
+import Reanimated, * as Motion from 'react-native-reanimated';
 
 jest.mock('@react-native-community/blur', () => ({
   BlurView: (props: object) =>
@@ -23,16 +24,10 @@ import { HeaderEffectsContext } from '../src/ui/header-effects';
 import { ComposerBackdropFrame } from '../src/ui/app-design';
 
 describe('渐隐页头背景', () => {
-  it('输入区模糊按中间高度重新布局，底部始终固定且不叠加父层布局动画', async () => {
+  it('输入区模糊在 UI 线程过渡高度，底部固定且不叠加父层布局动画', async () => {
     let tree!: Renderer.ReactTestRenderer;
-    let advance: ((height: number) => void) | undefined;
-    const timing = jest.spyOn(Animated, 'timing').mockImplementation(value => ({
-      start: () => {
-        advance = height => (value as Animated.Value).setValue(height);
-      },
-      stop: jest.fn(),
-      reset: jest.fn(),
-    }));
+    const timing = jest.spyOn(Motion, 'withTiming');
+    const jsTiming = jest.spyOn(Animated, 'timing');
     const view = (height: number) => (
       <HeaderBackdrop
         edge="bottom"
@@ -50,19 +45,20 @@ describe('渐隐页头背景', () => {
       await act(async () => tree.update(view(100)));
       const frame = tree.root
         .findByType(ComposerBackdropFrame)
-        .findByType(Animated.View);
+        .findByType(Reanimated.View);
       expect(frame.props.layout).toBeUndefined();
       const style = StyleSheet.flatten(frame.props.style);
       expect(style.bottom).toBe(0);
       expect(style.transform).toBeUndefined();
-      expect(style.height.__getValue()).toBe(260);
-      for (const height of [220, 160, 100]) {
-        await act(async () => advance?.(height));
-        expect(style.height.__getValue()).toBe(height);
-      }
+      expect(timing).toHaveBeenLastCalledWith(
+        100,
+        expect.objectContaining({ duration: 240 }),
+      );
+      expect(jsTiming).not.toHaveBeenCalled();
     } finally {
       await act(async () => tree?.unmount());
       timing.mockRestore();
+      jsTiming.mockRestore();
     }
   });
 
@@ -218,7 +214,9 @@ describe('渐隐页头背景', () => {
       tint 的背景色现在是「StyleSheet 里的 flex + 内联颜色」的数组，
       直接读 .backgroundColor 会拿到 undefined —— 用 flatten 取合并后的值。
     */
-    const tintColor = StyleSheet.flatten(children[0].props.style).backgroundColor;
+    const tintColor = StyleSheet.flatten(
+      children[0].props.style,
+    ).backgroundColor;
     expect(tintColor).toBeTruthy();
     expect(children[1].props.color).toBe(tintColor);
     const stops = tree.root

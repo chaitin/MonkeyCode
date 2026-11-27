@@ -31,7 +31,6 @@ import {
   View,
 } from 'react-native';
 import { HapticPressable } from '../ui/HapticPressable';
-import { MessageFlow } from '../ui/message-motion';
 import {
   CollapseProcessesButton,
   ProcessDisclosure,
@@ -57,7 +56,7 @@ import AssistantMessage, {
 import type { ProcessGroupRef } from '../lib/process-disclosure';
 import { AttachmentBar } from '../components/AttachmentBar';
 import { QueuedBar } from '../components/QueuedBar';
-import { ModelPicker, shortModelName } from '../components/ModelPicker';
+import { ModelPicker } from '../components/ModelPicker';
 import { ModePicker } from '../components/ModePicker';
 import { CompactionNotice } from '../components/CompactionNotice';
 import {
@@ -70,7 +69,6 @@ import {
   AppUIScope,
   ComposerBackdropFrame,
   useComposerBottomInset,
-  useComposerClearance,
 } from '../ui/app-design';
 import { useTaskAttention } from '../store/attention';
 import { useTaskUnread } from '../store/reply-alerts';
@@ -103,7 +101,7 @@ import { t } from '../i18n';
 import { deliveryCardsByMessage } from '../lib/deliveries';
 import { errorTextOf } from '../lib/error-text';
 import { relativeFromMs } from '../lib/time';
-import { chatTranscript, recentTurnStart } from '../lib/chat-transcript';
+import { createChatTranscript, recentTurnStart } from '../lib/chat-transcript';
 import { haptic } from '../lib/haptics';
 import { useChatScroll } from '../ui/use-chat-scroll';
 import { fileTransferSupported } from '../native/file-transfer';
@@ -153,36 +151,22 @@ const MessageCell: NonNullable<
     () => () => disclosure?.forgetLayout(cellKey),
     [cellKey, disclosure],
   );
-  const [animatedIndex, setAnimatedIndex] = useState(index);
-  const moved = animatedIndex !== index;
-  useEffect(() => {
-    if (!moved) return;
-    // A zero-height inserted record may not produce onLayout. Restore animation
-    // after the mount frame as well, so a later accordion toggle still animates.
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => setAnimatedIndex(index));
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [index, moved]);
   const measure = useCallback<NonNullable<typeof onLayout>>(
     event => {
       onLayout?.(event);
       disclosure?.recordLayout(cellKey, { index, ...event.nativeEvent.layout });
-      if (moved) setAnimatedIndex(index);
     },
-    [cellKey, disclosure, index, moved, onLayout],
+    [cellKey, disclosure, index, onLayout],
   );
-  // A prepend changes cell indices, not the content being read. Native anchoring
-  // must apply that movement immediately; normal within-message reflow still animates.
+  // Native anchoring must see the same geometry that is painted, including folds.
   return (
-    <MessageFlow
-      animateLayout={!moved}
+    <View
       style={style}
       onLayout={measure}
       {...{ onFocusCapture }}
     >
       {children}
-    </MessageFlow>
+    </View>
   );
 };
 
@@ -519,6 +503,7 @@ export function ChatScreen({
     cancelFrame,
     scrollToBottom,
     stopFollowing,
+    following,
     onScrollTracking,
     onScroll,
     onViewport,
@@ -529,11 +514,7 @@ export function ChatScreen({
   const [composerHeight, setComposerHeight] = useState(barInset + 64);
   const [composerDockHeight, setComposerDockHeight] = useState(barInset + 64);
   const composerClearance = composerHeight;
-  const animatedComposerClearance = useComposerClearance(composerClearance);
-  const composerSpacerHeight = useMemo(
-    () => Animated.add(animatedComposerClearance, theme.space.gap),
-    [animatedComposerClearance, theme.space.gap],
-  );
+  const composerSpacerHeight = composerClearance + theme.space.gap;
   // Lift the fade by one body line above the input card; keep scroll clearance unchanged.
   const composerBackdropHeight = Math.max(
     0,
@@ -599,7 +580,13 @@ export function ChatScreen({
     selectMode,
   } = useChat(machineId, sessionId, cwd);
   // Rendering, disclosure IDs and scroll targets share the same projected rows.
-  const transcript = useMemo(() => chatTranscript(sourceMessages), [sourceMessages]);
+  // The projection owns observed pagination boundaries and must reset per task.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const projectTranscript = useMemo(() => createChatTranscript(), [taskScope]);
+  const transcript = useMemo(
+    () => projectTranscript(sourceMessages),
+    [projectTranscript, sourceMessages],
+  );
   const cards = useMemo(() => deliveryCardsByMessage(sourceMessages, deliveries), [sourceMessages, deliveries]);
   const manualHistory = !!chatDebug?.disableVirtualScroll;
   // 固定最早的消息 ID，而不是每次重新截取末五轮；新回复不能挤走已读的行。
@@ -925,7 +912,6 @@ export function ChatScreen({
     首次进入贴底；之后只在用户仍停在底部或主动发送时跟随。
     头部历史分页不属于新回复，不能触发自动贴底。
   */
-  const collapseBoundsHeight = useRef(0);
   /** 上一次的消息数量，用来判断「有新内容」 */
   const lastCount = useRef(0);
   const firstMessageId = useRef<string | undefined>(undefined);
@@ -1139,10 +1125,6 @@ export function ChatScreen({
     return [...byId.values()];
   }, [catalog.models, models]);
 
-  const currentModel = modelOptions.find(model => model.id === modelId);
-  const modelName = currentModel?.displayName ?? modelId ?? undefined;
-  const modelLabel = modelName ? shortModelName(modelName) : undefined;
-
   // XXX: 用最后一条用户消息和会话状态近似当前 turn；正常结束折叠，异常终止保留最新过程。
   // 不用 sending / streaming 判断结束，避免请求未返回或流式标记残留而迟迟不收起。
   // 正文由 groupParts 按源位置保留，不推断最终回答。
@@ -1326,15 +1308,12 @@ export function ChatScreen({
           collapseIntermediate={!(runActive && index > activeTurnFloor)}
           turnRunning={runActive && index > activeTurnFloor}
           lockProcess={item.id === processGroups.liveMessageId}
-          modelLabel={modelLabel}
-          totalTokens={usage?.totalTokens}
           role={role}
           serverUrl={serverUrl}
           resolveLink={resolveFileLink}
         />
       ),
     [
-      modelLabel,
       cards,
       readToolDetail,
       resolveFileLink,
@@ -1344,7 +1323,6 @@ export function ChatScreen({
       runActive,
       processGroups.liveMessageId,
       toolCalls,
-      usage?.totalTokens,
       styles.turnStart,
       hasOlder,
     ],
@@ -1405,9 +1383,6 @@ export function ChatScreen({
       stopFollowing,
       getScrollOffset: () => scrollGeometry.current.offset,
       getScrollGeometry: () => scrollGeometry.current,
-      onCollapseStart: () => {
-        collapseBoundsHeight.current = scrollGeometry.current.contentHeight;
-      },
     },
   );
   const topJumpViewOffset = hasTopPanels
@@ -1657,17 +1632,15 @@ export function ChatScreen({
                   }
                   onScrollToIndexFailed={onScrollToIndexFailed}
                   maintainVisibleContentPosition={
-                    bulkClosing || chatDebug?.history === false ? undefined : VISIBLE_MESSAGE_POSITION
+                    bulkClosing || following || chatDebug?.history === false
+                      ? undefined
+                      : VISIBLE_MESSAGE_POSITION
                   }
                   style={[styles.list, !initialBottomReady && styles.listHidden]}
                   contentContainerStyle={[
                     styles.listContent,
                     chatAlignTop && styles.listContentTop,
-                    bulkClosing && styles.closingListContent,
                     {
-                      minHeight: bulkClosing
-                        ? collapseBoundsHeight.current
-                        : undefined,
                       paddingTop: hasTopPanels
                         ? theme.space.gap
                         : headerClearance + theme.space.gap,
@@ -1710,7 +1683,7 @@ export function ChatScreen({
                   onLayout={event => {
                     onViewport(event.nativeEvent.layout.height);
                   }}
-                  // Continuous footer geometry keeps the last message above the floating card.
+                  // Commit clearance once; do not relayout the transcript on every animation frame.
                   ListFooterComponent={
                     <>
                       {runActive || stopping ? (
@@ -1730,7 +1703,7 @@ export function ChatScreen({
                           )}
                         </View>
                       ) : null}
-                      <Animated.View
+                      <View
                         testID="chat-bottom-spacer"
                         pointerEvents="none"
                         accessible={false}
@@ -1949,8 +1922,6 @@ export function ChatScreen({
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
     hidden: { display: 'none' },
-    // 临时撑高只保留滚动范围，不把收缩后的所有消息重新向下对齐。
-    closingListContent: { justifyContent: 'flex-start' },
     headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
     newTaskButton: {
       width: 44,

@@ -27,6 +27,7 @@ import {
   clearNativePages,
 } from '../src/ui/native-page-store';
 import { Markdown } from '../src/components/markdown/Render';
+import { HeaderEffectsContext } from '../src/ui/header-effects';
 import { useWindowSafeAreaSource } from '../src/ui/window-safe-area';
 import {
   SafeAreaFrameContext,
@@ -70,13 +71,14 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 function Scene() {
+  const effects = React.useContext(HeaderEffectsContext);
   const [draft, setDraft] = useState(() => {
     mounted();
     return '保留的草稿';
   });
   return (
     <DrawerPanBoundary>
-      <View>
+      <View testID="scene-effects" accessibilityState={{ disabled: !effects }}>
         <Text testID="draft" onPress={() => setDraft('编辑后的草稿')}>
           {draft}
         </Text>
@@ -85,6 +87,20 @@ function Scene() {
     </DrawerPanBoundary>
   );
 }
+
+it('Android caches the persistent content during opening/closing, pauses blur and releases the layer afterwards', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  await mount();
+  const layer = () => tree.root.findByProps({ testID: 'conversation-content-layer' });
+  expect(layer().props.renderToHardwareTextureAndroid).toBe(false);
+  await swipe(250);
+  expect(layer().props.renderToHardwareTextureAndroid).toBe(true);
+  expect(tree.root.findByProps({ testID: 'scene-effects' }).props.accessibilityState.disabled).toBe(true);
+  await act(async () => tree.root.findByProps({ testID: 'conversation-surface-close' }).props.onPress());
+  expect(layer().props.renderToHardwareTextureAndroid).toBe(false);
+  expect(tree.root.findByProps({ testID: 'scene-effects' }).props.accessibilityState.disabled).toBe(false);
+  expect(mounted).toHaveBeenCalledTimes(1);
+});
 function Controlled({
   initialOpen = false,
   enabled = true,

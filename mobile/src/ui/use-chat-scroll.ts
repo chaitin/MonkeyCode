@@ -39,6 +39,7 @@ export function useChatScroll(
   const options = useRef(flags);
   options.current = flags;
   const stickToBottom = useRef(true);
+  const [following, setFollowing] = useState(true);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
   const scrollingByTouch = useRef(false);
   const scrollGeometry = useRef({
@@ -77,6 +78,7 @@ export function useChatScroll(
   }, []);
   const stopFollowing = useCallback(() => {
     stickToBottom.current = false;
+    setFollowing(false);
     cancelFrame();
   }, [cancelFrame]);
   const updateBottomControl = useCallback(() => {
@@ -89,6 +91,7 @@ export function useChatScroll(
     (animated: boolean, source = 'explicit') => {
       if (!allowsBottomScroll(source, options.current)) return;
       if (!enabled.current || !stickToBottom.current) return;
+      setFollowing(true);
       request.current = { animated, source };
       auditScroll('request', { sourceOfRequest: source, animated });
       scheduleScrollFrame(scrollFrame, () => {
@@ -115,6 +118,7 @@ export function useChatScroll(
   useLayoutEffect(() => {
     cancelFrame();
     stickToBottom.current = true;
+    setFollowing(true);
     setAwayFromBottom(false);
     scrollingByTouch.current = false;
     scrollGeometry.current = { contentHeight: 0, viewportHeight: 0, offset: 0 };
@@ -131,6 +135,7 @@ export function useChatScroll(
         event.nativeEvent;
       stickToBottom.current =
         contentSize.height - contentOffset.y - layoutMeasurement.height < 40;
+      setFollowing(stickToBottom.current);
     },
     [],
   );
@@ -155,7 +160,7 @@ export function useChatScroll(
       scrollGeometry.current.viewportHeight = height;
       updateBottomControl();
       auditScroll('viewport');
-      if (!previous || height < previous) scrollToBottom(false, 'viewport');
+      if (height !== previous) scrollToBottom(false, 'viewport');
     },
     [auditScroll, scrollToBottom, updateBottomControl],
   );
@@ -165,12 +170,13 @@ export function useChatScroll(
       scrollGeometry.current.contentHeight = height;
       updateBottomControl();
       auditScroll('content');
-      if (height > previous) scrollToBottom(false, 'content');
+      if (height !== previous) scrollToBottom(false, 'content');
     },
     [auditScroll, scrollToBottom, updateBottomControl],
   );
   return {
     auditScroll,
+    following,
     awayFromBottom: active && awayFromBottom,
     stickToBottom,
     scrollingByTouch,

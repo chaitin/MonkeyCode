@@ -13,7 +13,6 @@ import ReactTestRenderer from 'react-test-renderer';
 import { ApiError } from '../src/api/http';
 import ChatScreen from '../src/screens/ChatScreen';
 import {
-  Animated,
   FlatList,
   Keyboard,
   ScrollView,
@@ -24,7 +23,6 @@ import { Composer } from '../src/components/Composer';
 import AssistantMessage from '../src/components/AssistantMessage';
 import { ActivityText } from '../src/components/ActivityText';
 import { QuestionCard } from '../src/components/InteractionSheet';
-import { MessageFlow } from '../src/ui/message-motion';
 import {
   showTaskSelectionLoading,
   hideTaskSelectionLoading,
@@ -483,10 +481,35 @@ function texts(tree: ReactTestRenderer.ReactTestRenderer): string[] {
   return out;
 }
 
+const mockPublicationFrames = new Map<number, FrameRequestCallback>();
+let mockPublicationId = 0;
+jest.mock('../src/lib/frame-publisher', () => {
+  const actual = jest.requireActual<
+    typeof import('../src/lib/frame-publisher')
+  >('../src/lib/frame-publisher');
+  return {
+    createFramePublisher: (commit: (value: unknown) => void) =>
+      actual.createFramePublisher(
+        commit,
+        callback => {
+          mockPublicationFrames.set(++mockPublicationId, callback);
+          return mockPublicationId;
+        },
+        handle => {
+          mockPublicationFrames.delete(handle);
+        },
+      ),
+  };
+});
+
 const flush = async (): Promise<void> => {
   await Promise.resolve();
   await Promise.resolve();
   await Promise.resolve();
+  // Advance only the store's publication frame; scroll/animation clocks stay independent.
+  const frames = [...mockPublicationFrames.values()];
+  mockPublicationFrames.clear();
+  frames.forEach(callback => callback(0));
 };
 
 let tree: ReactTestRenderer.ReactTestRenderer | null = null;
@@ -752,6 +775,60 @@ describe('先渲染缓存，再从缓存位置往后加载', () => {
 });
 
 describe('ChatScreen', () => {
+  it.each(['idle', 'interrupted', 'error'])(
+    '流式快照按帧合并，表格按行提交，%s 立即补齐未换行内容',
+    async status => {
+      (fake.service.history as jest.Mock).mockResolvedValueOnce({
+        messages: [],
+        toolCalls: {},
+      });
+      const rendered = await renderChat();
+      const chunk = (text: string) =>
+        emit(fake, 'session/update', {
+          sessionId: SESSION,
+          update: {
+            sessionUpdate: 'agent_message_chunk',
+            content: { type: 'text', text },
+          },
+        });
+      await ReactTestRenderer.act(async () => {
+        emit(fake, '_monkeyai/session/state', {
+          sessionId: SESSION,
+          state: { status: 'running' },
+        });
+        chunk('| 名称 | 值 |\n| --- | --- |\n');
+        await flush();
+      });
+      const first = rendered.root.findByType(AssistantMessage).props.message;
+      await ReactTestRenderer.act(async () => {
+        for (const text of ['| 苹果', ' | 12', ' |']) chunk(text);
+      });
+      expect(mockPublicationFrames.size).toBe(1);
+      expect(rendered.root.findByType(AssistantMessage).props.message).toBe(
+        first,
+      );
+      await ReactTestRenderer.act(flush);
+      expect(texts(rendered)).not.toContain('苹果');
+      await ReactTestRenderer.act(async () => {
+        chunk('\n');
+        await flush();
+      });
+      expect(texts(rendered)).toContain('苹果');
+      await ReactTestRenderer.act(async () => {
+        chunk('| 梨 | 3');
+      });
+      expect(mockPublicationFrames.size).toBe(1);
+      await ReactTestRenderer.act(async () => {
+        emit(fake, '_monkeyai/session/state', {
+          sessionId: SESSION,
+          state: { status },
+        });
+      });
+      expect(mockPublicationFrames.size).toBe(0);
+      expect(texts(rendered)).toContain('梨');
+    },
+  );
+
   it('发送立即收键盘，整轮延迟结束时不再影响后续输入', async () => {
     const rendered = await renderChat();
     let finish!: (value: unknown) => void;
@@ -1364,7 +1441,7 @@ describe('ChatScreen', () => {
     expect(
       StyleSheet.flatten(
         list.findByProps({ testID: 'chat-bottom-spacer' }).props.style,
-      ).height.__getValue(),
+      ).height,
     ).toBeGreaterThanOrEqual(180);
     expect(list.props.scrollIndicatorInsets.bottom).toBe(180);
     await ReactTestRenderer.act(async () =>
@@ -1374,51 +1451,33 @@ describe('ChatScreen', () => {
     expect(
       StyleSheet.flatten(
         list.findByProps({ testID: 'chat-bottom-spacer' }).props.style,
-      ).height.__getValue(),
+      ).height,
     ).toBeLessThan(180);
     expect(list.props.scrollIndicatorInsets.bottom).toBe(64);
     expect(texts(rendered)).toEqual(
       expect.arrayContaining(['磁盘满了', '先看 ', 'df -hT']),
     );
   });
-  it('输入区收缩时底部留白保留中间高度，不立即缩短正文滚动范围', async () => {
+  it('输入区收缩一次提交列表留白，不再通过 JS 动画逐帧改变滚动范围', async () => {
     const rendered = await renderChat();
     const overlay = rendered.root.findByProps({
       testID: 'chat-composer-overlay',
     });
+    const spacerHeight = () =>
+      StyleSheet.flatten(
+        rendered.root
+          .findByType(FlatList)
+          .findByProps({ testID: 'chat-bottom-spacer' }).props.style,
+      ).height;
     await ReactTestRenderer.act(async () =>
       overlay.props.onLayout({ nativeEvent: { layout: { height: 180 } } }),
     );
-    const spacerHeight = () => {
-      const list = rendered.root.findByType(FlatList);
-      return StyleSheet.flatten(
-        list.findByProps({ testID: 'chat-bottom-spacer' }).props.style,
-      ).height.__getValue() as number;
-    };
     const expandedHeight = spacerHeight();
-    let advance: (() => void) | undefined;
-    const timing = jest
-      .spyOn(Animated, 'timing')
-      .mockImplementation((value, config) => ({
-        start: () => {
-          advance = () => (value as Animated.Value).setValue(120);
-          expect(config.toValue).toBe(64);
-          expect(config.isInteraction).toBe(false);
-        },
-        stop: jest.fn(),
-        reset: jest.fn(),
-      }));
-    try {
-      await ReactTestRenderer.act(async () =>
-        overlay.props.onLayout({ nativeEvent: { layout: { height: 64 } } }),
-      );
-      expect(spacerHeight()).toBe(expandedHeight);
-      await ReactTestRenderer.act(async () => advance?.());
-      expect(spacerHeight()).toBeLessThan(expandedHeight);
-      expect(spacerHeight()).toBeGreaterThan(120);
-    } finally {
-      timing.mockRestore();
-    }
+    await ReactTestRenderer.act(async () =>
+      overlay.props.onLayout({ nativeEvent: { layout: { height: 64 } } }),
+    );
+    expect(typeof spacerHeight()).toBe('number');
+    expect(expandedHeight - spacerHeight()).toBe(116);
   });
   it('自动滚到底把实际 footer 算进去，输入区增高后仍完整露出末条消息，上翻历史时不抢滚动', async () => {
     let frame: ((time: number) => void) | undefined;
@@ -1520,13 +1579,14 @@ describe('ChatScreen', () => {
       scroll.mockClear();
       request.mockClear();
       await resizeComposer(180);
-      expect(request).not.toHaveBeenCalled();
-      expect(scroll).not.toHaveBeenCalled();
+      expect(scroll).toHaveBeenCalledTimes(1);
+      scroll.mockClear();
+      request.mockClear();
       await ReactTestRenderer.act(async () =>
         nativeScroll().props.onLayout(layout(viewport + 200)),
       );
-      expect(request).not.toHaveBeenCalled();
-      expect(scroll).not.toHaveBeenCalled();
+      expect(request).toHaveBeenCalledTimes(1);
+      request.mockClear();
       await ReactTestRenderer.act(async () => {
         list().props.onScrollBeginDrag();
         list().props.onScroll({
@@ -1813,16 +1873,18 @@ describe('ChatScreen', () => {
           node.type === list().props.CellRendererComponent &&
           node.props.cellKey === 'u1',
       );
-      expect(cell.findAllByType(MessageFlow)[0].props.animateLayout).toBe(
-        false,
-      );
+      expect(
+        cell.findAll(node => node.props.layout !== undefined),
+      ).toHaveLength(0);
       await ReactTestRenderer.act(async () =>
         list().props.onContentSizeChange(390, 4000),
       );
       await frames.flush();
       expect(scroll).not.toHaveBeenCalled();
-      // After anchoring, ordinary tool expansion and message reflow still animate.
-      expect(cell.findAllByType(MessageFlow)[0].props.animateLayout).toBe(true);
+      // Later reflow keeps the same native geometry used for anchoring.
+      expect(
+        cell.findAll(node => node.props.layout !== undefined),
+      ).toHaveLength(0);
       expect(texts(rendered)).toContain('更早的问题');
       expect(
         rendered.root.findAllByProps({ testID: 'chat-load-older' }),
@@ -2105,9 +2167,7 @@ describe('ChatScreen', () => {
     );
     const backdrop = () =>
       rendered.root.findByProps({ testID: 'header-backdrop' });
-    expect(
-      StyleSheet.flatten(backdrop().props.style).opacity.__getValue(),
-    ).toBe(1);
+    expect(StyleSheet.flatten(backdrop().props.style).opacity ?? 1).toBe(1);
     expect(backdrop().props.pointerEvents).toBe('auto');
     await ReactTestRenderer.act(async () =>
       list.props.onScroll({
@@ -2118,9 +2178,7 @@ describe('ChatScreen', () => {
         },
       }),
     );
-    expect(
-      StyleSheet.flatten(backdrop().props.style).opacity.__getValue(),
-    ).toBe(0);
+    expect(StyleSheet.flatten(backdrop().props.style).opacity ?? 1).toBe(1);
     expect(backdrop().props.pointerEvents).toBe('none');
   });
 
@@ -2221,9 +2279,24 @@ describe('ChatScreen', () => {
     }));
     (fake.service.history as jest.Mock).mockResolvedValueOnce({
       messages: [
-        { id: 'batch-user', role: 'user', at: 1, parts: [{ type: 'text', text: '继续任务' }] },
-        { id: 'batch-first', role: 'assistant', at: 2, parts: calls.slice(0, 44) },
-        { id: 'batch-second', role: 'assistant', at: 3, parts: calls.slice(44) },
+        {
+          id: 'batch-user',
+          role: 'user',
+          at: 1,
+          parts: [{ type: 'text', text: '继续任务' }],
+        },
+        {
+          id: 'batch-first',
+          role: 'assistant',
+          at: 2,
+          parts: calls.slice(0, 44),
+        },
+        {
+          id: 'batch-second',
+          role: 'assistant',
+          at: 3,
+          parts: calls.slice(44),
+        },
       ],
       toolCalls: {},
       olderCursor: null,
@@ -2243,7 +2316,10 @@ describe('ChatScreen', () => {
     expect(texts(rendered)).toContain('执行了 50 次操作');
     // One display row owns both disclosure and FlatList scroll anchors.
     const list = rendered.root.findByType(FlatList);
-    expect(list.props.data.map((item: ChatMessage) => item.id)).toEqual(['batch-user', 'batch-first']);
+    expect(list.props.data.map((item: ChatMessage) => item.id)).toEqual([
+      'batch-user',
+      'batch-first',
+    ]);
   });
 
   it('助手消息提供复制原文操作', async () => {
@@ -3240,7 +3316,11 @@ describe('队列增删改', () => {
 
     const calls = requestCalls('remove');
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toEqual({ sessionId: SESSION, action: 'remove', id: 'q1' });
+    expect(calls[0]).toEqual({
+      sessionId: SESSION,
+      action: 'remove',
+      id: 'q1',
+    });
     // 关键：不能带 operationId，带了服务端回 unsupported_operation
     expect(calls[0]).not.toHaveProperty('_meta');
 
@@ -3301,9 +3381,7 @@ describe('队列增删改', () => {
     });
 
     const disabled = (testID: string): boolean => {
-      const node = rendered.root.find(
-        item => item.props.testID === testID,
-      );
+      const node = rendered.root.find(item => item.props.testID === testID);
       return node.props.disabled === true;
     };
     // 第一条不能再上移、最后一条不能再下移
@@ -3407,7 +3485,9 @@ describe('队列增删改', () => {
       await flush();
     });
     await tap(rendered, 'queued-send-now-q2');
-    expect(texts(rendered)).toEqual(expect.arrayContaining(['已插队，等待执行…']));
+    expect(texts(rendered)).toEqual(
+      expect.arrayContaining(['已插队，等待执行…']),
+    );
 
     // 服务端把这条用户消息推回来：按 queueMessageId 认领本地占位
     await ReactTestRenderer.act(async () => {
@@ -3543,7 +3623,9 @@ describe('队列镜像与服务端对齐', () => {
         eventSeq: 50,
         queue: {
           paused: false,
-          messages: [{ id: 'q-local', text: '本机连接直接给的快照', attachments: [] }],
+          messages: [
+            { id: 'q-local', text: '本机连接直接给的快照', attachments: [] },
+          ],
         },
         state: {},
         finish: false,
