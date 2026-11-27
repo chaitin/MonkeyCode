@@ -19,7 +19,7 @@ import { BrowserToolDetails } from './BrowserToolDetails'
 import { fetchToolDetail, fetchToolOutput } from './output'
 import { useServerLabels } from './server-labels'
 import { ToolName } from './ToolName'
-import { ToolCopyButton as CopyButton } from './ToolCopyButton'
+import { ToolCopyButton as CopyButton } from '@/shared/ui/ToolCopyButton'
 import { MotionBody, revealDetails } from './disclosure-motion'
 import { agentResult, capabilityName, capabilityResults, capabilityTargets, codeModeResult, describeTool, toolIdentity, displayPath, editReplacements, globFiles, inputRecord, inputText, isStructuredJson, isWorkspacePath, loadedCapabilities, readFileLines, searchMatches } from './presentation'
 

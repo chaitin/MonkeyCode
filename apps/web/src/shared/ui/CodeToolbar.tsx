@@ -4,7 +4,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { Download04Icon, FileCodeIcon, TextWrapIcon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { CodeBlockActions, CodeBlockHeader, CodeBlockTitle } from '@monkeyai/ui/components/code-block'
-import { ToolCopyButton } from '@/entities/tool-call/ToolCopyButton'
+import { ToolCopyButton } from '@/shared/ui/ToolCopyButton'
 
 export function CodeToolbar({ title, text, filename, wrap, onWrap, children, detail, loading, copyAction }: {
   title: ReactNode; text: string; filename: string; wrap: boolean; onWrap(): void; children?: ReactNode; detail?: ReactNode; loading?: boolean

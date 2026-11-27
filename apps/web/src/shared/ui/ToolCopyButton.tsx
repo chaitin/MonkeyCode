@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 原始复制值、可选的操作名称、按钮样式、悬浮提示方向与结果回调。
  * [OUTPUT]: 带成功、失败反馈的工具复制按钮；可使用共享 Tooltip，调用方可按实际复制结果补充通知。
- * [POS]: 工具详情与目录共用的复制入口，始终复制完整值。
+ * [POS]: 工具详情、目录与文件路径工具栏共用的复制入口，始终复制完整值。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useState, type ComponentProps } from 'react'

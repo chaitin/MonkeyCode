@@ -37,7 +37,8 @@ function load(url: URL, dependencies: Record<string, unknown> = {}, navigator?: 
     if (name.endsWith('.css')) return {}
     if (name === '@monkeyai/ui/components/code-block') return load(new URL('../../../packages/ui/src/components/code-block.tsx', import.meta.url))
     if (name === './ToolSearchContext' || name === './tool-search') return load(new URL(name + '.ts', url), dependencies, navigator)
-    if (name === './ToolName' || name === './ToolCopyButton' || name === './disclosure-motion') return load(new URL(name + '.tsx', url), dependencies, navigator)
+    if (name === './ToolName' || name === './disclosure-motion') return load(new URL(name + '.tsx', url), dependencies, navigator)
+    if (name === '@/shared/ui/ToolCopyButton') return load(new URL('../src/shared/ui/ToolCopyButton.tsx', import.meta.url), dependencies, navigator)
     return localRequire(name)
   }, module.exports, module, navigator)
   return module.exports

@@ -13,7 +13,7 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { host } from '@/services/host'
-import { ToolCopyButton } from '@/entities/tool-call/ToolCopyButton'
+import { ToolCopyButton } from '@/shared/ui/ToolCopyButton'
 import { notifyError } from '@/shared/notify-error'
 import { workspaceAbsolutePath, workspaceBreadcrumbs, workspaceRelativePath } from './workspace-path'
 
