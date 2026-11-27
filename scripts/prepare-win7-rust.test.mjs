@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 nightly 清单来源推导与 cargo 镜像配置。
- * [OUTPUT]: 验证镜像优先/官方兜底、非法值忽略，以及显式或上海交大 Git 索引的取舍。
+ * [OUTPUT]: 验证镜像优先/官方兜底、非法值忽略，以及显式或南阳理工稀疏索引的取舍。
  * [POS]: Win7 Rust 准备步骤的纯函数回归；不执行 rustup、不发网络请求。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -34,24 +34,24 @@ test('非法镜像地址忽略，只走官方', () => {
   }
 })
 
-test('cargo 镜像优先用 CI_CARGO_REGISTRY，否则只对上海交大写 Git 索引', () => {
+test('cargo 镜像优先用 CI_CARGO_REGISTRY，否则只在使用上海交大工具链时配置南阳理工稀疏索引', () => {
   assert.equal(
     cargoMirrorConfig({ CI_CARGO_REGISTRY: 'sparse+https://rsproxy.cn/index/' }),
-    '[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "sparse+https://rsproxy.cn/index/"\n',
+    '[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "sparse+https://rsproxy.cn/index/"\n\n[registries.mirror]\nindex = "sparse+https://rsproxy.cn/index/"\n',
   )
   // 显式索引优先于 RUSTUP_DIST_SERVER 推导；workflow 默认就是这种组合。
   assert.equal(
-    cargoMirrorConfig({ CI_CARGO_REGISTRY: 'https://mirrors.sjtug.sjtu.edu.cn/git/crates.io-index', RUSTUP_DIST_SERVER: 'https://static.rust-lang.org' }),
-    '[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "https://mirrors.sjtug.sjtu.edu.cn/git/crates.io-index"\n',
+    cargoMirrorConfig({ CI_CARGO_REGISTRY: 'sparse+https://mirror.nyist.edu.cn/crates.io-index/', RUSTUP_DIST_SERVER: 'https://static.rust-lang.org' }),
+    '[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "sparse+https://mirror.nyist.edu.cn/crates.io-index/"\n\n[registries.mirror]\nindex = "sparse+https://mirror.nyist.edu.cn/crates.io-index/"\n',
   )
   assert.equal(
     cargoMirrorConfig({ RUSTUP_DIST_SERVER: 'https://mirror.sjtu.edu.cn/rust-static' }),
-    '[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "https://mirrors.sjtug.sjtu.edu.cn/git/crates.io-index"\n',
+    '[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "sparse+https://mirror.nyist.edu.cn/crates.io-index/"\n\n[registries.mirror]\nindex = "sparse+https://mirror.nyist.edu.cn/crates.io-index/"\n',
   )
   // 空白值视同没传。
   assert.equal(
     cargoMirrorConfig({ CI_CARGO_REGISTRY: '  ', RUSTUP_DIST_SERVER: 'https://mirror.sjtu.edu.cn/rust-static' }),
-    '[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "https://mirrors.sjtug.sjtu.edu.cn/git/crates.io-index"\n',
+    '[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "sparse+https://mirror.nyist.edu.cn/crates.io-index/"\n\n[registries.mirror]\nindex = "sparse+https://mirror.nyist.edu.cn/crates.io-index/"\n',
   )
   // 其他镜像不猜索引路径。
   assert.equal(cargoMirrorConfig({ RUSTUP_DIST_SERVER: 'https://static.rust-lang.org' }), '')

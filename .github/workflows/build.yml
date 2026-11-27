@@ -32,7 +32,7 @@ on:
       cargo-registry:
         description: 'Cargo 索引（Git 地址，或带 sparse+ 前缀的稀疏索引）；例：sparse+https://rsproxy.cn/index/'
         type: string
-        default: 'https://mirrors.sjtug.sjtu.edu.cn/git/crates.io-index'
+        default: 'sparse+https://mirror.nyist.edu.cn/crates.io-index/'
 
 permissions:
   contents: read
@@ -64,7 +64,7 @@ env:
   RUSTUP_UPDATE_ROOT: ${{ inputs.rustup-mirror && format('{0}/rustup', inputs.rustup-mirror) || 'https://mirror.sjtu.edu.cn/rust-static/rustup' }}
   # Cargo 的 [source] 表不认环境变量：setup-cargo-mirror.sh 把它写进 config.toml，
   # Win7 的独立 CARGO_HOME 由 prepare-win7-rust.mjs 读同一个变量。
-  CI_CARGO_REGISTRY: ${{ inputs.cargo-registry || 'https://mirrors.sjtug.sjtu.edu.cn/git/crates.io-index' }}
+  CI_CARGO_REGISTRY: ${{ inputs.cargo-registry || 'sparse+https://mirror.nyist.edu.cn/crates.io-index/' }}
 
 jobs:
   android:
@@ -109,7 +109,7 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: 配置上海交大 Cargo 镜像
+      - name: 配置 Cargo 镜像
         shell: bash
         run: bash .github/scripts/setup-cargo-mirror.sh
 
@@ -273,7 +273,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: 配置上海交大 Cargo 镜像
+      - name: 配置 Cargo 镜像
         shell: bash
         run: bash .github/scripts/setup-cargo-mirror.sh
 
@@ -503,7 +503,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: 配置上海交大 Cargo 镜像
+      - name: 配置 Cargo 镜像
         shell: bash
         run: bash .github/scripts/setup-cargo-mirror.sh
 
@@ -646,7 +646,7 @@ jobs:
         shell: bash
     env: &desktop_env
       GOMODCACHE: ${{ format('{0}/../.go-mod-cache', github.workspace) }}
-      CI_CARGO_CACHE: ${{ matrix.platform == 'linux' && format('{0}/../.cargo-home-sjtug', github.workspace) || '' }}
+      CI_CARGO_CACHE: ${{ matrix.platform == 'linux' && format('{0}/../.cargo-home-nyist', github.workspace) || '' }}
       # 三个平台统一显式指定 store，不依赖各自的家目录默认值：Linux 跑在容器里、
       # Windows 的 %LOCALAPPDATA% 不跨 job 保留，macOS 的 ~/Library/pnpm/store 实测
       # 也没有复用。放在 workspace 上一级的持久盘，checkout 的 git clean 只清仓库目录。
@@ -684,7 +684,7 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
-      - name: 配置上海交大 Cargo 镜像
+      - name: 配置 Cargo 镜像
         shell: bash
         run: bash .github/scripts/setup-cargo-mirror.sh
 

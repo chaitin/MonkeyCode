@@ -74,7 +74,7 @@ jobs:
     env: &linux_cache_env
       GOMODCACHE: /ci-cache/go/mod
       GOCACHE: /ci-cache/go/build
-      CI_CARGO_CACHE: /ci-cache/cargo-sjtug
+      CI_CARGO_CACHE: /ci-cache/cargo-nyist
     steps:
       - &prepare_local_cache
         name: Prepare local caches
@@ -88,7 +88,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: 配置上海交大 Cargo 镜像
+      - name: 配置 Cargo 镜像
         shell: bash
         run: bash .github/scripts/setup-cargo-mirror.sh
 
@@ -163,7 +163,7 @@ jobs:
           token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
           persist-credentials: false
 
-      - name: 配置上海交大 Cargo 镜像
+      - name: 配置 Cargo 镜像
         shell: bash
         run: bash .github/scripts/setup-cargo-mirror.sh
 
@@ -309,7 +309,7 @@ jobs:
           token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
           persist-credentials: false
 
-      - name: 配置上海交大 Cargo 镜像
+      - name: 配置 Cargo 镜像
         shell: bash
         run: bash .github/scripts/setup-cargo-mirror.sh
 
@@ -386,7 +386,7 @@ jobs:
           token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
           persist-credentials: false
 
-      - name: 配置上海交大 Cargo 镜像
+      - name: 配置 Cargo 镜像
         shell: bash
         run: bash .github/scripts/setup-cargo-mirror.sh
 
@@ -459,7 +459,7 @@ jobs:
           token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
           persist-credentials: false
 
-      - name: 配置上海交大 Cargo 镜像
+      - name: 配置 Cargo 镜像
         shell: bash
         run: bash .github/scripts/setup-cargo-mirror.sh
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4

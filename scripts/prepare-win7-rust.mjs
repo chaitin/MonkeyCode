@@ -37,7 +37,7 @@ export function nightlyManifestSources(lock = officeLock, environment = process.
 
 /**
  * crates 索引的镜像：优先用 workflow_dispatch 传入的 `CI_CARGO_REGISTRY`；
- * 没传时只在 `RUSTUP_DIST_SERVER` 指向上海交大镜像的情况下写上海交大的 Git 索引。
+ * 没传时只在 `RUSTUP_DIST_SERVER` 指向上海交大镜像的情况下写南阳理工的稀疏索引。
  *
  * `cargo install xwin` 用的是本函数准备的独立 CARGO_HOME，工作流里写在 `$CARGO_HOME`
  * 下的镜像配置在这里读不到，所以要在这一步自己写。
@@ -45,14 +45,14 @@ export function nightlyManifestSources(lock = officeLock, environment = process.
 export function cargoMirrorConfig(environment = process.env) {
   const explicit = (environment.CI_CARGO_REGISTRY || '').trim()
   if (explicit) {
-    return `[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "${explicit}"\n`
+    return `[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "${explicit}"\n\n[registries.mirror]\nindex = "${explicit}"\n`
   }
   const base = (environment.RUSTUP_DIST_SERVER || '').trim()
   if (!base) return ''
   try {
     const root = new URL(base)
     if (root.href.replace(/\/$/, '') !== 'https://mirror.sjtu.edu.cn/rust-static') return ''
-    return `[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "https://mirrors.sjtug.sjtu.edu.cn/git/crates.io-index"\n`
+    return `[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "sparse+https://mirror.nyist.edu.cn/crates.io-index/"\n\n[registries.mirror]\nindex = "sparse+https://mirror.nyist.edu.cn/crates.io-index/"\n`
   } catch {
     return ''
   }

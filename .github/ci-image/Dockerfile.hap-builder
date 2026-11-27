@@ -142,10 +142,12 @@ ENV RUSTUP_DIST_SERVER=https://mirror.sjtu.edu.cn/rust-static \
 RUN mkdir -p "${CARGO_HOME}" \
  && printf '%s\n' \
       '[source.crates-io]' \
-      'replace-with = "sjtug"' \
+      'replace-with = "mirror"' \
       '' \
-      '[source.sjtug]' \
-      'registry = "https://mirrors.sjtug.sjtu.edu.cn/git/crates.io-index"' \
+      '[source.mirror]' \
+      'registry = "sparse+https://mirror.nyist.edu.cn/crates.io-index/"' \
+      '[registries.mirror]' \
+      'index = "sparse+https://mirror.nyist.edu.cn/crates.io-index/"' \
       '' \
       '[net]' \
       'git-fetch-with-cli = true' \

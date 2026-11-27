@@ -121,7 +121,7 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   // 镜像默认值保持现状；手动触发时才覆盖，push/tag 走 workflow env 的兜底。
   assert.equal(dispatchInputs['npm-registry'].default, 'https://mirrors.cloud.tencent.com/npm/')
   assert.equal(dispatchInputs['rustup-mirror'].default, 'https://mirror.sjtu.edu.cn/rust-static')
-  assert.equal(dispatchInputs['cargo-registry'].default, 'https://mirrors.sjtug.sjtu.edu.cn/git/crates.io-index')
+  assert.equal(dispatchInputs['cargo-registry'].default, 'sparse+https://mirror.nyist.edu.cn/crates.io-index/')
   // desktop 的 linux 目标跑在阿里云的 ubuntu-ci-runner 里；凭据由 runner 的 docker login 提供。
   // packages: read 仍留着，其他步骤还要从 GHCR 取产物。
   assert.deepEqual(workflow.permissions, { contents: 'read', packages: 'read' })
@@ -338,14 +338,14 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   assert.match(desktop.env.ELECTRON_MIRROR, /^https:\/\/mirrors\.huaweicloud\.com\/electron\/$/)
   // electron-builder 的辅助二进制（nsis、winCodeSign 等）也走同一站点，否则仍要从 GitHub release 拉。
   assert.match(desktop.env.ELECTRON_BUILDER_BINARIES_MIRROR, /^https:\/\/mirrors\.huaweicloud\.com\/electron-builder-binaries\/$/)
-  // rustup 和 Cargo 分别使用上海交大的工具链镜像与 crates 索引。
+  // rustup 使用上海交大工具链镜像，Cargo 使用南阳理工稀疏索引。
   // 每个 job 都可能装 Rust（桌面 office 预览服务、Win7 的 ripgrep 与 xwin、鸿蒙 vectorizer），
   // 所以放在 workflow 级 env，而不是只配 desktop 的 job 级 env。
   assert.match(workflow.env.RUSTUP_DIST_SERVER, /inputs\.rustup-mirror \|\| 'https:\/\/mirror\.sjtu\.edu\.cn\/rust-static'/)
   assert.match(workflow.env.RUSTUP_UPDATE_ROOT, /inputs\.rustup-mirror.*mirror\.sjtu\.edu\.cn\/rust-static\/rustup/)
   assert.match(workflow.env.NPM_CONFIG_REGISTRY, /inputs\.npm-registry \|\| 'https:\/\/mirrors\.cloud\.tencent\.com\/npm\/'/)
   assert.match(workflow.env.PNPM_CONFIG_REGISTRY, /inputs\.npm-registry \|\| 'https:\/\/mirrors\.cloud\.tencent\.com\/npm\/'/)
-  assert.match(workflow.env.CI_CARGO_REGISTRY, /inputs\.cargo-registry \|\| 'https:\/\/mirrors\.sjtug\.sjtu\.edu\.cn\/git\/crates\.io-index'/)
+  assert.match(workflow.env.CI_CARGO_REGISTRY, /inputs\.cargo-registry \|\| 'sparse\+https:\/\/mirror\.nyist\.edu\.cn\/crates\.io-index\/'/)
   assert.equal(desktop.env.RUSTUP_DIST_SERVER, undefined, 'job 级不再重复配置')
   const rustStep = desktop.steps.find(step => step.name === '安装固定的 Rust 工具链')
   // Linux arm64 交叉要在这个固定工具链上装 aarch64 目标：装在 stable 上的对固定版本不可见。

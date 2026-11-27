@@ -131,14 +131,17 @@ RUN curl --proto '=https' --tlsv1.2 -fsSL "$RUSTUP_UPDATE_ROOT/rustup-init.sh" \
  && cargo --version && rustup --version
 
 # crates 同样跨境：cargo-zigbuild 及其依赖要现编，直连 crates.io 只有 200 KB/s 上下，
-# 这一段最容易把整次构建拖过 45 分钟。源与 Rust dist 用同一个站点，只维护一处。
+# 这一段最容易把整次构建拖过 45 分钟。Cargo 与 rustup 分别使用独立镜像。
 RUN mkdir -p "$CARGO_HOME" \
  && cat > "$CARGO_HOME/config.toml" <<'TOML'
 [source.crates-io]
-replace-with = "sjtug"
+replace-with = "mirror"
 
-[source.sjtug]
-registry = "https://mirrors.sjtug.sjtu.edu.cn/git/crates.io-index"
+[source.mirror]
+registry = "sparse+https://mirror.nyist.edu.cn/crates.io-index/"
+
+[registries.mirror]
+index = "sparse+https://mirror.nyist.edu.cn/crates.io-index/"
 TOML
 
 # Office 预览服务的 Linux 产物统一用 zig 链接到 glibc 2.28：宿主原生链接会吃到
