@@ -2125,7 +2125,7 @@ export const ruRU = {
       imageUploadInvalid:
         "Поддерживаются только изображения PNG, JPEG, GIF и WebP",
       imageUploadTooLarge:
-        "Изображение не должно быть пустым или превышать 32 MiB",
+        "Изображение не должно быть пустым или превышать 100 MiB",
       editorSaving: "Автосохранение",
       editorClean: "Сохранено",
 
@@ -2184,9 +2184,9 @@ export const ruRU = {
       imageModelHint: "Required for images only. Describes the scene and reads visible text. Model usage is billed; retrying a failed parse may incur another charge.",
       imageModelUnavailable: "No vision model available. Other file types can still be imported.",
       imageModelRequired: "Choose an image description model.",
-      importDescription: "Supports TXT, Markdown, HTML, SVG, CSV, Office, PDF and JPEG/JPG/PNG, up to 32 MiB per file. Images use a vision LLM for descriptions and visible text. Image and Office/PDF derived content is read-only. Leaving the page discards unfinished imports.",
+      importDescription: "Supports TXT, Markdown, HTML, SVG, CSV, Office, PDF and JPEG/JPG/PNG, up to 100 MiB (PDF/Office), 100 MiB (JPEG/PNG), 16 MiB (TXT/Markdown/HTML/SVG/CSV) per file. Images use a vision LLM for descriptions and visible text. Image and Office/PDF derived content is read-only. Leaving the page discards unfinished imports.",
       importUnsupported: "DOC и PPT не поддерживаются.",
-      importSize: "Выберите непустой файл размером до 32 МиБ.",
+      importSize: "Выберите непустой файл размером до 100 МиБ (PDF/Office), 100 МиБ (JPEG/PNG), 16 МиБ (текст).",
       importInvalidResult: "Некорректный результат преобразования.",
       importTimeout: "Время ожидания истекло. Импортируйте файл заново.",
       importFailed: "Ошибка преобразования.",

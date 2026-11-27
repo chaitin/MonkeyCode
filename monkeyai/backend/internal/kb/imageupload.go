@@ -20,11 +20,11 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-const imageUploadLimit = 32 << 20
+const imageUploadLimit = importFileLimit
 
 func readContentImage(data []byte) (string, string, error) {
 	if len(data) == 0 || len(data) > imageUploadLimit {
-		return "", "", resource.Invalid("图片不能为空且不能超过 32 MiB")
+		return "", "", resource.Invalid("图片不能为空且不能超过 100 MiB")
 	}
 	config, format, err := image.DecodeConfig(bytes.NewReader(data))
 	ext := map[string]string{"png": "png", "jpeg": "jpg", "gif": "gif", "webp": "webp", "bmp": "bmp", "tiff": "tiff"}[format]
@@ -54,14 +54,14 @@ func (s *Service) uploadContentImage(w http.ResponseWriter, r *http.Request, adm
 			defer r.MultipartForm.RemoveAll()
 		}
 		if parseErr != nil || r.MultipartForm == nil {
-			return nil, resource.Invalid("请通过 multipart/form-data 上传不超过 32 MiB 的图片")
+			return nil, resource.Invalid("请通过 multipart/form-data 上传不超过 100 MiB 的图片")
 		}
 		files := r.MultipartForm.File["file"]
 		if len(files) != 1 || len(r.MultipartForm.File) != 1 {
 			return nil, resource.Invalid("请使用 file 字段上传一张图片")
 		}
 		if files[0].Size > imageUploadLimit {
-			return nil, resource.Invalid("图片不能超过 32 MiB")
+			return nil, resource.Invalid("图片不能超过 100 MiB")
 		}
 		file, err := files[0].Open()
 		if err != nil {

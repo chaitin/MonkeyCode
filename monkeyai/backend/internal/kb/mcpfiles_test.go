@@ -94,9 +94,28 @@ func TestMCPFileClientTextAndPermissions(t *testing.T) {
 	mcpFileUpload(t, client, server.URL, "wrong", kb, "a.txt", []byte("source"), 401)
 	mcpFileUpload(t, client, server.URL, "key", kb, "legacy.doc", []byte("doc"), 400)
 	mcpFileUpload(t, client, server.URL, "key", kb, "fake.pdf", []byte("not PDF"), 400)
+	s.WithPublicURL(server.URL)
 	info, failed := mcpFileCall(t, client, server.URL, "key", "kb_upload_file", resource.Object{"kb_id": kb})
 	if failed || info.String("status") != "upload_required" || info.String("upload_path") != "/mcp/kb/"+kb+"/files/upload" {
 		t.Fatalf("guide %v", info)
+	}
+	temporary := info.String("upload_token")
+	if info.String("upload_url") != server.URL+"/mcp/kb/"+kb+"/files/upload" {
+		t.Fatalf("upload URL: %v", info)
+	}
+	if temporary == "" {
+		t.Fatal("missing temporary upload key")
+	}
+	uploadedTemporary := mcpFileUpload(t, client, server.URL, temporary, kb, "temporary.txt", []byte("temporary upload"), 201)
+	if uploadedTemporary.String("status") != "completed" {
+		t.Fatalf("temporary upload: %v", uploadedTemporary)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE users SET status='disabled' WHERE id=$1", owner); err != nil {
+		t.Fatal(err)
+	}
+	mcpFileUpload(t, client, server.URL, temporary, kb, "denied.txt", []byte("denied"), 404)
+	if _, err := pool.Exec(ctx, "UPDATE users SET status='active' WHERE id=$1", owner); err != nil {
+		t.Fatal(err)
 	}
 	for _, ext := range []string{"txt", "md", "html", "svg", "csv"} {
 		original := []byte("<div>original source " + ext + "</div>")
@@ -449,5 +468,69 @@ func TestMCPUploadKeyReplaysSavedTextAndImage(t *testing.T) {
 	}
 	if documents != 2 || jobs != 2 {
 		t.Fatalf("documents=%d jobs=%d", documents, jobs)
+	}
+}
+
+func TestTemporaryFileUploadKey(t *testing.T) {
+	s := NewService(nil, nil).WithAnyDoc(AnyDocConfig{SigningKey: strings.Repeat("k", 32)})
+	keys := testMCPKeys{token: "long-term", scope: "mcp:invoke", user: "owner"}
+	token, expires, err := s.issueFileUploadKey("owner", "book")
+	if err != nil || expires <= time.Now().Unix() || expires > time.Now().Add(fileUploadKeyTTL).Unix() {
+		t.Fatalf("issue: %v", err)
+	}
+	actor, err := s.authenticateFileUpload(t.Context(), keys, token, "book")
+	if err != nil || actor != "owner" {
+		t.Fatalf("authenticate: %q %v", actor, err)
+	}
+	if _, err := keys.Authenticate(t.Context(), token, "mcp:invoke"); err == nil {
+		t.Fatal("temporary key accepted as MCP key")
+	}
+	for _, tc := range []struct{ name, token, kb string }{
+		{"cross-library", token, "other"}, {"tampered", token + "x", "book"},
+		{"missing", "", "book"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := s.authenticateFileUpload(t.Context(), keys, tc.token, tc.kb); err == nil {
+				t.Fatal("invalid key accepted")
+			}
+		})
+	}
+	for _, c := range []importContext{
+		{Purpose: "mcp_file_upload", Actor: "owner", KB: "book", ID: "id", DocumentID: "doc", Expires: time.Now().Unix()},
+		{Purpose: "import", Actor: "owner", KB: "book", ID: "id", DocumentID: "doc", Expires: expires},
+		{Purpose: "upload", Actor: "owner", KB: "book", ID: "id", DocumentID: "doc", Expires: expires},
+		{Purpose: "mcp_file_upload", Actor: "owner", KB: "book", ID: "id", DocumentID: "doc", Expires: expires, Admin: true},
+	} {
+		signed, err := s.signImport(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.authenticateFileUpload(t.Context(), keys, fileUploadKeyPrefix+signed, "book"); err == nil {
+			t.Fatalf("invalid claims accepted: %+v", c)
+		}
+	}
+	if actor, err := s.authenticateFileUpload(t.Context(), keys, "long-term", "book"); err != nil || actor != "owner" {
+		t.Fatal("legacy key rejected")
+	}
+	s.anydoc.SigningKey = ""
+	if _, _, err := s.issueFileUploadKey("owner", "book"); err == nil {
+		t.Fatal("issued without signing key")
+	}
+}
+
+func TestFileUploadURL(t *testing.T) {
+	s := NewService(nil, nil)
+	for _, base := range []string{"", "/relative", "ftp://example.com", "https://user:pass@example.com", "https://example.com?token=x", "https://example.com#fragment"} {
+		s.WithPublicURL(base)
+		if _, err := s.fileUploadURL("book"); err == nil {
+			t.Fatalf("accepted invalid PublicURL %q", base)
+		}
+	}
+	for _, base := range []string{"https://example.com", "https://example.com/", "https://example.com/prefix/"} {
+		s.WithPublicURL(base)
+		got, err := s.fileUploadURL("book")
+		if err != nil || got != strings.TrimRight(base, "/")+"/mcp/kb/book/files/upload" {
+			t.Fatalf("URL %q: %q %v", base, got, err)
+		}
 	}
 }

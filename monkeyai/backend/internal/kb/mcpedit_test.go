@@ -74,8 +74,15 @@ func TestTextPage(t *testing.T) {
 	if err != nil || p["next_offset"] != nil || p["has_more"] != false {
 		t.Fatalf("%v %v", p, err)
 	}
-	for _, pair := range [][2]int{{-1, 1}, {6, 1}, {0, 0}, {0, mcpTextPageMax + 1}} {
-		if _, err := textPage("a中文🙂z", pair[0], pair[1]); err == nil {
+	if _, err := textPage("a中文🙂z", 6, 1); err == nil {
+		t.Fatal("应拒绝超出正文长度的偏移")
+	}
+}
+
+func TestMCPReadRejectsInvalidPaginationBeforeLookup(t *testing.T) {
+	for _, pair := range [][2]int{{-1, 1}, {0, 0}, {0, mcpTextPageMax + 1}} {
+		_, err := (&Service{}).readMCPDocument(t.Context(), "actor", map[string]any{"kb_id": "kb", "document_id": "doc", "offset": pair[0], "limit": pair[1]})
+		if err == nil {
 			t.Fatal(pair)
 		}
 	}

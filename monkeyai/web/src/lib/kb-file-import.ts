@@ -26,7 +26,8 @@ export type FileImport = {
 type Request = <T>(path: string, options: RequestInit) => Promise<T>
 export function validateKnowledgeFile(file: Pick<File, "name" | "size">) {
   if (!knowledgeFileAccept.split(",").includes(`.${file.name.split(".").pop()?.toLowerCase()}`)) throw new Error("importUnsupported")
-  if (!file.size || file.size > 32 * 1024 * 1024) throw new Error("importSize")
+  const limit = /\.(txt|md|markdown|html|htm|svg|csv)$/i.test(file.name) ? 16 : 100
+  if (!file.size || file.size > limit * 1024 * 1024) throw new Error("importSize")
 }
 function delay(signal: AbortSignal, milliseconds: number) {
   return new Promise<void>((resolve, reject) => {
@@ -40,7 +41,7 @@ function delay(signal: AbortSignal, milliseconds: number) {
 // only in this page's memory; aborting stops subsequent polling and saving.
 export async function importKnowledgeFile(item: FileImport, path: string, request: Request, signal: AbortSignal, changed: () => void, interval = 3000) {
   const image = /\.(jpe?g|png)$/i.test(item.file.name)
-  const uploadTimeout = image ? 180_000 : 120_000
+  const uploadTimeout = image ? 180_000 : 15 * 60_000
   const post = <T>(action: string, body: unknown) => request<T>(`${path}/${action}`, { method: "POST", body: JSON.stringify(body), signal: AbortSignal.any([signal, AbortSignal.timeout(action === "upload" ? uploadTimeout : 120_000)]) })
   const stage = (value: ImportStage) => { item.stage = value; item.error = undefined; changed() }
   signal.throwIfAborted()
