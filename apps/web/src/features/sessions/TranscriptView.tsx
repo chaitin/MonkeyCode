@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖成果菜单的草稿追加回调、多段引用卡片与整条引用动作、会话投影、分页状态、共享滚动活动监听、活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调、页面传入的反馈回调、摘要开关与本机 Markdown 展示偏好。
- * [OUTPUT]: 历史浏览时以轻提示引导用户主动回到待回答或审批区，不抢滚动；回复尾部仅显示明确交付，普通改动保留工作区；本机新发送按队列身份跨占位与回执单次弹入，创建页已完成的首条入场不补播，历史不重播；入队而未发送即撤下动画快照，插队等待和正式补充指令均原位显示，不弹入；导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话优先显示已有历史，后台刷新不阻塞；初始定位交接两帧后整块淡入，不展示切换加载提示，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、等待目标高度及网格展开过渡结束、工具视口扩高落地后，先揭示工具列表内的命中再按实际选段定位，引用按可见阅读区垂直居中并受滚动边界限制，选段与整条引用定位仅让对应正文的细虚线闪烁两次后恢复常驻划线、避开搜索浮层且起点受限时将浮层停靠底部的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求，发送时按队列身份预留可被回复填满的下方空间，使新气泡靠上但不贴顶；输入区增高或折叠时仅在原本贴底状态下同步最新位置，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，目标发起消息在气泡上方显示图标与目标简名，长正文交给 UserMessageBubble 折叠；附件、图片、引用与画布产物在同一等宽网格中显示，模板和设计偏好仍作独立标签；保留历史和状态读取重试入口；普通回到最新仅显示圆形向下箭头，待处理交互显示文字轻提示，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
+ * [OUTPUT]: 历史浏览时以轻提示引导用户主动回到待回答或审批区，不抢滚动；回复尾部仅显示明确交付，普通改动保留工作区；本机新发送按队列身份跨占位与回执单次弹入，创建页已完成的首条入场不补播，历史不重播；入队而未发送即撤下动画快照，插队等待和正式补充指令均原位显示，不弹入；导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话优先显示已有历史，后台刷新不阻塞；初始定位交接两帧，当前视口的正文不再是占位后整块淡入，不展示切换加载提示，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、等待目标高度及网格展开过渡结束、工具视口扩高落地后，先揭示工具列表内的命中再按实际选段定位，引用按可见阅读区垂直居中并受滚动边界限制，选段与整条引用定位仅让对应正文的细虚线闪烁两次后恢复常驻划线、避开搜索浮层且起点受限时将浮层停靠底部的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求，发送时按队列身份预留可被回复填满的下方空间，使新气泡靠上但不贴顶；输入区增高或折叠时仅在原本贴底状态下同步最新位置，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，目标发起消息在气泡上方显示图标与目标简名，长正文交给 UserMessageBubble 折叠；附件、图片、引用与画布产物在同一等宽网格中显示，模板和设计偏好仍作独立标签；保留历史和状态读取重试入口；普通回到最新仅显示圆形向下箭头，待处理交互显示文字轻提示，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
  * [POS]: 会话转录视图；同轮生成图片、视频分别汇总到本轮最后一条已加载的助手消息，分页补页不向上跳动，媒体组换锚点或重挂时分别保留当前选择，且不混入其他轮次；正文与复制共用工具投影以识别最终答复，每条消息将外层过程的展开状态同步给页脚；压缩记录不带气泡和页脚，只有历史兼容提醒的记录不占行，审批仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息、当前会话任务与清单任务名称，名称优先取全会话投影并随迟到记录同步，不依赖当前历史页，正文保留文件验证与打开入口。
- * 已确认的模型切换在原位置单独显示前后名称，不生成助手回复或用时。延迟读取步骤的入口沿用历史标题，点击时才加载。
+ * 已确认的模型切换在原位置单独显示前后名称，不生成助手回复或用时。延迟读取步骤的入口沿用历史标题，点击时才加载。限长历史预览在淡入前按角色排版。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDesignMedia } from './design-resource-media'
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { observeScrollActivity } from '@/shared/scroll-activity'
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
@@ -35,7 +35,7 @@ import { ToolRecordReadingContext, ToolSearchContext } from '@/entities/tool-cal
 import { sessionTaskSubjects } from './task-subjects'
 import { useServerLabels } from '@/entities/tool-call/server-labels'
 import { useSessions, type SessionView, type ViewMessage, type ViewToolCall } from './store'
-import { AssistantMessage } from './AssistantMessage'
+import { AssistantMessage, AssistantTextPreview } from './AssistantMessage'
 import { activityViewportSettled } from './ActivityViewport'
 import { useMessageFiles } from './useMessageFiles'
 import { ConversationSearch } from './ConversationSearch'
@@ -75,6 +75,7 @@ import { hasSessionCreation } from './creation'
 const NO_TOOLS: Record<string, ViewToolCall> = {}
 const NO_IMAGES: readonly ViewToolCall[] = []
 const NO_VIDEOS: readonly ViewToolCall[] = []
+const PreviewExpandedContext = createContext<Set<string> | null>(null)
 /** 哨兵离视口这么近就开始拼接下一页 */
 const PREFETCH_PX = 240
 /** 跳转后消息顶部离容器边缘的空隙 */
@@ -98,6 +99,18 @@ export function pickToolCalls(toolCalls: Record<string, ViewToolCall>, parts: Vi
 }
 
 const escapeId = (id: string) => (typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(id) : id)
+const MARKDOWN_PLACEHOLDER = '.markdown > .markstream-react > .node-slot > .node-placeholder'
+
+function viewportHasMarkdownPlaceholder(scroller: HTMLElement) {
+  const viewport = scroller.getBoundingClientRect()
+  const pending = scroller.querySelectorAll(MARKDOWN_PLACEHOLDER)
+  // 默认切到列表底部，从后往前找；隐藏区内和屏外的占位都不阻塞首屏。
+  for (let i = pending.length - 1; i >= 0; i--) {
+    const rect = pending[i]!.getBoundingClientRect()
+    if (rect.height > 0 && rect.bottom > viewport.top && rect.top < viewport.bottom) return true
+  }
+  return false
+}
 const rowOf = (scroller: HTMLElement, id: string) => scroller.querySelector<HTMLElement>(`[data-message-id="${escapeId(id)}"]`)
 
 function toolReadingPosition(scroller: HTMLElement, lastRead?: string): ToolReadingPosition | undefined {
@@ -185,11 +198,43 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
   }, [memory, scrollRef])
   useEffect(() => { if (scrollRef.current) return observeScrollActivity(scrollRef.current) }, [scrollRef])
   const hadPreview = useRef(false)
+  const expandedPreviewUsers = useRef(new Set<string>())
+  const fullRows = useRef<HTMLDivElement>(null)
+  const [heldPreview, setHeldPreview] = useState<SessionView['readingPreview']>()
+  const staging = Boolean(heldPreview?.length && !view.readingPreview && view.messages.length && !view.scrollTarget && !view.messageArrival && !view.ask && !view.question)
+  const visiblePreview = view.readingPreview ?? (staging ? heldPreview : undefined)
+  useLayoutEffect(() => {
+    if (view.readingPreview) { setHeldPreview(view.readingPreview); return }
+    if (!heldPreview) return
+    const full = fullRows.current, scroller = scrollRef.current
+    if (!staging || !full || !scroller) { setHeldPreview(undefined); return }
+    // 正式消息在隐藏区分批排版。屏外消息不阻塞交接；贴底时还需检查最新回复。
+    const ready = () => {
+      const bounds = scroller.getBoundingClientRect()
+      const targets = new Set<Element>()
+      for (const el of scroller.querySelectorAll<HTMLElement>('[data-preview-id]')) {
+        const rect = el.getBoundingClientRect()
+        if (rect.bottom <= bounds.top || rect.top >= bounds.bottom) continue
+        const row = rowOf(full, el.dataset.previewId!)
+        if (row) targets.add(row)
+      }
+      if (scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 4 || !targets.size) {
+        const replies = full.querySelectorAll('[data-message-id][data-role="assistant"]')
+        if (replies.length) targets.add(replies[replies.length - 1]!)
+      }
+      if (![...targets].some(el => el.querySelector(MARKDOWN_PLACEHOLDER))) setHeldPreview(undefined)
+    }
+    const observer = new MutationObserver(ready)
+    observer.observe(full, { childList: true, subtree: true })
+    scroller.addEventListener('scroll', ready, { passive: true })
+    ready()
+    return () => { observer.disconnect(); scroller.removeEventListener('scroll', ready) }
+  }, [view.readingPreview, heldPreview, staging, scrollRef])
   const previewAnchor = useRef<{ id: string; offset: number } | undefined>(undefined)
   useLayoutEffect(() => {
     const scroller = scrollRef.current
     if (!scroller) return
-    if (view.readingPreview) {
+    if (visiblePreview) {
       hadPreview.current = true
       const remember = () => {
         const top = scroller.getBoundingClientRect().top
@@ -201,19 +246,20 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
     }
     if (!hadPreview.current) return
     hadPreview.current = false
+    expandedPreviewUsers.current.clear()
     const anchor = previewAnchor.current
     previewAnchor.current = undefined
     if (view.scrollTarget || view.newerCursor !== null) return
     const row = anchor && rowOf(scroller, anchor.id)
     if (row && anchor) { stopScroll(); scroller.scrollTop += row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.offset }
     else if (!anchor) { scroller.scrollTop = scroller.scrollHeight; void scrollToBottom('instant') }
-  }, [view.readingPreview, view.scrollTarget, view.newerCursor, scrollRef, stopScroll, scrollToBottom])
+  }, [visiblePreview, view.scrollTarget, view.newerCursor, scrollRef, stopScroll, scrollToBottom])
   const waitingForHistory = view.messages.length === 0 && !view.readingPreview && Boolean(view.loading)
   useLayoutEffect(() => {
     if (revealed || waitingForHistory || view.scrollTarget) return
     const scroller = scrollRef.current
     if (!scroller) return
-    // 已有消息不等后台刷新；只给贴底库和 ResizeObserver 两帧完成初始定位。
+    // 已有消息不等后台刷新；两帧定位后，只等当前视口的 Markdown 批次。
     const align = () => {
       const anchor = restoreTool?.anchor
       const tool = anchor && rowOf(scroller, anchor.messageId)?.querySelector<HTMLElement>(`[data-reading-tool="${escapeId(anchor.callId)}"][data-viewport-expanded]`)
@@ -223,15 +269,23 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
       stopScroll()
       scroller.scrollTop += tool.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.offset
     }
-    align()
-    let frame = requestAnimationFrame(() => {
+    let frame = 0
+    let observer: MutationObserver | undefined
+    const revealIfReady = () => {
+      frame = 0
       align()
-      frame = requestAnimationFrame(() => {
-        align()
-        onReveal()
-      })
+      if (!viewportHasMarkdownPlaceholder(scroller)) { observer?.disconnect(); onReveal(); return }
+      if (!observer) {
+        observer = new MutationObserver(() => { if (!frame) frame = requestAnimationFrame(revealIfReady) })
+        observer.observe(scroller, { childList: true, subtree: true })
+      }
+    }
+    align()
+    frame = requestAnimationFrame(() => {
+      align()
+      frame = requestAnimationFrame(revealIfReady)
     })
-    return () => cancelAnimationFrame(frame)
+    return () => { cancelAnimationFrame(frame); observer?.disconnect() }
   }, [revealed, waitingForHistory, view.scrollTarget, scrollRef, onReveal, restoreTool, stopScroll])
   const answer = useSessions((s) => s.answer)
   const setMode = useSessions((s) => s.setMode)
@@ -570,7 +624,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
 
   const questionProps: QuestionCardProps | undefined = view.question ? { ask: view.question, renderQuestionDetails, onSubmit: answers => answerQuestion(view.id, answers), onSkip: () => dismissQuestion(view.id) } : undefined
   return (
-    <>
+    <PreviewExpandedContext.Provider value={expandedPreviewUsers.current}>
     <StickToBottom.Content scrollClassName="chat-scroll auto-hide-scrollbar" className="chat-history-reveal chat-column flex flex-col gap-4 py-6" data-transcript-revealed={revealed} data-restoring-call={!revealed && Boolean(restoreTool) || undefined} aria-busy={!revealed || undefined} onPointerDownCapture={rememberInteraction} onFocusCapture={rememberInteraction} onWheelCapture={rememberInteraction} onClickCapture={event => {
       // 手动查看内容时退出贴底，不能把列表的高度动画抵消成整页向上滚动。
       if ((event.target as Element).closest('[data-slot="collapsible-trigger"], summary')) {
@@ -594,7 +648,9 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
         </p>
       )}
 
-      {view.messages.length === 0 && view.readingPreview?.map((line, i) => <p key={line.id ?? i} data-preview-id={line.id} className={`whitespace-pre-wrap wrap-break-word ` + (line.role === 'user' ? 'self-end rounded-lg bg-muted px-3 py-2' : '')}>{line.text}</p>)}
+      {visiblePreview?.map((line, i) => line.role === 'user'
+        ? <UserMessage key={line.id ?? i} sessionId={view.id} id={line.id ?? ''} preview parts={[{ type: 'text', text: line.text }]} onBeforeToggle={stopScroll}>{null}</UserMessage>
+        : <HistoryPreviewRow key={line.id ?? i} line={line} />)}
       {view.messages.length === 0 && !view.readingPreview?.length && stops.size === 0 && switches.size === 0 && !submitting && !local && !view.loading && (
         <Empty>
           <EmptyHeader>
@@ -602,9 +658,11 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
           </EmptyHeader>
         </Empty>
       )}
+      <div ref={fullRows} className={staging ? 'hidden' : 'contents'}>
       {stopNotices(-1)}
       {switchNotices(-1)}
       {view.messages.map((m, i) => {
+        if (staging && m.role === 'user') return null // 保留预览中最后一次展收，正式气泡在交接时挂载。
         const images = imagesByMessage.get(m.id)
         const videos = videosByMessage.get(m.id)
         return <Fragment key={m.id}>
@@ -700,9 +758,10 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
           <Spinner />
         </div>
       )}
+      </div>
       <div ref={bottomRef} className="chat-sentinel" aria-hidden="true" />
     </StickToBottom.Content>
-    </>
+    </PreviewExpandedContext.Provider>
   )
 }
 
@@ -891,9 +950,10 @@ function TemplateChipPreview({ previewUrl }: { previewUrl?: string }) {
 }
 
 /** local：parts 来自本机草稿，没有设备引用的图片走宿主附件预览；目标输入沿用运行时的 u-goal- 消息标识，标签不依赖当前目标是否仍在执行。 */
-export function UserMessage({ sessionId, id, arrivalId, parts, fileSelections = [], quote, quotes, onViewQuoteSource, template, pending, local, goal = id.startsWith('u-goal-'), onOpenWorkspaceFile, onBeforeToggle, children }: { sessionId: string; id: string; arrivalId?: string; parts: ViewMessage['parts']; fileSelections?: SourceSelection[]; quote?: MessageQuote; quotes?: MessageQuote[]; onViewQuoteSource?: (quote: MessageQuote) => void; goal?: boolean; template?: { name: string; previewUrl?: string }; pending?: boolean; local?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; onBeforeToggle?: () => void; children: ReactNode }) {
+export function UserMessage({ sessionId, id, preview = false, arrivalId, parts, fileSelections = [], quote, quotes, onViewQuoteSource, template, pending, local, goal = id.startsWith('u-goal-'), onOpenWorkspaceFile, onBeforeToggle, children }: { sessionId: string; id: string; preview?: boolean; arrivalId?: string; parts: ViewMessage['parts']; fileSelections?: SourceSelection[]; quote?: MessageQuote; quotes?: MessageQuote[]; onViewQuoteSource?: (quote: MessageQuote) => void; goal?: boolean; template?: { name: string; previewUrl?: string }; pending?: boolean; local?: boolean; onOpenWorkspaceFile?: OpenWorkspaceFile; onBeforeToggle?: () => void; children: ReactNode }) {
   const { t } = useTranslation()
   const renderMarkdown = usePrefs(s => s.renderUserMarkdown)
+  const previewExpanded = useContext(PreviewExpandedContext)
   const searchMatch = useSessions(state => { const match = state.views[sessionId]?.searchMatch; return match?.messageId === id ? match : undefined })
   const visible = visibleUserParts(parts)
   const fileParts = visible.filter((part): part is FilePart => part.type === 'file')
@@ -909,7 +969,7 @@ export function UserMessage({ sessionId, id, arrivalId, parts, fileSelections = 
   const hasAttachments = Boolean(nodes.length || fileParts.length || selections.length || attachedQuotes.length)
   const text = display.map(part => browserDisplay(part.body)).filter(Boolean)
   const hasChips = Boolean(template || preferenceTags.length)
-  return <div className={`chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-1 self-end${pending ? ' opacity-70' : ''}${hasAttachments ? ' w-full' : ''}`} data-message-id={id} data-role="user" data-message-arrival={arrivalId}>
+  return <div className={`chat-message ml-12 flex min-w-0 max-w-[calc(100%_-_3rem)] flex-col items-end gap-1 self-end${pending ? ' opacity-70' : ''}${hasAttachments ? ' w-full' : ''}`} data-message-id={preview ? undefined : id} data-preview-id={preview ? id || undefined : undefined} data-role="user" data-message-arrival={arrivalId}>
     {hasChips && <div className="flex max-w-full flex-col items-end gap-1">
       {hasChips && <div className="flex max-w-full flex-wrap justify-end gap-1">
         {template && <div className={contextChipClass} role="group" aria-label={t('design.template')}>
@@ -947,7 +1007,7 @@ export function UserMessage({ sessionId, id, arrivalId, parts, fileSelections = 
       {attachedQuotes.map((item, index) => <MessageQuoteCard compact key={'quote:' + index} quote={item} onViewSource={onViewQuoteSource} />)}
     </div>}
     {goal && text.length > 0 && <div className="user-message-goal" role="note" aria-label={t('goal.label')}><GoalIcon /><span>{t('goal.label')}</span></div>}
-    {text.length > 0 && <UserMessageBubble key={`${sessionId}:${id}`} text={text.join('\n\n')} markdown={renderMarkdown} onBeforeToggle={onBeforeToggle} revealKey={searchMatch}>
+    {text.length > 0 && <UserMessageBubble key={`${sessionId}:${id}`} text={text.join('\n\n')} markdown={renderMarkdown} initiallyExpanded={previewExpanded?.has(id)} onExpandedChange={preview && id ? open => { if (open) previewExpanded?.add(id); else previewExpanded?.delete(id) } : undefined} onBeforeToggle={onBeforeToggle} revealKey={searchMatch}>
       {text.map((body, index) => renderMarkdown
         ? <UserMarkdownBody key={index} text={body} onOpen={onOpenWorkspaceFile} />
         : <span key={index}><MentionText text={body} onOpen={onOpenWorkspaceFile} /></span>)}
@@ -955,6 +1015,13 @@ export function UserMessage({ sessionId, id, arrivalId, parts, fileSelections = 
     {children}
   </div>
 }
+
+const HistoryPreviewRow = memo(function HistoryPreviewRow({ line }: { line: NonNullable<SessionView['readingPreview']>[number] }) {
+  if (line.role !== 'assistant') return <p data-preview-id={line.id} className="whitespace-pre-wrap wrap-break-word">{line.text}</p>
+  return <div data-preview-id={line.id} className="min-w-0">
+    <AssistantTextPreview id={line.id} text={line.text} />
+  </div>
+})
 
 /** 偏好开启时的气泡正文。代码块里的 @路径 保持代码，不画成文件标记。 */
 function UserMarkdownBody({ text, onOpen }: { text: string; onOpen?: OpenWorkspaceFile }) {
