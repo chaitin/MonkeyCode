@@ -324,7 +324,7 @@ function ExecutionTrace({
   </>
 
   const content = <ActivityViewport active={executing} label={label}>
-    {thoughts !== null ? <Markdown variant="chat" text={thoughts} streaming={executing} className="execution-thought-text" /> : (
+    {thoughts !== null ? <Markdown variant="thought" text={thoughts} streaming={executing} className="execution-thought-text" /> : (
       <ol className="execution-steps">
         {block.steps.map(({ part, index }) => {
           const call = part.type === 'tool_call' ? toolCalls[part.toolCallId] : undefined
@@ -395,7 +395,7 @@ function ThoughtStep({ text, streaming }: { text: string; streaming: boolean }) 
         <span className="execution-thought-label">{t('session.thought')}</span>
         <HugeiconsIcon icon={ArrowRight01Icon} size={11} strokeWidth={1.6} className="execution-chevron" data-open={open || undefined} aria-hidden="true" />
       </CollapsibleTrigger>
-      <CollapsibleContent>{open && <ExecutionReveal><Markdown variant="chat" text={text} streaming={streaming} className="execution-thought-text" /></ExecutionReveal>}</CollapsibleContent>
+      <CollapsibleContent>{open && <ExecutionReveal><Markdown variant="thought" text={text} streaming={streaming} className="execution-thought-text" /></ExecutionReveal>}</CollapsibleContent>
     </Collapsible>
   )
 }

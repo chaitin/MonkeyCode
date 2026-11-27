@@ -20,7 +20,7 @@ import { settingsEn } from './settings-en-US.ts'
 type Resource = { [K in keyof typeof zhCN]: Record<string, unknown> }
 
 export default {
-  codeBlock: { wrap: 'Wrap lines', download: 'Download code', open: 'Show code', hide: 'Collapse code', more: 'Show more', less: 'Show less', plain: 'Plain text' },
+  codeBlock: { wrap: 'Wrap lines', download: 'Download code', open: 'Show code', hide: 'Collapse code', more: 'Show more', less: 'Show less', plain: 'Plain text', retrySyntax: 'Retry syntax highlighting' },
   imageProcessing: imageProcessingEn,
   fileSelection: { lines: 'L{{lines}}', range: 'The complete range will be verified and attached when sent', unavailable: 'Cannot add a file selection right now', limit: 'Add up to {{count}} file selections per message' },
   deliverables: { itemTotal: '{{count}} items', more: 'More actions', actions: 'More actions: {{title}}', openDefault: 'Open in default app', openFolder: 'Open folder', showInFinder: 'Show in Finder', addToChat: 'Add to chat', label: 'Deliverables', artifacts: 'Artifacts ({{count}})', count: 'Deliverables ({{count}})', showAll: 'View more deliverables ({{count}})', collapse: 'Collapse', remoteLoopback: 'This address is local to the execution device and cannot be opened from this remote window.' },

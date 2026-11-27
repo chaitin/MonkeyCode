@@ -102,7 +102,6 @@ test('workspace Markdown preview separates metadata and switches to isolated Mar
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const rendered: string[] = []
   const loader = createSourceLoader({
-    '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: () => null },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '@monkeyai/ui/components/spinner': { Spinner: () => null },
@@ -123,16 +122,15 @@ test('workspace Markdown preview separates metadata and switches to isolated Mar
     })))
   }
   await render('---\ntitle: Example\nauthors: [Alice, Bob]\n---\n# Body')
-  assert.equal(container.querySelector('pre[data-language="yaml"]')?.textContent, 'title: Example\nauthors: [Alice, Bob]')
-  assert.equal(container.querySelector('[data-number]')?.getAttribute('data-number'), '2')
+  assert.equal(container.querySelector('.workspace-markdown-frontmatter')?.textContent, 'title: Example\nauthors: [Alice, Bob]')
   assert.equal(rendered.at(-1), '# Body')
   await render(deck)
   assert.ok(container.querySelector('iframe')?.srcdoc.includes('data-marpit-pagination="2"'))
-  assert.equal(container.querySelector('pre[data-language="yaml"]'), null)
+  assert.equal(container.querySelector('.workspace-markdown-frontmatter'), null)
   await render(deck, false)
   assert.equal(container.querySelector('iframe'), null, 'hidden files must release their preview')
   await render('# Plain Markdown')
-  assert.equal(container.querySelector('pre[data-language="yaml"]'), null)
+  assert.equal(container.querySelector('.workspace-markdown-frontmatter'), null)
   assert.equal(rendered.at(-1), '# Plain Markdown')
 })
 

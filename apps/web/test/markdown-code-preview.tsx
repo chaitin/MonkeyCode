@@ -7,7 +7,7 @@
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Markdown } from '../src/shared/markdown/Markdown'
-import { StreamingCodeBlock } from '../src/shared/markdown/CodeBlock'
+import { ChatCodeBlock } from '../src/shared/markdown/ChatCodeBlock'
 import { FileSource } from '../src/features/workspace/FileSource'
 import '../src/features/workspace/file-panel.css'
 import { ThemeProvider } from '../src/shared/theme/ThemeProvider'
@@ -28,25 +28,34 @@ const config = '{"name":"notes","preview":true,"formats":["markdown","text"]}\r\
 
 function Preview() {
   const [content, setContent] = useState(long)
+  const [streaming, setStreaming] = useState(true)
+  if (new URLSearchParams(location.search).has('syntax')) return <ThemeProvider><main>
+    <button onClick={() => setStreaming(false)}>完成代码块</button>
+    <section data-code-case="stream"><Markdown variant="chat" streaming={streaming} text={'~~~go\nif true { return "ready" }' + (streaming ? '' : '\n~~~')} /></section>
+    {['py', 'elixir', '', 'unknown-language'].map(label => <section key={label} data-code-case={label || 'plain'}>
+      <Markdown variant="chat" text={['~~~' + label, label === 'elixir' ? 'def text, do: "ready"' : 'if True: print("ready")', '~~~'].join('\n')} />
+    </section>)}
+  </main></ThemeProvider>
   if (!new URLSearchParams(location.search).has('test')) return <ThemeProvider><main className="mx-auto max-w-3xl space-y-8 px-5 py-12">
     <h1 className="text-2xl font-semibold">代码阅读预览</h1>
-    <section><h2 className="mb-3 text-sm text-muted-foreground">聊天中的代码片段</h2><Markdown text={['~~~typescript', sample, '~~~'].join('\n')} /></section>
+    <section><h2 className="mb-3 text-sm text-muted-foreground">聊天中的代码片段</h2><Markdown variant="chat" text={['~~~typescript', sample, '~~~'].join('\n')} /></section>
     <section><h2 className="mb-3 text-sm text-muted-foreground">文件源码 · 跳转到第 5 行</h2><FileSource path="src/notes/load.ts" content={sample} position={{ line: 5 }} /></section>
     <section><h2 className="mb-3 text-sm text-muted-foreground">配置文件 · 可切换原文</h2><FileSource path="notes.config.json" content={config} /></section>
   </main></ThemeProvider>
   return <ThemeProvider><main className="mx-auto max-w-3xl p-6">
     <h1>代码块展开验收</h1>
     <label>输入检查<input aria-label="输入检查" /></label>
-    <section data-code-case="short"><Markdown text={markdown(short)} /></section>
-    <section data-code-case="long"><Markdown text={markdown(long)} /></section>
+    <section data-code-case="short"><Markdown variant="chat" text={markdown(short)} /></section>
+    <section data-code-case="long"><Markdown variant="chat" text={markdown(long)} /></section>
     <section data-code-case="changing">
       <button type="button" onClick={() => setContent(short)}>切换为短内容</button>
-      <Markdown text={markdown(content)} />
+      <Markdown variant="chat" text={markdown(content)} />
     </section>
     <section data-code-case="fallback" className="markstream-react">
-      <StreamingCodeBlock node={{ type: 'code_block', language: 'unrecognized-language', code: long, raw: long }} loading={false} />
+      <ChatCodeBlock node={{ type: 'code_block', language: 'unrecognized-language', code: long, raw: long }} loading={false} />
     </section>
     <section data-code-case="file"><FileSource path="notes.config.json" content={config} /></section>
+    <section data-code-case="document"><Markdown text={markdown('const x = 1')} /></section>
   </main></ThemeProvider>
 }
 createRoot(document.getElementById('root')!).render(<Preview />)

@@ -67,4 +67,8 @@ test('syntax tokens preserve complete source and adapt to the theme; large and u
   }
   assert.equal(await highlightFile('x'.repeat(200_001), 'main.ts', false), null)
   assert.equal(await highlightFile('hello', 'data.unknown', false), null)
+  for (const [path, text] of [['common-lisp.lisp', '(defun greet () "hello")'], ['run', '#!/usr/bin/env python3\nprint("hello")'], ['CMakeLists.txt', 'set(NAME "hello")']]) {
+    const tokens = (await highlightFile(text, path, false)).flat()
+    assert.ok(new Set(tokens.map((token: { color?: string }) => token.color)).size > 1, path)
+  }
 })

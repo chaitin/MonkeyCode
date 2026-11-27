@@ -6,7 +6,6 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CodeSnippet } from '@/shared/ui/CodeSnippet'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { AttachmentImage } from '@/entities/image-preview/AttachmentImage'
@@ -39,7 +38,7 @@ export function MarkdownPreview({ scope, path, content, active, revision }: Prop
 
 function MarkdownDocument({ body, frontmatter, images }: { body: string; frontmatter?: string; images: MarkdownImages }) {
   return <div className="workspace-markdown-document">
-    {frontmatter !== undefined && <div className="mb-4"><CodeSnippet language="yaml" title="YAML" code={frontmatter} startLine={2} compact /></div>}
+    {frontmatter !== undefined && <pre className="workspace-markdown-frontmatter select-text">{frontmatter}</pre>}
     <Markdown text={body} images={images} />
   </div>
 }

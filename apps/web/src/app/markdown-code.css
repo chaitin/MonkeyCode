@@ -6,7 +6,7 @@
  */
 
 /* ---------------- 代码块与高亮层 ---------------- */
-.markdown-code-block { min-width: 0; margin-block: 12px; }
+.markdown-chat-code-block { min-width: 0; margin-block: 12px; }
 .source-block { --gutter-width: 3ch; background: var(--muted); }
 /* markstream 的同名变量是 HSL 分量；直接给代码块着色，避免局部改写全局混色所用的主题变量。 */
 .markstream-react .source-block {

@@ -7,7 +7,7 @@
 
 成员清单：
 
-- `CodeSnippet.tsx`、`CodeToolbar.tsx`、`code-highlight.ts`：只读代码块、换行与原文下载复制。未闭合围栏默认只更新文本，闭合后按需高亮；未知语言及超限内容回退为原文。
+- `CodeSnippet.tsx`、`CodeToolbar.tsx`、`code-highlight.ts`：仅聊天正文使用的只读代码块。流式期间显示原文，闭合后按需着色；备用着色失败可以重试。运行 `node apps/web/scripts/sync-chat-syntax-labels.mjs` 更新围栏语言标签。
 
 - `ColorField.tsx`：包装 beUI 调色盘，统一实时预览、提交与浮层挂载。
 - `ExpandableIconButton.tsx`：在悬停或键盘聚焦时展开按钮名称，点击保留原动作。

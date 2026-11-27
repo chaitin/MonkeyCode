@@ -62,6 +62,7 @@ dependencies['./MarkdownFileBlock'] = loadComponent('MarkdownFileBlock')
 const snippetLoader = createSourceLoader({ ...dependencies, './code-highlight': { highlightCode: async () => null } })
 dependencies['@/shared/ui/CodeSnippet'] = snippetLoader.load(snippetLoader.source('shared/ui/CodeSnippet.tsx'))
 dependencies['./CodeBlock'] = loadComponent('CodeBlock')
+dependencies['./ChatCodeBlock'] = loadComponent('ChatCodeBlock')
 dependencies['./List'] = loadComponent('List')
 dependencies['./MermaidBlock'] = { MermaidBlock: markstream.MermaidBlockNode }
 dependencies['./MarkdownImage'] = loadComponent('MarkdownImage')
@@ -469,7 +470,7 @@ test('unfinished code beyond forty blocks becomes readable while streaming', asy
   assert.equal(view.placeholders(), 0)
   assert.match(view.container.textContent!, /New streamed text\./)
   assert.match(view.container.textContent!, /streaming tail/)
-  assert.ok(view.container.querySelector('[data-streaming-code]'))
+  assert.ok(view.container.querySelector('.is-rendering'))
 })
 
 test('a newly streamed tail remains revealable after the stream finishes', async t => {
@@ -691,12 +692,12 @@ test('raw HTML from the model is shown as text and never becomes DOM nodes', asy
 })
 
 test('closed fences hand the highlighter the code without the fence terminator newline', async t => {
-  const { StreamingCodeBlock } = loadComponent('CodeBlock')
+  const { ChatCodeBlock } = loadComponent('ChatCodeBlock')
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); container.remove(); dom.clear() })
-  const block = (code: string, loading = false) => React.createElement(StreamingCodeBlock, { node: { type: 'code_block', code, language: 'text', raw: '' }, loading, isDark: false })
+  const block = (code: string, loading = false) => React.createElement(ChatCodeBlock, { node: { type: 'code_block', code, language: 'text', raw: '' }, loading, isDark: false })
   // 闭合围栏：a\nb\n 是两行，内容里的空行（a\nb\n\n）才保留成第三行
   await React.act(async () => root.render(block('a\nb\n')))
   assert.equal(container.querySelector('pre code')!.textContent, 'a\nb')

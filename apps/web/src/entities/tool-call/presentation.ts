@@ -406,12 +406,6 @@ export interface SearchMatch {
   text: string
 }
 
-/** 只识别完整的 JSON 对象和数组。解析用于判型，不重新序列化原文。 */
-export function isStructuredJson(text: string): boolean {
-  if (!/^\s*[[{]/.test(text)) return false
-  try { JSON.parse(text); return true } catch { return false }
-}
-
 export function searchMatches(output: string): SearchMatch[] | null {
   const result: SearchMatch[] = []
   for (const line of output.replace(/\n$/, '').split('\n')) {

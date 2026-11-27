@@ -4,13 +4,12 @@
  * [POS]: 通用工具详情入口；全文按需读取，浏览器工具交给专用组件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Button } from '@monkeyai/ui/components/button'
-import { CodeSnippet } from '@/shared/ui/CodeSnippet'
-import { CodeBlock, CodeBlockContent, CodeBlockLine } from '@monkeyai/ui/components/code-block'
-import { fileType } from '@/shared/file-type'
+import { sourceLanguage } from '@/shared/source-language'
+import { useCodeSyntax } from '@/shared/ui/use-code-syntax'
 import { ArrowRight01Icon, File01Icon } from '@hugeicons/core-free-icons'
 import type { ToolCallView } from './types'
 import { ToolRecordReadingContext, ToolSearchContext } from './ToolSearchContext'
@@ -21,7 +20,7 @@ import { useServerLabels } from './server-labels'
 import { ToolName } from './ToolName'
 import { ToolCopyButton as CopyButton } from '@/shared/ui/ToolCopyButton'
 import { MotionBody, revealDetails } from './disclosure-motion'
-import { agentResult, capabilityName, capabilityResults, capabilityTargets, codeModeResult, describeTool, toolIdentity, displayPath, editReplacements, globFiles, inputRecord, inputText, isStructuredJson, isWorkspacePath, loadedCapabilities, readFileLines, searchMatches } from './presentation'
+import { agentResult, capabilityName, capabilityResults, capabilityTargets, codeModeResult, describeTool, toolIdentity, displayPath, editReplacements, globFiles, inputRecord, inputText, isWorkspacePath, loadedCapabilities, readFileLines, searchMatches } from './presentation'
 
 const PREVIEW_LINES = 120
 const PREVIEW_CHARS = 16_000
@@ -59,7 +58,7 @@ function Section({ title, copy, children, className = '', collapsible = false }:
 }
 
 /** 未知工具的契约来自服务端，不能靠本机字段白名单删掉 false、数组或嵌套参数。 */
-function ToolParameters({ input, title, commandLanguage, browserEvaluate }: { input: unknown; title?: ReactNode; commandLanguage?: string; browserEvaluate?: boolean }) {
+function ToolParameters({ input, title }: { input: unknown; title?: ReactNode }) {
   const { t } = useTranslation()
   if (input === undefined) return <p className="tool-empty">{t('tools.noParameters')}</p>
   const entries = Object.entries(inputRecord(input))
@@ -68,29 +67,23 @@ function ToolParameters({ input, title, commandLanguage, browserEvaluate }: { in
       {entries.length ? <dl className="tool-input-fields select-text">
         {entries.map(([key, value]) => <div key={key}>
           <dt title={key}><code>{key}</code></dt>
-          <dd><ToolText text={typeof value === 'string' && value ? value : JSON.stringify(value, null, 2) ?? String(value)} detectJson
-            snippet={key === 'command' && commandLanguage ? { language: commandLanguage, title: t('tools.command') }
-              : browserEvaluate && key === 'expression' && typeof value === 'string' && value.includes('\n') ? { language: 'javascript', title: 'JavaScript' } : undefined} /></dd>
+          <dd><ToolText text={typeof value === 'string' && value ? value : JSON.stringify(value, null, 2) ?? String(value)} /></dd>
         </div>)}
-      </dl> : <ToolText text={JSON.stringify(input, null, 2) ?? String(input)} detectJson />}
+      </dl> : <ToolText text={JSON.stringify(input, null, 2) ?? String(input)} />}
     </Section>
   )
 }
 
-type Snippet = { title: string; language?: string; startLine?: number }
-function ToolText({ text, prose = false, search, recordId, snippet: explicit, detectJson = false }: { text: string; prose?: boolean; search?: { callId: string; range?: [number, number] }; recordId?: string; snippet?: Snippet; detectJson?: boolean }) {
+function ToolText({ text, prose = false, search, recordId }: { text: string; prose?: boolean; search?: { callId: string; range?: [number, number] }; recordId?: string }) {
   const { t } = useTranslation()
   const memory = useContext(ToolRecordReadingContext)
-  const json = useMemo(() => detectJson && !explicit && isStructuredJson(text), [detectJson, explicit, text])
-  const snippet = explicit ?? (json ? { language: 'json', title: 'JSON' } : undefined)
   const [expanded, setExpanded] = useState(Boolean(recordId && memory?.fullRecords?.has(recordId)))
   useEffect(() => { if (search && !expanded) setExpanded(true) }, [search, expanded])
   const preview = expanded || search ? text : text.slice(0, PREVIEW_CHARS).split('\n').slice(0, PREVIEW_LINES).join('\n')
-  if (!text && !snippet) return <p className="tool-empty">{t('tools.emptyContent')}</p>
+  if (!text) return <p className="tool-empty">{t('tools.emptyContent')}</p>
   return (
     <>
-      {snippet ? <><CodeSnippet {...snippet} code={preview} value={text} compact maxHeight={320} />{!text && <p className="tool-empty">{t('tools.emptyContent')}</p>}</>
-        : <pre className={'tool-text select-text' + (prose ? ' tool-prose' : '')} data-search-tool-call={search?.callId} data-search-start={search?.range?.[0]} data-search-end={search?.range?.[1]}>{preview}</pre>}
+      <pre className={'tool-text select-text' + (prose ? ' tool-prose' : '')} data-search-tool-call={search?.callId} data-search-start={search?.range?.[0]} data-search-end={search?.range?.[1]}>{preview}</pre>
       {preview.length < text.length && <MoreButton onClick={() => {
         if (recordId && memory) (memory.fullRecords ??= new Set()).add(recordId)
         setExpanded(true)
@@ -99,12 +92,49 @@ function ToolText({ text, prose = false, search, recordId, snippet: explicit, de
   )
 }
 
-function FileContent({ output, path, startLine }: { output: string; path: string; startLine?: number }) {
+function FileContent({ output }: { output: string }) {
   const { t } = useTranslation()
-  const lines = useMemo(() => readFileLines(output), [output])
-  return <Section title={t('tools.fileContent')} collapsible>
-    <ToolText text={lines ? lines.map(line => line.text).join('\n') : output} snippet={{ title: path || t('tools.fileContent'), language: fileType(path).language, startLine: lines?.[0]?.number ?? startLine }} />
-  </Section>
+  const [expanded, setExpanded] = useState(false)
+  const lines = readFileLines(output)
+  if (!lines)
+    return (
+      <Section title={t('tools.fileContent')} copy={output} collapsible>
+        <ToolText text={output} />
+      </Section>
+    )
+  const shown = expanded ? lines : lines.slice(0, PREVIEW_LINES)
+  return (
+    <Section title={t('tools.fileContent')} copy={lines.map((line) => line.text).join('\n')} collapsible>
+      <div className="tool-code-lines select-text" tabIndex={0} aria-label={t('tools.fileContent')}>
+        {shown.map((line) => (
+          <div className="tool-code-line" key={line.number}>
+            <span className="tool-line-number" aria-hidden="true">
+              {line.number}
+            </span>
+            <code>{line.text || '\n'}</code>
+          </div>
+        ))}
+      </div>
+      {shown.length < lines.length && <MoreButton onClick={() => setExpanded(true)} />}
+    </Section>
+  )
+}
+
+function SearchHitLine({ path, text }: { path: string; text: string }) {
+  const pre = useRef<HTMLPreElement>(null)
+  const [visible, setVisible] = useState(false)
+  const lang = sourceLanguage(path)
+  useEffect(() => {
+    if (!lang || visible || !pre.current) return
+    if (typeof IntersectionObserver === 'undefined') { setVisible(true); return }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) { setVisible(true); observer.disconnect() }
+    })
+    observer.observe(pre.current)
+    return () => observer.disconnect()
+  }, [lang, visible])
+  const { syntax } = useCodeSyntax(text, lang, !visible)
+  return <pre ref={pre}>{syntax?.tokens?.[0]?.map((token, i) => <span key={i} style={{ color: token.color }}>{token.content}</span>) ?? text}</pre>
 }
 
 function SearchOutput({ output, files, cwd }: { output: string; files: boolean; cwd: string }) {
@@ -115,7 +145,7 @@ function SearchOutput({ output, files, cwd }: { output: string; files: boolean; 
   if (!matches)
     return (
       <Section title={t('tools.results')} copy={output} collapsible>
-        <ToolText text={output} detectJson />
+        <ToolText text={output} />
       </Section>
     )
   const shown = expanded ? matches : matches.slice(0, PREVIEW_LINES)
@@ -127,11 +157,9 @@ function SearchOutput({ output, files, cwd }: { output: string; files: boolean; 
             <div className="tool-match-location">
               <HugeiconsIcon icon={File01Icon} size={12} aria-hidden="true" />
               <span title={match.path}>{displayPath(match.path, cwd)}</span>
-              {'bytes' in match && <span className="tool-match-meta">{t('tools.bytes', { count: match.bytes })}</span>}
+              {'line' in match ? <span className="tool-match-meta">:{match.line}</span> : <span className="tool-match-meta">{t('tools.bytes', { count: match.bytes })}</span>}
             </div>
-            {'text' in match && <CodeBlock className="source-block" data-compact="true" style={{ '--gutter-width': Math.max(2, String(match.line).length) + 'ch' } as CSSProperties}><CodeBlockContent wrap className="select-text" aria-label={match.path + ':' + match.line}>
-              <CodeBlockLine number={match.line}>{match.text}</CodeBlockLine>
-            </CodeBlockContent></CodeBlock>}
+            {'text' in match && <SearchHitLine path={match.path} text={match.text} />}
           </li>
         ))}
       </ul>
@@ -161,7 +189,7 @@ function CapabilityOutput({ output, loading }: { output: string; loading: boolea
             </div>
           ))}
         </dl>
-      ) : <p className="tool-empty">{t('tools.noMatches')}</p> : <ToolText text={output} detectJson />}
+      ) : <p className="tool-empty">{t('tools.noMatches')}</p> : <ToolText text={output} />}
     </Section>
   )
 }
@@ -252,6 +280,9 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
     return false
   })()
   const programParameters = Object.fromEntries(Object.entries(input).filter(([key]) => key !== 'code'))
+  const rawResult = output === undefined ? undefined : (() => {
+    try { return JSON.stringify(JSON.parse(output), null, 2) } catch { return output }
+  })()
   const batch = program && nestedCalls.length > 0
   const extraToolRecords = programResult?.tool_calls?.some(record => {
     const row = inputRecord(record)
@@ -268,8 +299,6 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
   const isAgent = action === 'agent' || action === 'agentBackground'
   const command = inputText(input, 'command')
   const path = inputText(input, 'file_path', 'notebook_path', 'path')
-  const language = fileType(path).language
-  const commandLanguage = call.name === 'PowerShell' ? 'powershell' : call.name === 'Cmd' ? 'bat' : 'bash'
   const changes = action === 'edit' ? editReplacements(input) : []
   const active = running && (call.status === 'pending' || call.status === 'in_progress')
   const status = call.status === 'completed' ? 'completed' : call.status === 'failed' ? 'failed' : active ? 'running' : 'unfinished'
@@ -302,8 +331,7 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
     {!generic && inputText(input, 'description') && <p className="tool-call-description select-text">{inputText(input, 'description')}</p>}
     {generic || isCommand && !approval ? <>
       {isCommand && cwd && <dl className="tool-fields"><div><dt>{t('tools.fields.cwd')}</dt><dd><span>{cwd}</span><CopyButton text={cwd} /></dd></div></dl>}
-      <ToolParameters input={call.input} title={isCommand ? t('tools.commandParameters') : undefined} commandLanguage={isCommand ? commandLanguage : undefined}
-        browserEvaluate={/^mcp__monkey(?:ai)?_browser__browser_evaluate$/.test(call.name ?? '')} />
+      <ToolParameters input={call.input} title={isCommand ? t('tools.commandParameters') : undefined} />
     </> : <>
       {fields.length > 0 && <dl className="tool-fields [&_dd]:select-text">
         {fields.map(field => <div key={field.key}>
@@ -322,16 +350,20 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
     <>
       {browser ? <BrowserToolDetails key={sessionId + '/' + call.id} call={call} sessionId={sessionId!} /> : <>
       {program && approval && typeof input.code === 'string' && (
-        <ToolText text={input.code} snippet={{ title: t('tools.program'), language: 'javascript' }} />
+        <Section title={t('tools.program')} copy={input.code}>
+          <ToolText text={input.code} />
+        </Section>
       )}
       {isCommand && command && (
         <Section title={approval ? t('tools.command') : <code className="tool-full-name select-text" tabIndex={0} title={command} aria-label={t('tools.command')}>{'$ ' + command}</code>} copy={output ? command + '\n\n' + output : command} className={'tool-command-result' + (call.status === 'failed' ? ' tool-error' : '')} collapsible={!approval}>
-          {approval && <ToolText text={command} snippet={{ title: call.name ?? commandLanguage, language: commandLanguage }} />}
+          {approval && <ToolText text={command} />}
           {output !== undefined ? output ? <ToolText text={output} /> : <p className="tool-empty">{t('session.executionNoOutput')}</p> : !approval && <p className="tool-empty">{t(active ? 'tools.waitingOutput' : 'tools.noResult')}</p>}
         </Section>
       )}
       {action === 'write' && typeof input.content === 'string' && (
-        <ToolText text={input.content} snippet={{ title: t('tools.writeContent'), language }} />
+        <Section title={t('tools.writeContent')} copy={input.content}>
+          <ToolText text={input.content} />
+        </Section>
       )}
       {changes.map((change, index) => (
         <section className="tool-change" key={index}>
@@ -340,33 +372,41 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
             {change.all && <span>{t('tools.replaceAll')}</span>}
           </div>
           <div className="tool-diff">
-            <div className="tool-diff-before min-w-0"><ToolText text={change.before} snippet={{ title: t('tools.before'), language }} /></div>
-            <div className="tool-diff-after min-w-0"><ToolText text={change.after} snippet={{ title: t('tools.after'), language }} /></div>
+            <Section title={t('tools.before')} copy={change.before} className="tool-diff-before">
+              <ToolText text={change.before} />
+            </Section>
+            <Section title={t('tools.after')} copy={change.after} className="tool-diff-after">
+              <ToolText text={change.after} />
+            </Section>
           </div>
         </section>
       ))}
       {action === 'patch' && typeof input.patch === 'string' && (
-        <ToolText text={input.patch} snippet={{ title: t('tools.patch'), language: 'diff' }} />
+        <Section title={t('tools.patch')} copy={input.patch}>
+          <ToolText text={input.patch} />
+        </Section>
       )}
       {action === 'editNotebook' && typeof input.new_source === 'string' && (
-        <ToolText text={input.new_source} snippet={{ title: t('tools.writeContent'), language: typeof input.language === 'string' ? input.language : undefined }} />
+        <Section title={t('tools.writeContent')} copy={input.new_source}>
+          <ToolText text={input.new_source} />
+        </Section>
       )}
       {!program && !(isCommand && command) && (output !== undefined ? (
         !output ? (
           <p className="tool-empty">{t('session.executionNoOutput')}</p>
         ) : call.status === 'failed' ? (
           <Section title={t('tools.error')} copy={output} className="tool-error" collapsible={!approval}>
-            <ToolText text={output} detectJson />
+            <ToolText text={output} />
           </Section>
         ) : action === 'read' ? (
-          <FileContent output={output} path={path} startLine={typeof input.offset === 'number' && Number.isSafeInteger(input.offset) && input.offset >= 0 ? input.offset + 1 : 1} />
+          <FileContent output={output} />
         ) : search ? (
           <SearchOutput output={output} files={action === 'glob'} cwd={cwd} />
         ) : action === 'capabilitySearch' || action === 'toolSearch' || action === 'skillSearch' || action === 'toolLoad' ? (
           <CapabilityOutput output={output} loading={action === 'toolLoad'} />
         ) : (
           <Section title={t(isAgent ? 'tools.agentResult' : action === 'skillLoad' || action === 'skill' ? 'tools.instructions' : 'tools.result')} copy={isAgent ? agentResult(output) : output} collapsible={!approval}>
-            <ToolText text={isAgent ? agentResult(output) : output} prose={isAgent || action === 'skillLoad' || action === 'skill'} detectJson={!isAgent && action !== 'skillLoad' && action !== 'skill'} />
+            <ToolText text={isAgent ? agentResult(output) : output} prose={isAgent || action === 'skillLoad' || action === 'skill'} />
           </Section>
         )
       ) : (
@@ -383,7 +423,7 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
       {program && Object.keys(programParameters).length > 0 && <ToolParameters input={programParameters} />}
       {result}
       <Section title={t('tools.rawResult')} copy={output}>
-        {output !== undefined ? <ToolText text={output} detectJson /> : <p className="tool-empty">{t(active ? 'tools.waitingOutput' : 'tools.noResult')}</p>}
+        {rawResult !== undefined ? <ToolText text={rawResult} /> : <p className="tool-empty">{t(active ? 'tools.waitingOutput' : 'tools.noResult')}</p>}
       </Section>
       <CallRecord call={call} full={full} recordCall={recordCall} recordFull={recordFull} />
     </div>

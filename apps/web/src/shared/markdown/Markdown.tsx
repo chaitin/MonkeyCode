@@ -10,6 +10,7 @@ import { cn } from '@monkeyai/ui/lib/utils'
 import { host } from '@/services/host'
 import { useIsDark } from '@/shared/theme/ThemeProvider'
 import { CODE_BLOCK_OPTIONS, CompactCodeBlocksContext, StreamingCodeBlock } from './CodeBlock'
+import { ChatCodeBlock } from './ChatCodeBlock'
 import { MarkdownList } from './List'
 import { configureParser } from './parser'
 import { MarkdownTable } from './MarkdownTable'
@@ -34,7 +35,7 @@ function RawHtmlBlock({ node }: NodeComponentProps<RawHtmlNode>) {
 function RawHtmlInline({ node }: NodeComponentProps<RawHtmlNode>) {
   return <span className="whitespace-pre-wrap break-words">{node.raw ?? node.content ?? ''}</span>
 }
-setCustomComponents(CUSTOM_ID, {
+const components = {
   code_block: StreamingCodeBlock,
   list: MarkdownList,
   // 表格右上角加复制入口，内置表格照常渲染
@@ -46,7 +47,10 @@ setCustomComponents(CUSTOM_ID, {
   inline_code: withMarkstreamComponentDisplay(MarkdownInlineCode, 'inline'),
   html_block: withMarkstreamComponentDisplay(RawHtmlBlock, 'block'),
   html_inline: withMarkstreamComponentDisplay(RawHtmlInline, 'inline'),
-})
+}
+const CHAT_ID = 'monkeyai-chat'
+setCustomComponents(CUSTOM_ID, components)
+setCustomComponents(CHAT_ID, { ...components, code_block: ChatCodeBlock })
 
 // 预览可能截在链接、图片地址或代码围栏中间。只排版已收到的文字，完整消息接手后再启用资源和操作。
 const PREVIEW_ID = 'monkeyai-history-preview'
@@ -78,7 +82,7 @@ const codeBlockProps: NodeRendererCodeBlockProps = {
 interface MarkdownProps {
   text: string
   /** 文档保留阅读间距；会话正文和思考过程显式使用紧凑排版。 */
-  variant?: 'document' | 'chat' | 'chat-preview'
+  variant?: 'document' | 'chat' | 'thought' | 'chat-preview'
   /** 正在流式输出：解析器把未闭合的语法当作进行中，代码块暂不高亮 */
   streaming?: boolean
   className?: string
@@ -108,9 +112,9 @@ export const Markdown = memo(function Markdown({ text, variant = 'document', str
     <div className={cn('markdown select-text', variant !== 'document' && 'markdown-chat', 'text-base', 'leading-relaxed', className)} data-streaming={streaming || undefined} onClick={onClick}>
       <MarkdownImageContext.Provider value={images ?? null}>
       <MarkdownFileContext.Provider value={files ?? null}>
-        <CompactCodeBlocksContext.Provider value={variant === 'chat'}>
+        <CompactCodeBlocksContext.Provider value={variant === 'thought'}>
           <MarkdownRender
-            customId={variant === 'chat-preview' ? PREVIEW_ID : CUSTOM_ID}
+            customId={variant === 'chat-preview' ? PREVIEW_ID : variant === 'chat' ? CHAT_ID : CUSTOM_ID}
             indexKey={indexKey}
             customMarkdownIt={configureParser}
             content={text}

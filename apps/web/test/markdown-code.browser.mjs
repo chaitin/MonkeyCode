@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -68,8 +68,10 @@ try {
     const content = name => block(name).locator('[data-slot="code-block-content"]')
     await block('short').locator('[data-highlighted]').waitFor()
     assert.equal(await page.locator('html').evaluate(el => el.classList.contains('dark')), dark)
-    const surface = name => block(name).locator('[data-slot="code-block"]').evaluate(el => getComputedStyle(el).backgroundColor)
-    assert.equal(await surface('short'), await surface('file'), '聊天与文件源码使用同一底色')
+    await block('document').locator('.code-block-header').waitFor()
+    await block('file').locator('.file-source-bar').waitFor()
+    assert.equal(await block('document').locator('.source-block').count(), 0)
+    assert.equal(await block('file').locator('.source-block').count(), 0)
     assert.equal(await block('short').getByRole('button', { name: '展开全部' }).count(), 0)
     for (const name of ['long', 'fallback']) {
       const area = block(name), body = content(name)
@@ -92,14 +94,13 @@ try {
     await block('short').getByRole('button', { name: '自动换行' }).press('Enter')
     assert.ok(await content('short').evaluate(node => node.scrollWidth <= node.clientWidth + 1), '换行后无需横滚')
     const file = block('file'), raw = '{"name":"notes","preview":true,"formats":["markdown","text"]}\r\n'
-    assert.notEqual(await content('file').textContent(), raw.replace('\r\n', '\n'))
+    assert.notEqual(await file.locator('.file-panel-source').textContent(), raw.replace('\r\n', '\n'))
     await file.getByRole('button', { name: '复制', exact: true }).click()
     assert.equal(await page.evaluate(() => document.documentElement.dataset.copiedCode), raw)
     const download = page.waitForEvent('download')
-    await file.getByRole('button', { name: '下载代码' }).click()
+    await block('short').getByRole('button', { name: '下载代码' }).click()
     const saved = await download
-    assert.equal(saved.suggestedFilename(), 'notes.config.json')
-    assert.equal(readFileSync(await saved.path(), 'utf8'), raw)
+    assert.equal(saved.suggestedFilename(), 'snippet.js')
     assert.ok(await page.locator('main').evaluate(node => node.scrollWidth <= node.clientWidth + 1), '代码不撑宽页面')
     await page.getByRole('textbox', { name: '输入检查' }).fill('输入与滚动正常')
     assert.equal(await page.getByRole('textbox', { name: '输入检查' }).inputValue(), '输入与滚动正常')

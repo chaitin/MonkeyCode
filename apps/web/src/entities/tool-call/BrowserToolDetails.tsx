@@ -9,8 +9,6 @@ import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowRight01Icon, Globe02Icon, LinkSquare01Icon, Search01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
-import { CodeSnippet } from '@/shared/ui/CodeSnippet'
-import { isStructuredJson } from './presentation'
 import { MotionBody, revealDetails } from './disclosure-motion'
 import type { BrowserArtifactContent, BrowserOperation, BrowserTab } from '@monkeyai/protocol/browser'
 import { browserArtifact, browserOperation } from '@/services/browser'
@@ -174,10 +172,7 @@ export function BrowserOperationDetails({ call, operation, artifact = null, load
       <MotionBody open><div className="tool-call-body">
         {!research && !openedPage && <code className="tool-full-name select-text" tabIndex={0} title={call.name}>{call.name}</code>}
     {operation ? <>
-      {!!fields.length && !research && !openedPage && <dl className="tool-fields [&_dd]:select-text">{fields.map(([key, value]) => <div key={key}><dt>{t('browserControl.fields.' + key, { defaultValue: key })}</dt>
-        {operation.tool === 'browser_evaluate' && key === 'expression' && typeof value === 'string' && value.includes('\n')
-          ? <dd><CodeSnippet code={value} language="javascript" title="JavaScript" maxHeight={320} compact /></dd>
-          : <dd title={describe(value)}>{describe(value)}</dd>}</div>)}</dl>}
+      {!!fields.length && !research && !openedPage && <dl className="tool-fields [&_dd]:select-text">{fields.map(([key, value]) => <div key={key}><dt>{t('browserControl.fields.' + key, { defaultValue: key })}</dt><dd title={describe(value)}>{describe(value)}</dd></div>)}</dl>}
       {operation.page && <dl className="tool-fields [&_dd]:select-text"><div><dt>URL</dt><dd>{operation.page.url}</dd></div><div><dt>{t('tools.fields.name')}</dt><dd>{operation.page.title}</dd></div></dl>}
       {tabs && (tabs.length ? <ul className="flex flex-col gap-2">{tabs.map(tab => <li key={tab.id} className="min-w-0">
         <p className="truncate text-sm select-text">{tab.title || tab.url}</p>
@@ -186,15 +181,14 @@ export function BrowserOperationDetails({ call, operation, artifact = null, load
       </li>)}</ul> : <p className="text-xs text-muted-foreground">{t('browserControl.noTabs')}</p>)}
       {research && <BrowserResearchDetails results={research} />}
       {openedPage && <BrowserReadDetails page={openedPage} />}
-      {data && <CodeSnippet code={data} language="json" title="JSON" maxHeight={384} compact />}
+      {data && <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs select-text">{data}</pre>}
       {operation.error && <p className="text-sm text-destructive select-text" role="status">{t('browserControl.errors.' + operation.error.code, { defaultValue: operation.error.recovery || t('browserControl.failure') })}</p>}
       <div className="flex flex-wrap gap-2">{operation.artifacts?.map(item => <Button key={item.id} variant="outline" size="sm" disabled={loading} onClick={() => onLoad?.(item.id)}>{t(item.kind === 'screenshot' ? 'browserControl.screenshot' : 'browserControl.snapshot')}</Button>)}</div>
       {artifact?.kind === 'screenshot' && <img className="max-h-[32rem] w-full rounded-md border object-contain" src={'data:image/jpeg;base64,' + artifact.data} alt={operation.page?.title ?? t('browserControl.screenshot')} />}
       {snapshot && <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs select-text">{snapshot}</pre>}
       {error && <p className="text-xs text-muted-foreground">{t('browserControl.expired')}</p>}
       {loading && <p className="text-xs text-muted-foreground" role="status">{t('browserControl.loading')}</p>}
-    </> : research ? <BrowserResearchDetails results={research} /> : openedPage ? <BrowserReadDetails page={openedPage} /> : call.output ? (isStructuredJson(call.output)
-      ? <CodeSnippet code={call.output} language="json" maxHeight={384} compact /> : <pre className="whitespace-pre-wrap break-words text-xs select-text">{call.output}</pre>) : null}
+    </> : research ? <BrowserResearchDetails results={research} /> : openedPage ? <BrowserReadDetails page={openedPage} /> : call.output ? <pre className="whitespace-pre-wrap break-words text-xs select-text">{call.output}</pre> : null}
       </div></MotionBody>
     </details>
   </div>

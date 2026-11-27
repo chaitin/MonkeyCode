@@ -2,8 +2,6 @@ import { selectionLabel, type SourceSelection } from '@monkeyai/protocol'
 import { Popover, PopoverContent, PopoverTrigger } from '@monkeyai/ui/components/popover'
 import { useTranslation } from 'react-i18next'
 import { FileTypeIcon } from '@/shared/FileTypeIcon'
-import { fileType } from '@/shared/file-type'
-import { CodeSnippet } from '@/shared/ui/CodeSnippet'
 import './message-quote.css'
 
 export function FileSelectionCard({ selection: s, onOpenSnapshot }: { selection: SourceSelection; onOpenSnapshot?: () => void }) {
@@ -16,8 +14,8 @@ export function FileSelectionCard({ selection: s, onOpenSnapshot }: { selection:
   if (s.text !== undefined) return <Popover>
     <PopoverTrigger {...props}>{content}</PopoverTrigger>
     <PopoverContent side="top" align="end" className="message-quote-hover" aria-label={title}>
-      <CodeSnippet title={title} language={fileType(s.path).language} startLine={s.startLine} value={s.text}
-        code={s.text.replace(/\r\n/g, '\n').replace(/\n$/, '')} maxHeight={240} expandable={false} compact />
+      <div className="message-quote-heading break-all">{title}</div>
+      <pre className="message-quote-full-text" tabIndex={0}>{s.text}</pre>
     </PopoverContent>
   </Popover>
   return onOpenSnapshot ? <button type="button" {...props} onClick={onOpenSnapshot}>{content}</button> : <div {...props} role="note">{content}</div>
