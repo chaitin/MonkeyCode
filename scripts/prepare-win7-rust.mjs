@@ -18,7 +18,7 @@ import { msvcLock } from './msvc-win7.mjs'
  *
  * 锁里记的是 `https://static.rust-lang.org/dist/<date>/channel-rust-nightly.toml`，
  * 直接按锁里的地址取，在国内 runner 上就是一次跨境请求，`RUSTUP_DIST_SERVER` 对它无效
- * （rustup 自己认那个变量，这段是我们手写的 fetch）。教育网镜像同步了
+ * （rustup 自己认那个变量，这段是我们手写的 fetch）。上海交大镜像同步了
  * 同一个日期目录，内容与官方逐字节一致，所以摘要照样按锁里的 sha256 校验。
  */
 export function nightlyManifestSources(lock = officeLock, environment = process.env) {
@@ -37,7 +37,7 @@ export function nightlyManifestSources(lock = officeLock, environment = process.
 
 /**
  * crates 索引的镜像：优先用 workflow_dispatch 传入的 `CI_CARGO_REGISTRY`；
- * 没传时只在 `RUSTUP_DIST_SERVER` 指向教育网镜像的情况下写同一站的 sparse 索引。
+ * 没传时只在 `RUSTUP_DIST_SERVER` 指向上海交大镜像的情况下写上海交大的 Git 索引。
  *
  * `cargo install xwin` 用的是本函数准备的独立 CARGO_HOME，工作流里写在 `$CARGO_HOME`
  * 下的镜像配置在这里读不到，所以要在这一步自己写。
@@ -51,8 +51,8 @@ export function cargoMirrorConfig(environment = process.env) {
   if (!base) return ''
   try {
     const root = new URL(base)
-    if (root.href.replace(/\/$/, '') !== 'https://mirrors.cernet.edu.cn/rustup') return ''
-    return `[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "sparse+https://mirrors.cernet.edu.cn/crates.io-index/"\n`
+    if (root.href.replace(/\/$/, '') !== 'https://mirror.sjtu.edu.cn/rust-static') return ''
+    return `[source.crates-io]\nreplace-with = "mirror"\n\n[source.mirror]\nregistry = "https://mirrors.sjtug.sjtu.edu.cn/git/crates.io-index"\n`
   } catch {
     return ''
   }

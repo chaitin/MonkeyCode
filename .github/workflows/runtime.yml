@@ -25,8 +25,8 @@ concurrency:
 # 与 ci.yml、build.yml 用同一个华为云镜像：它同步上游 tarball 的 integrity，锁文件的校验照旧开启。
 # pnpm 11 起不再读 npm_config_，只认 pnpm_config_/PNPM_CONFIG_；npm CLI 仍读 npm_config_，两者都要。
 env:
-  RUSTUP_DIST_SERVER: https://mirrors.cernet.edu.cn/rustup
-  RUSTUP_UPDATE_ROOT: https://mirrors.cernet.edu.cn/rustup/rustup
+  RUSTUP_DIST_SERVER: https://mirror.sjtu.edu.cn/rust-static
+  RUSTUP_UPDATE_ROOT: https://mirror.sjtu.edu.cn/rust-static/rustup
   MONKEYAI_NODE_DIST_MIRROR: https://mirrors.huaweicloud.com/nodejs/
   PNPM_CONFIG_REGISTRY: https://repo.huaweicloud.com/repository/npm/
   NPM_CONFIG_REGISTRY: https://repo.huaweicloud.com/repository/npm/
@@ -50,7 +50,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: 配置教育网 Cargo 镜像
+      - name: 配置上海交大 Cargo 镜像
         shell: bash
         run: bash .github/scripts/setup-cargo-mirror.sh
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4

@@ -33,8 +33,8 @@ concurrency:
 # 校验保持默认开启：goproxy.cn 代理 sumdb，华为云镜像同步上游 tarball 的 integrity，关闭只会掩盖投毒。
 # pnpm 11 起不再读 npm_config_，只认 pnpm_config_/PNPM_CONFIG_；npm CLI（ohos-sharp-wasm 用 npm pack）仍读 npm_config_，两者都要。
 env:
-  RUSTUP_DIST_SERVER: https://mirrors.cernet.edu.cn/rustup
-  RUSTUP_UPDATE_ROOT: https://mirrors.cernet.edu.cn/rustup/rustup
+  RUSTUP_DIST_SERVER: https://mirror.sjtu.edu.cn/rust-static
+  RUSTUP_UPDATE_ROOT: https://mirror.sjtu.edu.cn/rust-static/rustup
   GOPROXY: https://goproxy.cn,direct
   GOSUMDB: sum.golang.google.cn
   PNPM_CONFIG_REGISTRY: https://repo.huaweicloud.com/repository/npm/
@@ -74,7 +74,7 @@ jobs:
     env: &linux_cache_env
       GOMODCACHE: /ci-cache/go/mod
       GOCACHE: /ci-cache/go/build
-      CI_CARGO_CACHE: /ci-cache/cargo-cernet
+      CI_CARGO_CACHE: /ci-cache/cargo-sjtug
     steps:
       - &prepare_local_cache
         name: Prepare local caches
@@ -88,7 +88,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: 配置教育网 Cargo 镜像
+      - name: 配置上海交大 Cargo 镜像
         shell: bash
         run: bash .github/scripts/setup-cargo-mirror.sh
 
@@ -163,7 +163,7 @@ jobs:
           token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
           persist-credentials: false
 
-      - name: 配置教育网 Cargo 镜像
+      - name: 配置上海交大 Cargo 镜像
         shell: bash
         run: bash .github/scripts/setup-cargo-mirror.sh
 
@@ -309,7 +309,7 @@ jobs:
           token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
           persist-credentials: false
 
-      - name: 配置教育网 Cargo 镜像
+      - name: 配置上海交大 Cargo 镜像
         shell: bash
         run: bash .github/scripts/setup-cargo-mirror.sh
 
@@ -386,7 +386,7 @@ jobs:
           token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
           persist-credentials: false
 
-      - name: 配置教育网 Cargo 镜像
+      - name: 配置上海交大 Cargo 镜像
         shell: bash
         run: bash .github/scripts/setup-cargo-mirror.sh
 
@@ -459,7 +459,7 @@ jobs:
           token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
           persist-credentials: false
 
-      - name: 配置教育网 Cargo 镜像
+      - name: 配置上海交大 Cargo 镜像
         shell: bash
         run: bash .github/scripts/setup-cargo-mirror.sh
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4

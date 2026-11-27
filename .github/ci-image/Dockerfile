@@ -117,11 +117,11 @@ RUN set -eux; \
 #   - 1.89.0 是 vendor/docserver/office-preview-server/rust-toolchain.toml 的固定值
 # build.yml 的「安装固定的 Rust 工具链」会 rustup toolchain install 1.89.0，预装后直接返回。
 #
-# dist 走教育网 rustup 镜像。与 Dockerfile.hap-builder 同一套源。
+# dist 走上海交大 rustup 镜像。与 Dockerfile.hap-builder 同一套源。
 ARG RUST_DEFAULT_VERSION=1.96.0
 ARG RUST_OFFICE_VERSION=1.89.0
-ENV RUSTUP_DIST_SERVER=https://mirrors.cernet.edu.cn/rustup \
-    RUSTUP_UPDATE_ROOT=https://mirrors.cernet.edu.cn/rustup/rustup
+ENV RUSTUP_DIST_SERVER=https://mirror.sjtu.edu.cn/rust-static \
+    RUSTUP_UPDATE_ROOT=https://mirror.sjtu.edu.cn/rust-static/rustup
 RUN curl --proto '=https' --tlsv1.2 -fsSL "$RUSTUP_UPDATE_ROOT/rustup-init.sh" \
       | sh -s -- -y --no-modify-path --profile minimal --default-toolchain "${RUST_DEFAULT_VERSION}" \
  && rustup toolchain install "${RUST_OFFICE_VERSION}" --profile minimal --no-self-update \
@@ -135,10 +135,10 @@ RUN curl --proto '=https' --tlsv1.2 -fsSL "$RUSTUP_UPDATE_ROOT/rustup-init.sh" \
 RUN mkdir -p "$CARGO_HOME" \
  && cat > "$CARGO_HOME/config.toml" <<'TOML'
 [source.crates-io]
-replace-with = "cernet-sparse"
+replace-with = "sjtug"
 
-[source.cernet-sparse]
-registry = "sparse+https://mirrors.cernet.edu.cn/crates.io-index/"
+[source.sjtug]
+registry = "https://mirrors.sjtug.sjtu.edu.cn/git/crates.io-index"
 TOML
 
 # Office 预览服务的 Linux 产物统一用 zig 链接到 glibc 2.28：宿主原生链接会吃到
