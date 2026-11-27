@@ -63,6 +63,12 @@ func (m *Manager) queueSnapshot(s *LiveSession) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 匹配引擎回显的指纹只属于本机队列，不是客户端协议字段。
+	for _, item := range queue.Messages {
+		if item.Steer != nil {
+			item.Steer.InputSHA256 = ""
+		}
+	}
 	snapshot := map[string]any{"paused": queue.Paused || s.queueHeld, "messages": queue.Messages}
 	if queue.DispatchingID != "" {
 		snapshot["dispatchingId"] = queue.DispatchingID

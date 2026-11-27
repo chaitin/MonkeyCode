@@ -20,9 +20,11 @@ test('light and glacier blue tools keep rounded panels without outer borders', (
   const boundary = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors]) =>
     selectors!.trim() === 'html:root:not(.dark) .workbench-pane:not([hidden])')
   assert.ok(boundary)
-  assert.match(boundary[2]!, /border:\s*0;/)
-  assert.match(boundary[2]!, /border-radius:\s*22px;/)
-  assert.match(boundary[2]!, /overflow:\s*hidden;/)
+  const shared = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selectors]) => selectors!.trim() === '.workbench-pane')
+  assert.ok(shared)
+  assert.match(shared[2]!, /border:\s*0;/)
+  assert.match(shared[2]!, /border-radius:\s*var\(--workspace-panel-radius\);/)
+  assert.match(shared[2]!, /overflow:\s*hidden;/)
   assert.match(boundary[2]!, /background:\s*#fff;/)
 })
 

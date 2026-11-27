@@ -20,7 +20,10 @@ let settings: UseBoundStore<StoreApi<any>>
 const auth = create(() => ({ account: { user: { id: 'me' }, server: { url: 'https://server.test' } } }))
 const { load, source } = createSourceLoader({
   'react-i18next': fakeTranslation(),
-  'react-router': { useNavigate: () => () => {} },
+  'react-router': {
+    useNavigate: () => () => {},
+    useLocation: () => ({ pathname: '/', search: '', hash: '', state: null, key: 'default' }),
+  },
   '@hugeicons/react': { HugeiconsIcon: () => null },
   '@hugeicons/core-free-icons': {},
   sonner: { toast: { success() {}, error() {} } },

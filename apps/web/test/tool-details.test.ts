@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { createSourceLoader } from './helpers/load-source.ts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createInstance } from 'i18next'
 import * as reactI18next from 'react-i18next'
@@ -21,6 +22,7 @@ import enUS from '../src/shared/i18n/locales/en-US.ts'
 const require = createRequire(import.meta.url)
 const { I18nextProvider } = reactI18next
 const ts = require('typescript')
+const syntaxLoader = createSourceLoader({ '@/shared/theme/ThemeProvider': { useIsDark: () => false }, 'stream-diffs/pierre': await import('stream-diffs/pierre') })
 function load(url: URL, dependencies: Record<string, unknown> = {}, navigator?: unknown) {
   const code = ts.transpileModule(readFileSync(url, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
@@ -29,9 +31,11 @@ function load(url: URL, dependencies: Record<string, unknown> = {}, navigator?: 
   const module = { exports: {} as any }
   new Function('require', 'exports', 'module', 'navigator', code)((name: string) => {
     if (name in dependencies) return dependencies[name]
+    if (name === '@/shared/source-language' || name === '@/shared/ui/use-code-syntax') return syntaxLoader.load(syntaxLoader.source(name.slice(2) + '.ts'))
     if (name.endsWith('.css')) return {}
     if (name === './ToolSearchContext' || name === './tool-search') return load(new URL(name + '.ts', url), dependencies, navigator)
-    if (name === './ToolName' || name === './ToolCopyButton' || name === './disclosure-motion') return load(new URL(name + '.tsx', url), dependencies, navigator)
+    if (name === './ToolName' || name === './disclosure-motion') return load(new URL(name + '.tsx', url), dependencies, navigator)
+    if (name === '@/shared/ui/ToolCopyButton') return load(new URL('../src/shared/ui/ToolCopyButton.tsx', import.meta.url), dependencies, navigator)
     return localRequire(name)
   }, module.exports, module, navigator)
   return module.exports
@@ -47,6 +51,26 @@ async function locale(lng = 'zh-CN') {
   await i18n.init({ lng, fallbackLng: false, resources: { 'zh-CN': { translation: zhCN }, 'en-US': { translation: enUS } }, interpolation: { escapeValue: false } })
   return i18n
 }
+
+test('搜索命中行在原有布局中着色，不改变缩进、原文和行号', async t => {
+  const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const i18n = await locale(), source = '  return "ready"'
+  const { getSharedHighlighter } = await import('stream-diffs/pierre')
+  await getSharedHighlighter({ langs: ['go'], themes: ['github-light'] })
+  await React.act(async () => root.render(React.createElement(I18nextProvider, { i18n }, React.createElement(ToolDetails, {
+    disclosure: false, call: call('Grep', { pattern: '.' }, 'main.go:1024:' + source),
+  }))))
+  const pre = container.querySelector<HTMLElement>('.tool-search-match > pre')!
+  assert.equal(pre.textContent, source)
+  await dom.reveal(el => el === pre)
+  const colors = [...pre.querySelectorAll<HTMLElement>('span[style]')].map(el => el.style.color)
+  assert.ok(new Set(colors).size > 1)
+  assert.equal(pre.textContent, source)
+  assert.equal(container.querySelector('.tool-match-meta')?.textContent, ':1024')
+  assert.equal(container.querySelector('.source-block'), null)
+})
 
 test('real detail components render translated command, file, search, and edit views without raw parameters', async () => {
   for (const language of ['zh-CN', 'en-US']) {

@@ -51,7 +51,7 @@ try {
       await weight(`${root} th strong`, tokens.demibold)
       await weight(`${root} td strong`, tokens.strong)
       await weight(`${root} .inline-code`, '400')
-      await weight(`${root} .code-header-title`, tokens.medium)
+      await weight(root + (variant === 'chat' ? ' [data-slot="code-block-title"]' : ' .code-header-title'), tokens.medium)
       await weight(`${root} .blockquote-node`, tokens.normal)
       same((await style(`${root} .blockquote-node strong`)).color, (await style(`${root} .blockquote-node`)).color, `${root} 引用字色`)
     }

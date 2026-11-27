@@ -4,20 +4,10 @@
  * [POS]: FileSource 的异步语法层；不修改文本，不解析 HTML，不新建高亮引擎。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { SupportedLanguages } from 'stream-diffs/pierre'
-import { fileType } from '@/shared/file-type'
+import { sourceLanguage } from '@/shared/source-language'
+import { highlightCode } from '@/shared/ui/code-highlight'
 
 export type FileToken = { content: string; color?: string; fontStyle?: number }
 export async function highlightFile(content: string, path: string, dark: boolean): Promise<FileToken[][] | null> {
-  const { language } = fileType(path)
-  if (!language || content.length > 200_000 || content.split('\n').length > 10_000) return null
-  try {
-    const { getSharedHighlighter } = await import('stream-diffs/pierre')
-    const theme = dark ? 'github-dark' : 'github-light'
-    const lang = language as SupportedLanguages
-    const highlighter = await getSharedHighlighter({ themes: [theme], langs: [lang] })
-    return highlighter.codeToTokens(content, { lang, theme }).tokens
-  } catch {
-    return null
-  }
+  return (await highlightCode(content, sourceLanguage(path, content), dark)).tokens
 }

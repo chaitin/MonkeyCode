@@ -10,7 +10,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { Alert02Icon, ArrowRight01Icon } from '@hugeicons/core-free-icons'
 import type { ErrorPart } from '@monkeyai/protocol'
 import { friendlyError, sessionErrorSummary, upstreamErrorMessage } from '@/shared/errors'
-import { ToolCopyButton } from '@/entities/tool-call/ToolCopyButton'
+import { ToolCopyButton } from '@/shared/ui/ToolCopyButton'
 import './error-notice.css'
 
 /**

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖设备目标、终端能力、带来源会话的文件/目录及显式双列产物总览状态与页面注入的卡片、浏览器占用与各面板。
+ * [INPUT]: 依赖设备目标、终端能力、带来源会话的文件/目录及显式窄列产物总览状态与页面注入的卡片、浏览器占用与各面板。
  * [OUTPUT]: 提供工作区与独立工具内容；附件修改以原会话/标签恢复已有网页，不重放导航；浏览器不再并列显示类型切换，系统浏览器管理从更多菜单进入并可返回网页；fixedTab 固定面板身份，active 控制后台副作用。
  * [POS]: workspace 组合入口；本机 HTML 按来源会话展示浏览器并可返回源码；终端仅显式切入时创建，鸿蒙不提供应用内浏览器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -108,7 +108,7 @@ function WorkspaceBody({ panel, cwd, files, renderDeliverable, browserControl, n
           {terminalSupport ? <TerminalPane scope={scope} active={active && view.tab === 'terminal'} /> : <p role="status" className="p-4 text-sm text-muted-foreground">{t('errors.codes.terminal_unavailable')}</p>}
         </TabsContent>}
         {(!fixedTab || fixedTab === 'files' || fixedTab === 'changes') && <TabsContent value="files" keepMounted className="workspace-tab-body">
-          {view.deliverables && renderDeliverable ? <WorkspaceDeliverables items={view.deliverables} origin={view.directoryOrigin ?? { sessionId: scope.sessionId, cwd }} onOpenFile={panel.openWorkspaceFile} renderItem={renderDeliverable} />
+          {view.deliverables && renderDeliverable ? <WorkspaceDeliverables items={view.deliverables} origin={view.directoryOrigin ?? { sessionId: scope.sessionId, cwd }} renderItem={renderDeliverable} />
             : <FilesWorkspace scope={scope} cwd={cwd} files={files} view={view} active={active && view.tab === 'files'} />}
         </TabsContent>}
       </Tabs>

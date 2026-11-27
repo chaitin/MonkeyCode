@@ -1,11 +1,53 @@
 /*
  * [INPUT]: 依赖 markstream-react 的代码块、高亮层节点与共享主题变量。
- * [OUTPUT]: 提供代码块外观、宽度约束与高亮/纯文本高度切换样式；长行在代码区内横向滚动。
+ * [OUTPUT]: 提供代码块外观、宽度约束与高亮/纯文本高度切换样式；冰川蓝聊天代码块仅以极浅蓝灰底色区分阅读面，壁纸沿用原有承托。
  * [POS]: app 的 Markdown 代码样式，由 styles.css 在第三方样式之后引入，与 shared/markdown/CodeBlock.tsx 配合。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
 /* ---------------- 代码块与高亮层 ---------------- */
+.markdown-chat-code-block { min-width: 0; margin-block: 12px; }
+.source-block { --gutter-width: 3ch; background: var(--muted); }
+/* markstream 的同名变量是 HSL 分量；直接给代码块着色，避免局部改写全局混色所用的主题变量。 */
+.markstream-react .source-block {
+  color: var(--mk-fg);
+  background: var(--mk-muted);
+}
+:root[data-theme='century-blue']:not([data-custom-background]) .markdown-chat .source-block {
+  background-color: #f1f4f6;
+}
+.markstream-react .source-block .text-foreground { color: var(--mk-fg); }
+.markstream-react .source-block :is(.text-muted-foreground, [data-gutter]) { color: var(--mk-muted-fg); }
+.markstream-react .source-block [data-variant="ghost"]:hover {
+  background-color: var(--mk-muted);
+  color: var(--mk-fg);
+}
+.markstream-react .source-block [aria-pressed="true"] {
+  background-color: var(--mk-accent);
+  color: var(--mk-accent-fg);
+}
+.markstream-react .source-block :is(button, pre):focus-visible {
+  outline: 2px solid var(--mk-primary);
+  outline-offset: -2px;
+}
+.source-block [data-slot="code-block-content"] { font-size: var(--text-sm); line-height: 22px; tab-size: 2; }
+.source-block [data-slot="code-block-code"] { position: relative; font: inherit; color: inherit; background: none; padding: 0; }
+.source-block [data-slot="code-block-line"], .source-block [data-streaming-code] > code {
+  display: block; position: relative; min-height: 22px; padding-left: calc(var(--gutter-width) + 12px);
+}
+.source-block [data-gutter] { position: absolute; left: 0; top: 0; width: var(--gutter-width); text-align: right; white-space: pre; user-select: none; color: var(--muted-foreground); }
+.source-block [data-gutter]::before { content: attr(data-number); }
+.source-block [data-wrap] { white-space: pre-wrap; overflow-wrap: anywhere; }
+.source-block [data-wrap] > code { min-width: 0; }
+.source-block [data-variant="added"] { background: color-mix(in srgb, var(--primary) 9%, transparent); }
+.source-block [data-variant="removed"] { background: color-mix(in srgb, var(--destructive) 10%, transparent); }
+.source-block [aria-pressed="true"] { background: var(--accent); color: var(--accent-foreground); }
+.source-block [data-slot="code-block-title"] button { max-width: 100%; text-align: start; vertical-align: middle; }
+.source-block [data-slot="code-block-title"] button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.source-block[data-compact] [data-slot="code-block-header"] { padding: 4px 10px 0; }
+.source-block[data-compact] [data-slot="code-block-content"] { padding: 4px 12px 8px; }
+html[data-custom-background] .app-shell .source-block { background: var(--theme-markdown-veil); }
+
 .markstream-react .code-block-container {
   border-radius: var(--radius-md);
   border: 1px solid var(--mk-border);

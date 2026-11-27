@@ -8,6 +8,8 @@
 
 成员清单：
 
+- `code-block.tsx`：shadcn/ui Base UI 代码块的标题、操作、正文、行和底部插槽；行号不进入代码选区。
+
 - `alert-dialog.tsx`：确认对话框；主题统一淡描边、柔和阴影、缩放、内容渐显与关闭动效。
 - `alert.tsx`：警示内容。
 - `avatar.tsx`：头像与缺省内容。

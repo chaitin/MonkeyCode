@@ -14,7 +14,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@monkeyai/ui/compo
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
-import { ToolCopyButton } from '@/entities/tool-call/ToolCopyButton'
+import { ToolCopyButton } from '@/shared/ui/ToolCopyButton'
 import { FileTypeIcon } from '@/shared/FileTypeIcon'
 import { observeScrollActivity } from '@/shared/scroll-activity'
 import { isWorkspaceImagePath, serializeWorkspaceImageDrag, WORKSPACE_IMAGE_DRAG_TYPE } from '@/shared/workspace-image-drag'

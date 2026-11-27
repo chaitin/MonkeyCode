@@ -4,10 +4,12 @@
  * [POS]: 通用工具详情入口；全文按需读取，浏览器工具交给专用组件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Button } from '@monkeyai/ui/components/button'
+import { sourceLanguage } from '@/shared/source-language'
+import { useCodeSyntax } from '@/shared/ui/use-code-syntax'
 import { ArrowRight01Icon, File01Icon } from '@hugeicons/core-free-icons'
 import type { ToolCallView } from './types'
 import { ToolRecordReadingContext, ToolSearchContext } from './ToolSearchContext'
@@ -16,7 +18,7 @@ import { BrowserToolDetails } from './BrowserToolDetails'
 import { fetchToolDetail, fetchToolOutput } from './output'
 import { useServerLabels } from './server-labels'
 import { ToolName } from './ToolName'
-import { ToolCopyButton as CopyButton } from './ToolCopyButton'
+import { ToolCopyButton as CopyButton } from '@/shared/ui/ToolCopyButton'
 import { MotionBody, revealDetails } from './disclosure-motion'
 import { agentResult, capabilityName, capabilityResults, capabilityTargets, codeModeResult, describeTool, toolIdentity, displayPath, editReplacements, globFiles, inputRecord, inputText, isWorkspacePath, loadedCapabilities, readFileLines, searchMatches } from './presentation'
 
@@ -118,6 +120,23 @@ function FileContent({ output }: { output: string }) {
   )
 }
 
+function SearchHitLine({ path, text }: { path: string; text: string }) {
+  const pre = useRef<HTMLPreElement>(null)
+  const [visible, setVisible] = useState(false)
+  const lang = sourceLanguage(path)
+  useEffect(() => {
+    if (!lang || visible || !pre.current) return
+    if (typeof IntersectionObserver === 'undefined') { setVisible(true); return }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) { setVisible(true); observer.disconnect() }
+    })
+    observer.observe(pre.current)
+    return () => observer.disconnect()
+  }, [lang, visible])
+  const { syntax } = useCodeSyntax(text, lang, !visible)
+  return <pre ref={pre}>{syntax?.tokens?.[0]?.map((token, i) => <span key={i} style={{ color: token.color }}>{token.content}</span>) ?? text}</pre>
+}
+
 function SearchOutput({ output, files, cwd }: { output: string; files: boolean; cwd: string }) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
@@ -140,7 +159,7 @@ function SearchOutput({ output, files, cwd }: { output: string; files: boolean; 
               <span title={match.path}>{displayPath(match.path, cwd)}</span>
               {'line' in match ? <span className="tool-match-meta">:{match.line}</span> : <span className="tool-match-meta">{t('tools.bytes', { count: match.bytes })}</span>}
             </div>
-            {'text' in match && <pre>{match.text}</pre>}
+            {'text' in match && <SearchHitLine path={match.path} text={match.text} />}
           </li>
         ))}
       </ul>

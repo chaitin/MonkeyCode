@@ -106,7 +106,7 @@ export function MessageActivity({ message, activity, attention, stage }: {
 /** 一轮回复只提供一个复制入口；按外层过程状态取正文，保留 Markdown 和代码，用户消息仍复制完整原文。 */
 const clock = (date: Date, language: string) => date.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 
-export function MessageFooter({ message, toolCalls = {}, historyOpen = false, continued = false, onReuse, onQuote, onFeedback }: { message: ViewMessage; toolCalls?: Record<string, ViewToolCall>; historyOpen?: boolean; continued?: boolean; onReuse?: (message: ViewMessage) => void; onQuote?: () => void; onFeedback?: () => void }) {
+export function MessageFooter({ message, toolCalls = {}, historyOpen = false, continued = false, onReuse, onResend, onQuote, onFeedback }: { message: ViewMessage; toolCalls?: Record<string, ViewToolCall>; historyOpen?: boolean; continued?: boolean; onReuse?: (message: ViewMessage) => void; onResend?: (message: ViewMessage) => void; onQuote?: () => void; onFeedback?: () => void }) {
   const { t, i18n } = useTranslation()
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const [copying, setCopying] = useState(false)
@@ -147,6 +147,7 @@ export function MessageFooter({ message, toolCalls = {}, historyOpen = false, co
       {steer && <span className="message-steer" role="status" title={t(`session.steer.${steer.state}Hint`)}>
         {t(`session.steer.${steer.state}`)}
       </span>}
+      {steer?.state === 'deferred' && onResend && <Button type="button" variant="link" size="xs" className="h-auto p-0 text-xs" onClick={() => onResend(message)}>{t('session.steer.sendAsNew')}</Button>}
       {date && (
         <Tooltip>
           <TooltipTrigger render={<time dateTime={date.toISOString()} aria-label={fullTime} tabIndex={0} className="message-time rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50" />}>

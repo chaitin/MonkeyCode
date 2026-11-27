@@ -35,8 +35,9 @@ type CanvasNodeRef struct {
 }
 
 type QueueSteer struct {
-	State string `json:"state"`
-	Order int64  `json:"order"`
+	InputSHA256 string `json:"inputSha256,omitempty"`
+	State       string `json:"state"`
+	Order       int64  `json:"order"`
 }
 
 type QueuedMessage struct {
@@ -96,8 +97,9 @@ func validQueue(raw json.RawMessage) (*SessionQueue, error) {
 			Quote       json.RawMessage   `json:"quote"`
 			Quotes      json.RawMessage   `json:"quotes"`
 			Steer       *struct {
-				State any `json:"state"`
-				Order any `json:"order"`
+				InputSHA256 string `json:"inputSha256"`
+				State       any    `json:"state"`
+				Order       any    `json:"order"`
 			} `json:"steer"`
 		}
 		if err := json.Unmarshal(item, &m); err != nil {
@@ -154,7 +156,7 @@ func validQueue(raw json.RawMessage) (*SessionQueue, error) {
 			if !ok || (state != "pending" && state != "unconfirmed") || !okOrder || order < 0 || order != float64(int64(order)) {
 				return nil, bad
 			}
-			message.Steer = &QueueSteer{State: state, Order: int64(order)}
+			message.Steer = &QueueSteer{State: state, Order: int64(order), InputSHA256: m.Steer.InputSHA256}
 		}
 		queue.Messages = append(queue.Messages, message)
 	}

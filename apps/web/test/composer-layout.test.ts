@@ -354,7 +354,7 @@ test('model, context, and permission controls stay beside the send button', () =
   assert.doesNotMatch(composerCss, /\.composer-send\s*\{[^}]*margin-left:\s*auto/s)
 })
 
-test('new-session project controls remain visible in every appearance, including expanded inputs', () => {
+test('new-session project controls remain visible in every appearance, and design sessions keep the hint below the card', () => {
   const { JSDOM } = createRequire(import.meta.url)('jsdom')
   const rules = composerCss.match(/[^{}]+\.composer-footnote\s*\{[^}]*\}/g)
   assert.ok(rules)
@@ -380,11 +380,14 @@ test('new-session project controls remain visible in every appearance, including
           const hidden = Array.from(dom.window.document.styleSheets[0].cssRules).some((rule: any) =>
             rule.style?.display === 'none' && footer.matches(rule.selectorText),
           )
-          assert.equal(hidden, !newSession && appearance !== 'default', `${appearance} newSession=${newSession} expanded=${expanded} footer visibility`)
+          assert.equal(hidden, false, `${appearance} newSession=${newSession} expanded=${expanded} footer visibility`)
         }
       }
     }
   } finally { dom.window.close() }
+  // 设计会话的卡片画在外框上，提示行不占卡片高度，落到下沿之外。
+  assert.match(composerCss, /\.conversation-composer\[data-canvas-layout\]:not\(\[data-new-session\]\):not\(\[data-expanded\]\)\s*\{[^}]*padding-bottom:\s*26px/s)
+  assert.match(composerCss, /\.conversation-composer\[data-canvas-layout\]:not\(\[data-new-session\]\):not\(\[data-expanded\]\) \.composer-footnote\s*\{[^}]*position:\s*absolute;[^}]*top:\s*100%/s)
 })
 
 test('every composer adds files from the plus menu and only shows the header row when it has content', () => {

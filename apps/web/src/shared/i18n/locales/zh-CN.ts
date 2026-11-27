@@ -17,9 +17,10 @@ import { billingZh } from './billing.ts'
 import { settingsZh } from './settings-zh-CN.ts'
 
 export default {
+  codeBlock: { wrap: '自动换行', download: '下载代码', open: '显示代码', hide: '折叠代码', more: '展开全部', less: '收起', plain: '纯文本', retrySyntax: '重试语法高亮' },
   imageProcessing: imageProcessingZh,
   fileSelection: { lines: '第 {{lines}} 行', range: '发送时核对文件版本并引用完整选段', unavailable: '当前无法添加文件选段', limit: '一次最多引用 {{count}} 个文件选段' },
-  deliverables: { more: '更多操作', actions: '更多操作：{{title}}', openDefault: '用系统默认应用打开', openFolder: '打开文件夹', showInFinder: '在访达中显示', addToChat: '添加到对话框', label: '交付成果', count: '交付成果（{{count}}）', showAll: '查看更多产物（{{count}}）', collapse: '收起', remoteLoopback: '这是执行设备的本机地址，当前远程窗口无法访问。' },
+  deliverables: { itemTotal: '{{count}} 项', more: '更多操作', actions: '更多操作：{{title}}', openDefault: '用系统默认应用打开', openFolder: '打开文件夹', showInFinder: '在访达中显示', addToChat: '添加到对话框', label: '交付成果', artifacts: '产物 ({{count}})', count: '交付成果（{{count}}）', showAll: '查看更多产物（{{count}}）', collapse: '收起', remoteLoopback: '这是执行设备的本机地址，当前远程窗口无法访问。' },
   quote: {
     fileChanged: '「{{name}}」的内容已更改，本次尚未发送。', fileUnverified: '「{{name}}」没有原始指纹，无法确认是否为原版。本次尚未发送。', useCurrent: '本次使用当前版本', textOnly: '仅引用文字',
     files: '引用的原附件', removeFile: '从引用中移除 {{name}}', filesUnavailable: '当前执行端不支持引用原附件。请更新执行端，或移除附件引用后发送。',
@@ -505,7 +506,7 @@ export default {
         before: '压缩前', after: '压缩后', trigger: '触发阈值', target: '目标上限',
       },
     },
-    steer: { received: '补充指令 · 等待模型读取', applied: '补充指令', deferred: '补充指令 · 本轮未应用', receivedHint: '已加入本轮对话，等待下一次模型调用。', appliedHint: '已加入这次模型调用的输入，不代表指令中的任务已经完成。', deferredHint: '本轮在模型读取前已结束；消息已保留在对话中。', queued: '已送达，等待插入', waitModel: '当前回复结束后读取', waitTool: '等待「{{tool}}」完成', waitAgent: '等待子代理「{{task}}」完成', waitApproval: '处理审批后读取', waitQuestion: '回答提问后读取', waitCompact: '整理上下文后读取', goApproval: '去处理', goQuestion: '去回答' },
+    steer: { received: '已送达，等待本轮读取', applied: '补充指令', deferred: '已送达，本轮未应用', sendAsNew: '作为新消息发送', receivedHint: '已加入本轮对话，等待下一次模型调用。', appliedHint: '已加入这次模型调用的输入，不代表指令中的任务已经完成。', deferredHint: '本轮在模型读取前已结束；消息已保留在对话中。', queued: '已送达，等待本轮读取', waitModel: '当前回复结束后读取', waitTool: '等待「{{tool}}」完成', waitAgent: '等待子代理「{{task}}」完成', waitApproval: '处理审批后读取', waitQuestion: '回答提问后读取', waitCompact: '整理上下文后读取', goApproval: '去处理', goQuestion: '去回答' },
     queue: { editing: '编辑中', editUnavailable: '这条消息已发送或删除，请刷新列表', editHint: 'Enter 保存修改 · Esc 取消', cancelEdit: '取消编辑', finishEditing: '请先保存或取消当前编辑', reorderHint: '拖动排序，或聚焦后按 Alt + ↑ / ↓', title: '待发送', add: '加入待发送', hint: 'Enter 加入待发送 · Esc 停止', sendNextHint: 'Enter 插队发送下一条待发送消息', paused: '已暂停', automatic: '按顺序自动发送', resume: '恢复', edit: '编辑', remove: '删除', up: '上移', down: '下移', sendNow: '立即发送', steerNow: '插入本轮', steerNowHint: '插入本轮：当前步骤完成后读取，不打断正在执行的操作', submitting: '正在提交…', uploading: '正在上传附件 {{sent}} / {{total}}', uploadingMany: '正在上传第 {{index}}/{{count}} 个附件 {{sent}} / {{total}}', uncertain: '发送结果待确认', uncertainHint: '上次提交未能确认结果，请先查看聊天记录，再删除或重发该条消息。', resend: '重发', editMessage: '编辑待发送消息' },
     cancel: '停止',
     attach: '附件',

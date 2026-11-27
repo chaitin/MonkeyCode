@@ -1,11 +1,21 @@
 /*
  * [INPUT]: 依赖交付成果卡片结构、附件卡片样式、文件分类色与主题色。
- * [OUTPUT]: 提供对话与工作区的成果卡片、分类图标、悬停反馈与操作菜单样式。
+ * [OUTPUT]: 提供对话成果卡片及靠上的工作区文件列表；静态分组标题与文件图标左对齐；冰川蓝三点菜单用与帮助菜单同档的淡边轻阴影，分组线与边框同密度。
  * [POS]: 成果列表局部调整通用附件卡片；暗色图标用主题遮罩衬托分类色。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 .deliverables { display: flex; flex-direction: column; gap: 8px; padding: 8px 0 12px; min-width: 0; }
-.workspace-deliverables .deliverables-list { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 8px; }
+.workspace-deliverables-scroll { padding: 20px 16px; }
+/* 短列表固定从约三分之一处开始；内容变长时优先让出顶部空间。 */
+.workspace-deliverables-scroll::before { content: ''; flex: 0 1 31%; }
+.workspace-deliverables-column { --action-gutter: 12px; flex: none; width: min(100%, 340px); min-width: 0; margin-inline: auto; }
+.workspace-deliverables-label { display: flex; align-items: center; gap: 7px; min-height: 28px; padding-inline: var(--action-gutter); color: var(--muted-foreground); font-size: 13px; font-weight: var(--weight-medium); cursor: pointer; list-style: none; border-radius: 5px; }
+.workspace-deliverables-count { margin-inline-start: auto; font-size: 12px; font-weight: var(--weight-regular); font-variant-numeric: tabular-nums; }
+.workspace-deliverables-label::-webkit-details-marker { display: none; }
+.workspace-deliverables-label::after { content: ''; flex: none; align-self: center; width: 6px; height: 6px; color: var(--muted-foreground); border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(-45deg); }
+.workspace-deliverables-column[open] > summary::after { transform: translateY(-1px) rotate(45deg); }
+.workspace-deliverables-label:focus-visible { outline: 2px solid var(--ring); }
+.workspace-deliverables .deliverables-list { margin-top: 4px; gap: 2px; }
 .deliverables-toggle { align-self: flex-start; gap: 4px; padding-inline: 0; color: var(--muted-foreground); font-weight: var(--weight-regular); text-decoration: none; }
 .deliverables-toggle:hover { color: var(--foreground); text-decoration: none; }
 .deliverables-toggle-chevron { flex-shrink: 0; width: 14px; height: 14px; }
@@ -35,8 +45,14 @@
 .deliverable-link:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .deliverable-link svg { flex-shrink: 0; }
 .deliverable-more { opacity: 0; pointer-events: none; }
+/* 文件图标与分组标题左对齐；右侧预留菜单空间。 */
+.workspace-deliverables .deliverable-card.attachment-card { min-height: 32px; padding: 0 8px 0 var(--action-gutter); gap: 6px; border: 0; border-radius: 7px; box-shadow: none; background: transparent; font-weight: var(--weight-regular); }
+.workspace-deliverables .deliverable-card:is(:hover, :focus-within) { background: color-mix(in srgb, var(--foreground) 7%, transparent); }
+.workspace-deliverables .deliverable-link { align-self: stretch; height: auto; gap: 8px; }
+.workspace-deliverables .attachment-card-preview { width: 16px; height: 16px; background: transparent; border: 0; }
+.workspace-deliverables .attachment-card-preview > svg { width: 16px; height: 16px; }
 .deliverable-card:hover .deliverable-more, .deliverable-card:focus-within .deliverable-more, .deliverable-more[data-popup-open] { opacity: 1; pointer-events: auto; }
-/* 对话卡片沿用附件网格的单列宽度；工作区总览仍使用紧凑双列。 */
+/* 对话卡片沿用附件网格的单列宽度；工作区总览在窄列内同样单列。 */
 .deliverables .deliverable-card { padding: 0 16px; border-radius: 20px; border-color: color-mix(in srgb, var(--border) 55%, transparent); box-shadow: 0 2px 8px rgb(0 0 0 / 4%); }
 :where(:root[data-theme='century-blue']) .deliverables .deliverable-card { border-color: color-mix(in srgb, var(--border) 12%, transparent); }
 :where(:root:not(.dark)) .deliverables .deliverable-card { background-color: color-mix(in srgb, var(--foreground) 5%, var(--background)); }
@@ -78,6 +94,15 @@
   @keyframes deliverable-more-icon-press { 0%, 100% { transform: scale(1); } 35% { transform: scale(.8); } }
 }
 .deliverable-menu { width: max-content; min-width: 11rem; max-width: calc(100vw - 16px); }
+/* 冰川蓝里只靠一条实线分界，白底上的 0.88 灰边比旁边卡片和帮助菜单都重。
+   换成帮助菜单那档淡边加轻阴影；分组线跟着降到同一密度，不再压过外框。 */
+:root[data-theme='century-blue'] [data-slot='dropdown-menu-content'].deliverable-menu {
+  border-color: color-mix(in oklab, var(--emboss-edge) 32%, transparent);
+  box-shadow: 0 6px 18px color-mix(in oklab, var(--emboss-shade) 40%, transparent);
+}
+:root[data-theme='century-blue'] .deliverable-menu [data-slot='dropdown-menu-separator'] {
+  background: color-mix(in oklab, var(--emboss-edge) 32%, transparent);
+}
 @media (hover: none) { .deliverable-more { opacity: 1; pointer-events: auto; } }
 @media (prefers-reduced-motion: reduce) { .deliverable-card.attachment-card { transition: none; } }
 .deliverable small { max-width: 28em; color: var(--muted-foreground); font-size: 11px; }

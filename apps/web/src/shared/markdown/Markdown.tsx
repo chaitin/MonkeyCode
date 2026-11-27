@@ -1,15 +1,16 @@
 /**
  * [INPUT]: Markdown 正文、流式状态和上层注入的图片/文件访问通道。
  * [OUTPUT]: 使用共享解析配置的可选择复制正文，文件引用经验证后打开，网页链接交给宿主。
- * [POS]: 共享正文渲染入口；原始 HTML 保留为文本。
+ * [POS]: 共享正文渲染入口；原始 HTML 保留为文本，限长的会话预览只排版，不打开资源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { memo, useCallback, useId, type MouseEvent } from 'react'
-import MarkdownRender, { setCustomComponents, withMarkstreamComponentDisplay, type NodeComponentProps, type NodeRendererCodeBlockProps } from 'markstream-react'
+import MarkdownRender, { TableNode, setCustomComponents, withMarkstreamComponentDisplay, type NodeComponentProps, type NodeRendererCodeBlockProps } from 'markstream-react'
 import { cn } from '@monkeyai/ui/lib/utils'
 import { host } from '@/services/host'
 import { useIsDark } from '@/shared/theme/ThemeProvider'
 import { CODE_BLOCK_OPTIONS, CompactCodeBlocksContext, StreamingCodeBlock } from './CodeBlock'
+import { ChatCodeBlock } from './ChatCodeBlock'
 import { MarkdownList } from './List'
 import { configureParser } from './parser'
 import { MarkdownTable } from './MarkdownTable'
@@ -34,7 +35,7 @@ function RawHtmlBlock({ node }: NodeComponentProps<RawHtmlNode>) {
 function RawHtmlInline({ node }: NodeComponentProps<RawHtmlNode>) {
   return <span className="whitespace-pre-wrap break-words">{node.raw ?? node.content ?? ''}</span>
 }
-setCustomComponents(CUSTOM_ID, {
+const components = {
   code_block: StreamingCodeBlock,
   list: MarkdownList,
   // 表格右上角加复制入口，内置表格照常渲染
@@ -44,6 +45,25 @@ setCustomComponents(CUSTOM_ID, {
   image: withMarkstreamComponentDisplay(MarkdownImage, 'inline'),
   link: withMarkstreamComponentDisplay(MarkdownLink, 'inline'),
   inline_code: withMarkstreamComponentDisplay(MarkdownInlineCode, 'inline'),
+  html_block: withMarkstreamComponentDisplay(RawHtmlBlock, 'block'),
+  html_inline: withMarkstreamComponentDisplay(RawHtmlInline, 'inline'),
+}
+const CHAT_ID = 'monkeyai-chat'
+setCustomComponents(CUSTOM_ID, components)
+setCustomComponents(CHAT_ID, { ...components, code_block: ChatCodeBlock })
+
+// 预览可能截在链接、图片地址或代码围栏中间。只排版已收到的文字，完整消息接手后再启用资源和操作。
+const PREVIEW_ID = 'monkeyai-history-preview'
+function PreviewCode({ node }: NodeComponentProps<{ code?: string }>) {
+  return <pre className="overflow-x-auto"><code>{node.code}</code></pre>
+}
+setCustomComponents(PREVIEW_ID, {
+  list: MarkdownList,
+  table: TableNode,
+  code_block: PreviewCode,
+  mermaid: PreviewCode,
+  image: withMarkstreamComponentDisplay(({ node }: NodeComponentProps<{ alt?: string }>) => <span>{node.alt}</span>, 'inline'),
+  link: withMarkstreamComponentDisplay(({ node }: NodeComponentProps<{ text?: string }>) => <span>{node.text}</span>, 'inline'),
   html_block: withMarkstreamComponentDisplay(RawHtmlBlock, 'block'),
   html_inline: withMarkstreamComponentDisplay(RawHtmlInline, 'inline'),
 })
@@ -62,7 +82,7 @@ const codeBlockProps: NodeRendererCodeBlockProps = {
 interface MarkdownProps {
   text: string
   /** 文档保留阅读间距；会话正文和思考过程显式使用紧凑排版。 */
-  variant?: 'document' | 'chat'
+  variant?: 'document' | 'chat' | 'thought' | 'chat-preview'
   /** 正在流式输出：解析器把未闭合的语法当作进行中，代码块暂不高亮 */
   streaming?: boolean
   className?: string
@@ -89,19 +109,20 @@ export const Markdown = memo(function Markdown({ text, variant = 'document', str
   }, [])
 
   return (
-    <div className={cn('markdown select-text', variant === 'chat' && 'markdown-chat', 'text-base', 'leading-relaxed', className)} data-streaming={streaming || undefined} onClick={onClick}>
+    <div className={cn('markdown select-text', variant !== 'document' && 'markdown-chat', 'text-base', 'leading-relaxed', className)} data-streaming={streaming || undefined} onClick={onClick}>
       <MarkdownImageContext.Provider value={images ?? null}>
       <MarkdownFileContext.Provider value={files ?? null}>
-        <CompactCodeBlocksContext.Provider value={variant === 'chat'}>
+        <CompactCodeBlocksContext.Provider value={variant === 'thought'}>
           <MarkdownRender
-            customId={CUSTOM_ID}
+            customId={variant === 'chat-preview' ? PREVIEW_ID : variant === 'chat' ? CHAT_ID : CUSTOM_ID}
             indexKey={indexKey}
             customMarkdownIt={configureParser}
             content={text}
             final={!streaming}
             fade={false}
             smoothStreaming={false}
-            // 内置虚拟窗口只能前进，回看长回复会留下空白；保留分批渲染，不移除已加载正文。
+            // 只有运行时限长的预览一次排好；正式消息保留分批渲染。
+            batchRendering={variant !== 'chat-preview'}
             maxLiveNodes={0}
             isDark={isDark}
             themes={CODE_THEMES}

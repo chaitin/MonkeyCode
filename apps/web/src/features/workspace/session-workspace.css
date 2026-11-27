@@ -1,5 +1,5 @@
 /**
- * [INPUT]: SessionWorkspace、WorkspaceChatDock 的尺寸约束；桌面外框提供的左右及底部留白，app/styles.css 的 --workspace-divider 与侧栏的 --sidebar-rail-grip。
+ * [INPUT]: SessionWorkspace、WorkspaceChatDock 的尺寸约束；桌面外框提供的 --frame-radius 及留白，app/styles.css 的 --workspace-divider 与侧栏的 --sidebar-rail-grip。
  * [OUTPUT]: 提供所有会话共用的四边分栏、缩放、停靠提示及窄窗口布局；创建、加载与正式会话面板不绘制外侧边框，页头统一继承面板圆角；缩放手柄与侧栏、工作台统一为居中圆角短条。
  * [POS]: 工作区几何的唯一来源；画布和其他工具只定义各自内容。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -7,7 +7,7 @@
 .session-workspace-shell { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; container-type: inline-size; container-name: session-workspace; }
 
 .session-workspace {
-  --workspace-panel-radius: 14px;
+  --workspace-panel-radius: var(--frame-radius, 14px);
   padding: var(--workspace-top-gap) var(--workspace-right-gap, var(--workspace-side-gap)) var(--workspace-bottom-gap, 8px) var(--workspace-left-gap, var(--workspace-side-gap));
   min-width: 0;
   position: relative;

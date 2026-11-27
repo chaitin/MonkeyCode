@@ -314,6 +314,9 @@ importers:
       '@xterm/xterm':
         specifier: 6.0.0
         version: 6.0.0
+      highlight.js:
+        specifier: 11.12.0
+        version: 11.12.0
       i18next:
         specifier: ^26.4.1
         version: 26.4.1(typescript@6.0.3)
@@ -369,6 +372,9 @@ importers:
       '@lobehub/icons-static-svg':
         specifier: ^1.95.1
         version: 1.95.1
+      '@pierre/diffs':
+        specifier: 1.4.1
+        version: 1.4.1(@shikijs/themes@3.23.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@tailwindcss/vite':
         specifier: ^4.3.3
         version: 4.3.3(vite@7.3.6(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0))
@@ -390,6 +396,9 @@ importers:
       jsdom:
         specifier: 26.1.0
         version: 26.1.0
+      shiki:
+        specifier: 3.23.0
+        version: 3.23.0
       tailwindcss:
         specifier: ^4.3.3
         version: 4.3.3

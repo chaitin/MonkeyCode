@@ -86,6 +86,10 @@ function fixture(extra: Record<string, unknown> = {}) {
     './generation-copy': { useGenerationCopy: () => (_key: string, fallback: string) => fallback },
     './CompactionNotice': { CompactionNotice: 'CompactionNotice' },
     './ErrorNotice': { ErrorNotice: 'ErrorNotice' },
+    './AssistantMessageBoundary': {
+      AssistantMessageBoundary: ({ children }: { children?: unknown }) => children,
+      plainText: () => '',
+    },
     './SubagentStep': { SubagentStep: 'SubagentStep' },
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: 'AttachmentImage' },
     '@/entities/tool-call/presentation': presentation,

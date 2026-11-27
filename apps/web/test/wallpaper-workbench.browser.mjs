@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话工具、生产配色与 xterm 显示器、隔离文件及本机 Chromium。
- * [OUTPUT]: 验证四主题下对话和四工具统一加实至六成底色与无阴影的平面圆角轮廓，轮廓不占位且不被不透明内容盖掉、子层不叠底、源码行号不铺实底且横向滚动不穿字、文件抽屉遮挡、画布自选底色与壁纸移除恢复；终端验证真实渲染，不启动 shell。
+ * [OUTPUT]: 检查四主题桌面 22px 四角及窄窗文件与对话 14px 四角；验证对话和四工具统一加实至六成底色与无阴影的平面圆角轮廓，轮廓不占位且不被不透明内容盖掉、子层不叠底、源码行号不铺实底且横向滚动不穿字、文件抽屉遮挡、画布自选底色与壁纸移除恢复；终端验证真实渲染，不启动 shell。
  * [POS]: node apps/web/test/wallpaper-workbench.browser.mjs；截图写临时目录，不触及账号或用户文件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,6 +20,15 @@ const server = await createServer({ root, configFile: join(root, 'vite.config.ts
 const image = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000"><defs><linearGradient id="g" x2="100%" y2="100%"><stop stop-color="#365d40"/><stop offset=".5" stop-color="#90a8b4"/><stop offset="1" stop-color="#dabca1"/></linearGradient></defs><rect width="1600" height="1000" fill="url(#g)"/><circle cx="1130" cy="340" r="220" fill="#bf9ea7"/><path d="M0 700L450 300L850 750L1200 440L1600 620V1000H0Z" fill="#4d7559"/></svg>')).png().toBuffer()
 const background = { image: 'data:image/png;base64,' + image.toString('base64'), opacity: 25, blur: 3 }
 const labels = { files: '文件', canvas: '画布', browser: '浏览器', terminal: '终端' }
+async function checkCorners(page, pane, radius, label) {
+  const corners = node => {
+    const s = getComputedStyle(node)
+    return [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius]
+  }
+  for (const frame of [page.locator('.session-workspace-chat'), pane]) {
+    assert.deepEqual(await frame.evaluate(corners), Array(4).fill(radius), label + '：四角与工作区统一')
+  }
+}
 const alpha = color => { const numbers = color.match(/[\d.]+/g)?.map(Number) ?? []; return numbers.length === 4 ? numbers[3] : 1 }
 let browser
 try {
@@ -109,6 +118,7 @@ try {
       if (phase === 'wallpaper') await page.locator('.theme-background > img').evaluate(img => img.decode())
       for (const tool of ['files', 'canvas', 'browser', 'terminal']) {
         const pane = await select(tool)
+        await checkCorners(page, pane, '22px', theme + '/' + phase + '/' + labels[tool])
         const colors = await read(pane)
         if (phase === 'plain') plain[tool] = colors
         else if (phase === 'restored') assert.deepEqual(colors, plain[tool], theme + '：关闭壁纸恢复原主题 ' + labels[tool])
@@ -160,6 +170,7 @@ try {
             await page.setViewportSize({ width: 760, height: 900 })
             const narrow = pane.locator('.files-workspace[data-narrow="true"]')
             await narrow.waitFor()
+            await checkCorners(page, pane, '14px', theme + '/窄窗文件')
             if (!await pane.locator('.files-tree').isVisible()) await pane.locator('.files-tree-toggle').click()
             await pane.locator('.files-tree').waitFor({ state: 'visible' })
             assert.equal(alpha(await pane.locator('.files-tree').evaluate(node => getComputedStyle(node).backgroundColor)), 1, '窄屏覆盖正文的目录必须阻断后方文字')

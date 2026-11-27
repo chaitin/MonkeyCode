@@ -12,6 +12,14 @@ import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import { parseUserMarkdown } from '../src/features/sessions/user-markdown.ts'
 import type { SessionView } from '../src/features/sessions/types.ts'
+import { bundledLanguagesInfo } from 'shiki/langs'
+
+test('用户围栏保留语法库的全部语言名和别名，包括文言', () => {
+  for (const { id, aliases = [] } of bundledLanguagesInfo) for (const label of [id, ...aliases]) {
+    const [block] = parseUserMarkdown('~~~' + label + '\n吾有一言。\n~~~')
+    assert.deepEqual(block, { type: 'code', language: label, text: '吾有一言。' })
+  }
+})
 
 test('simple user markdown formats headings, bold and code, and keeps prompt text literal', () => {
   assert.deepEqual(parseUserMarkdown('看 **重点** 和 `file_name`'), [{

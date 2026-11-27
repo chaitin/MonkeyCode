@@ -70,6 +70,7 @@ async function fixture(t: TestContext, options: { remote?: boolean; native?: boo
       DropdownMenu: wrapper, DropdownMenuContent: wrapper,
       DropdownMenuTrigger: ({ render, children }: { render?: React.ReactElement; children?: React.ReactNode }) => render ? React.cloneElement(render, {}, children) : React.createElement('button', null, children),
       DropdownMenuItem: ({ children, onClick, disabled }: { children?: React.ReactNode; onClick?: () => void; disabled?: boolean }) => React.createElement('button', { type: 'button', onClick, disabled }, children),
+      DropdownMenuSeparator: () => null,
     },
     './SessionWorkspace': { useWorkspaceToolsOnRight: () => undefined },
     './useWorkspaceFiles': { useWorkspaceFiles: () => directory },

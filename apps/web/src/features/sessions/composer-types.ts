@@ -16,8 +16,8 @@ export interface ComposerHandle {
   setTextIfEmptyOrMatching(text: string, previous: string | null): void
   /** 把光标放回输入框末尾；页面被复用、没有重新挂载时 autoFocus 不会再触发，只能显式要一次 */
   focus(): void
-  /** 把一条已发送消息的正文和附件放回输入框：已有内容就接在后面，附件按 URI 去重 */
-  insertMessage(text: string, files: FileAttachment[]): void
+  /** 追加正文与附件；编辑重发时同时合并原消息的引用快照。 */
+  insertMessage(text: string, files: FileAttachment[], quotes?: readonly MessageQuote[]): void
   addFileSelection(selection: SourceSelection): boolean
   findAnnotation(id: string): FileAttachment | undefined
   insertAnnotation(file: FileAttachment): boolean

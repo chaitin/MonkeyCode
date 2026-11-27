@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 用户消息原文。
- * [OUTPUT]: 只含标题、加粗、行内代码和围栏代码块的结构；其余记号保持原文。
+ * [OUTPUT]: 只含标题、加粗、行内代码和围栏代码块的结构；围栏保留文言等非英文标签，其余记号保持原文。
  * [POS]: 用户气泡的受限 Markdown。不执行 HTML，不排列表、链接、公式和图片。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,7 +18,7 @@ export type UserMarkdownBlock =
   | { type: 'heading'; level: 1 | 2 | 3 | 4 | 5 | 6; children: UserMarkdownInline[] }
   | { type: 'code'; text: string; language?: string }
 
-const LANGUAGE = /^[\w.+#-]{1,32}$/
+const LANGUAGE = /^[\p{L}\p{N}_.+#-]{1,32}$/u
 
 /** 把原文拆成文本行和代码块。单个换行留在文本行里，不按标准 Markdown 合并成空格。 */
 export function parseUserMarkdown(source: string): UserMarkdownBlock[] {

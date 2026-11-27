@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
 import { ToolName } from './ToolName'
-import { ToolCopyButton } from './ToolCopyButton'
+import { ToolCopyButton } from '@/shared/ui/ToolCopyButton'
 import { MotionBody, revealDetails } from './disclosure-motion'
 
 export function ToolCatalogItem({ name, description, preview = false }: { name: string; description?: string; preview?: boolean }) {
