@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖正文引用动作、消息时间、工具投影、共用最终答复分界、外层过程展开状态、会话活动、界面语言、反馈回调和时长格式化。
- * [OUTPUT]: 展示消息元信息。用户发送时刻与日期分隔在本地午夜更新。跨日的发送时刻带月日，跨年带年份。区分回复分段与最终结束，正文未到时仍能显示运行反馈；活动行只展示状态和整轮用时，等待模型时变黄，省略文本可悬停查看。准备阶段不沿用旧回复用时，进入模型调用时重新计算等待时间。
+ * [OUTPUT]: 用户发送时间和助手结束时间共用本地日期规则，跨日带月日，跨年带年份，与日期分隔一起在午夜更新。区分回复分段与最终结束，正文未到时仍能显示运行反馈；活动行只展示状态和整轮用时，等待模型时变黄，省略文本可悬停查看。准备阶段不沿用旧回复用时，进入模型调用时重新计算等待时间。
  * [POS]: 会话消息页脚与唯一运行活动行；完成回复按外层过程展开状态复制，收起只取最终答复，展开包含过程正文；分段或无最终答复时保留已有正文，用户消息始终复制完整原文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -141,12 +141,16 @@ export function MessageActivity({ message, activity, attention, stage }: {
 
 const clockOptions = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const
 
-function UserMessageTime({ date, language }: { date: Date; language: string }) {
+function MessageTime({ date, message, continued }: { date: Date; message: ViewMessage; continued: boolean }) {
+  const { t, i18n } = useTranslation()
   const today = useToday()
-  return date.toLocaleString(language, {
+  const reply = message.role === 'assistant'
+  if (reply && message.endedAt === undefined) return date.toLocaleTimeString(i18n.language, clockOptions)
+  const time = date.toLocaleString(i18n.language, {
     ...(date.toDateString() !== today.toDateString() && calendarDateOptions(date, today)),
     ...clockOptions,
   })
+  return reply ? t(continued ? 'session.segmentEndedAt' : 'session.endedAt', { time }) : time
 }
 
 /** 一轮回复只提供一个复制入口；按外层过程状态取正文，保留 Markdown 和代码，用户消息仍复制完整原文。 */
@@ -173,10 +177,6 @@ export function MessageFooter({ message, toolCalls = {}, historyOpen = false, co
   const text = copyParts.flatMap(part => part.type === 'text' ? [userMessageBody(part.text).trim()] : []).filter(Boolean).join('\n\n')
   const label = t(`session.${state === 'copied' ? 'copied' : state === 'failed' ? 'copyFailed' : 'copy'}`)
   const fullTime = date?.toLocaleString(i18n.language, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
-  const replyTime = reply && date ? date.toLocaleTimeString(i18n.language, clockOptions) : undefined
-  const time = reply && message.endedAt !== undefined
-    ? t(continued ? 'session.segmentEndedAt' : 'session.endedAt', { time: replyTime })
-    : replyTime
 
   const copy = async () => {
     setCopying(true)
@@ -199,7 +199,7 @@ export function MessageFooter({ message, toolCalls = {}, historyOpen = false, co
       {date && (
         <Tooltip>
           <TooltipTrigger render={<time dateTime={date.toISOString()} aria-label={fullTime} tabIndex={0} className="message-time rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50" />}>
-            {reply ? time : <UserMessageTime date={date} language={i18n.language} />}
+            <MessageTime date={date} message={message} continued={continued} />
           </TooltipTrigger>
           <TooltipContent side="bottom" align={message.role === 'user' ? 'end' : 'start'} className="whitespace-nowrap">
             {fullTime}

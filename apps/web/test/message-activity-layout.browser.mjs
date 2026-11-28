@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话预览、生产样式、隔离会话数据与 Chromium 布局测量。
- * [OUTPUT]: 验证活动行始终只展示状态和耗时，等待模型时保留变黄；窄栏单行显示并保留完整耗时，覆盖中英文、明暗主题与长等待。
+ * [OUTPUT]: 验证活动行在窄栏单行展示状态与耗时，等待模型时变黄。验证跨年结束时间和用时在窄栏完整换行，宽栏同行。覆盖中英文与明暗主题。
  * [POS]: 手动浏览器回归：node apps/web/test/message-activity-layout.browser.mjs；截图写临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,20 +17,20 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const output = mkdtempSync(join(tmpdir(), 'monkeyai-activity-layout-'))
 const server = await listenViteServer({ root, configFile: join(root, 'vite.config.ts'), cacheDir: join(output, 'vite-cache'), logLevel: 'error' })
 
-async function setActivity(page, { elapsed = 305_000, empty = false } = {}) {
-  await page.evaluate(async ({ elapsed, empty }) => {
+async function setReply(page, { elapsed = 305_000, empty = false, endedAt } = {}) {
+  await page.evaluate(async ({ elapsed, empty, endedAt }) => {
     const { useSessions } = await import('/src/features/sessions/store.ts')
-    const now = Date.now(), id = 'preview-session'
+    const now = endedAt ?? Date.now(), id = 'preview-session'
     useSessions.setState(state => ({ views: { ...state.views, [id]: {
-      ...state.views[id], status: 'running', newerCursor: null, tasks: [], plan: [], ask: null, question: null,
+      ...state.views[id], status: endedAt === undefined ? 'running' : 'idle', newerCursor: null, tasks: [], plan: [], ask: null, question: null,
       queue: { paused: false, messages: [] }, toolCalls: {},
       messages: [
         { id: 'user', role: 'user', parts: [{ type: 'text', text: '将海报整齐放到画布上。' }], at: now - elapsed },
-        ...empty ? [] : [{ id: 'assistant', role: 'assistant', parts: [{ type: 'thought', text: '正在核对画布内容。' }], startedAt: now - elapsed, at: now }],
+        ...empty ? [] : [{ id: 'assistant', role: 'assistant', parts: [{ type: 'thought', text: '正在核对画布内容。' }], startedAt: now - elapsed, at: now, endedAt }],
       ],
     } } }))
-  }, { elapsed, empty })
-  await page.locator('.message-activity').waitFor()
+  }, { elapsed, empty, endedAt })
+  await page.locator(endedAt === undefined ? '.message-activity' : '.message-footer-reply .message-duration').waitFor()
 }
 
 async function measure(page, width) {
@@ -87,7 +87,7 @@ try {
     await page.locator('.message-activity').waitFor()
     await page.evaluate(() => document.fonts.ready)
     await page.clock.install()
-    await setActivity(page)
+    await setReply(page)
     await page.locator('.message-activity-time').waitFor()
 
     for (const width of [640, 280, 220, 180]) {
@@ -104,7 +104,7 @@ try {
     }
 
     await page.setViewportSize({ width: 390, height: 844 })
-    await setActivity(page, { elapsed: 7_620_000 })
+    await setReply(page, { elapsed: 7_620_000 })
     assertContained(await measure(page, 280))
     await page.locator('.chat-body').screenshot({ path: join(output, `${lang}-mobile.png`) })
 
@@ -127,10 +127,23 @@ try {
     }
     await page.locator('.message-activity').screenshot({ path: join(output, `${lang}-waiting.png`) })
 
-    await setActivity(page, { empty: true })
+    await setReply(page, { empty: true })
     await page.waitForFunction(() => !document.querySelector('.message-activity-time'))
     assertContained(await measure(page, 180))
     assert.equal(await page.locator('.message-activity-detail').count(), 0, '新一轮没有等待详情')
+
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await setReply(page, { elapsed: 4_000, endedAt: new Date(new Date().getFullYear() - 1, 11, 31, 15, 56).getTime() })
+    for (const width of [180, 220, 640]) {
+      const metrics = await page.locator('.message-footer-reply').evaluate((footer, width) => {
+        footer.style.width = width + 'px'
+        const time = footer.querySelector('.message-time').getBoundingClientRect()
+        const duration = footer.querySelector('.message-duration').getBoundingClientRect()
+        return { overflow: footer.scrollWidth - footer.clientWidth, sameLine: time.top === duration.top }
+      }, width)
+      assert.ok(metrics.overflow <= 1, `${lang} 跨年结束时间与用时应完整留在 ${width}px 内`)
+      if (width === 640) assert.ok(metrics.sameLine, '宽栏的结束时间与用时应同行')
+    }
     await page.close()
   }
   assert.deepEqual(errors, [])

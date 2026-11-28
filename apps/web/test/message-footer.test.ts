@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖消息页脚组件、翻译替身与浏览器 DOM。
- * [OUTPUT]: 验证完成回复在过程收起时只复制最终正文，保留 Markdown、分段回复与中断时已有正文；覆盖用户发送时间的本地跨日与跨年显示、午夜时已挂载的时间与日期分隔更新、助手页脚时间、活动计时及等待判定。
+ * [OUTPUT]: 验证完成回复在过程收起时只复制最终正文，保留 Markdown、分段回复与中断时已有正文；覆盖发送与结束时间的本地跨日与跨年显示、午夜时已挂载的时间与日期分隔更新、活动计时及等待判定。
  * [POS]: 消息页脚回归；通过 DOM 点击验证复制范围，用 Node 的假时钟验证活动计时。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -93,6 +93,7 @@ for (const scenario of ['unfinished', 'continued', 'interrupted', 'user', 'hidde
 }
 
 test('the finished footer shows the duration only for assistant messages that carry both timestamps', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 })
   const { MessageFooter } = load()
   const { container, render } = await mount(t)
   const reply: ViewMessage = { id: 'a', role: 'assistant', at: 1_000_000, startedAt: 829_000, endedAt: 1_000_000, parts: [{ type: 'text', text: 'done' }] }
@@ -112,21 +113,26 @@ test('the finished footer shows the duration only for assistant messages that ca
   assert.equal(container.querySelector('time')?.dateTime, new Date(1_000_000).toISOString(), '用户消息取发送时刻')
 })
 
-test('用户消息在本地当天只显示时分，跨日补月日，跨年补年份', async t => {
+test('用户发送与助手结束时间在本地当天只显示时分，跨日补月日，跨年补年份', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 0, 2, 0, 5) })
   const { MessageFooter } = load()
   const { container, render } = await mount(t)
-  for (const [sent, expected] of [
+  for (const [date, expected] of [
     [new Date(2026, 0, 2, 0, 0), '00:00'],
     [new Date(2026, 0, 1, 23, 59), '1月1日 23:59'],
     [new Date(2025, 11, 31, 14, 5), '2025年12月31日 14:05'],
   ] as const) {
-    await render(React.createElement(MessageFooter, { message: { id: 'u', role: 'user', at: sent.getTime(), parts: [] } }))
+    await render(React.createElement(MessageFooter, { message: { id: 'u', role: 'user', at: date.getTime(), parts: [] } }))
     assert.equal(container.querySelector('time')?.textContent, expected)
+    const reply: ViewMessage = { id: 'a', role: 'assistant', at: 0, endedAt: date.getTime(), parts: [] }
+    await render(React.createElement(MessageFooter, { message: reply }))
+    assert.equal(container.querySelector('time')?.textContent, `session.endedAt time=${expected}`)
+    await render(React.createElement(MessageFooter, { message: reply, continued: true }))
+    assert.equal(container.querySelector('time')?.textContent, `session.segmentEndedAt time=${expected}`)
   }
 })
 
-test('会话打开跨过新年午夜时，已显示的用户时间和日期分隔同步更新', async t => {
+test('会话打开跨过新年午夜时，发送时间、结束时间和日期分隔同步更新', async t => {
   const sent = new Date(2025, 11, 31, 23, 59, 59)
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: sent })
   const { MessageFooter, MessageDateSeparator } = load()
@@ -135,11 +141,13 @@ test('会话打开跨过新年午夜时，已显示的用户时间和日期分�
   await render(React.createElement(React.Fragment, null,
     React.createElement(MessageDateSeparator, { at }),
     React.createElement(MessageFooter, { message: { id: 'u', role: 'user', at, parts: [] } }),
+    React.createElement(MessageFooter, { message: { id: 'a', role: 'assistant', at, endedAt: at, parts: [] } }),
   ))
-  assert.equal(container.querySelector('.message-time')?.textContent, '23:59')
+  const times = () => Array.from(container.querySelectorAll('.message-time'), node => node.textContent)
+  assert.deepEqual(times(), ['23:59', 'session.endedAt time=23:59'])
   assert.equal(container.querySelector('.message-date-separator')?.textContent, 'nav.today')
   await React.act(async () => { t.mock.timers.tick(1000) })
-  assert.equal(container.querySelector('.message-time')?.textContent, '2025年12月31日 23:59')
+  assert.deepEqual(times(), ['2025年12月31日 23:59', 'session.endedAt time=2025年12月31日 23:59'])
   assert.equal(container.querySelector('.message-date-separator')?.textContent, 'nav.yesterday')
 })
 

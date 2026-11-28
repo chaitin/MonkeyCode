@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 共享主题、活动动效与消息页脚的 DOM 结构。
- * [OUTPUT]: 消息时间、复制和反馈入口与运行活动行的样式。用户页脚右对齐，空间不足时换行。助手页脚的时间与用时在上、操作按钮在下一行。活动行保持单行。
+ * [OUTPUT]: 用户页脚右对齐。助手页脚先显示结束时间与用时，再显示操作按钮。两类页脚在窄栏换行，运行活动行保持单行。
  * [POS]: MessageMetadata 的样式入口；活动行与执行步骤节点对齐。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -28,6 +28,12 @@
   min-height: 22px;
 }
 
+.message-footer-info {
+  max-width: 100%;
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
 .message-footer[data-role='user'] {
   flex-direction: row-reverse;
   flex-wrap: wrap;
@@ -36,14 +42,13 @@
 }
 
 .message-time {
-  white-space: nowrap;
+  white-space: normal;
   font-variant-numeric: tabular-nums;
   opacity: 0.7;
   transition: opacity 120ms ease;
 }
 
 .message-footer[data-role='user'] .message-time {
-  white-space: normal;
   text-align: end;
 }
 
