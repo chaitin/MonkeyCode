@@ -404,12 +404,21 @@ async function mainColor(source) {
   return { r: Math.round(r / points.length), g: Math.round(g / points.length), b: Math.round(b / points.length) }
 }
 
-function writeAndroidStrings(dir, name) {
+/**
+ * 生成 res 下各 values 目录的 strings.xml。
+ *
+ * 必须同时写 app_name_dev：build.gradle 的 manifestPlaceholders.appLabel 在
+ * 非 tag 构建里指向它，而这里整份覆盖原文件。只写 app_name 会让 OEM 的分支包
+ * 在 aapt2 链接阶段报 "resource string/app_name_dev not found"。
+ */
+export function writeAndroidStrings(dir, name) {
+  const devName = name + ' (dev)'
   const xml = [
     '<?xml version="1.0" encoding="utf-8"?>',
     '<!-- 由 scripts/oem.mjs 按 OEM profile 生成，不要手改；改品牌请改 oem/<id>/brand.json。 -->',
     '<resources>',
     '    <string name="app_name">' + name + '</string>',
+    '    <string name="app_name_dev">' + devName + '</string>',
     '</resources>',
     '',
   ].join(String.fromCharCode(10))

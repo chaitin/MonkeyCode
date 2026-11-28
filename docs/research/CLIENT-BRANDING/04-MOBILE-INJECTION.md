@@ -32,8 +32,8 @@ oem:verify  --target mobile --brand bankx   # 断言当前文件就是这个品�
 
 | 项 | 现状位置 | 生成内容 |
 |---|---|---|
-| 显示名（默认语言） | `res/values/strings.xml` 的 `app_name` | `names.en` |
-| 显示名（中文三档） | `res/values-zh-rCN/strings.xml`、`values-zh-rHK`、`values-zh-rTW` | `names.zh` |
+| 显示名（默认语言） | `res/values/strings.xml` 的 `app_name` 与 `app_name_dev` | `names.en`、`names.en` + ` (dev)` |
+| 显示名（中文三档） | `res/values-zh-rCN/strings.xml`、`values-zh-rHK`、`values-zh-rTW` 的 `app_name` 与 `app_name_dev` | `names.zh`、`names.zh` + ` (dev)` |
 | 传统图标 | `res/mipmap-{m,h,xh,xxh,xxxh}dpi/ic_launcher.png` | 源图按五档缩放 |
 | 圆形图标 | 同目录 `ic_launcher_round.png` | 圆形裁切 |
 | 自适应前景 | 同目录 `ic_launcher_foreground.png` | 内容缩到 66.7% 的透明画布 |
@@ -42,7 +42,11 @@ oem:verify  --target mobile --brand bankx   # 断言当前文件就是这个品�
 | 窗口底色 | `res/values/colors.xml` 的 `app_background` | 品牌底色（可选） |
 
 **不改**：`res/mipmap-anydpi-v26/ic_launcher.xml`（引用资源名）、`AndroidManifest.xml`
-（`:17-18`、`:62` 已经用 `@string/app_name` 与 `@mipmap/ic_launcher`）。
+（`android:label` 用的是 `${appLabel}` 占位符，由 `build.gradle` 按是否 tag 构建
+指向 `app_name` 或 `app_name_dev`；`@mipmap/ic_launcher` 保持原样）。
+
+`app_name_dev` 必须和 `app_name` 一起写：`writeAndroidStrings` 是整份覆盖，
+少写一条会让 OEM 的分支包在 aapt2 链接阶段报 `resource string/app_name_dev not found`。
 
 ### 为什么不用资源 overlay
 

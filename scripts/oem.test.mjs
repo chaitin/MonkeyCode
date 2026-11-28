@@ -6,10 +6,10 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { brandConstants, contractProblems, listBrands, readBrand, urlProblems, verifyProfile } from './oem.mjs'
+import { brandConstants, contractProblems, listBrands, readBrand, urlProblems, verifyProfile, writeAndroidStrings } from './oem.mjs'
 import ota from './ota-source.cjs'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { requireCleanOemWorktree } from './oem-worktree.mjs'
@@ -137,4 +137,18 @@ test('URL 规则：只接受 HTTPS，本机回环允许 http', () => {
   assert.equal(urlProblems('https://user:pw@example.com', 'server.url').length, 1, '不能带凭据')
   assert.equal(urlProblems('https://example.com?a=1', 'server.url').length, 1, '不能带查询参数')
   assert.equal(urlProblems('https://example.com#x', 'server.url').length, 1, '不能带片段')
+})
+
+test('OEM 写入的 Android strings 同时保留 app_name 与 app_name_dev', () => {
+  // build.gradle 的 appLabel 在非 tag 构建里指向 app_name_dev；
+  // 这里整份覆盖 strings.xml，少写一条就会让 OEM 分支包在 aapt2 链接时失败。
+  const dir = mkdtempSync(join(tmpdir(), 'oem-android-strings-'))
+  try {
+    writeAndroidStrings(dir, '百智办公')
+    const xml = readFileSync(join(dir, 'strings.xml'), 'utf8')
+    assert.match(xml, /<string name="app_name">百智办公<\/string>/)
+    assert.match(xml, /<string name="app_name_dev">百智办公 \(dev\)<\/string>/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
