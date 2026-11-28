@@ -95,11 +95,12 @@ android {
     namespace "com.chaitin.monkeyai"
     defaultConfig {
         applicationId "com.chaitin.monkeyai"
-        // 非正式签名包：Debug 参数入口默认展开（与名称后缀同一判定）。
-        buildConfigField "boolean", "DEV_BUILD", providers.gradleProperty("androidDevLabel")
+        // CI 的分支包和本地包标记为开发版；手工打包可显式覆盖。
+        def devLabel = providers.gradleProperty("androidDevLabel")
             .map { it.toBoolean() }
             .orElse(providers.environmentVariable("GITHUB_REF_TYPE").orElse("").map { it != "tag" })
-            .get().toString()
+        buildConfigField "boolean", "DEV_BUILD", devLabel.get().toString()
+        manifestPlaceholders.appLabel = devLabel.get() ? "@string/app_name_dev" : "@string/app_name"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 26113003

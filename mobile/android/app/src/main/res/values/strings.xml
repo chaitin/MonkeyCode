@@ -6,4 +6,5 @@
 -->
 <resources>
     <string name="app_name">MonkeyAI</string>
+    <string name="app_name_dev">MonkeyAI (dev)</string>
 </resources>

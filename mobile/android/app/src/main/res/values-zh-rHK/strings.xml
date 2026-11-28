@@ -2,4 +2,5 @@
 <!-- 中文系统显示「百智办公」；与桌面端 InfoPlist.strings / desktop entry 的写法一致。 -->
 <resources>
     <string name="app_name">百智办公</string>
+    <string name="app_name_dev">百智办公 (dev)</string>
 </resources>
