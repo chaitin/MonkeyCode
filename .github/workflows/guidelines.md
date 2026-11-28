@@ -1,6 +1,6 @@
 # .github/workflows/
 
-定制平台的 ZIP 模式：手动派发到目标 tag，使用 `build-job-id` 等输入，显示名为 `OEM <任务号>`；不同任务不互相取消。runner 需要 Python 3，平台通过 oem-snapshot-origin 下发来源，runner 验签并精确限定 https://monkeyai-skin.app.baizhi.cloud 和 https://monkeyai-skin.app.baizhiyun.vip，Actions Secret `OEM_SNAPSHOT_KEY` 与该平台专用的 32 字节 Base64 密钥一致。仅下载步骤可见该密钥；不要使用 GitHub Token 或数据库加密密钥代替。校验源码 SHA、包 SHA-256、profile 标识和文件清单后再注入，产物写到 builds/oem/<profile>/<任务号>/ 下，不走官方 tag 签名发布。首次启用需先合入默认分支，再从包含接入代码的提交创建新 tag。
+定制平台的 ZIP 模式：手动派发到目标 tag，使用 `build-job-id` 等输入，显示名为 `OEM <任务号>`；不同任务不互相取消。runner 需要 Python 3，平台通过 oem-snapshot-origin 下发来源，runner 精确限定 https://monkeyai-skin.app.baizhi.cloud 和 https://monkeyai-skin.app.baizhiyun.vip，Actions Secret `OEM_SNAPSHOT_KEY` 与该平台专用的 32 字节 Base64 密钥一致。仅下载步骤可见该密钥；不要使用 GitHub Token 或数据库加密密钥代替。按所选 ref 检出，核对 profile 标识和文件清单后再注入，产物写到 builds/oem/<profile>/<任务号>/ 下，不走官方 tag 签名发布。首次启用需先合入默认分支，再从包含接入代码的提交创建新 tag。
 
 > L2 | 父级: [guidelines.md](../guidelines.md)
 

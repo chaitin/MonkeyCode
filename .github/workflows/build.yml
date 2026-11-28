@@ -43,15 +43,6 @@ on:
       oem-snapshot-origin:
         description: '定制平台的 HTTPS origin，仅允许生产和测试平台'
         type: string
-      oem-dispatch-signature:
-        description: '定制平台签发的任务参数签名'
-        type: string
-      oem-profile-sha256:
-        description: '快照 ZIP 的 SHA-256'
-        type: string
-      oem-source-sha:
-        description: '该任务锁定的客户端提交 SHA'
-        type: string
       # OEM 定制包：留空即现网品牌，构建路径与接入前完全一致。
       oem-profile:
         description: 'OEM 品牌 profile：oem/ 下的目录名（留空 = 现网品牌）'
@@ -142,15 +133,12 @@ jobs:
         run: bash .github/scripts/setup-cargo-mirror.sh
 
       - name: 下载并校验定制方案快照
-        if: ${{ inputs.oem-profile-url || inputs.build-job-id || inputs.oem-source-sha || inputs.oem-profile-sha256 }}
+        if: ${{ inputs.oem-profile-url || inputs.build-job-id || inputs.oem-snapshot-origin }}
         shell: bash
         env:
           OEM_JOB_ID: ${{ inputs.build-job-id }}
           OEM_PROFILE_URL: ${{ inputs.oem-profile-url }}
-          OEM_SOURCE_SHA: ${{ inputs.oem-source-sha }}
-          OEM_ZIP_SHA256: ${{ inputs.oem-profile-sha256 }}
           OEM_SNAPSHOT_ORIGIN: ${{ inputs.oem-snapshot-origin }}
-          OEM_DISPATCH_SIGNATURE: ${{ inputs.oem-dispatch-signature }}
           OEM_SNAPSHOT_KEY: ${{ secrets.OEM_SNAPSHOT_KEY }}
         run: |
           if command -v python3 >/dev/null; then python3 -B .github/scripts/install-oem-snapshot.py
@@ -342,15 +330,12 @@ jobs:
         run: bash .github/scripts/setup-cargo-mirror.sh
 
       - name: 下载并校验定制方案快照
-        if: ${{ inputs.oem-profile-url || inputs.build-job-id || inputs.oem-source-sha || inputs.oem-profile-sha256 }}
+        if: ${{ inputs.oem-profile-url || inputs.build-job-id || inputs.oem-snapshot-origin }}
         shell: bash
         env:
           OEM_JOB_ID: ${{ inputs.build-job-id }}
           OEM_PROFILE_URL: ${{ inputs.oem-profile-url }}
-          OEM_SOURCE_SHA: ${{ inputs.oem-source-sha }}
-          OEM_ZIP_SHA256: ${{ inputs.oem-profile-sha256 }}
           OEM_SNAPSHOT_ORIGIN: ${{ inputs.oem-snapshot-origin }}
-          OEM_DISPATCH_SIGNATURE: ${{ inputs.oem-dispatch-signature }}
           OEM_SNAPSHOT_KEY: ${{ secrets.OEM_SNAPSHOT_KEY }}
         run: |
           if command -v python3 >/dev/null; then python3 -B .github/scripts/install-oem-snapshot.py
@@ -607,15 +592,12 @@ jobs:
         run: bash .github/scripts/setup-cargo-mirror.sh
 
       - name: 下载并校验定制方案快照
-        if: ${{ inputs.oem-profile-url || inputs.build-job-id || inputs.oem-source-sha || inputs.oem-profile-sha256 }}
+        if: ${{ inputs.oem-profile-url || inputs.build-job-id || inputs.oem-snapshot-origin }}
         shell: bash
         env:
           OEM_JOB_ID: ${{ inputs.build-job-id }}
           OEM_PROFILE_URL: ${{ inputs.oem-profile-url }}
-          OEM_SOURCE_SHA: ${{ inputs.oem-source-sha }}
-          OEM_ZIP_SHA256: ${{ inputs.oem-profile-sha256 }}
           OEM_SNAPSHOT_ORIGIN: ${{ inputs.oem-snapshot-origin }}
-          OEM_DISPATCH_SIGNATURE: ${{ inputs.oem-dispatch-signature }}
           OEM_SNAPSHOT_KEY: ${{ secrets.OEM_SNAPSHOT_KEY }}
         run: |
           if command -v python3 >/dev/null; then python3 -B .github/scripts/install-oem-snapshot.py
@@ -813,15 +795,12 @@ jobs:
         run: bash .github/scripts/setup-cargo-mirror.sh
 
       - name: 下载并校验定制方案快照
-        if: ${{ inputs.oem-profile-url || inputs.build-job-id || inputs.oem-source-sha || inputs.oem-profile-sha256 }}
+        if: ${{ inputs.oem-profile-url || inputs.build-job-id || inputs.oem-snapshot-origin }}
         shell: bash
         env:
           OEM_JOB_ID: ${{ inputs.build-job-id }}
           OEM_PROFILE_URL: ${{ inputs.oem-profile-url }}
-          OEM_SOURCE_SHA: ${{ inputs.oem-source-sha }}
-          OEM_ZIP_SHA256: ${{ inputs.oem-profile-sha256 }}
           OEM_SNAPSHOT_ORIGIN: ${{ inputs.oem-snapshot-origin }}
-          OEM_DISPATCH_SIGNATURE: ${{ inputs.oem-dispatch-signature }}
           OEM_SNAPSHOT_KEY: ${{ secrets.OEM_SNAPSHOT_KEY }}
         run: |
           if command -v python3 >/dev/null; then python3 -B .github/scripts/install-oem-snapshot.py

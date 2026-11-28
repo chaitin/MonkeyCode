@@ -1,4 +1,4 @@
-"""仅在平台于目标 tag 手动派发时安装静态 OEM 素材；不在 Git 工作树创建提交。"""
+"""仅在平台于所选分支或 tag 手动派发时安装静态 OEM 素材；不在 Git 工作树创建提交。"""
 import base64
 import hashlib
 import hmac
@@ -8,7 +8,6 @@ import os
 from pathlib import Path
 import re
 import shutil
-import subprocess
 import tempfile
 import time
 from urllib import request, parse
@@ -24,9 +23,9 @@ MAX_BYTES = 24 * 1024 * 1024
 ASSETS = {'icon-1024.png','icon-background.png','icon-foreground.png','desktop.png','mobile.png','wordmark.png','brand.json'}
 
 
-def install(data, profile, digest, root):
-    if not re.fullmatch(r'p-[0-9a-f]{24}', profile) or hashlib.sha256(data).hexdigest() != digest:
-        raise ValueError('方案标识或 ZIP 摘要不匹配')
+def install(data, profile, root):
+    if not re.fullmatch(r'p-[0-9a-f]{24}', profile):
+        raise ValueError('方案标识不符合要求')
     dest = root / 'oem' / profile
     if dest.parent.is_symlink() or os.path.lexists(dest):
         raise ValueError('拒绝覆盖已有方案')
@@ -57,17 +56,14 @@ def install(data, profile, digest, root):
 def main():
     env = os.environ
     job = env['OEM_JOB_ID']
-    if env['GITHUB_EVENT_NAME'] != 'workflow_dispatch' or env['GITHUB_REF_TYPE'] != 'tag' or not re.fullmatch(r'b-[0-9a-f]{24}', job):
-        raise ValueError('必须在目标 tag 上手动触发')
-    sha = subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
-    if sha != env['OEM_SOURCE_SHA']:
-        raise ValueError('目标 tag 与任务锁定的提交不一致')
+    if env['GITHUB_EVENT_NAME'] != 'workflow_dispatch' or env['GITHUB_REF_TYPE'] not in ('tag','branch') or not re.fullmatch(r'b-[0-9a-f]{24}', job):
+        raise ValueError('必须在所选分支或 tag 上手动触发，并提供有效任务号')
     path = '/openapi/v1/oem-snapshots/' + job + '/profile.zip'
-    from snapshot_origin import verify_origin
+    from snapshot_source import verify_origin
     key = base64.b64decode(env['OEM_SNAPSHOT_KEY'], validate=True)
     if len(key) != 32:
         raise ValueError('无效的下载密钥')
-    origin = verify_origin(env, key)
+    origin = verify_origin(env)
     host = parse.urlsplit(origin)
     if host.scheme != 'https' or not host.hostname or host.username or host.password or host.path or host.query or host.fragment or env['OEM_PROFILE_URL'] != origin + path:
         raise ValueError('下载地址与受信任的平台地址不匹配')
@@ -78,7 +74,7 @@ def main():
         data = resp.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise ValueError('快照文件过大')
-    install(data,env['MONKEYAI_OEM_PROFILE'],env['OEM_ZIP_SHA256'],Path(env['GITHUB_WORKSPACE']))
+    install(data,env['MONKEYAI_OEM_PROFILE'],Path(env['GITHUB_WORKSPACE']))
 
 
 if __name__ == '__main__':

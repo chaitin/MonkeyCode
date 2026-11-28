@@ -116,7 +116,7 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   assert.deepEqual(workflow.on.push.tags, ['v*'])
   // 鸿蒙最重，默认不构建：只能手动触发并显式勾选。
   const dispatchInputs = workflow.on.workflow_dispatch.inputs
-  assert.deepEqual(Object.keys(dispatchInputs), ['build-ohos', 'npm-registry', 'rustup-mirror', 'cargo-registry', 'build-job-id', 'oem-profile-url', 'oem-snapshot-origin', 'oem-dispatch-signature', 'oem-profile-sha256', 'oem-source-sha', 'oem-profile'])
+  assert.deepEqual(Object.keys(dispatchInputs), ['build-ohos', 'npm-registry', 'rustup-mirror', 'cargo-registry', 'build-job-id', 'oem-profile-url', 'oem-snapshot-origin', 'oem-profile'])
   assert.equal(dispatchInputs['build-ohos'].default, false)
   // 镜像默认值保持现状；手动触发时才覆盖，push/tag 走 workflow env 的兜底。
   assert.equal(dispatchInputs['npm-registry'].default, 'https://mirrors.cloud.tencent.com/npm/')
