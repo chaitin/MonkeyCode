@@ -3,6 +3,7 @@
 # [POS]: 日常测试包与 tag 发行入口；v tag 启用正式签名并上传 release 目录，其他构建上传 builds 目录。鸿蒙 job 只在 tag 自动跑，手动触发时勾选即只跑鸿蒙。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 name: build
+run-name: ${{ inputs.build-job-id && format('OEM {0}', inputs.build-job-id) || github.event.head_commit.message || github.ref_name }}
 
 on:
   # PR 不再自动跑这条流水线：验证放在手动触发与 main/tag 上；
@@ -33,6 +34,18 @@ on:
         description: 'Cargo 索引（Git 地址，或带 sparse+ 前缀的稀疏索引）；例：sparse+https://rsproxy.cn/index/'
         type: string
         default: 'sparse+https://mirror.nyist.edu.cn/crates.io-index/'
+      build-job-id:
+        description: '平台任务号；仅用于快照构建'
+        type: string
+      oem-profile-url:
+        description: '定制平台任务快照的 HTTPS 地址'
+        type: string
+      oem-profile-sha256:
+        description: '快照 ZIP 的 SHA-256'
+        type: string
+      oem-source-sha:
+        description: '该任务锁定的客户端提交 SHA'
+        type: string
       # OEM 定制包：留空即现网品牌，构建路径与接入前完全一致。
       oem-profile:
         description: 'OEM 品牌 profile：oem/ 下的目录名（留空 = 现网品牌）'
@@ -48,7 +61,7 @@ permissions:
 
 concurrency:
   # 带 profile 后缀：OEM 构建不能取消正在跑的 main / tag 发行构建。
-  group: build-${{ github.ref }}${{ inputs.oem-profile && format('-oem-{0}', inputs.oem-profile) || '' }}
+  group: build-${{ inputs.build-job-id || github.ref }}${{ inputs.oem-profile && format('-oem-{0}', inputs.oem-profile) || '' }}
   cancel-in-progress: true
 
 env:
@@ -118,6 +131,20 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      - name: 下载并校验定制方案快照
+        if: ${{ inputs.oem-profile-url || inputs.build-job-id || inputs.oem-source-sha || inputs.oem-profile-sha256 }}
+        shell: bash
+        env:
+          OEM_JOB_ID: ${{ inputs.build-job-id }}
+          OEM_PROFILE_URL: ${{ inputs.oem-profile-url }}
+          OEM_SOURCE_SHA: ${{ inputs.oem-source-sha }}
+          OEM_ZIP_SHA256: ${{ inputs.oem-profile-sha256 }}
+          OEM_SNAPSHOT_ORIGIN: ${{ vars.OEM_SNAPSHOT_ORIGIN }}
+          OEM_SNAPSHOT_KEY: ${{ secrets.OEM_SNAPSHOT_KEY }}
+        run: |
+          if command -v python3 >/dev/null; then python3 .github/scripts/install-oem-snapshot.py
+          else python .github/scripts/install-oem-snapshot.py; fi
+
       - name: 配置 Cargo 镜像
         shell: bash
         run: bash .github/scripts/setup-cargo-mirror.sh
@@ -170,14 +197,14 @@ jobs:
         id: signing
         env:
           # 只有 tag 构建才把正式密钥库交给这一步；main 拿到空串，退回临时调试签名。
-          ANDROID_KEYSTORE_BASE64: ${{ github.ref_type == 'tag' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ github.ref_type == 'tag' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
-          ANDROID_KEY_ALIAS: ${{ github.ref_type == 'tag' && secrets.ANDROID_KEY_ALIAS || '' }}
-          ANDROID_KEY_PASSWORD: ${{ github.ref_type == 'tag' && secrets.ANDROID_KEY_PASSWORD || '' }}
+          ANDROID_KEYSTORE_BASE64: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          ANDROID_KEY_ALIAS: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && secrets.ANDROID_KEY_ALIAS || '' }}
+          ANDROID_KEY_PASSWORD: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && secrets.ANDROID_KEY_PASSWORD || '' }}
         run: |
           set -euo pipefail
           umask 077
-          if [ "${{ github.ref_type }}" = tag ] \
+          if [ "${{ inputs.oem-profile-url && 'branch' || github.ref_type }}" = tag ] \
             && [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] \
             && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
             # 用 node 解码，不猜 base64 的实现差异（GNU 是 -d，BSD 是 -D）。
@@ -204,7 +231,7 @@ jobs:
               echo "ANDROID_SIGNING_KEY_PASSWORD=android"
             } >> "$GITHUB_ENV"
             echo "mode=ci-debug" >> "$GITHUB_OUTPUT"
-            if [ "${{ github.ref_type }}" = tag ]; then
+            if [ "${{ inputs.oem-profile-url && 'branch' || github.ref_type }}" = tag ]; then
               echo "::warning::tag 构建缺少 ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD：退回 CI 临时调试签名，不能对外分发"
             else
               echo "非 tag 构建：使用 CI 临时调试签名"
@@ -232,7 +259,7 @@ jobs:
           APP_BUILD_MODE: prod
           APP_VERSION: ${{ steps.version.outputs.version }}
           APP_RELEASE_URL: ${{ vars.APP_RELEASE_URL || '' }}
-          APP_OTA_REQUIRED: ${{ github.ref_type == 'tag' && '1' || '' }}
+          APP_OTA_REQUIRED: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && '1' || '' }}
           # OEM：APP_OEM_JSON 必须设在 gradlew 这一步——Metro 由 Gradle 拉起，子进程继承该环境。
           APP_OEM_ID: ${{ inputs.oem-profile }}
         run: |
@@ -251,7 +278,7 @@ jobs:
         run: node scripts/mobile-artifacts.mjs ${{ steps.signing.outputs.mode == 'release' && '--release' || '' }}
 
       - name: 生成移动端 tag 候选信息
-        if: ${{ github.ref_type == 'tag' && steps.signing.outputs.mode == 'release' }}
+        if: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && steps.signing.outputs.mode == 'release' }}
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: node scripts/mobile-release-info.mjs --tag "$RELEASE_TAG"
@@ -262,11 +289,11 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: ${{ inputs.oem-profile != '' && format('builds/oem/{0}', inputs.oem-profile) || (github.ref_type == 'tag' && 'release' || '') }}
-          ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          ARTIFACTS_WEBDAV_PREFIX: ${{ inputs.build-job-id && format('builds/oem/{0}/{1}', inputs.oem-profile, inputs.build-job-id) || inputs.oem-profile != '' && format('builds/oem/{0}', inputs.oem-profile) || ((github.ref_type == 'tag' && !inputs.oem-profile-url) && 'release' || '') }}
+          ARTIFACTS_WEBDAV_VERSION_DIR: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && github.ref_name || '' }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
-          node scripts/artifact-webdav.mjs --os android --arch arm64 ${{ github.ref_type == 'tag' && steps.signing.outputs.mode == 'release' && '--mobile-release-info' || '' }}
+          node scripts/artifact-webdav.mjs --os android --arch arm64 ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && steps.signing.outputs.mode == 'release' && '--mobile-release-info' || '' }}
 
       - name: 清理临时签名
         if: ${{ always() }}
@@ -302,6 +329,20 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+
+      - name: 下载并校验定制方案快照
+        if: ${{ inputs.oem-profile-url || inputs.build-job-id || inputs.oem-source-sha || inputs.oem-profile-sha256 }}
+        shell: bash
+        env:
+          OEM_JOB_ID: ${{ inputs.build-job-id }}
+          OEM_PROFILE_URL: ${{ inputs.oem-profile-url }}
+          OEM_SOURCE_SHA: ${{ inputs.oem-source-sha }}
+          OEM_ZIP_SHA256: ${{ inputs.oem-profile-sha256 }}
+          OEM_SNAPSHOT_ORIGIN: ${{ vars.OEM_SNAPSHOT_ORIGIN }}
+          OEM_SNAPSHOT_KEY: ${{ secrets.OEM_SNAPSHOT_KEY }}
+        run: |
+          if command -v python3 >/dev/null; then python3 .github/scripts/install-oem-snapshot.py
+          else python .github/scripts/install-oem-snapshot.py; fi
 
       - name: 配置 Cargo 镜像
         shell: bash
@@ -388,10 +429,10 @@ jobs:
         id: signing
         env:
           # 只有 tag 构建才把凭据交给脚本；main 拿到的是空串，等同未配置。
-          IOS_CERT_P12_BASE64: ${{ github.ref_type == 'tag' && secrets.IOS_CERT_P12_BASE64 || '' }}
-          IOS_PROVISIONING_PROFILE_BASE64: ${{ github.ref_type == 'tag' && secrets.IOS_PROVISIONING_PROFILE_BASE64 || '' }}
+          IOS_CERT_P12_BASE64: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && secrets.IOS_CERT_P12_BASE64 || '' }}
+          IOS_PROVISIONING_PROFILE_BASE64: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && secrets.IOS_PROVISIONING_PROFILE_BASE64 || '' }}
         run: |
-          if [ "${{ github.ref_type }}" != "tag" ]; then
+          if [ "${{ inputs.oem-profile-url && 'branch' || github.ref_type }}" != "tag" ]; then
             echo "mode=unsigned" >> "$GITHUB_OUTPUT"
             echo "非 tag 构建：不注入 iOS 签名材料，产物为未签名 archive"
           elif [ -n "$IOS_CERT_P12_BASE64" ] && [ -n "$IOS_PROVISIONING_PROFILE_BASE64" ]; then
@@ -429,7 +470,7 @@ jobs:
           PROFILE_UUID: ${{ steps.keychain.outputs.uuid }}
           APP_BUILD_MODE: prod
           APP_RELEASE_URL: ${{ vars.APP_RELEASE_URL || '' }}
-          APP_OTA_REQUIRED: ${{ github.ref_type == 'tag' && '1' || '' }}
+          APP_OTA_REQUIRED: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && '1' || '' }}
           APP_OEM_ID: ${{ inputs.oem-profile }}
         run: |
           # 从生成的 brand.json 读常量；没指定 profile 时留空。
@@ -511,8 +552,8 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: ${{ inputs.oem-profile != '' && format('builds/oem/{0}', inputs.oem-profile) || (github.ref_type == 'tag' && 'release' || '') }}
-          ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          ARTIFACTS_WEBDAV_PREFIX: ${{ inputs.build-job-id && format('builds/oem/{0}/{1}', inputs.oem-profile, inputs.build-job-id) || inputs.oem-profile != '' && format('builds/oem/{0}', inputs.oem-profile) || ((github.ref_type == 'tag' && !inputs.oem-profile-url) && 'release' || '') }}
+          ARTIFACTS_WEBDAV_VERSION_DIR: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && github.ref_name || '' }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
           node scripts/artifact-webdav.mjs --os ios --arch arm64
@@ -528,7 +569,7 @@ jobs:
     # 等桌面端全部任务结束再开始（macOS 两个目标本身用 needs 串行）；desktop 系列被跳过或失败时
     # 不能连带跳过本 job，所以用 !cancelled() + 汇总 result 显式放行；只有取消才不继续出鸿蒙包。
     needs: [desktop, desktop-mac-arm64, desktop-mac-x64]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'cancelled') && (github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.build-ohos)) }}
+    if: ${{ !cancelled() && !contains(needs.*.result, 'cancelled') && ((github.ref_type == 'tag' && !inputs.oem-profile-url) || (github.event_name == 'workflow_dispatch' && inputs.build-ohos)) }}
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 90
     container:
@@ -552,6 +593,20 @@ jobs:
           token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
           persist-credentials: false
           fetch-depth: 0
+
+      - name: 下载并校验定制方案快照
+        if: ${{ inputs.oem-profile-url || inputs.build-job-id || inputs.oem-source-sha || inputs.oem-profile-sha256 }}
+        shell: bash
+        env:
+          OEM_JOB_ID: ${{ inputs.build-job-id }}
+          OEM_PROFILE_URL: ${{ inputs.oem-profile-url }}
+          OEM_SOURCE_SHA: ${{ inputs.oem-source-sha }}
+          OEM_ZIP_SHA256: ${{ inputs.oem-profile-sha256 }}
+          OEM_SNAPSHOT_ORIGIN: ${{ vars.OEM_SNAPSHOT_ORIGIN }}
+          OEM_SNAPSHOT_KEY: ${{ secrets.OEM_SNAPSHOT_KEY }}
+        run: |
+          if command -v python3 >/dev/null; then python3 .github/scripts/install-oem-snapshot.py
+          else python .github/scripts/install-oem-snapshot.py; fi
 
       - name: 配置 Cargo 镜像
         shell: bash
@@ -616,13 +671,13 @@ jobs:
         id: signing
         env:
           # 只有 tag 构建才把凭据交给脚本；main 拿到的是空串，等同未配置。
-          OHOS_CERT_BASE64: ${{ github.ref_type == 'tag' && secrets.OHOS_CERT_BASE64 || '' }}
-          OHOS_PROFILE_BASE64: ${{ github.ref_type == 'tag' && secrets.OHOS_PROFILE_BASE64 || '' }}
-          OHOS_KEYSTORE_BASE64: ${{ github.ref_type == 'tag' && secrets.OHOS_KEYSTORE_BASE64 || '' }}
-          OHOS_KEY_PWD: ${{ github.ref_type == 'tag' && secrets.OHOS_KEY_PWD || '' }}
-          OHOS_STORE_PWD: ${{ github.ref_type == 'tag' && secrets.OHOS_STORE_PWD || '' }}
+          OHOS_CERT_BASE64: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && secrets.OHOS_CERT_BASE64 || '' }}
+          OHOS_PROFILE_BASE64: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && secrets.OHOS_PROFILE_BASE64 || '' }}
+          OHOS_KEYSTORE_BASE64: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && secrets.OHOS_KEYSTORE_BASE64 || '' }}
+          OHOS_KEY_PWD: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && secrets.OHOS_KEY_PWD || '' }}
+          OHOS_STORE_PWD: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && secrets.OHOS_STORE_PWD || '' }}
         run: |
-          if [ "${{ github.ref_type }}" != "tag" ]; then
+          if [ "${{ inputs.oem-profile-url && 'branch' || github.ref_type }}" != "tag" ]; then
             echo "unsigned=true" >> "$GITHUB_OUTPUT"
             echo "非 tag 构建：不注入鸿蒙签名材料，产物为 unsigned"
           else
@@ -633,7 +688,7 @@ jobs:
         # --unsigned 是强制开关：只在判定为 unsigned时传，否则由 package-ohos 自己按凭据签名。
         env:
           APP_RELEASE_URL: ${{ vars.APP_RELEASE_URL || '' }}
-          APP_OTA_REQUIRED: ${{ github.ref_type == 'tag' && '1' || '' }}
+          APP_OTA_REQUIRED: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && '1' || '' }}
           OHOS_CERT_BASE64: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_CERT_BASE64 || '' }}
           OHOS_PROFILE_BASE64: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_PROFILE_BASE64 || '' }}
           OHOS_KEYSTORE_BASE64: ${{ steps.signing.outputs.unsigned != 'true' && secrets.OHOS_KEYSTORE_BASE64 || '' }}
@@ -654,8 +709,8 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: ${{ inputs.oem-profile != '' && format('builds/oem/{0}', inputs.oem-profile) || (github.ref_type == 'tag' && 'release' || '') }}
-          ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          ARTIFACTS_WEBDAV_PREFIX: ${{ inputs.build-job-id && format('builds/oem/{0}/{1}', inputs.oem-profile, inputs.build-job-id) || inputs.oem-profile != '' && format('builds/oem/{0}', inputs.oem-profile) || ((github.ref_type == 'tag' && !inputs.oem-profile-url) && 'release' || '') }}
+          ARTIFACTS_WEBDAV_VERSION_DIR: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && github.ref_name || '' }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
           node scripts/artifact-webdav.mjs --os ohos --arch arm64
@@ -744,6 +799,20 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      - name: 下载并校验定制方案快照
+        if: ${{ inputs.oem-profile-url || inputs.build-job-id || inputs.oem-source-sha || inputs.oem-profile-sha256 }}
+        shell: bash
+        env:
+          OEM_JOB_ID: ${{ inputs.build-job-id }}
+          OEM_PROFILE_URL: ${{ inputs.oem-profile-url }}
+          OEM_SOURCE_SHA: ${{ inputs.oem-source-sha }}
+          OEM_ZIP_SHA256: ${{ inputs.oem-profile-sha256 }}
+          OEM_SNAPSHOT_ORIGIN: ${{ vars.OEM_SNAPSHOT_ORIGIN }}
+          OEM_SNAPSHOT_KEY: ${{ secrets.OEM_SNAPSHOT_KEY }}
+        run: |
+          if command -v python3 >/dev/null; then python3 .github/scripts/install-oem-snapshot.py
+          else python .github/scripts/install-oem-snapshot.py; fi
+
       - name: 配置 Cargo 镜像
         shell: bash
         run: bash .github/scripts/setup-cargo-mirror.sh
@@ -776,11 +845,11 @@ jobs:
         id: signing
         env:
           # 只有 tag 构建才把凭据交给脚本；main 拿到的是空串，等同于未配置。
-          CSC_LINK: ${{ github.ref_type == 'tag' && matrix.platform == 'mac' && secrets.MAC_CSC_LINK || '' }}
-          WIN_SIGN_SERVER: ${{ github.ref_type == 'tag' && matrix.platform == 'win' && secrets.WIN_SIGN_SERVER || '' }}
-          WIN_SIGN_TOKEN: ${{ github.ref_type == 'tag' && matrix.platform == 'win' && secrets.WIN_SIGN_TOKEN || '' }}
+          CSC_LINK: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && matrix.platform == 'mac' && secrets.MAC_CSC_LINK || '' }}
+          WIN_SIGN_SERVER: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && matrix.platform == 'win' && secrets.WIN_SIGN_SERVER || '' }}
+          WIN_SIGN_TOKEN: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && matrix.platform == 'win' && secrets.WIN_SIGN_TOKEN || '' }}
         run: |
-          if [ "${{ github.ref_type }}" != "tag" ]; then
+          if [ "${{ inputs.oem-profile-url && 'branch' || github.ref_type }}" != "tag" ]; then
             echo "unsigned=true" >> "$GITHUB_OUTPUT"
             echo "非 tag 构建：不注入桌面端签名材料，产物为 unsigned"
             exit 0
@@ -830,28 +899,28 @@ jobs:
       # 与本地 --no-update 同一条路径。
       - name: 构建安装包
         env:
-          MONKEYAI_UPDATE_BASE_URL: ${{ github.ref_type == 'tag' && (secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL) || '' }}
+          MONKEYAI_UPDATE_BASE_URL: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && (secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL) || '' }}
           MONKEYAI_CLIENT_UPDATE_BASE_URL: ${{ inputs.oem-profile == '' && (secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL) || '' }}
           MONKEYAI_RUNTIME_PUBLIC_KEY: ${{ vars.MONKEYAI_RUNTIME_PUBLIC_KEY }}
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.MAC_CSC_LINK != '' && 'true' || 'false' }}
-          CSC_LINK: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.MAC_CSC_LINK || '' }}
-          CSC_KEY_PASSWORD: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.MAC_CSC_LINK != '' && 'true' || 'false' }}
+          CSC_LINK: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.MAC_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
           # Windows 签名由公司签名平台完成（scripts/win-sign.mjs）：runner 要能访问平台地址；令牌只进 electron-builder 的环境
-          WIN_SIGN_SERVER: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'win' && secrets.WIN_SIGN_SERVER || '' }}
-          WIN_SIGN_TOKEN: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'win' && secrets.WIN_SIGN_TOKEN || '' }}
-          WIN_SIGN_INSECURE: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'win' && vars.WIN_SIGN_INSECURE || '' }}
-          WIN_SIGN_BLOB: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'win' && vars.WIN_SIGN_BLOB || '' }}
-          APPLE_ID: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_ID || '' }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_TEAM_ID || '' }}
-          APPLE_API_KEY_P8: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_API_KEY_P8 || '' }}
-          APPLE_API_KEY_ID: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_API_KEY_ID || '' }}
-          APPLE_API_ISSUER: ${{ github.ref_type == 'tag' && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_API_ISSUER || '' }}
+          WIN_SIGN_SERVER: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'win' && secrets.WIN_SIGN_SERVER || '' }}
+          WIN_SIGN_TOKEN: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'win' && secrets.WIN_SIGN_TOKEN || '' }}
+          WIN_SIGN_INSECURE: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'win' && vars.WIN_SIGN_INSECURE || '' }}
+          WIN_SIGN_BLOB: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'win' && vars.WIN_SIGN_BLOB || '' }}
+          APPLE_ID: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_API_KEY_P8: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_API_KEY_P8 || '' }}
+          APPLE_API_KEY_ID: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && steps.signing.outputs.unsigned != 'true' && matrix.platform == 'mac' && secrets.APPLE_API_ISSUER || '' }}
         run: |
           if [ -n "$MONKEYAI_OEM_PROFILE" ]; then
             # 手动 OEM 包不发布；是否检查 OTA 仅由 profile 决定。
             pnpm exec node scripts/package.mjs ${{ matrix.target }} --unsigned --no-update
-          elif [ "${{ github.ref_type }}" = tag ]; then
+          elif [ "${{ inputs.oem-profile-url && 'branch' || github.ref_type }}" = tag ]; then
             # package-ci 负责公证密钥落地、发行环境校验与发行门禁。
             pnpm exec node scripts/package-ci.mjs ${{ matrix.target }} ${{ steps.signing.outputs.unsigned == 'true' && '--unsigned' || '' }}
           else
@@ -863,8 +932,8 @@ jobs:
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-          ARTIFACTS_WEBDAV_PREFIX: ${{ inputs.oem-profile != '' && format('builds/oem/{0}', inputs.oem-profile) || (github.ref_type == 'tag' && 'release' || '') }}
-          ARTIFACTS_WEBDAV_VERSION_DIR: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          ARTIFACTS_WEBDAV_PREFIX: ${{ inputs.build-job-id && format('builds/oem/{0}/{1}', inputs.oem-profile, inputs.build-job-id) || inputs.oem-profile != '' && format('builds/oem/{0}', inputs.oem-profile) || ((github.ref_type == 'tag' && !inputs.oem-profile-url) && 'release' || '') }}
+          ARTIFACTS_WEBDAV_VERSION_DIR: ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && github.ref_name || '' }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
           node scripts/artifact-webdav.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }} ${{ matrix.flavor == 'win7' && '--win7' || '' }}
@@ -882,6 +951,7 @@ jobs:
             target: --mac --arm64
             platform: mac
             artifact: mac-arm64
+            flavor: modern
             arch: arm64
     runs-on: ${{ matrix.os }}
     defaults: *desktop_defaults
@@ -902,6 +972,7 @@ jobs:
             target: --mac --x64
             platform: mac
             artifact: mac-x64
+            flavor: modern
             arch: x64
     runs-on: ${{ matrix.os }}
     defaults: *desktop_defaults

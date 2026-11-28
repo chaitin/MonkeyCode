@@ -60,3 +60,5 @@ apps/runtime/internal/bundledengine/payload/
 # OEM 构建期生成物（scripts/oem.mjs apply 写入）：桌面注入的图标、NSIS 包装层与打包配置。
 # 手机端是原地写 tracked 文件，用 node scripts/oem.mjs restore 还原。
 oem/generated/
+# 平台任务在 CI 检出后下载的快照不是源码，不参与 OEM 干净工作树检查。
+/oem/p-????????????????????????/

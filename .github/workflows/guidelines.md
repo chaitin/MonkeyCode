@@ -1,5 +1,7 @@
 # .github/workflows/
 
+定制平台的 ZIP 模式：手动派发到目标 tag，使用 `build-job-id` 等输入，显示名为 `OEM <任务号>`；不同任务不互相取消。runner 需要 Python 3，仓库 Variable `OEM_SNAPSHOT_ORIGIN` 指向可信定制平台 HTTPS origin，Actions Secret `OEM_SNAPSHOT_KEY` 与该平台专用的 32 字节 Base64 密钥一致。仅下载步骤可见该密钥；不要使用 GitHub Token 或数据库加密密钥代替。校验源码 SHA、包 SHA-256、profile 标识和文件清单后再注入，产物写到 builds/oem/<profile>/<任务号>/ 下，不走官方 tag 签名发布。首次启用需先合入默认分支，再从包含接入代码的提交创建新 tag。
+
 > L2 | 父级: [guidelines.md](../guidelines.md)
 
 desktop 的现代目标先由 signing-mode.mjs 探测签名凭据：WIN_SIGN_SERVER/WIN_SIGN_TOKEN 或 MAC_CSC_LINK 缺失即降级为 `--unsigned`，artifact 带 `-unsigned` 并打 warning，不阻断出包；六个目标均为 `unsigned: false`，不再有强制未签名；matrix 的 unsigned 只作为强制开关保留，需要临时出未签名包时把它改成 true；凭据齐全时按原严格流程签名并核验 Windows Authenticode。未签名时安装包文件名也带 `-unsigned`（脚本覆盖 electron-builder 的 artifactName），GitHub Actions 的 artifact 名再加一层 `-unsigned`。
