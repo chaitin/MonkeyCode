@@ -116,7 +116,7 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   assert.deepEqual(workflow.on.push.tags, ['v*'])
   // 鸿蒙最重，默认不构建：只能手动触发并显式勾选。
   const dispatchInputs = workflow.on.workflow_dispatch.inputs
-  assert.deepEqual(Object.keys(dispatchInputs), ['build-ohos', 'npm-registry', 'rustup-mirror', 'cargo-registry'])
+  assert.deepEqual(Object.keys(dispatchInputs), ['build-ohos', 'npm-registry', 'rustup-mirror', 'cargo-registry', 'build-job-id', 'oem-profile-url', 'oem-snapshot-origin', 'oem-dispatch-signature', 'oem-profile-sha256', 'oem-source-sha', 'oem-profile'])
   assert.equal(dispatchInputs['build-ohos'].default, false)
   // 镜像默认值保持现状；手动触发时才覆盖，push/tag 走 workflow env 的兜底。
   assert.equal(dispatchInputs['npm-registry'].default, 'https://mirrors.cloud.tencent.com/npm/')
@@ -157,7 +157,7 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
     // main → builds/main/，手动指定其他分支（含跑某个 PR）→ builds/manual/<slug>/。
     // 不能写死 builds/main，否则手动跑 PR 分支会覆盖 main 的产物。
     // OEM 构建落到 builds/oem/<profile>/，避免覆盖现网品牌的 main 与 release 产物。
-    assert.equal(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, "${{ inputs.oem-profile != '' && format('builds/oem/{0}', inputs.oem-profile) || (github.ref_type == 'tag' && 'release' || '') }}")
+    assert.equal(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, "${{ inputs.build-job-id && format('builds/oem/{0}/{1}', inputs.oem-profile, inputs.build-job-id) || inputs.oem-profile != '' && format('builds/oem/{0}', inputs.oem-profile) || ((github.ref_type == 'tag' && !inputs.oem-profile-url) && 'release' || '') }}")
     for (const step of job.steps) {
       if (step.uses) assert.match(step.uses, /@[a-f0-9]{40}$/)
       if (step.uses?.startsWith('actions/checkout@')) assert.equal(step.with['persist-credentials'], false)
@@ -186,7 +186,7 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   assert.equal(build.env.APP_BUILD_MODE, 'prod')
   assert.equal(build.env.APP_VERSION, '${{ steps.version.outputs.version }}')
   assert.equal(build.env.APP_RELEASE_URL, "${{ vars.APP_RELEASE_URL || '' }}")
-  assert.equal(build.env.APP_OTA_REQUIRED, "${{ github.ref_type == 'tag' && '1' || '' }}")
+  assert.equal(build.env.APP_OTA_REQUIRED, "${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && '1' || '' }}")
   assert.equal(workflow.env.APP_RELEASE_URL, undefined)
   assert.match(build.run, /assembleRelease.*arm64-v8a/)
   assert.match(build.run, /android.injected.signing.store.file/)
@@ -254,7 +254,7 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   assert.match(signing.run, /::warning::/)
   const archive = ios.steps.find(step => step.name === '构建 Release archive')
   assert.equal(archive.env.APP_RELEASE_URL, "${{ vars.APP_RELEASE_URL || '' }}")
-  assert.equal(archive.env.APP_OTA_REQUIRED, "${{ github.ref_type == 'tag' && '1' || '' }}")
+  assert.equal(archive.env.APP_OTA_REQUIRED, "${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && '1' || '' }}")
   assert.match(archive.run, /generic\/platform=iOS/)
   assert.match(archive.run, /CODE_SIGNING_ALLOWED=NO/)
   assert.equal(ios.steps.find(step => step.name === '导出 IPA').if, "${{ steps.signing.outputs.mode == 'signed' }}")
@@ -276,7 +276,7 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   // --unsigned 只在判定为未签名时传，否则由 package-ohos 自己按凭据签名。
   const ohosBuild = ohos.steps.find(step => step.name === '构建桌面和手机 HAP 及双端 APP')
   assert.equal(ohosBuild.env.APP_RELEASE_URL, "${{ vars.APP_RELEASE_URL || '' }}")
-  assert.equal(ohosBuild.env.APP_OTA_REQUIRED, "${{ github.ref_type == 'tag' && '1' || '' }}")
+  assert.equal(ohosBuild.env.APP_OTA_REQUIRED, "${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && '1' || '' }}")
   const releaseWorkflow = load(readFileSync(new URL('../.github/workflows/desktop.yml', import.meta.url), 'utf8'))
   const releaseOhos = releaseWorkflow.jobs.ohos
   // 备用工作流不跟随 tag；鸿蒙只在手动启动且显式勾选时构建。
@@ -288,7 +288,7 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   assert.equal(releaseOhos.if, '${{ inputs.run-ohos }}', '备用鸿蒙 job 只在显式勾选时执行')
   const releaseOhosBuild = releaseOhos.steps.find(step => step.name === 'Package HAP and APP')
   assert.equal(releaseOhosBuild.env.APP_RELEASE_URL, ohosBuild.env.APP_RELEASE_URL)
-  assert.equal(releaseOhosBuild.env.APP_OTA_REQUIRED, ohosBuild.env.APP_OTA_REQUIRED)
+  assert.equal(releaseOhosBuild.env.APP_OTA_REQUIRED, "${{ github.ref_type == 'tag' && '1' || '' }}")
   assert.match(ohosBuild.run, /package-ohos\.mjs --skip-gate \$\{\{ steps\.signing\.outputs\.unsigned == 'true' && '--unsigned' \|\| '' \}\}/)
   // 鸿蒙凭据只在 tag 构建读取：PR/main 的判定步骤把 unsigned 写死。
   const ohosSigning = ohos.steps.find(step => step.id === 'signing')
@@ -307,8 +307,8 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   assert.deepEqual(desktop.strategy.matrix.include.map(entry => entry.artifact), ['win-x64', 'win7-x64', 'linux-x64', 'linux-arm64'])
   const macArm64 = workflow.jobs['desktop-mac-arm64']
   const macX64 = workflow.jobs['desktop-mac-x64']
-  assert.deepEqual(macArm64.strategy.matrix.include, [{ os: ['self-hosted', 'macOS', 'ARM64'], target: '--mac --arm64', platform: 'mac', artifact: 'mac-arm64', arch: 'arm64' }])
-  assert.deepEqual(macX64.strategy.matrix.include, [{ os: ['self-hosted', 'macOS', 'ARM64'], target: '--mac --x64', platform: 'mac', artifact: 'mac-x64', arch: 'x64' }])
+  assert.deepEqual(macArm64.strategy.matrix.include, [{ os: ['self-hosted', 'macOS', 'ARM64'], target: '--mac --arm64', platform: 'mac', artifact: 'mac-arm64', flavor: 'modern', arch: 'arm64' }])
+  assert.deepEqual(macX64.strategy.matrix.include, [{ os: ['self-hosted', 'macOS', 'ARM64'], target: '--mac --x64', platform: 'mac', artifact: 'mac-x64', flavor: 'modern', arch: 'x64' }])
   // 严格串行：x64 依赖 arm64；arm64 不依赖任何桌面 job，Windows / Linux 照旧与它并行。
   assert.equal(macX64.needs, 'desktop-mac-arm64')
   assert.equal(macArm64.needs, undefined)

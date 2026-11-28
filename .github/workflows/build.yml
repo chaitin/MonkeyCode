@@ -137,6 +137,10 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      - name: 配置 Cargo 镜像
+        shell: bash
+        run: bash .github/scripts/setup-cargo-mirror.sh
+
       - name: 下载并校验定制方案快照
         if: ${{ inputs.oem-profile-url || inputs.build-job-id || inputs.oem-source-sha || inputs.oem-profile-sha256 }}
         shell: bash
@@ -151,10 +155,6 @@ jobs:
         run: |
           if command -v python3 >/dev/null; then python3 -B .github/scripts/install-oem-snapshot.py
           else python -B .github/scripts/install-oem-snapshot.py; fi
-
-      - name: 配置 Cargo 镜像
-        shell: bash
-        run: bash .github/scripts/setup-cargo-mirror.sh
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -337,6 +337,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: 配置 Cargo 镜像
+        shell: bash
+        run: bash .github/scripts/setup-cargo-mirror.sh
+
       - name: 下载并校验定制方案快照
         if: ${{ inputs.oem-profile-url || inputs.build-job-id || inputs.oem-source-sha || inputs.oem-profile-sha256 }}
         shell: bash
@@ -351,10 +355,6 @@ jobs:
         run: |
           if command -v python3 >/dev/null; then python3 -B .github/scripts/install-oem-snapshot.py
           else python -B .github/scripts/install-oem-snapshot.py; fi
-
-      - name: 配置 Cargo 镜像
-        shell: bash
-        run: bash .github/scripts/setup-cargo-mirror.sh
 
       - name: 恢复 RN 预编译产物
         run: |
@@ -602,6 +602,10 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      - name: 配置 Cargo 镜像
+        shell: bash
+        run: bash .github/scripts/setup-cargo-mirror.sh
+
       - name: 下载并校验定制方案快照
         if: ${{ inputs.oem-profile-url || inputs.build-job-id || inputs.oem-source-sha || inputs.oem-profile-sha256 }}
         shell: bash
@@ -616,10 +620,6 @@ jobs:
         run: |
           if command -v python3 >/dev/null; then python3 -B .github/scripts/install-oem-snapshot.py
           else python -B .github/scripts/install-oem-snapshot.py; fi
-
-      - name: 配置 Cargo 镜像
-        shell: bash
-        run: bash .github/scripts/setup-cargo-mirror.sh
 
       - name: 信任工作区
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -808,6 +808,10 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      - name: 配置 Cargo 镜像
+        shell: bash
+        run: bash .github/scripts/setup-cargo-mirror.sh
+
       - name: 下载并校验定制方案快照
         if: ${{ inputs.oem-profile-url || inputs.build-job-id || inputs.oem-source-sha || inputs.oem-profile-sha256 }}
         shell: bash
@@ -822,10 +826,6 @@ jobs:
         run: |
           if command -v python3 >/dev/null; then python3 -B .github/scripts/install-oem-snapshot.py
           else python -B .github/scripts/install-oem-snapshot.py; fi
-
-      - name: 配置 Cargo 镜像
-        shell: bash
-        run: bash .github/scripts/setup-cargo-mirror.sh
 
       # linux 跑在容器里，家目录不跨 job 保留，electron 每次都要重下 100 MB。这里把两处下载缓存
       # 放到 workspace 上一级的持久目录（和 PNPM_CONFIG_STORE_DIR 同一位置），checkout 的
