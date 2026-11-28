@@ -40,6 +40,12 @@ on:
       oem-profile-url:
         description: '定制平台任务快照的 HTTPS 地址'
         type: string
+      oem-snapshot-origin:
+        description: '定制平台的 HTTPS origin，仅允许生产和测试平台'
+        type: string
+      oem-dispatch-signature:
+        description: '定制平台签发的任务参数签名'
+        type: string
       oem-profile-sha256:
         description: '快照 ZIP 的 SHA-256'
         type: string
@@ -139,11 +145,12 @@ jobs:
           OEM_PROFILE_URL: ${{ inputs.oem-profile-url }}
           OEM_SOURCE_SHA: ${{ inputs.oem-source-sha }}
           OEM_ZIP_SHA256: ${{ inputs.oem-profile-sha256 }}
-          OEM_SNAPSHOT_ORIGIN: ${{ vars.OEM_SNAPSHOT_ORIGIN }}
+          OEM_SNAPSHOT_ORIGIN: ${{ inputs.oem-snapshot-origin }}
+          OEM_DISPATCH_SIGNATURE: ${{ inputs.oem-dispatch-signature }}
           OEM_SNAPSHOT_KEY: ${{ secrets.OEM_SNAPSHOT_KEY }}
         run: |
-          if command -v python3 >/dev/null; then python3 .github/scripts/install-oem-snapshot.py
-          else python .github/scripts/install-oem-snapshot.py; fi
+          if command -v python3 >/dev/null; then python3 -B .github/scripts/install-oem-snapshot.py
+          else python -B .github/scripts/install-oem-snapshot.py; fi
 
       - name: 配置 Cargo 镜像
         shell: bash
@@ -338,11 +345,12 @@ jobs:
           OEM_PROFILE_URL: ${{ inputs.oem-profile-url }}
           OEM_SOURCE_SHA: ${{ inputs.oem-source-sha }}
           OEM_ZIP_SHA256: ${{ inputs.oem-profile-sha256 }}
-          OEM_SNAPSHOT_ORIGIN: ${{ vars.OEM_SNAPSHOT_ORIGIN }}
+          OEM_SNAPSHOT_ORIGIN: ${{ inputs.oem-snapshot-origin }}
+          OEM_DISPATCH_SIGNATURE: ${{ inputs.oem-dispatch-signature }}
           OEM_SNAPSHOT_KEY: ${{ secrets.OEM_SNAPSHOT_KEY }}
         run: |
-          if command -v python3 >/dev/null; then python3 .github/scripts/install-oem-snapshot.py
-          else python .github/scripts/install-oem-snapshot.py; fi
+          if command -v python3 >/dev/null; then python3 -B .github/scripts/install-oem-snapshot.py
+          else python -B .github/scripts/install-oem-snapshot.py; fi
 
       - name: 配置 Cargo 镜像
         shell: bash
@@ -602,11 +610,12 @@ jobs:
           OEM_PROFILE_URL: ${{ inputs.oem-profile-url }}
           OEM_SOURCE_SHA: ${{ inputs.oem-source-sha }}
           OEM_ZIP_SHA256: ${{ inputs.oem-profile-sha256 }}
-          OEM_SNAPSHOT_ORIGIN: ${{ vars.OEM_SNAPSHOT_ORIGIN }}
+          OEM_SNAPSHOT_ORIGIN: ${{ inputs.oem-snapshot-origin }}
+          OEM_DISPATCH_SIGNATURE: ${{ inputs.oem-dispatch-signature }}
           OEM_SNAPSHOT_KEY: ${{ secrets.OEM_SNAPSHOT_KEY }}
         run: |
-          if command -v python3 >/dev/null; then python3 .github/scripts/install-oem-snapshot.py
-          else python .github/scripts/install-oem-snapshot.py; fi
+          if command -v python3 >/dev/null; then python3 -B .github/scripts/install-oem-snapshot.py
+          else python -B .github/scripts/install-oem-snapshot.py; fi
 
       - name: 配置 Cargo 镜像
         shell: bash
@@ -807,11 +816,12 @@ jobs:
           OEM_PROFILE_URL: ${{ inputs.oem-profile-url }}
           OEM_SOURCE_SHA: ${{ inputs.oem-source-sha }}
           OEM_ZIP_SHA256: ${{ inputs.oem-profile-sha256 }}
-          OEM_SNAPSHOT_ORIGIN: ${{ vars.OEM_SNAPSHOT_ORIGIN }}
+          OEM_SNAPSHOT_ORIGIN: ${{ inputs.oem-snapshot-origin }}
+          OEM_DISPATCH_SIGNATURE: ${{ inputs.oem-dispatch-signature }}
           OEM_SNAPSHOT_KEY: ${{ secrets.OEM_SNAPSHOT_KEY }}
         run: |
-          if command -v python3 >/dev/null; then python3 .github/scripts/install-oem-snapshot.py
-          else python .github/scripts/install-oem-snapshot.py; fi
+          if command -v python3 >/dev/null; then python3 -B .github/scripts/install-oem-snapshot.py
+          else python -B .github/scripts/install-oem-snapshot.py; fi
 
       - name: 配置 Cargo 镜像
         shell: bash

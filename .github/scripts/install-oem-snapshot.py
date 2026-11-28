@@ -63,13 +63,14 @@ def main():
     if sha != env['OEM_SOURCE_SHA']:
         raise ValueError('目标 tag 与任务锁定的提交不一致')
     path = '/openapi/v1/oem-snapshots/' + job + '/profile.zip'
-    origin = env['OEM_SNAPSHOT_ORIGIN'].rstrip('/')
-    host = parse.urlsplit(origin)
-    if host.scheme != 'https' or not host.hostname or host.username or host.password or host.path or host.query or host.fragment or env['OEM_PROFILE_URL'] != origin + path:
-        raise ValueError('下载地址与受信任的平台地址不匹配')
+    from snapshot_origin import verify_origin
     key = base64.b64decode(env['OEM_SNAPSHOT_KEY'], validate=True)
     if len(key) != 32:
         raise ValueError('无效的下载密钥')
+    origin = verify_origin(env, key)
+    host = parse.urlsplit(origin)
+    if host.scheme != 'https' or not host.hostname or host.username or host.password or host.path or host.query or host.fragment or env['OEM_PROFILE_URL'] != origin + path:
+        raise ValueError('下载地址与受信任的平台地址不匹配')
     ts = str(int(time.time()))
     signature = hmac.new(key, ('GET\n' + path + '\n' + ts).encode(), hashlib.sha256).hexdigest()
     req = request.Request(origin + path, headers={'X-OEM-Timestamp':ts,'X-OEM-Signature':signature})
