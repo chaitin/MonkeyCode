@@ -14,12 +14,12 @@
 - `binding.go`：按发现能力执行只认证握手；绑定回执持久化后触发 OnBound，认证失败给出明确原因，迟到结果不能回填；存储错误映射为统一原因码，日志保留固定失败阶段。
 - `binding_test.go`：真实 TLS 的零执行授权版本绑定、Upgrade 认证错误、重启复用、旧服务器兼容和迟到结果隔离。
 - `control.go`：反向控制流上的租约交换、心跳通知和数据通道上线确认。事件流区分心跳超时与底层关闭。
-- `endpoint.go`：控制 ready 持久确认独立于数据附着。控制通道承载 ACP，数据通道承载 HTTP 正文并独立重建。控制事件流终止时保留关闭原因，并取消该代次正在进行的数据附着。
+- `endpoint.go`：控制 ready 持久确认独立于数据附着。控制通道承载 ACP，数据通道承载 HTTP 正文。数据重连遇到 `authorization_state_unavailable` 时在原代次退避重试。其他握手拒绝结束该代次。控制事件流终止时保留关闭原因，并取消该代次正在进行的数据附着。
 - `files.go`：精确文件凭据的签发与复核；强制新授权核验，使用签名授时，公开地址匹配受信任配置。
 - `files_test.go`：HTTP/HTTPS 真实中转文件签发、无 ticket 读取、Range、共享 origin 活动内容隔离及撤销。
 - `file_client_test.go`：显式启用 Node 夹具后，经真实 TLS/yamux 验证中文、空格、百分号与井号路径；Desktop 经设备代理读取并保存，同连接 ticket 轮换保留文件授权，另一连接不能复用 grant。
 - `device_client_test.go`：显式启用 Node 夹具后，真实 Desktop 缓存经 TLS/yamux 重开二十次只占一个连接；撤销当前连接后重验并恢复读取。
-- `endpoint_test.go`：真实 WS/WSS/yamux 连到 App 的既有会话；区分单个桌面掉线和整条控制隧道断开。可装配完整发布服务，验证修改、跨两个完整租约周期的续租、数据重建、故障宽限和撤销；续租用例保留 CI 调度余量；夹具可选接收 runtime 日志。
+- `endpoint_test.go`：真实 WS/WSS/yamux 连到 App 的既有会话，区分单个桌面掉线和整条控制隧道断开。可装配完整发布服务并接收 runtime 日志。验证会话修改、跨两个完整租约周期的续租、故障宽限和撤销。数据重连用例在 WebSocket 升级后返回错误帧，检查原 ACP 能否继续读取会话，以及换代或权限拒绝时的退出原因。
 - `terminal_test.go`：真实中转与 Web 服务验证创建、shell 输出经伪终端返回、保活、接管、尺寸与关闭；浏览器执行目标可用的 Vim/top，核对 Unicode 文件与工作台移动。
 - `terminal_replay_test.go`：可控字节源积累 1500 个小事件，通过产品 WebSocket 和原生浏览器完整回放；不以模拟 ACK 代替渲染。
 - `session_reads_test.go`：真实 TLS/yamux 的大历史、工具全文与只读队列；验证原文和设备身份，控制连接继续可用。

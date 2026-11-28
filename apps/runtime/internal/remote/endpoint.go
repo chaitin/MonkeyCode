@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已启用设备状态、可信发现结果、token 提供器和远程业务回调。
-// [OUTPUT]: 提供控制发布、数据附着与重连；事件流终止时取消整个代次并保留首个关闭原因。
+// [OUTPUT]: 提供控制发布和数据附着。数据重连时授权状态暂不可读则沿用原代次重试。事件流终止时取消整个代次并保留首个关闭原因。
 // [POS]: 执行端已授权发布的生命周期；不承担界面开关或宿主进程监督。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
@@ -253,13 +253,16 @@ func (e *Endpoint) reconnectData() error {
 			timer.Stop()
 			return e.control.Streams.ClosedError(tunnel.ErrClosed)
 		}
-		if err := e.connectData(); err == nil {
+		err := e.connectData()
+		if err == nil {
 			return nil
-		} else {
-			var failure *tunnel.Failure
-			if errors.As(err, &failure) || errors.Is(err, ErrCredentials) || errors.Is(err, ErrDisabled) || errors.Is(err, ErrStateChanged) || errors.Is(err, access.ErrRevoked) {
-				return err
-			}
+		}
+		var failure *tunnel.Failure
+		if errors.As(err, &failure) && failure.Code != "authorization_state_unavailable" {
+			return err
+		}
+		if errors.Is(err, ErrCredentials) || errors.Is(err, ErrDisabled) || errors.Is(err, ErrStateChanged) || errors.Is(err, access.ErrRevoked) {
+			return err
 		}
 		delay = min(delay*2, 5*time.Second)
 	}

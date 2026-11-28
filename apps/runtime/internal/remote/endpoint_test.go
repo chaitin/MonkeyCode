@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 WS/WSS/yamux、中转签名、runtime App、可选发布服务和原会话目录。
-// [OUTPUT]: 验证真实会话读取和修改、跨周期续租、数据重建与撤销；区分控制端掉线和执行端隧道断开。
+// [OUTPUT]: 验证会话读写、续租和撤销。数据重建覆盖临时授权故障与终止当前代次的握手拒绝。
 // [POS]: 客户端发布到 runtime 业务的集成回归；不以回声服务替代会话验证。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote_test
@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -70,10 +71,11 @@ func endpointSetupFeatures(t *testing.T, scheme string, files bool, leaseTTLMS i
 }
 
 type endpointTuning struct {
-	client   func(*http.Client) *http.Client
-	handlers func(*httpserver.RemoteOptions)
-	service  func(remote.ServiceOptions) remote.ServiceOptions
-	engine   string
+	wrapRelay func(http.Handler) http.Handler
+	client    func(*http.Client) *http.Client
+	handlers  func(*httpserver.RemoteOptions)
+	service   func(remote.ServiceOptions) remote.ServiceOptions
+	engine    string
 	// log 接收 runtime 日志；默认丢弃
 	log func(string)
 }
@@ -90,7 +92,11 @@ func endpointSetupTuned(t *testing.T, scheme string, files bool, leaseTTLMS int6
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.http = httptest.NewUnstartedServer(f.relay)
+	var relay http.Handler = f.relay
+	if tuning.wrapRelay != nil {
+		relay = tuning.wrapRelay(relay)
+	}
+	f.http = httptest.NewUnstartedServer(relay)
 	f.http.Config.ErrorLog = log.New(io.Discard, "", 0)
 	if scheme == "https" {
 		f.http.StartTLS()
@@ -317,8 +323,37 @@ func testEndpointRoutesExistingSession(t *testing.T, scheme string) {
 	}
 }
 
+func endpointWithDataFailure(t *testing.T, code string) (*endpointFixture, *atomic.Int32) {
+	t.Helper()
+	var attempts atomic.Int32
+	tuning := endpointTuning{wrapRelay: func(relay http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// 首次附着放行，只拒绝第一次重连。
+			if r.URL.Query().Get("channel_kind") != "data" || attempts.Add(1) != 2 {
+				relay.ServeHTTP(w, r)
+				return
+			}
+			ws, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer ws.CloseNow()
+			var hello tunnel.Hello
+			if err := tunnel.Read(r.Context(), ws, &hello); err != nil {
+				t.Error(err)
+				return
+			}
+			if err := tunnel.Write(r.Context(), ws, tunnel.Failure{Type: "error", Code: code}); err != nil {
+				t.Error(err)
+			}
+		})
+	}}
+	return endpointSetupTuned(t, "https", false, 200, nil, nil, tuning), &attempts
+}
+
 func TestEndpointKeepsACPAliveWhileDataChannelRebuilds(t *testing.T) {
-	f := endpointSetup(t)
+	f, attempts := endpointWithDataFailure(t, "authorization_state_unavailable")
 	ticket := f.ticket(map[string]any{})
 	ws := f.connect(ticket)
 	rpc(t, ws, "initialize", map[string]any{})
@@ -329,7 +364,7 @@ func TestEndpointKeepsACPAliveWhileDataChannelRebuilds(t *testing.T) {
 			t.Fatal(string(reply["error"]))
 		}
 		code, data := f.request("GET", "/api/v1/endpoints/"+f.id.MachineID+"/proxy/files/g/a.txt", ticket.Token, nil)
-		if code == 200 {
+		if code == 200 && attempts.Load() >= 3 {
 			if string(data) != "from-execution-device:a.txt" {
 				t.Fatal(string(data))
 			}
@@ -339,6 +374,24 @@ func TestEndpointKeepsACPAliveWhileDataChannelRebuilds(t *testing.T) {
 			t.Fatalf("data did not rebuild: %d %s", code, data)
 		}
 		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+func TestDataReconnectStopsOnStaleRegistrationOrDeniedPermission(t *testing.T) {
+	for _, code := range []string{"device_registration_changed", "permission_denied"} {
+		t.Run(code, func(t *testing.T) {
+			f, _ := endpointWithDataFailure(t, code)
+			f.control(map[string]any{"action": "disconnect", "user_id": f.id.UserID, "machine_id": f.id.MachineID, "channel_kind": "data"})
+			select {
+			case <-f.endpoint.Done():
+				var failure *tunnel.Failure
+				if !errors.As(f.endpoint.Err(), &failure) || failure.Code != code {
+					t.Fatalf("关闭原因 %v，期望 %s", f.endpoint.Err(), code)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("拒绝附着后原控制代次仍在运行")
+			}
+		})
 	}
 }
 
