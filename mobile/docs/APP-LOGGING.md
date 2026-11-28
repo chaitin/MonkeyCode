@@ -183,6 +183,10 @@ iOS MetricKit 归类。判定不出来就是 `unknown`，不猜。
 | `device.register.result` | `client_type`、`status`、`code`、`attempt` | warn |
 | `cache.write.fail` | `key_kind`、`code` | warn |
 | `cache.read.fail` | `kind`(`archive`/`credential`)、`reason`(`corrupt`/`missing`) | warn |
+| `accounts.index.read.fail` | `name`、`msg`、`code`（读索引抛错，已降级成空列表） | warn |
+| `accounts.index.parse.fail` | `reason`(`invalid_json`/`not_array`/`invalid_entry`)、`bytes`、`dropped`、`drop_reason`(`not_object`/`missing_field`/`invalid_field`)、`drop_field`、`msg` | warn |
+| `accounts.index.write.degraded` | `op`(`remember`/`clear`)、`reason`(`read_failed`) | warn |
+| `accounts.index.rebuild.result` | `ok`、`found`、`skipped`、`name`、`msg` | 成功 info，失败 warn |
 | `upload.result` | `count`、`bytes_bucket`、`ms`、`code` | warn |
 | `file.pick.result` | `source`、`kind`、`bytes_bucket`、`code` | 失败 warn |
 | `keychain.op.result` | `op`(`get`/`set`/`delete`/`probe`)、`code`、`platform` | 失败 warn |
@@ -190,6 +194,13 @@ iOS MetricKit 归类。判定不出来就是 `unknown`，不猜。
 | `update.download.result` | `ok`、`bytes_bucket`、`ms`、`code` | warn |
 | `update.install.result` | `ok`、`code` | error |
 | `log.truncated` | `reason`(`size_limit`)、`bytes` | warn |
+
+账号索引（`monkeyai.auth.accounts`）里存着姓名和邮箱，所以这三类事件
+**只记条数、字段名和失败原因，不记任何字段值**：`drop_field` 是
+`lastUsedAt` 这类键名，`bytes` 是原始 JSON 的长度。`read.fail` 与
+`write.degraded` 成对出现说明「读失败被当成空表写回」，是索引被抹掉的最快线索。
+索引为空时会按 `com.monkeyai.control.session.*` 扫一遍密钥库重建：
+`found` 是恢复出的账号数，`skipped` 是解不出来或 service 哈希对不上的残留条数。
 
 ## 5. 级别与采样
 
