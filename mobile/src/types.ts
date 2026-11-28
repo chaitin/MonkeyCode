@@ -182,6 +182,13 @@ export type MessagePart =
 
 export interface ChatMessage {
   id: string;
+  /**
+   * 服务端为这条助手消息分配的 id（`_meta.messageId`）。
+   *
+   * 本地流式副本还没有服务端 id 时用 `local-assistant-N` 占位，靠这个字段认领。
+   * 同一轮里插话（steer）会把回复切成两条，id 变了就必须开新气泡。
+   */
+  serverMessageId?: string;
   /** 服务端轮次 id；交付回执按轮次归属到该轮最后一条助手消息。 */
   turnId?: string;
   role: MessageRole;
