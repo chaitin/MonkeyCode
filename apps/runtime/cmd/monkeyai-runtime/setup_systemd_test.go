@@ -232,8 +232,23 @@ func TestStandaloneSystemdInstallation(t *testing.T) {
 	}
 	run("systemctl", "stop", "monkeyai-runtime")
 	f.waitDeviceStatus(t, machine, "offline")
+	restartBudget := 5 * time.Second
+	if os.Getenv("MONKEYAI_TEST_EMULATED") == "1" {
+		restartBudget = 30 * time.Second
+	}
+	started := time.Now()
 	run("systemctl", "start", "monkeyai-runtime")
-	f.waitDeviceStatus(t, machine, "online")
+	func() {
+		defer func() {
+			t.Logf("systemd restart to online: elapsed=%s readiness_budget=%s", time.Since(started), restartBudget)
+			if t.Failed() {
+				status, _ := exec.Command("systemctl", "show", "monkeyai-runtime", "-p", "ActiveState,SubState,Result,MainPID,NRestarts,ExecMainStatus").CombinedOutput()
+				logs, _ := exec.Command("journalctl", "-b", "-u", "monkeyai-runtime", "--no-pager", "-n", "40", "-o", "short-monotonic").CombinedOutput()
+				t.Logf("service status:\n%s\nservice journal:\n%s", status, logs)
+			}
+		}()
+		f.waitDeviceStatusWithin(t, machine, "online", restartBudget)
+	}()
 	assertEnvironment(strings.TrimSpace(string(run("systemctl", "show", "-p", "MainPID", "--value", "monkeyai-runtime"))))
 	_ = f.readRemoteSession(t, machine, session)
 	if after, _ := os.ReadFile(filepath.Join(root, "installation.key")); !bytes.Equal(key, after) {

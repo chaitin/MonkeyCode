@@ -74,7 +74,7 @@ jobs:
     env: &linux_cache_env
       GOMODCACHE: /ci-cache/go/mod
       GOCACHE: /ci-cache/go/build
-      CI_CARGO_CACHE: /ci-cache/cargo-nyist
+      CI_CARGO_CACHE: /ci-cache/cargo
     steps:
       - &prepare_local_cache
         name: Prepare local caches

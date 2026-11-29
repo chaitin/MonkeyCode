@@ -369,7 +369,12 @@ func (child *runtimeChild) waitOnline(t *testing.T) {
 
 func (f *standaloneFixture) waitDeviceStatus(t *testing.T, machine, status string) string {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	return f.waitDeviceStatusWithin(t, machine, status, 5*time.Second)
+}
+
+func (f *standaloneFixture) waitDeviceStatusWithin(t *testing.T, machine, status string, timeout time.Duration) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	defer cancel()
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()

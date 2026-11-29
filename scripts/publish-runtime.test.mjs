@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRuntimeRelease, signRuntimeRelease, runtimeArtifactPath, runtimeLicensePath, runtimeChannelPath } from './runtime-release.mjs'
-import { publishRuntime } from './publish-runtime.mjs'
+import { archiveRuntimeBuild, publishRuntime } from './publish-runtime.mjs'
 import { webdavRequest } from './artifact-webdav.mjs'
 
 const require = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
@@ -72,6 +72,18 @@ async function fixture(t, { fallback = false, arch = 'x64' } = {}) {
   }
   return { directory, files, calls, environment, manifest, next, corrupt: () => { corrupt = true } }
 }
+
+test('分支归档只写共享 WebDAV 的对应版本与架构，不发布频道', async t => {
+  for (const [ref, arch, prefix] of [['main', 'x64', 'builds/main'], ['fix/test', 'arm64', 'builds/manual/fix-test']]) {
+    const f = await fixture(t, { fallback: true, arch })
+    const platform = join(f.directory, 'linux', arch)
+    writeFileSync(join(platform, 'release.json'), JSON.stringify(f.manifest))
+    writeFileSync(join(platform, 'SHA256SUMS.txt'), f.manifest.artifacts[0].sha256)
+    await archiveRuntimeBuild(f.directory, arch, { ARTIFACTS_WEBDAV: f.environment.ARTIFACTS_WEBDAV, GITHUB_REF_TYPE: 'branch', GITHUB_REF_NAME: ref }, { log() {} })
+    const base = prefix + '/' + f.manifest.version + '/runtime/linux/' + arch + '/'
+    assert.deepEqual([...f.files.keys()].sort(), ['monkeyai-runtime-' + f.manifest.version + '-linux-' + arch, 'LICENSES-' + f.manifest.version + '.txt', 'SHA256SUMS.txt', 'release.json'].map(name => base + name).sort())
+  }
+})
 
 test('publishing arm64 preserves the x64 channel and refuses a misplaced signed envelope', async t => {
   const f = await fixture(t)
@@ -235,7 +247,10 @@ test('runtime 工作流按架构构建、验收和上传，设计与 runtime 共
   assert.equal(upload.with.name, 'monkeyai-runtime-linux-${{ matrix.arch }}')
   // configured 在发布步骤写入，提前归档会把尚未生成的输出当成空值。
   assert.ok(job.steps.indexOf(publish) < job.steps.indexOf(upload))
-  assert.equal(upload.if, "steps.publish.outputs.configured != 'true'")
+  const archive = job.steps.find(step => step.id === 'archive')
+  assert.equal(archive.if, "github.ref_type == 'branch'")
+  assert.ok(job.steps.indexOf(archive) < job.steps.indexOf(upload))
+  assert.equal(upload.if, "steps.publish.outputs.configured != 'true' && steps.archive.outputs.configured != 'true'")
 })
 
 test('CI 未配置 WebDAV 时，发布入口成功返回 configured=false 供后续归档', t => {
