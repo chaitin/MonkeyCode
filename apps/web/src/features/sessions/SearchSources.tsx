@@ -11,20 +11,24 @@ type Source = { title: string; url: string; site: string; favicon?: string }
 const previewCount = 3
 const siteKey = (site: string) => site.startsWith('www.') ? site.slice(4) : site
 
-function SiteMark({ site, favicon }: Pick<Source, 'site' | 'favicon'>) {
+function SiteMark({ site, favicon, onIconError }: Pick<Source, 'site' | 'favicon'> & { onIconError?: (icon: string) => void }) {
   const [failed, setFailed] = useState<string>()
   return <span className="source-site-mark" aria-hidden="true" title={siteKey(site)}>
-    {favicon && favicon !== failed ? <img key={favicon} src={favicon} alt="" onError={() => setFailed(favicon)} /> : <HugeiconsIcon icon={Globe02Icon} size={13} />}
+    {favicon && favicon !== failed ? <img key={favicon} src={favicon} alt="" onError={() => { setFailed(favicon); onIconError?.(favicon) }} /> : <HugeiconsIcon icon={Globe02Icon} size={13} />}
   </span>
 }
 
-function SiteStack({ sources, limit }: { sources: Source[]; limit: number }) {
+function SiteStack({ sources, limit, iconsOnly = false }: { sources: Source[]; limit: number; iconsOnly?: boolean }) {
+  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set())
   const sites = new Map<string, Source>()
   for (const source of sources) {
+    if (iconsOnly && (!source.favicon || failed.has(source.favicon))) continue
     const key = siteKey(source.site)
     if (!sites.has(key) || (!sites.get(key)?.favicon && source.favicon)) sites.set(key, source)
   }
-  return <span className="source-site-stack" aria-hidden="true">{[...sites].slice(0, limit).map(([key, source]) => <SiteMark key={key} site={source.site} favicon={source.favicon} />)}</span>
+  if (!sites.size) return null
+  const dropFailed = iconsOnly ? (icon: string) => setFailed(previous => new Set([...previous, icon])) : undefined
+  return <span className="source-site-stack" aria-hidden="true">{[...sites].slice(0, limit).map(([key, source]) => <SiteMark key={key} site={source.site} favicon={source.favicon} onIconError={dropFailed} />)}</span>
 }
 
 export function SearchSources({ sources: records, onOpenBrowser }: { sources: NonNullable<StoredMessage['searchSources']>; onOpenBrowser?: (url: string) => void }) {
@@ -48,7 +52,7 @@ export function SearchSources({ sources: records, onOpenBrowser }: { sources: No
     <summary className="reply-sources-summary">
       <span className="reply-sources-globe"><HugeiconsIcon icon={Globe02Icon} size={14} aria-hidden="true" /></span>
       <span>{t('browserControl.searchSources', { count: sources.length })}</span>
-      <SiteStack sources={sources} limit={4} />
+      <SiteStack sources={sources} limit={4} iconsOnly />
       <HugeiconsIcon icon={ArrowDown01Icon} size={13} aria-hidden="true" className="reply-sources-chevron" />
     </summary>
     <ul className="reply-source-grid">

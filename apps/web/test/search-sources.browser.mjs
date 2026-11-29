@@ -52,7 +52,7 @@ try {
   assert.equal(await summaries.count(), 1)
   const count = summaries.getByText('查看 6 个搜索来源', {exact:true})
   assert.ok(await count.isVisible())
-  assert.equal(await summaries.locator('.source-site-mark').count(), 4)
+  assert.equal(await summaries.locator('.source-site-mark').count(), 1, '同站去重，缺图站点不占摘要位置')
   // 跳转读到原始历史页；再裁成只有最终回答的一页，均不提供工具来源摘要。
   for (const answerOnly of [false,true]) {
     await page.evaluate(async answerOnly => {
@@ -86,6 +86,9 @@ try {
   }
   await mark.locator('img').dispatchEvent('error')
   assert.ok(await mark.locator('svg').isVisible())
+  await summaries.locator('.source-site-mark img').dispatchEvent('error')
+  await summaries.locator('.source-site-stack').waitFor({ state: 'detached' })
+  assert.ok(await count.isVisible(), '全部图标不可用时仍显示完整来源数')
   await panel.getByRole('button', {name:'另有 3 个来源'}).click()
   assert.equal(await panel.getByRole('link').count(), 6)
   await panel.getByRole('button', {name:'收起更多来源'}).click()
