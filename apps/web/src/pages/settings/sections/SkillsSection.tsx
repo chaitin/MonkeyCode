@@ -8,7 +8,10 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router'
-import { readDraftLinks } from '@/features/sessions/skill-draft-links'
+import { readDraftLinks, reconcileDraft } from '@/features/sessions/skill-draft-links'
+import { skillChatDestination } from '@/features/sessions/skill-chat-destination'
+import { clientFileReferences } from '@/services/acp/file-references'
+import { useSessions } from '@/features/sessions/store'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { BookOpen01Icon, FileZipIcon, Folder01Icon, PencilEdit02Icon, Search01Icon } from '@hugeicons/core-free-icons'
@@ -54,12 +57,20 @@ export function SkillsSection() {
     return () => { window.removeEventListener('skill-draft-links', refresh); window.removeEventListener('storage', refresh) }
   }, [draftScope])
   const createInChat = (scope?: string) => {
-    if (/^\/sessions\/[^/]+$/.test(location.pathname ?? '') && !location.pathname.includes('/creating/')) {
-      const search = new URLSearchParams(location.search); search.delete('settings'); search.set('compose','skill')
-      void navigate({pathname:location.pathname,search:search.toString()},{replace:true,state:{skillScope:scope}})
-    } else void navigate('/?compose=skill', {state:{skillScope:scope}})
+    const { to, options } = skillChatDestination(location, scope)
+    void navigate(to, options)
   }
   const remote = windowTarget()?.transport === 'relay'
+  const ready = useSessions(s => s.ready)
+  useEffect(() => {
+    if (remote || !draftScope || !ready) return
+    const checks = new AbortController()
+    for (const link of readDraftLinks(draftScope)) {
+      void reconcileDraft(draftScope, link.workspace ?? '', link.session, link.dir, false,
+        (session, path, refresh) => clientFileReferences.resolveCurrent(session, path, refresh), checks.signal)
+    }
+    return () => checks.abort()
+  }, [remote, draftScope, ready])
   const userId = useAuth((s) => s.account?.user.id)
   const { config, loading, error, catalogReadOnly } = useSettingsData()
   const accountKey = useAuth((s) => [s.account?.user.id, s.account?.server?.url].join('\n'))

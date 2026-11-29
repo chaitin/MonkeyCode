@@ -45,10 +45,10 @@ func (a *App) sessionSkillTools(sid string) *engine.MCPServer {
 		return nil
 	}
 	states := map[string]bool{}
-	for _, tool := range skillTools {
+	for _, tool := range a.sessionManagementTools() {
 		states[tool.Name] = true
 	}
-	return &engine.MCPServer{Name: "desktop_skills", DisplayName: "技能管理", Description: "查询、创建、修改、删除技能；不运行技能。", Transport: "streamable-http", URL: f.base + "/skills/mcp", Headers: map[string]string{"Authorization": "Bearer " + a.skillToken(sid), "X-MonkeyAI-Session-Id": sid}, ToolStates: states}
+	return &engine.MCPServer{Name: "desktop_skills", DisplayName: "技能与专家管理", Description: "管理技能、创建个人专家；不运行技能或切换当前专家。", Transport: "streamable-http", URL: f.base + "/skills/mcp", Headers: map[string]string{"Authorization": "Bearer " + a.skillToken(sid), "X-MonkeyAI-Session-Id": sid}, ToolStates: states}
 }
 
 type skillArgs struct {
@@ -105,13 +105,9 @@ func (a *App) SkillHTTP(w http.ResponseWriter, r *http.Request) {
 	case "ping":
 		reply["result"] = map[string]any{}
 	case "tools/list":
-		reply["result"] = map[string]any{"tools": skillTools}
+		reply["result"] = map[string]any{"tools": a.sessionManagementTools()}
 	case "tools/call":
-		p, err := decodeSkillArgs(req.Params.Name, req.Params.Arguments)
-		var result any
-		if err == nil {
-			result, err = a.chatSkill(r.Context(), sid, req.Params.Name, p)
-		}
+		result, err := a.callManagementTool(r.Context(), sid, req.Params.Name, req.Params.Arguments)
 		v, _ := json.Marshal(result)
 		message := string(v)
 		if err != nil {
@@ -124,7 +120,7 @@ func (a *App) SkillHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(reply)
 }
-func (a *App) chatSkill(parent context.Context, sid, name string, p skillArgs) (any, error) {
+func (a *App) callManagementTool(parent context.Context, sid, name string, raw json.RawMessage) (any, error) {
 	if a.sessions == nil {
 		return nil, errors.New("会话不可用")
 	}
@@ -147,6 +143,21 @@ func (a *App) chatSkill(parent context.Context, sid, name string, p skillArgs) (
 		case <-ctx.Done():
 		}
 	}()
+	current := func() error {
+		c, _, m, d := a.sessions.SkillCaller(sid)
+		if c != owner || d != done || m != mode || a.logoutEpoch.Load() != epoch || ctx.Err() != nil || owner.Context().Err() != nil {
+			return errors.New("当前操作已失效")
+		}
+		return nil
+	}
+	if name == expertCreateTool.Name {
+		return a.createChatExpert(ctx, raw, func(label string) error { return confirmManagement(ctx, owner, sid, "创建专家", label) }, current)
+	}
+	p, err := decodeSkillArgs(name, raw)
+	if err != nil {
+		return nil, err
+	}
+	confirm := func(label string) error { return confirmManagement(ctx, owner, sid, "技能管理", label) }
 	if mode != "bypassPermissions" && (name == "SkillCreate" || name == "SkillUpdate" && strings.HasPrefix(p.ID, "draft:")) {
 		target := strings.TrimPrefix(p.ID, "draft:")
 		action := "修改"
@@ -157,15 +168,9 @@ func (a *App) chatSkill(parent context.Context, sid, name string, p skillArgs) (
 		if !validDraftSlug(target) {
 			return nil, errors.New("无效草稿编号")
 		}
-		if err := confirmSkill(ctx, owner, sid, action+"工作区草稿「"+target+"」？不会上传到账号。"); err != nil {
+		if err := confirm(action + "工作区草稿「" + target + "」？不会上传到账号。"); err != nil {
 			return nil, err
 		}
 	}
-	return a.manageSkill(ctx, cwd, name, p, func(label string) error { return confirmSkill(ctx, owner, sid, label) }, func() error {
-		c, _, m, d := a.sessions.SkillCaller(sid)
-		if c != owner || d != done || m != mode || a.logoutEpoch.Load() != epoch || ctx.Err() != nil {
-			return errors.New("当前操作已失效")
-		}
-		return nil
-	})
+	return a.manageSkill(ctx, cwd, name, p, confirm, current)
 }

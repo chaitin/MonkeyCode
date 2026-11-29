@@ -74,26 +74,15 @@ func (a *App) manageSkill(ctx context.Context, cwd, name string, p skillArgs, co
 			return nil, errors.New("草稿目标或字段无效")
 		}
 		var d draftDetail
+		var deleteSnapshot string
 		if name != "SkillCreate" {
-			base, err := openDraftBase(cwd, false)
-			if err != nil {
-				return nil, err
-			}
-			defer base.Close()
-			dir, err := openPlainDir(base, slug)
-			if err != nil {
-				return nil, err
-			}
-			defer dir.Close()
-			d, err = getDraft(dir, slug)
+			var err error
+			d, deleteSnapshot, err = inspectDraftAction(cwd, slug, name, p.Revision)
 			if err != nil {
 				return nil, err
 			}
 			if name == "SkillFind" {
 				return d, nil
-			}
-			if d.Revision != p.Revision {
-				return nil, staleSkill
 			}
 		}
 		if name == "SkillDelete" {
@@ -107,6 +96,9 @@ func (a *App) manageSkill(ctx context.Context, cwd, name string, p skillArgs, co
 		defer a.skillDraftMu.Unlock()
 		if err := current(); err != nil {
 			return nil, err
+		}
+		if name == "SkillDelete" {
+			return removeConfirmedDraft(cwd, slug, p.Revision, deleteSnapshot)
 		}
 		return mutateDraft(cwd, name, slug, p.Revision, p.Markdown, p.Workflow)
 	}
@@ -124,20 +116,29 @@ func (a *App) manageSkill(ctx context.Context, cwd, name string, p skillArgs, co
 			if err != nil {
 				return nil, err
 			}
-			item.Revision = fmt.Sprint(m["revision"])
+			item.Revision = strconv.FormatFloat(m["revision"].(float64), 'f', 0, 64)
 			return map[string]any{"item": item, "content": m["content"], "description": m["description"]}, nil
 		}
 		if !writable {
 			return nil, errors.New("团队和他人分享的技能只能查看")
 		}
 		rev, err := strconv.ParseUint(p.Revision, 10, 53)
-		if err != nil || rev == 0 || strconv.FormatUint(rev, 10) != p.Revision || item.Revision != p.Revision {
+		if err != nil || rev == 0 || strconv.FormatUint(rev, 10) != p.Revision {
 			return nil, staleSkill
 		}
 		etag := strconv.Quote(p.Revision)
+		// 列表可能仍在后台刷新；以服务端清单准备确认，再以 If-Match 约束实际写入。
+		m, err := a.resourceClient.SkillManifest(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if m["revision"].(float64) != float64(rev) {
+			return nil, staleSkill
+		}
+		nameAtRevision := m["name"].(string)
 		switch name {
 		case "SkillDelete":
-			if err = confirm("删除个人账号技能「" + s.Name + "」（" + p.ID + "）？删除后其他使用该技能的人也可能失去访问权限。"); err != nil {
+			if err = confirm("删除个人账号技能「" + nameAtRevision + "」（" + p.ID + "）？删除后其他使用该技能的人也可能失去访问权限。"); err != nil {
 				return nil, err
 			}
 			if err = current(); err != nil {
@@ -151,13 +152,6 @@ func (a *App) manageSkill(ctx context.Context, cwd, name string, p skillArgs, co
 			if p.Markdown != nil || p.Workflow != nil || p.Content == nil && p.Description == nil {
 				return nil, errors.New("账号技能只支持修改说明或正文")
 			}
-			m, err := a.resourceClient.SkillManifest(ctx, id)
-			if err != nil {
-				return nil, err
-			}
-			if fmt.Sprint(m["revision"]) != p.Revision {
-				return nil, staleSkill
-			}
 			input := map[string]any{"name": m["name"], "description": m["description"], "content": m["content"]}
 			if p.Content != nil {
 				input["content"] = *p.Content
@@ -165,7 +159,7 @@ func (a *App) manageSkill(ctx context.Context, cwd, name string, p skillArgs, co
 			if p.Description != nil {
 				input["description"] = *p.Description
 			}
-			if err = confirm("更新个人账号中的「" + s.Name + "」（" + p.ID + "）？这会修改现有账号技能，而不是工作区草稿。"); err != nil {
+			if err = confirm("更新个人账号中的「" + nameAtRevision + "」（" + p.ID + "）？这会修改现有账号技能，而不是工作区草稿。"); err != nil {
 				return nil, err
 			}
 			if err = current(); err != nil {
@@ -186,20 +180,20 @@ func (a *App) manageSkill(ctx context.Context, cwd, name string, p skillArgs, co
 }
 
 // 答复经发起本轮的页面连接返回。模型参数不能带确认值；关闭或断线一律不执行。
-func confirmSkill(ctx context.Context, owner *jsonrpc.Conn, sid, label string) error {
-	id := "skill-management-" + rand.Text()
-	question := map[string]any{"header": "技能管理", "question": label, "multiSelect": false, "options": []map[string]string{{"label": "取消", "description": "保持原样"}, {"label": "确认执行", "description": "仅对上述目标生效"}}}
+func confirmManagement(ctx context.Context, owner *jsonrpc.Conn, sid, header, label string) error {
+	id := "resource-management-" + rand.Text()
+	question := map[string]any{"header": header, "question": label, "multiSelect": false, "options": []map[string]string{{"label": "取消", "description": "保持原样"}, {"label": "确认执行", "description": "仅对上述目标生效"}}}
 	raw, err := owner.Request(ctx, "_monkeyai/session/question", map[string]any{"sessionId": sid, "requestId": id, "questions": []any{question}})
 	if err != nil {
 		owner.Notify("_monkeyai/session/request_cancelled", map[string]any{"sessionId": sid, "requestId": id, "reason": "expired"})
 		return err
 	}
-	if !acceptedSkillAnswer(raw, label) {
+	if !acceptedManagementAnswer(raw, header, label) {
 		return errors.New("用户未确认，未做改动")
 	}
 	return nil
 }
-func acceptedSkillAnswer(raw json.RawMessage, label string) bool {
+func acceptedManagementAnswer(raw json.RawMessage, header, label string) bool {
 	var a struct {
 		Cancelled, Invalidated bool
 		Meta                   struct{ Abandoned bool } `json:"_meta"`
@@ -213,5 +207,5 @@ func acceptedSkillAnswer(raw json.RawMessage, label string) bool {
 		return false
 	}
 	v := a.Answers[0]
-	return v.Header == "技能管理" && v.Question == label && !v.Custom && len(v.Selected) == 1 && v.Selected[0] == "确认执行"
+	return v.Header == header && v.Question == label && !v.Custom && len(v.Selected) == 1 && v.Selected[0] == "确认执行"
 }

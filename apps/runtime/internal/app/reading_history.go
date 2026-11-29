@@ -112,7 +112,9 @@ func readingHistory(ctx context.Context, source *store.HistoryPage, mode, messag
 		m.Parts = make([]store.Part, 0, len(original.Parts))
 		for j, p := range original.Parts {
 			tool := source.ToolCalls[p.ToolCallID]
-			if fold && j < lastText && (p.Type == "thought" || p.Type == "text" || p.Type == "tool_call" && (tool == nil || !inlineCall(tool.Name))) {
+			// 创建回执显示在消息中；角色设定与草稿全文仍留给按需读取的工具详情。
+			created := tool != nil && tool.Status == "completed" && tool.Output != nil && (tool.IsError == nil || !*tool.IsError) && (tool.Name == "mcp__desktop_skills__ExpertCreate" || tool.Name == "mcp__desktop_skills__SkillCreate")
+			if fold && j < lastText && (p.Type == "thought" || p.Type == "text" || p.Type == "tool_call" && !created && (tool == nil || !inlineCall(tool.Name))) {
 				m.DeferredSteps++
 				continue
 			}
@@ -132,7 +134,9 @@ func readingHistory(ctx context.Context, source *store.HistoryPage, mode, messag
 						t.SchedulePreview = store.SchedulePreview(tool, source.Session.TaskSubjects)
 					}
 					t.Input = nil
-					t.Output = nil
+					if !created {
+						t.Output = nil
+					}
 					t.DeferredDetail = true
 				}
 				page.ToolCalls[t.ID] = &t

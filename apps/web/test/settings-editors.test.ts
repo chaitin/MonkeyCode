@@ -59,6 +59,7 @@ const messages: string[] = []
 const managedSections: string[] = []
 const authState = { account: { id: 'account', user: { id: 'me' } } }
 const navigations: unknown[][] = []
+let skillLocation = { pathname: '/', search: '', state: null as Record<string, unknown> | null }
 const prefWrites: unknown[] = []
 const importHost = {
   pickFiles: async (): Promise<{ name: string; uri: string }[]> => [],
@@ -71,7 +72,7 @@ const dependencies: Record<string, unknown> = {
   '@/services/knowledge-bases': { knowledgeClient: () => ({ list: async () => ({ knowledge_bases: [], total_count: 0 }) }) },
   '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
   '@hugeicons/react': await import('@hugeicons/react'),
-  'react-router': { useNavigate: () => (to: unknown, options?: unknown) => { navigations.push([to, options]) }, useLocation: () => ({ search: '', state: null }) },
+  'react-router': { useNavigate: () => (to: unknown, options?: unknown) => { navigations.push([to, options]) }, useLocation: () => skillLocation },
   'react-i18next': { useTranslation: () => ({ t: (key: string, values?: { name?: string }) => (values?.name ? `${key}: ${values.name}` : key), i18n: { language: 'zh-CN' } }) },
   sonner: { toast: { success: (text: string) => messages.push(text), error: (text: string) => messages.push(text) } },
   '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ show: (section: string) => managedSections.push(section) }) },
@@ -117,6 +118,15 @@ const { ResourceDialog, ResourceDeleteDialog } = load(resolve(source, 'pages/set
 const { ResourceSharingDialog } = load(resolve(source, 'pages/settings/sections/ResourceSharingDialog.tsx'))
 const { ModelsSection } = load(resolve(source, 'pages/settings/sections/ModelsSection.tsx'))
 const { SkillsSection } = load(resolve(source, 'pages/settings/sections/SkillsSection.tsx'))
+
+test('从项目设置开始技能对话时保留项目和所选目录', async t => {
+  const previous = skillLocation
+  t.after(() => { skillLocation = previous })
+  skillLocation = { pathname: '/projects/project-a', search: '?settings=skills', state: { cwd: '/work/a', settingsOverlay: true } }
+  const view = await mount(t, SkillsSection, { config: config() })
+  await click(button('开始对话', view))
+  assert.deepEqual(navigations, [[{ pathname: '/projects/project-a', search: 'compose=skill', hash: undefined }, { replace: true, state: { cwd: '/work/a', skillScope: undefined } }]])
+})
 const { SkillImportDialog } = load(resolve(source, 'pages/settings/sections/SkillImportDialog.tsx'))
 const { ExpertImportDialog } = load(resolve(source, 'pages/settings/sections/ExpertImportDialog.tsx'))
 const { ExpertsSection } = load(resolve(source, 'pages/settings/sections/ExpertsSection.tsx'))

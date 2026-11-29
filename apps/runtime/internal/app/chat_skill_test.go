@@ -40,7 +40,7 @@ func TestChatSkillDraftLifecycle(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(cwd, draftBase)); !os.IsNotExist(err) {
 		t.Fatal("查询不应创建目录")
 	}
-	p := skillArgs{Slug: "meeting-check", Markdown: strPtrForSkill(meetingMD), Workflow: strPtrForSkill(`{"version":2,"routes":[{"id":"main","steps":[{"id":"check","transitions":{"manual":{"完成":"completed"}}}]}]}`)}
+	p := skillArgs{Slug: "meeting-check", Markdown: strPtrForSkill(meetingMD), Workflow: strPtrForSkill(meetingFlowV2)}
 	v, err := call("SkillCreate", p)
 	if err != nil {
 		t.Fatal(err)
@@ -161,7 +161,7 @@ func TestChatSkillConfirmationAnswers(t *testing.T) {
 		cancel, custom, want bool
 	}{{"确认执行", q, false, false, true}, {"取消", q, false, false, false}, {"确认执行", q, true, false, false}, {"确认执行", q, false, true, false}, {"确认执行", "另一个技能", false, false, false}} {
 		raw, _ := json.Marshal(map[string]any{"cancelled": tc.cancel, "answers": []any{map[string]any{"header": "技能管理", "question": tc.question, "selected": []string{tc.label}, "custom": tc.custom}}})
-		if acceptedSkillAnswer(raw, q) != tc.want {
+		if acceptedManagementAnswer(raw, "技能管理", q) != tc.want {
 			t.Fatal(tc)
 		}
 	}

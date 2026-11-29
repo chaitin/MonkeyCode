@@ -28,7 +28,9 @@ func TestChatSkillAccountAndDraftSameName(t *testing.T) {
 		case r.Method == "GET" && r.URL.Path == "/api/v1/skills":
 			rows := []any{row(team, "system")}
 			if deletes.Load() == 0 {
-				rows = append(rows, row(mine, "user"))
+				listed := row(mine, "user")
+				listed["revision"] = 1 // 模拟始终落后一版的目录副本。
+				rows = append(rows, listed)
 			}
 			_ = j.Encode(map[string]any{"skills": rows, "version": "v"})
 		case r.URL.Path == "/api/v1/experts":
@@ -38,15 +40,15 @@ func TestChatSkillAccountAndDraftSameName(t *testing.T) {
 		case r.Method == "PUT" && r.URL.Path == "/api/v1/skills/"+mine:
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
-			if r.Header.Get("If-Match") != `"1"` || body["content"] != "更新后的正文" || body["description"] != "核对会议" {
+			if r.Header.Get("If-Match") != `"1000002"` || body["content"] != "更新后的正文" || body["description"] != "核对会议" {
 				t.Errorf("修改范围或版本不对：%s %v", r.Header.Get("If-Match"), body)
 			}
 			puts.Add(1)
-			rev.Store(2)
-			w.Header().Set("ETag", `"2"`)
+			rev.Store(1000003)
+			w.Header().Set("ETag", `"1000003"`)
 			_ = j.Encode(row(mine, "user"))
 		case r.Method == "DELETE" && r.URL.Path == "/api/v1/skills/"+mine:
-			if r.Header.Get("If-Match") != `"2"` {
+			if r.Header.Get("If-Match") != `"1000003"` {
 				t.Error("删除缺少确认版本")
 			}
 			deletes.Add(1)
@@ -88,6 +90,15 @@ func TestChatSkillAccountAndDraftSameName(t *testing.T) {
 		}
 	}
 	allowed = false
+	rev.Store(1000002)
+	if _, err = call("SkillUpdate", target); !errors.Is(err, staleSkill) {
+		t.Fatal("不能接受真正过期的版本", err)
+	}
+	found, err := call("SkillFind", skillArgs{ID: target.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.Revision = found.(map[string]any)["item"].(skillItem).Revision
 	if _, err = call("SkillUpdate", target); err == nil || puts.Load() != 0 {
 		t.Fatal("取消不应写入")
 	}
@@ -95,9 +106,8 @@ func TestChatSkillAccountAndDraftSameName(t *testing.T) {
 	if _, err = call("SkillUpdate", target); err != nil || puts.Load() != 1 {
 		t.Fatal(err)
 	}
-	a.resources.Refresh(t.Context(), "skills")
 	allowed = false
-	del := skillArgs{ID: target.ID, Revision: "2"}
+	del := skillArgs{ID: target.ID, Revision: "1000003"}
 	if _, err = call("SkillDelete", del); err == nil || deletes.Load() != 0 {
 		t.Fatal("取消不应删除")
 	}
