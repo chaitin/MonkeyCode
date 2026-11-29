@@ -1,7 +1,9 @@
 /**
  * [INPUT]: 依赖 src/native/keychain 的平台密钥库实现（Android/iOS 走 react-native-keychain，
  *          鸿蒙走 AssetStoreKit 的 TurboModule）与 AsyncStorage。
- * [OUTPUT]: 提供多账号凭据存储：按账号 ID 派生 service 名、账号索引、当前账号。
+ * [OUTPUT]: 提供多账号凭据存储：按账号 ID 派生 service 名、账号索引、当前账号；
+ *           索引读取/解析失败会降级成空列表，并写 accounts.index.* 运行日志；
+ *           索引为空时会从密钥库反向重建（凭据还在就不算丢号）。
  * [POS]: 凭据持久化层；token 只在密钥库里，索引里只有非机密元信息。
  * [PROTOCOL]: 账号键 = serverUrl + userId，与桌面端一致；索引结构见 docs/IMPLEMENTATION-PLAN.md。
  *
@@ -210,33 +212,90 @@ export function parseSession(raw: string): AuthSession | null {
   return session;
 }
 
-function parseAccounts(raw: string | null): AccountRecord[] {
-  if (!raw) return [];
+/** 整体解析失败的原因：原始内容不是 JSON，或不是一个数组。 */
+type AccountIndexFailure = 'invalid_json' | 'not_array';
+
+/** 单条记录不可用的原因。只描述字段，不携带字段值。 */
+type AccountRecordProblem =
+  | { reason: 'not_object' }
+  | { reason: 'missing_field' | 'invalid_field'; field: string };
+
+/**
+ * 索引解析结果，附带可以写进运行日志的诊断信息。
+ *
+ * 索引里有姓名和邮箱，日志只允许记「哪一条、哪个字段、为什么」，
+ * 绝不回传字段值。
+ */
+interface AccountIndexParse {
+  accounts: AccountRecord[];
+  /** 整体失败的原因；undefined 表示数组本身解析成功 */
+  failure?: AccountIndexFailure;
+  /** JSON.parse 的原始错误，用来在日志里带出具体位置 */
+  error?: unknown;
+  /** 数组里被丢弃的条目数 */
+  dropped: number;
+  /** 第一条被丢弃记录的字段与原因，用于定位格式漂移 */
+  dropField?: string;
+  dropReason?: AccountRecordProblem['reason'];
+}
+
+/** 单条账号记录的可用性检查；不可用时给出字段级原因。 */
+function accountRecordProblem(item: unknown): AccountRecordProblem | null {
+  if (!isRecord(item)) return { reason: 'not_object' };
+  for (const field of ['accountKey', 'serverUrl', 'userId', 'userName']) {
+    const value = item[field];
+    if (typeof value !== 'string' || !value) {
+      return { reason: 'missing_field', field };
+    }
+  }
+  const lastUsedAt = item.lastUsedAt;
+  if (typeof lastUsedAt !== 'number' || !Number.isFinite(lastUsedAt)) {
+    return { reason: 'invalid_field', field: 'lastUsedAt' };
+  }
+  return null;
+}
+
+function parseAccounts(raw: string | null): AccountIndexParse {
+  if (!raw) return { accounts: [], dropped: 0 };
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw) as unknown;
-  } catch {
-    return [];
+  } catch (error) {
+    return { accounts: [], failure: 'invalid_json', error, dropped: 0 };
   }
-  if (!Array.isArray(parsed)) return [];
+  if (!Array.isArray(parsed)) {
+    return { accounts: [], failure: 'not_array', dropped: 0 };
+  }
   const out: AccountRecord[] = [];
+  let dropped = 0;
+  let dropField: string | undefined;
+  let dropReason: AccountRecordProblem['reason'] | undefined;
   for (const item of parsed) {
-    if (!isRecord(item)) continue;
-    const accountKey = readString(item, 'accountKey');
-    const serverUrl = readString(item, 'serverUrl');
-    const userId = readString(item, 'userId');
-    const userName = readString(item, 'userName');
-    const lastUsedAt = item.lastUsedAt;
-    if (!accountKey || !serverUrl || !userId || !userName) continue;
-    if (typeof lastUsedAt !== 'number' || !Number.isFinite(lastUsedAt)) continue;
-    const record: AccountRecord = { accountKey, serverUrl, userId, userName, lastUsedAt };
-    const userEmail = readString(item, 'userEmail');
+    const problem = accountRecordProblem(item);
+    if (problem) {
+      dropped += 1;
+      // 只留第一条：同类脏数据的修法相同，逐条记会把日志刷满
+      if (!dropReason) {
+        dropReason = problem.reason;
+        dropField = 'field' in problem ? problem.field : undefined;
+      }
+      continue;
+    }
+    const source = item as Record<string, unknown>;
+    const record: AccountRecord = {
+      accountKey: source.accountKey as string,
+      serverUrl: source.serverUrl as string,
+      userId: source.userId as string,
+      userName: source.userName as string,
+      lastUsedAt: source.lastUsedAt as number,
+    };
+    const userEmail = readString(source, 'userEmail');
     if (userEmail) record.userEmail = userEmail;
-    const avatarUrl = readString(item, 'avatarUrl');
+    const avatarUrl = readString(source, 'avatarUrl');
     if (avatarUrl) record.avatarUrl = avatarUrl;
     out.push(record);
   }
-  return out;
+  return { accounts: out, dropped, dropField, dropReason };
 }
 
 /**
@@ -262,6 +321,10 @@ export class MultiAccountCredentialStore {
   private readonly keychain: KeychainLike | null;
   private readonly storage: KeyValueStore;
   private probed = false;
+  /** 索引为空时已尝试扫过密钥库；一次进程内只试一次，避免新装用户反复扫。 */
+  private rebuildAttempted = false;
+  /** 正在进行的重建；并发调用共用同一次扫描。 */
+  private rebuilding: Promise<AccountRecord[]> | null = null;
 
   constructor(options: CredentialStoreOptions = {}) {
     this.platformOS = options.platformOS ?? String(Platform.OS);
@@ -286,13 +349,171 @@ export class MultiAccountCredentialStore {
 
   /* ---------------- 账号索引 ---------------- */
 
-  async listAccounts(): Promise<AccountRecord[]> {
+  /**
+   * 读索引并把失败原因写进运行日志。
+   *
+   * 读取或解析失败一律降级成空数组——界面上的表现就是「本机没有账号」，
+   * 因此必须留下日志：这条链路以前是静默的，索引一旦读坏，
+   * 现场只剩「回到欢迎页」，没有任何可追的痕迹。
+   */
+  private async readAccountIndex(): Promise<{
+    accounts: AccountRecord[];
+    /** 读盘失败：返回的空数组不代表本机真的没有账号 */
+    readFailed: boolean;
+  }> {
+    let raw: string | null;
     try {
-      const raw = await this.storage.getItem(ACCOUNTS_KEY);
-      return parseAccounts(raw).sort((a, b) => b.lastUsedAt - a.lastUsedAt);
-    } catch {
+      raw = await this.storage.getItem(ACCOUNTS_KEY);
+    } catch (error) {
+      logEvent('accounts.index.read.fail', 'warn', { scope: 'secure-store', error });
+      return { accounts: [], readFailed: true };
+    }
+    const parsed = parseAccounts(raw);
+    if (parsed.failure) {
+      logEvent('accounts.index.parse.fail', 'warn', {
+        scope: 'secure-store',
+        reason: parsed.failure,
+        bytes: raw?.length ?? 0,
+        error: parsed.error,
+      });
+    } else if (parsed.dropped > 0) {
+      logEvent('accounts.index.parse.fail', 'warn', {
+        scope: 'secure-store',
+        reason: 'invalid_entry',
+        bytes: raw?.length ?? 0,
+        dropped: parsed.dropped,
+        drop_reason: parsed.dropReason,
+        drop_field: parsed.dropField,
+      });
+    }
+    if (parsed.accounts.length > 0) {
+      // 索引恢复正常后解除「只重建一次」的限制，下次再丢还能救
+      this.rebuildAttempted = false;
+    }
+    return { accounts: parsed.accounts, readFailed: false };
+  }
+
+  async listAccounts(): Promise<AccountRecord[]> {
+    let { accounts } = await this.readAccountIndex();
+    if (accounts.length === 0) {
+      // 索引空了但密钥库可能还在：先尝试重建，避免用户看起来「账号全没了」
+      accounts = await this.ensureIndexRebuilt();
+    }
+    return accounts.sort((a, b) => b.lastUsedAt - a.lastUsedAt);
+  }
+
+  /**
+   * 索引为空时，用密钥库里现存的凭据重建索引。
+   *
+   * 索引是「展示用的目录」，密钥库才是凭据本体：只要 token 还在，
+   * 账号就没有真的消失。重建按 service 前缀枚举（`com.monkeyai.control.session.<hash>`），
+   * 逐条解出会话并校验 service 与 accountKey 的哈希对得上，避免历史残留被当成账号。
+   */
+  private async ensureIndexRebuilt(): Promise<AccountRecord[]> {
+    // 先等正在跑的那次：启动时 load 与列表可能同时发现索引为空
+    if (this.rebuilding) return this.rebuilding;
+    if (this.rebuildAttempted) return [];
+    this.rebuildAttempted = true;
+    const task = this.rebuildIndexFromKeychain().finally(() => {
+      this.rebuilding = null;
+    });
+    this.rebuilding = task;
+    return task;
+  }
+
+  private async rebuildIndexFromKeychain(): Promise<AccountRecord[]> {
+    const keychain = this.keychain;
+    const scan = keychain?.getAllGenericPasswordServices;
+    // 平台没有枚举能力（例如鸿蒙的 AssetStoreKit 模块）时无从重建，保持原样
+    if (!keychain || !scan) return [];
+
+    let services: string[];
+    try {
+      services = await scan.call(keychain);
+    } catch (error) {
+      // 扫描本身失败允许下次再试，别把一次临时故障记成「没有账号」
+      this.rebuildAttempted = false;
+      logEvent('accounts.index.rebuild.result', 'warn', {
+        scope: 'secure-store',
+        ok: false,
+        error,
+      });
       return [];
     }
+
+    const prefix = `${CREDENTIAL_SERVICE_PREFIX}.`;
+    const owned = services.filter(service => service.startsWith(prefix));
+    if (owned.length === 0) return [];
+
+    const accounts: AccountRecord[] = [];
+    let skipped = 0;
+    for (const service of owned) {
+      try {
+        const entry = await keychain.getGenericPassword({ service });
+        const session = entry ? parseSession(entry.password) : null;
+        if (!session) {
+          skipped += 1;
+          continue;
+        }
+        const accountKey = accountKeyOf(session.serverUrl, session.userId);
+        // service 是 accountKey 的哈希；对不上说明是历史残留，不能写回索引
+        if (serviceOf(accountKey) !== service) {
+          skipped += 1;
+          continue;
+        }
+        const record: AccountRecord = {
+          accountKey,
+          serverUrl: session.serverUrl,
+          userId: session.userId,
+          userName: session.userName,
+          // 索引里没有真实的使用时间，用 token 到期时间当「最近刷新」的近似
+          lastUsedAt: session.expiresAt,
+        };
+        if (session.userEmail) record.userEmail = session.userEmail;
+        if (session.avatarUrl) record.avatarUrl = session.avatarUrl;
+        accounts.push(record);
+      } catch {
+        skipped += 1;
+      }
+    }
+    if (accounts.length === 0) return [];
+
+    accounts.sort((a, b) => b.lastUsedAt - a.lastUsedAt);
+    try {
+      /*
+        扫描期间用户可能刚好登录，索引已经被写进新账号。
+        这里重读一次并合并：索引里现成的条目优先（有真实 lastUsedAt），
+        不能直接用扫描结果覆盖，否则刚登录的账号会被抹掉。
+      */
+      const latest = await this.readAccountIndex();
+      const merged = new Map<string, AccountRecord>();
+      for (const item of accounts) merged.set(item.accountKey, item);
+      for (const item of latest.accounts) merged.set(item.accountKey, item);
+      const next = [...merged.values()].sort((a, b) => b.lastUsedAt - a.lastUsedAt);
+
+      await this.writeAccounts(next);
+      const current = await this.currentKey();
+      if (!current || !next.some(item => item.accountKey === current)) {
+        // 没有指针时选最近刷新的那条：下次启动能直接恢复登录
+        await this.setCurrentKey(next[0].accountKey);
+      }
+    } catch (error) {
+      this.rebuildAttempted = false;
+      logEvent('accounts.index.rebuild.result', 'warn', {
+        scope: 'secure-store',
+        ok: false,
+        found: accounts.length,
+        error,
+      });
+      return [];
+    }
+    logEvent('accounts.index.rebuild.result', 'info', {
+      scope: 'secure-store',
+      ok: true,
+      found: accounts.length,
+      skipped,
+    });
+    return accounts;
   }
 
   private async writeAccounts(accounts: AccountRecord[]): Promise<void> {
@@ -302,7 +523,7 @@ export class MultiAccountCredentialStore {
   /** 记下（或更新）一个账号在索引里的条目。 */
   async rememberSession(session: AuthSession): Promise<void> {
     const accountKey = accountKeyOf(session.serverUrl, session.userId);
-    const accounts = await this.listAccounts();
+    const { accounts, readFailed } = await this.readAccountIndex();
     const rest = accounts.filter(item => item.accountKey !== accountKey);
     const record: AccountRecord = {
       accountKey,
@@ -313,6 +534,14 @@ export class MultiAccountCredentialStore {
     };
     if (session.userEmail) record.userEmail = session.userEmail;
     if (session.avatarUrl) record.avatarUrl = session.avatarUrl;
+    if (readFailed) {
+      // 读失败后写回会顺手丢掉其它账号，单独留一条便于和 read.fail 对照
+      logEvent('accounts.index.write.degraded', 'warn', {
+        scope: 'secure-store',
+        op: 'remember',
+        reason: 'read_failed',
+      });
+    }
     await this.writeAccounts([record, ...rest]);
   }
 
@@ -388,7 +617,12 @@ export class MultiAccountCredentialStore {
     if (isUnsupportedPlatform(this.platformOS)) return null;
     const keychain = this.keychain;
     if (!keychain) return null;
-    const key = accountKey ?? (await this.currentKey());
+    let key = accountKey ?? (await this.currentKey());
+    if (!key && accountKey === undefined) {
+      // 索引被清掉时指针通常也没了：先尝试从密钥库重建，再按新指针恢复
+      const rebuilt = await this.ensureIndexRebuilt();
+      if (rebuilt.length > 0) key = await this.currentKey();
+    }
     if (!key) return null;
 
     let credentials: false | { username: string; password: string };
@@ -436,7 +670,15 @@ export class MultiAccountCredentialStore {
         });
       }
       // 从索引里摘掉
-      const accounts = await this.listAccounts();
+      const { accounts, readFailed } = await this.readAccountIndex();
+      if (readFailed) {
+        // 读失败时这里会写成空表，等于把整份索引抹掉：必须留痕
+        logEvent('accounts.index.write.degraded', 'warn', {
+          scope: 'secure-store',
+          op: 'clear',
+          reason: 'read_failed',
+        });
+      }
       await this.writeAccounts(accounts.filter(item => item.accountKey !== key));
       const current = await this.currentKey();
       if (current === key) {

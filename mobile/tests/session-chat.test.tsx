@@ -181,6 +181,107 @@ describe('session/update 增量累积', () => {
     ]);
   });
 
+  /*
+    插话（steer）会把同一轮切成两条回复：服务端在切点换 `_meta.messageId`。
+    只按「末尾还在流式」续写，两段回复就会拼进同一个气泡——插队后必现。
+  */
+  it('消息 id 变了就开新的助手气泡，两段回复不拼在一起', () => {
+    let messages = applySessionUpdate(
+      empty(),
+      {},
+      {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: '什么事这么好笑' },
+      },
+      { messageId: 'a-turn-1' },
+    ).messages;
+    // 插话的用户消息先回显，上一段回复这时还在流式
+    messages = applySessionUpdate(
+      messages,
+      {},
+      {
+        sessionUpdate: 'user_message_chunk',
+        content: { type: 'text', text: '给我讲个笑话' },
+      },
+    ).messages;
+    messages = applySessionUpdate(
+      messages,
+      {},
+      {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: '我问老板' },
+      },
+      { messageId: 'a-steer-2' },
+    ).messages;
+
+    expect(messages.map(message => message.role)).toEqual([
+      'assistant',
+      'user',
+      'assistant',
+    ]);
+    expect(messages[0]!.parts).toEqual([
+      { type: 'text', text: '什么事这么好笑' },
+    ]);
+    expect(messages[2]!.parts).toEqual([{ type: 'text', text: '我问老板' }]);
+  });
+
+  it('同一消息 id 的迟到片段回到原回复，不追加到末尾气泡', () => {
+    let messages = applySessionUpdate(
+      empty(),
+      {},
+      {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: '第一段' },
+      },
+      { messageId: 'a-1' },
+    ).messages;
+    messages = applySessionUpdate(
+      messages,
+      {},
+      {
+        sessionUpdate: 'user_message_chunk',
+        content: { type: 'text', text: '插一句' },
+      },
+    ).messages;
+    messages = applySessionUpdate(
+      messages,
+      {},
+      {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: '补充' },
+      },
+      { messageId: 'a-1' },
+    ).messages;
+
+    expect(messages).toHaveLength(2);
+    expect(messages[0]!.parts).toEqual([{ type: 'text', text: '第一段补充' }]);
+  });
+
+  it('用户消息的 id 不会被当成助手消息的身份', () => {
+    const user: ChatMessage = {
+      id: 'u-1',
+      role: 'user',
+      at: 1,
+      parts: [{ type: 'text', text: '问题' }],
+    };
+    const result = applySessionUpdate(
+      [user],
+      {},
+      {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: '回答' },
+      },
+      { messageId: 'u-1' },
+    );
+
+    expect(result.messages.map(message => message.role)).toEqual([
+      'user',
+      'assistant',
+    ]);
+    expect(result.messages[1]!.id).not.toBe('u-1');
+    expect(result.messages[1]!.serverMessageId).toBeUndefined();
+  });
+
   it('已有历史时不会覆盖之前的助手消息', () => {
     const existing: ChatMessage[] = [
       {

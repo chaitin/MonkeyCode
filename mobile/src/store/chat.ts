@@ -243,14 +243,55 @@ export function appendTextPart(
   return { ...message, parts };
 }
 
-/** 确保当前助手消息存在；最后一条已是流式助手消息时直接复用。 */
-function ensureAssistant(messages: ChatMessage[]): {
+/**
+ * 确保这段回复所属的助手消息存在。
+ *
+ * 服务端给每条 `session/update` 都带 `_meta.messageId`，指向这条内容所属的消息。
+ * 同一轮里插话（steer）会把回复切成两条：`a-turn-N` 之后换 `a-steer-<seq>`。
+ * 只按「末尾还在流式」续写，两段回复就会拼进同一个气泡（插队后必现），
+ * 所以 id 变了必须开新消息。旧服务端不带 id 时退回末尾流式消息，行为不变。
+ */
+function ensureAssistant(
+  messages: ChatMessage[],
+  messageId?: string,
+): {
   messages: ChatMessage[];
   index: number;
 } {
-  const last = messages[messages.length - 1];
-  if (last && last.role === 'assistant' && last.streaming) {
-    return { messages, index: messages.length - 1 };
+  /*
+    用户回显也借 `_meta.messageId` 带上用户消息的 id；那是用户气泡的身份，
+    不能拿来认领助手消息，否则两边的 id 会撞在一起。
+  */
+  const id =
+    messageId &&
+    !messages.some(
+      message => message.role === 'user' && message.id === messageId,
+    )
+      ? messageId
+      : undefined;
+  if (id) {
+    const index = messages.findIndex(
+      message =>
+        message.role === 'assistant' && message.serverMessageId === id,
+    );
+    if (index !== -1) return { messages, index };
+    // 同一段回复的首个片段可能没带 id：带上之后认领它，不开第二条
+    const last = messages[messages.length - 1];
+    if (
+      last &&
+      last.role === 'assistant' &&
+      last.streaming &&
+      !last.serverMessageId
+    ) {
+      const next = [...messages];
+      next[next.length - 1] = { ...last, serverMessageId: id };
+      return { messages: next, index: next.length - 1 };
+    }
+  } else {
+    const last = messages[messages.length - 1];
+    if (last && last.role === 'assistant' && last.streaming) {
+      return { messages, index: messages.length - 1 };
+    }
   }
   const message: ChatMessage = {
     id: `local-assistant-${messages.length + 1}`,
@@ -258,6 +299,7 @@ function ensureAssistant(messages: ChatMessage[]): {
     at: Date.now(),
     parts: [],
     streaming: true,
+    ...(id ? { serverMessageId: id } : {}),
   };
   return { messages: [...messages, message], index: messages.length };
 }
@@ -319,14 +361,16 @@ export interface UpdateResult {
  * 应用一条 `session/update`。
  *
  * 累积规则（与桌面端一致）：
- * - `agent_message_chunk` / `agent_thought_chunk` 续写到末尾助手消息的对应 part；
+ * - `agent_message_chunk` / `agent_thought_chunk` 续写到 `_meta.messageId` 那条
+ *   助手消息的对应 part；没有 id 时退回末尾流式消息（旧服务端）；
  * - `tool_call` 首次出现时插入 tool_call part，并写入工具详情；
  * - `tool_call_update` 只更新详情，不改变 part 位置（part 顺序由首次出现决定）；
  * - `user_message_chunk` 累积到末尾用户消息；
  * - 其余 sessionUpdate（plan/usage 等）本阶段忽略，不影响消息列表。
  *
  * `meta` 是通知外层带的定位信息：`queueMessageId` 用来认领本地占位，
- * `messageId` 是服务端为这条用户消息分配的 id。
+ * `messageId` 是这段内容所属的消息 id：用户回显是用户消息的 id，
+ * 正文、思考与工具都属于当时那条助手消息（插话会换新 id，见 ensureAssistant）。
  */
 export function applySessionUpdate(
   messages: ChatMessage[],
@@ -362,7 +406,7 @@ export function applySessionUpdate(
       const reason =
         typeof chunkMeta?.reason === 'string' ? chunkMeta.reason.trim() : '';
       if (kind === 'agent_message_chunk' && reason) {
-        const assistant = ensureAssistant(messages);
+        const assistant = ensureAssistant(messages, meta.messageId);
         const next = [...assistant.messages];
         const current = next[assistant.index];
         /*
@@ -387,7 +431,7 @@ export function applySessionUpdate(
         };
         return { messages: next, toolCalls, turnEnded: false };
       }
-      const assistant = ensureAssistant(messages);
+      const assistant = ensureAssistant(messages, meta.messageId);
       const next = [...assistant.messages];
       next[assistant.index] = appendTextPart(
         next[assistant.index],
@@ -455,7 +499,7 @@ export function applySessionUpdate(
       );
       let next = messages;
       if (owner === -1) {
-        const assistant = ensureAssistant(messages);
+        const assistant = ensureAssistant(messages, meta.messageId);
         next = [...assistant.messages];
         next[assistant.index] = withToolPart(next[assistant.index], toolCallId);
       }
