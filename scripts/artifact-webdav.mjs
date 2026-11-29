@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 package-config 的宿主路径与目标、产物版本、WebDAV 环境变量及 Node HTTP/HTTPS、文件流。
- * [OUTPUT]: 校验 WebDAV URL，递归建目录并流式上传产物；支持校验 GET 成功响应的字节流，输出 configured 供 CI 选择归档位置。
- * [POS]: 桌面、鸿蒙与 Android 的 WebDAV 上传入口；tag 发行落在 release/<tag>/<平台>/<架构>，PR/main 落在 builds/ 前缀下；Win7/mobile 来源独立，凭据仅用于 Basic Auth 且不写日志。
+ * [OUTPUT]: 校验 WebDAV URL，递归建目录并流式上传产物；支持校验 GET 成功响应的字节流，输出 configured 供 CI 选择归档位置；可把 OEM profile 原样归档到 <前缀>/.oem-profile/。
+ * [POS]: 桌面、鸿蒙与 Android 的 WebDAV 上传入口；tag 发行落在 release/<tag>/<平台>/<架构>，PR/main 落在 builds/ 前缀下，平台派发的 OEM 构建另留 profile 原件；Win7/mobile 来源独立，凭据仅用于 Basic Auth 且不写日志。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { appendFileSync, createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
@@ -162,6 +162,41 @@ export async function uploadMobileReleaseInfo(project, { environment = process.e
   return uploadWebdavFiles(config, new URL(`release/${tag}/.mobile-release-info/`, config.base).href, files, options)
 }
 
+/** 平台快照安装后的 profile 原件；目录名必须与 brand.json 的 id 一致。 */
+export function oemProfileFiles(project, brand) {
+  if (!/^[a-z0-9][a-z0-9_-]*$/.test(brand)) throw new Error('OEM profile 标识无效')
+  const directory = join(project, 'oem', brand)
+  if (!existsSync(directory) || !statSync(directory).isDirectory()) throw new Error('OEM profile 目录不存在')
+  const brandFile = join(directory, 'brand.json')
+  if (!existsSync(brandFile) || !statSync(brandFile).isFile()) throw new Error('OEM profile 缺少 brand.json')
+  const data = JSON.parse(readFileSync(brandFile, 'utf8'))
+  if (data?.id !== brand) throw new Error('OEM profile 的 brand.json 与目录名不一致')
+  const files = []
+  const walk = (dir, segments = []) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name)
+      const relative = [...segments, entry.name]
+      if (entry.isDirectory()) walk(path, relative)
+      else if (entry.isFile()) files.push({ path, relative })
+      else throw new Error('OEM profile 含符号链接或非普通文件')
+    }
+  }
+  walk(directory)
+  // brand.json 是 profile 完整的标志，最后上传，平台可据此判断素材已全部就位。
+  return files.sort((a, b) => Number(a.relative.length === 1 && a.relative[0] === 'brand.json') - Number(b.relative.length === 1 && b.relative[0] === 'brand.json'))
+}
+
+/** 把平台快照的 profile 原样留档到构建目录，文件结构与 oem/<profile>/ 一致。 */
+export async function uploadOemProfile(project, brand, { environment = process.env, request = webdavRequest, sleep = wait, attempts = 3, log = console.log } = {}) {
+  const config = webdavConfiguration(environment)
+  const prefix = environment.ARTIFACTS_WEBDAV_PREFIX?.trim()
+  if (!prefix) throw new Error('OEM profile 上传必须指定 ARTIFACTS_WEBDAV_PREFIX')
+  if (prefix.split('/').some(segment => !/^[a-zA-Z0-9_-]+$/.test(segment))) throw new Error('WebDAV 目录前缀无效')
+  const files = oemProfileFiles(project, brand)
+  const destination = new URL(`${prefix}/.oem-profile/`, config.base).href
+  return uploadWebdavFiles(config, destination, files, { request, sleep, attempts, log }).then(result => ({ ...result, brand }))
+}
+
 export async function uploadWebdavFiles(config, destination, files, { request = webdavRequest, sleep = wait, attempts = 3, log = console.log } = {}) {
   const send = async (url, method, file) => {
     for (let attempt = 1; ; attempt++) {
@@ -202,19 +237,26 @@ export async function uploadWebdavFiles(config, destination, files, { request = 
 
 if (isMain(import.meta.url)) {
   try {
-    const { values } = parseArgs({ args: process.argv.slice(2), options: { os: { type: 'string' }, arch: { type: 'string' }, win7: { type: 'boolean' }, 'mobile-release-info': { type: 'boolean' } } })
-    if (!values.os || !values.arch) throw new Error('用法：node scripts/artifact-webdav.mjs --os <mac|win|linux|ohos|android> --arch <x64|arm64>')
-    const configured = webdavConfigured()
-    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `configured=${configured}\n`)
-    if (!configured) console.log('[artifact-webdav] 未配置 ARTIFACTS_WEBDAV，使用 GitHub artifact')
-    else {
-      if (values.win7 && (values.os !== 'win' || values.arch !== 'x64')) throw new Error('Win7 WebDAV 产物只支持 Windows x64')
-      const result = await uploadArtifacts(root, { os: values.os, arch: values.arch, ...(values.win7 ? { flavor: 'win7' } : {}) })
-      if (values['mobile-release-info']) {
-        if (values.os !== 'android') throw new Error('候选元数据由 Android tag 构建统一上传')
-        await uploadMobileReleaseInfo(root)
-      }
+    const { values } = parseArgs({ args: process.argv.slice(2), options: { os: { type: 'string' }, arch: { type: 'string' }, win7: { type: 'boolean' }, 'mobile-release-info': { type: 'boolean' }, 'oem-profile': { type: 'string' } } })
+    if (values['oem-profile']) {
+      if (values.os || values.arch || values.win7 || values['mobile-release-info']) throw new Error('--oem-profile 不能与产物上传参数同时使用')
+      if (!webdavConfigured()) throw new Error('未配置 ARTIFACTS_WEBDAV，无法归档 OEM profile')
+      const result = await uploadOemProfile(root, values['oem-profile'])
       console.log(`[artifact-webdav] 完成：${result.count} 个文件 → ${result.destination}`)
+    } else {
+      if (!values.os || !values.arch) throw new Error('用法：node scripts/artifact-webdav.mjs --os <mac|win|linux|ohos|android> --arch <x64|arm64>，或 --oem-profile <品牌标识>')
+      const configured = webdavConfigured()
+      if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `configured=${configured}\n`)
+      if (!configured) console.log('[artifact-webdav] 未配置 ARTIFACTS_WEBDAV，使用 GitHub artifact')
+      else {
+        if (values.win7 && (values.os !== 'win' || values.arch !== 'x64')) throw new Error('Win7 WebDAV 产物只支持 Windows x64')
+        const result = await uploadArtifacts(root, { os: values.os, arch: values.arch, ...(values.win7 ? { flavor: 'win7' } : {}) })
+        if (values['mobile-release-info']) {
+          if (values.os !== 'android') throw new Error('候选元数据由 Android tag 构建统一上传')
+          await uploadMobileReleaseInfo(root)
+        }
+        console.log(`[artifact-webdav] 完成：${result.count} 个文件 → ${result.destination}`)
+      }
     }
   } catch (error) {
     console.error(`[artifact-webdav] ${error.message}`)

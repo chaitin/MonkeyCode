@@ -1,6 +1,6 @@
 /**
  * [INPUT]: APK 归档脚本、构建工作流与临时产物夹具。
- * [OUTPUT]: 验证统一版本、校验和、触发条件、self-hosted 与凭据作用域。
+ * [OUTPUT]: 验证统一版本、校验和、触发条件、平台 profile 留档、self-hosted 与凭据作用域。
  * [POS]: PR/main 构建回归，不访问真实签名材料或 WebDAV。
  * [PROTOCOL]: 变更时检查 scripts/guidelines.md。
  */
@@ -128,9 +128,9 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   // desktop 的 linux 目标跑在阿里云的 ubuntu-ci-runner 里；凭据由 runner 的 docker login 提供。
   // packages: read 仍留着，其他步骤还要从 GHCR 取产物。
   assert.deepEqual(workflow.permissions, { contents: 'read', packages: 'read' })
-  assert.deepEqual(Object.keys(workflow.jobs).sort(), ['android', 'desktop', 'desktop-mac-arm64', 'desktop-mac-x64', 'ios', 'ohos'])
+  assert.deepEqual(Object.keys(workflow.jobs).sort(), ['android', 'desktop', 'desktop-mac-arm64', 'desktop-mac-x64', 'ios', 'oem-profile', 'ohos'])
   // 手机端 job 只有 iOS 跑在 macOS runner 上，其余是 Linux；桌面端三个 job 都由 matrix 决定。
-  const runners = { android: ['self-hosted', 'linux', 'x64'], ios: ['self-hosted', 'macOS', 'ARM64'], ohos: ['self-hosted', 'linux', 'x64'], desktop: '${{ matrix.os }}', 'desktop-mac-arm64': '${{ matrix.os }}', 'desktop-mac-x64': '${{ matrix.os }}' }
+  const runners = { android: ['self-hosted', 'linux', 'x64'], ios: ['self-hosted', 'macOS', 'ARM64'], ohos: ['self-hosted', 'linux', 'x64'], 'oem-profile': ['self-hosted', 'linux', 'x64'], desktop: '${{ matrix.os }}', 'desktop-mac-arm64': '${{ matrix.os }}', 'desktop-mac-x64': '${{ matrix.os }}' }
   for (const [platform, job] of Object.entries(workflow.jobs)) {
     assert.deepEqual(job['runs-on'], runners[platform], `${platform} 的构建机器不符合预期`)
     if (platform === 'ohos') {
@@ -145,11 +145,6 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
     assert.ok(!JSON.stringify({ ...workflow.env, ...job.env }).includes('ARTIFACTS_WEBDAV'))
     const uploads = job.steps.filter(step => step.env?.ARTIFACTS_WEBDAV)
     assert.equal(uploads.length, 1)
-    // 桌面端（desktop 与两个 macOS job）的平台与架构来自 matrix。
-    const osPattern = platform.startsWith('desktop')
-      ? /--os \$\{\{ matrix\.platform \}\} --arch \$\{\{ matrix\.arch \}\}/
-      : new RegExp(`--os ${platform} --arch arm64`)
-    assert.match(uploads[0].run, osPattern)
     assert.match(uploads[0].run, /webdavConfiguration\(\)/)
     // 同一分支 / tag 只保留一份最新产物，重跑直接覆盖，不再按 run 分目录。
     assert.doesNotMatch(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, /github\.run_id|github\.run_attempt/)
@@ -157,13 +152,33 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
     // main → builds/main/，手动指定其他分支（含跑某个 PR）→ builds/manual/<slug>/。
     // 不能写死 builds/main，否则手动跑 PR 分支会覆盖 main 的产物。
     // OEM 构建落到 builds/oem/<profile>/，避免覆盖现网品牌的 main 与 release 产物。
-    assert.equal(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, "${{ inputs.build-job-id && format('builds/oem/{0}/{1}', inputs.oem-profile, inputs.build-job-id) || inputs.oem-profile != '' && format('builds/oem/{0}', inputs.oem-profile) || ((github.ref_type == 'tag' && !inputs.oem-profile-url) && 'release' || '') }}")
+    if (platform === 'oem-profile') {
+      // profile 与各端产物同前缀，不再按平台/架构分目录。
+      assert.match(uploads[0].run, /--oem-profile "\$MONKEYAI_OEM_PROFILE"/)
+      assert.equal(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, "${{ format('builds/oem/{0}/{1}', inputs.oem-profile, inputs.build-job-id) }}")
+    } else {
+      // 桌面端（desktop 与两个 macOS job）的平台与架构来自 matrix。
+      const osPattern = platform.startsWith('desktop')
+        ? /--os \$\{\{ matrix\.platform \}\} --arch \$\{\{ matrix\.arch \}\}/
+        : new RegExp(`--os ${platform} --arch arm64`)
+      assert.match(uploads[0].run, osPattern)
+      assert.equal(uploads[0].env.ARTIFACTS_WEBDAV_PREFIX, "${{ inputs.build-job-id && format('builds/oem/{0}/{1}', inputs.oem-profile, inputs.build-job-id) || inputs.oem-profile != '' && format('builds/oem/{0}', inputs.oem-profile) || ((github.ref_type == 'tag' && !inputs.oem-profile-url) && 'release' || '') }}")
+    }
     for (const step of job.steps) {
       if (step.uses) assert.match(step.uses, /@[a-f0-9]{40}$/)
       if (step.uses?.startsWith('actions/checkout@')) assert.equal(step.with['persist-credentials'], false)
     }
   }
   const android = workflow.jobs.android
+  // profile 留档只在平台派发时运行：平台输入缺一不可，人工手动触发不会误跑。
+  const oemProfile = workflow.jobs['oem-profile']
+  assert.match(oemProfile.if, /github\.event_name == 'workflow_dispatch'/)
+  for (const input of ['build-job-id', 'oem-profile-url', 'oem-snapshot-origin', 'oem-profile']) {
+    assert.match(oemProfile.if, new RegExp(`inputs\\.${input} != ''`), input + ' 应作为运行条件')
+  }
+  const profileSnapshot = oemProfile.steps.find(step => step.name === '下载并校验定制方案快照')
+  assert.equal(profileSnapshot.env.OEM_JOB_ID, '${{ inputs.build-job-id }}')
+  assert.match(profileSnapshot.run, /install-oem-snapshot\.py/)
   // 与 ci.yml 的 Linux job 同一个镜像：SDK 与 Gradle 缓存在宿主机持久目录，挂进容器复用。
   assert.equal(android.container.image, 'chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest')
   assert.equal(android.container.options, '--init')

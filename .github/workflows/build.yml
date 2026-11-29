@@ -1,6 +1,6 @@
 # [INPUT]: main/tag 源码与手动触发（可覆盖 npm/rustup/cargo 镜像）、self-hosted Linux/macOS/Windows runner、Android SDK、鸿蒙构建镜像与 WebDAV 配置。
-# [OUTPUT]: ARM64 prod/release APK、桌面和手机 release HAP（鸿蒙 tag 自动构建；手动勾选 build-ohos 时只出鸿蒙包）、双端未签名 .app、macOS arm64/x64、Windows x64、Linux x64/arm64 与 Win7 桌面安装包及 SHA256 清单。
-# [POS]: 日常测试包与 tag 发行入口；v tag 启用正式签名并上传 release 目录，其他构建上传 builds 目录。鸿蒙 job 只在 tag 自动跑，手动触发时勾选即只跑鸿蒙。
+# [OUTPUT]: ARM64 prod/release APK、桌面和手机 release HAP（鸿蒙 tag 自动构建；手动勾选 build-ohos 时只出鸿蒙包）、双端未签名 .app、macOS arm64/x64、Windows x64、Linux x64/arm64 与 Win7 桌面安装包及 SHA256 清单；平台派发时另把 OEM profile 原件归档到 builds/oem/<profile>/<任务号>/.oem-profile/。
+# [POS]: 日常测试包与 tag 发行入口；v tag 启用正式签名并上传 release 目录，其他构建上传 builds 目录。鸿蒙 job 只在 tag 自动跑，手动触发时勾选即只跑鸿蒙；oem-profile job 仅平台派发时留档定制方案。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 name: build
 run-name: ${{ inputs.build-job-id && format('OEM {0}', inputs.build-job-id) || github.event.head_commit.message || github.ref_name }}
@@ -968,3 +968,44 @@ jobs:
     env: *desktop_env
     container: *desktop_container
     steps: *desktop_steps
+
+  oem-profile:
+    # 打包平台派发会同时带任务号、快照地址、受信 origin 与 profile；普通手动触发缺少这些输入，因此不会跑。
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.build-job-id != '' && inputs.oem-profile-url != '' && inputs.oem-snapshot-origin != '' && inputs.oem-profile != '' }}
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 15
+    container:
+      # 复用带 Python 3 与 Node 的 Linux 镜像；runner 需预先 docker login。
+      image: chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest
+      options: --init
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: 配置 Cargo 镜像
+        shell: bash
+        run: bash .github/scripts/setup-cargo-mirror.sh
+
+      - name: 下载并校验定制方案快照
+        env:
+          OEM_JOB_ID: ${{ inputs.build-job-id }}
+          OEM_PROFILE_URL: ${{ inputs.oem-profile-url }}
+          OEM_SNAPSHOT_ORIGIN: ${{ inputs.oem-snapshot-origin }}
+          OEM_SNAPSHOT_KEY: ${{ secrets.OEM_SNAPSHOT_KEY }}
+        run: |
+          if command -v python3 >/dev/null; then python3 -B .github/scripts/install-oem-snapshot.py
+          else python -B .github/scripts/install-oem-snapshot.py; fi
+
+      # 与各端产物同前缀；一个任务只留一份 profile，重跑直接覆盖。brand.json 最后上传。
+      - name: 归档 OEM profile 到 WebDAV
+        env:
+          ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
+          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
+          ARTIFACTS_WEBDAV_PREFIX: ${{ format('builds/oem/{0}/{1}', inputs.oem-profile, inputs.build-job-id) }}
+        run: |
+          node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
+          node scripts/artifact-webdav.mjs --oem-profile "$MONKEYAI_OEM_PROFILE"

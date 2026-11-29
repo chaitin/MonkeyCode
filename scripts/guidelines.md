@@ -20,7 +20,7 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - platformRelease 对所有平台统一合并跳版日志：完整归档中「上一平台发布版 < 版本 ≤ 本次平台发布版」的原始条目按数值版本升序串接，跳版条目在本版日志之前；首次发布汇总此前归档，无后续发布的日志不倒灌。先按完整历史分段合并，再截取最近五版。只生成公开投影，不修改私有原始日志或擅自去重；重复生成幂等，勘误、补标、撤回自动重算区间。
 - `mobile-release-info.test.mjs`、`mobile-webdav-state.test.mjs`、`publish-mobile-release.test.mjs`、`progress.test.mjs`、`harmonyos-appgallery.test.mjs`：移动日志、真实工具输出解析、WebDAV ETag/条件请求、发布顺序、平台状态、幂等编辑、iOS 渠道与 TestFlight 链接、dry-run 与锁边界、应用市场上传顺序与进度条；纳入 test:mobile-ota。
 - `mobile-build.test.mjs`：测试 APK 归档、版本拒绝、main/tag 与手动触发、Android 的 Linux x64 容器和持久缓存、iOS 的 macOS ARM64 构建机、桌面 macOS 两个目标的串行依赖、ohos 对桌面失败的放行及上传凭据作用域；`pnpm test:build` 同时运行 WebDAV 回归。
-- `artifact-webdav.mjs`：支持 Android 与 iOS 的 `mobile/dist` 来源、桌面端各自的 `dist`，以及可选 `ARTIFACTS_WEBDAV_PREFIX` 安全路径前缀；支持 runtime 发布器通过 `webdavRequest` 校验 HTTP 200 响应流。PR/main 构建不覆盖 tag 发行目录。
+- `artifact-webdav.mjs`：支持 Android 与 iOS 的 `mobile/dist` 来源、桌面端各自的 `dist`，以及可选 `ARTIFACTS_WEBDAV_PREFIX` 安全路径前缀；支持 runtime 发布器通过 `webdavRequest` 校验 HTTP 200 响应流。`--oem-profile` 把 `oem/<profile>` 原样上传到 `<前缀>/.oem-profile/`，要求目录名与 brand.json 的 id 一致、前缀必填，brand.json 最后写作为完整标志；未配置 `ARTIFACTS_WEBDAV` 时直接失败，不回退 GitHub artifact。PR/main 构建不覆盖 tag 发行目录。
 - `package-runtime.mjs`：--arch 选择 Linux x64/arm64，默认 x64；单文件内嵌引擎、设计文件及两者许可，在私有暂存目录编译并校验，再替换目标平台输出；正式构建先校验下载根和签名密钥，再检查锁定引擎与发行门禁；默认开发构建遇到同架构签名频道即停止，可用 --out 另选目录。只保留本次版本，构建失败保留原输出，私钥不进入子进程。
 - `runtime-release.mjs`：统一 x64/arm64 目标映射、发行路径和 ELF 架构校验；提供开发输出目录的签名频道检查，签名与 release.json 均随平台目录隔离；暂存输出完整后替换本地平台目录，不删除其他平台和远端历史版本。
 - `runtime-release.test.mjs`：验证两种架构的版本产物、单公钥验签、架构错配拒绝、本地旧包清理与失败保留；隔离目录未检出引擎时优先拒绝缺失配置和密钥不匹配，配置通过仍拒绝缺失引擎且不创建构建输入；真实打包入口拒绝引擎覆盖，默认开发构建保留同架构的签名输出。

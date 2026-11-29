@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 WebDAV 上传模块、临时产物目录、本地 HTTP/HTTPS 服务与仅用于测试的自签名证书。
- * [OUTPUT]: 验证两版产物隔离、TLS 开关、Basic Auth、目录层次、流式内容、重试、凭据脱敏和 GitHub 回退。
+ * [OUTPUT]: 验证两版产物隔离、OEM profile 留档、TLS 开关、Basic Auth、目录层次、流式内容、重试、凭据脱敏和 GitHub 回退。
  * [POS]: WebDAV 发行上传回归；不访问真实服务器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,7 +12,7 @@ import { createServer } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { artifactFiles, artifactSlug, artifactSources, defaultArtifactPrefix, uploadArtifacts, uploadMobileReleaseInfo, webdavConfiguration, webdavConfigured, webdavDestination, webdavRequest } from './artifact-webdav.mjs'
+import { artifactFiles, artifactSlug, artifactSources, defaultArtifactPrefix, uploadArtifacts, uploadMobileReleaseInfo, uploadOemProfile, webdavConfiguration, webdavConfigured, webdavDestination, webdavRequest } from './artifact-webdav.mjs'
 
 import { tlsFixture } from './fixtures/tls.mjs'
 
@@ -99,6 +99,40 @@ test('移动候选写入 tag 下的 .mobile-release-info，Markdown 先于候选
     '/dav/release/v26.1016.5/.mobile-release-info/release-entry.json',
   ])
   await assert.rejects(uploadMobileReleaseInfo(root, { environment: { ...environment, ARTIFACTS_WEBDAV_PREFIX: 'builds/main' } }), /正式 tag/)
+})
+
+test('平台派发的 OEM profile 原样归档到构建目录下的 .oem-profile', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'monkeyai-oem-profile-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const profile = 'p-' + 'a'.repeat(24)
+  const job = 'b-' + 'b'.repeat(24)
+  const directory = join(root, 'oem', profile)
+  mkdirSync(join(directory, 'strings'), { recursive: true })
+  const brand = JSON.stringify({ schema: 2, id: profile })
+  writeFileSync(join(directory, 'brand.json'), brand)
+  writeFileSync(join(directory, 'icon-1024.png'), Buffer.from([1, 2, 3]))
+  writeFileSync(join(directory, 'strings', 'en-US.json'), '{"name":"Bank"}\n')
+  const remote = await server(t)
+  const environment = { ARTIFACTS_WEBDAV: remote.base + '/dav/', ARTIFACTS_WEBDAV_PREFIX: `builds/oem/${profile}/${job}` }
+  const result = await uploadOemProfile(root, profile, { environment, log: () => {} })
+  assert.equal(result.destination, `${remote.base}/dav/builds/oem/${profile}/${job}/.oem-profile/`)
+  const puts = remote.requests.filter(request => request.method === 'PUT')
+  const paths = puts.map(request => request.path)
+  assert.deepEqual(paths.slice().sort(), [
+    `/dav/builds/oem/${profile}/${job}/.oem-profile/brand.json`,
+    `/dav/builds/oem/${profile}/${job}/.oem-profile/icon-1024.png`,
+    `/dav/builds/oem/${profile}/${job}/.oem-profile/strings/en-US.json`,
+  ].sort())
+  // brand.json 是 profile 完整的标志，必须最后写。
+  assert.equal(paths.at(-1), `/dav/builds/oem/${profile}/${job}/.oem-profile/brand.json`)
+  assert.equal(puts.find(request => request.path.endsWith('brand.json')).body.toString(), brand)
+  assert.deepEqual(puts.find(request => request.path.endsWith('.png')).body, Buffer.from([1, 2, 3]))
+
+  const stop = () => assert.fail('本地检查失败时不能发请求')
+  await assert.rejects(uploadOemProfile(root, profile, { environment: { ...environment, ARTIFACTS_WEBDAV_PREFIX: '' }, request: stop }), /ARTIFACTS_WEBDAV_PREFIX/)
+  await assert.rejects(uploadOemProfile(root, 'p-' + 'c'.repeat(24), { environment, request: stop }), /目录不存在/)
+  rmSync(join(directory, 'brand.json'))
+  await assert.rejects(uploadOemProfile(root, profile, { environment, request: stop }), /brand\.json/)
 })
 
 test('ARTIFACTS_WEBDAV 是唯一开关，支持带编码凭据和端口的 HTTP/HTTPS URL', () => {
