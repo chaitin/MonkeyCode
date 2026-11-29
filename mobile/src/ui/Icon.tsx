@@ -25,6 +25,7 @@ import Database from 'lucide-react-native/icons/database';
 import Download from 'lucide-react-native/icons/download';
 import Ellipsis from 'lucide-react-native/icons/ellipsis';
 import ExternalLink from 'lucide-react-native/icons/external-link';
+import Eye from 'lucide-react-native/icons/eye';
 import File from 'lucide-react-native/icons/file';
 import Folder from 'lucide-react-native/icons/folder';
 import FolderOpen from 'lucide-react-native/icons/folder-open';
@@ -105,6 +106,7 @@ const ICONS = {
   download: Download,
   edit: SquarePen,
   'external-link': ExternalLink,
+  eye: Eye,
   file: File,
   folder: Folder,
   'folder-open': FolderOpen,

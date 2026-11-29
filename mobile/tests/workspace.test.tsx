@@ -321,6 +321,13 @@ describe('文件段', () => {
         if (path === 'missing.ts') {
           return { path, kind: 'unavailable', reason: 'missing' };
         }
+        if (path === 'README.md') {
+          return {
+            path,
+            kind: 'markdown',
+            content: '# 标题\n\n正文 **加粗**。',
+          };
+        }
         return { path, kind: 'text', content: 'const a = 1;\nconst b = 2;' };
       },
       changes: { git: false, files: [] },
@@ -374,6 +381,47 @@ describe('文件段', () => {
       ]),
     );
     expect(texts(rendered)).toEqual(expect.arrayContaining(['a.ts', 'b.ts']));
+  });
+
+  it('Markdown 默认渲染文档，切到源码显示行号且互不串台', async () => {
+    install(fileFixture());
+    const rendered = await render();
+
+    await tap(rendered, 'file-tree-entry-README.md');
+    // 预览是默认形态：标题渲染成文字，不再出现 Markdown 记号
+    expect(has(rendered, 'workspace-markdown-preview')).toBe(true);
+    expect(has(rendered, 'workspace-code-lines')).toBe(false);
+    expect(has(rendered, 'workspace-view-preview')).toBe(true);
+    expect(contentText(rendered)).toContain('正文');
+    expect(contentText(rendered)).not.toContain('# 标题');
+
+    await tap(rendered, 'workspace-view-source');
+    expect(has(rendered, 'workspace-code-lines')).toBe(true);
+    expect(has(rendered, 'workspace-markdown-preview')).toBe(false);
+    expect(contentText(rendered)).toContain('# 标题');
+    // 源码下才有字号与换行控件
+    expect(texts(rendered)).toEqual(expect.arrayContaining(['A−', 'A+']));
+
+    // 非 Markdown 文本没有切换器，直接是源码
+    await tap(rendered, 'workspace-preview-close');
+    await tap(rendered, 'file-tree-entry-src');
+    await tap(rendered, 'file-tree-entry-src/b.ts');
+    expect(has(rendered, 'workspace-view-preview')).toBe(false);
+    expect(has(rendered, 'workspace-code-lines')).toBe(true);
+  });
+
+  it('老执行端把 .md 报成 text 时仍按文档预览', async () => {
+    // 服务端只把 .md / .markdown 标成 markdown，旧版本可能整类报 text
+    install(fileFixture({
+      read: (params: Record<string, unknown>) => params.path === 'README.md'
+        ? { path: 'README.md', kind: 'text', content: '# 标题' }
+        : { path: params.path, kind: 'text', content: 'x' },
+    }));
+    const rendered = await render();
+
+    await tap(rendered, 'file-tree-entry-README.md');
+    expect(has(rendered, 'workspace-markdown-preview')).toBe(true);
+    expect(has(rendered, 'workspace-code-lines')).toBe(false);
   });
 
   it('图片走 imageUrl，不可预览按 reason 出中文', async () => {
