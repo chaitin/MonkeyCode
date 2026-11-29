@@ -205,7 +205,7 @@ it.each(['intro', 'empty', 'accounts', 'signedout'] as const)(
   },
 );
 
-it('camera cancellation is quiet; invalid QR and denied permission never start pairing or reveal the address form', async () => {
+it.each([null, undefined])('camera cancellation (%s) is quiet; a subsequent scan still reports invalid QR and denied permission', async cancelled => {
   const onPairing = jest.fn();
   await mount(
     <IntroScreen
@@ -215,7 +215,7 @@ it('camera cancellation is quiet; invalid QR and denied permission never start p
     />,
   );
   scan
-    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce(cancelled)
     .mockResolvedValueOnce('https://unrelated.test')
     .mockRejectedValueOnce(
       Object.assign(new Error('没有相机权限'), { code: 'camera_denied' }),

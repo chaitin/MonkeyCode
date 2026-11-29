@@ -77,13 +77,12 @@ final class MonkeyQrScanner: NSObject {
             DispatchQueue.main.async { completion(granted) }
           }
         },
-        canPresent: { Self.topViewController() != nil },
+        canPresent: { UIApplication.shared.applicationState == .active },
         present: { [weak self] in self?.present() },
         deny: { [weak self] in self?.finish(value: nil, error: "camera_denied") }
       )
       self.authorization = flow
-      // Permission completion can precede scene reactivation. Keep the same promise
-      // pending until the foreground window is ready, without a timed retry.
+      // A system permission alert can keep the app inactive until it closes.
       self.activationObservers = [
         UIApplication.didBecomeActiveNotification,
         UIScene.didActivateNotification,
@@ -106,17 +105,48 @@ final class MonkeyQrScanner: NSObject {
 
   private func present() {
     stopWaitingForActivation()
-    guard let host = Self.topViewController() else {
-      finish(value: nil, error: "unavailable")
-      return
-    }
     let scanner = ScannerViewController()
     scanner.onResult = { [weak self] value in self?.finish(value: value, error: nil) }
     scanner.onCancel = { [weak self] in self?.finish(value: nil, error: nil) }
     scanner.onFailure = { [weak self] message in self?.finish(value: nil, error: message) }
     controller = scanner
     scanner.modalPresentationStyle = .fullScreen
-    host.present(scanner, animated: !UIAccessibility.isReduceMotionEnabled)
+
+    // Bound only the handoff from the guide to the scanner. Reading a QR code
+    // and answering the system permission prompt can take as long as needed.
+    let timeout = DispatchWorkItem { [weak self, weak scanner] in
+      guard let scanner, self?.controller === scanner else { return }
+      self?.finish(value: nil, error: "unavailable")
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: timeout)
+    presentAfterGuideDismissal(scanner, timeout: timeout)
+  }
+
+  private func presentAfterGuideDismissal(_ scanner: ScannerViewController, timeout: DispatchWorkItem) {
+    guard controller === scanner, !finishing, scanner.presentingViewController == nil else { return }
+    let retry = { [weak self, weak scanner] in
+      guard let self, let scanner else { return }
+      self.presentAfterGuideDismissal(scanner, timeout: timeout)
+    }
+    let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      .filter { $0.activationState == .foregroundActive }
+      .compactMap { $0.keyWindow }.first
+    let root = window?.rootViewController
+
+    // RN can unmount the guide while its native form sheet still owns the
+    // presentation. Re-read the hierarchy after UIKit finishes the transition.
+    let sheet = root?.presentedViewController
+    if let transition = sheet?.transitionCoordinator ?? root?.transitionCoordinator,
+       transition.animate(alongsideTransition: nil, completion: { _ in DispatchQueue.main.async(execute: retry) }) {
+      return
+    }
+    guard let window, let root, sheet == nil, root.transitionCoordinator == nil,
+          root.viewIfLoaded?.window === window else {
+      // A window may still be activating or a dismissal queued without a coordinator.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: retry)
+      return
+    }
+    root.present(scanner, animated: !UIAccessibility.isReduceMotionEnabled) { timeout.cancel() }
   }
 
   private func finish(value: String?, error: String?) {
@@ -140,17 +170,8 @@ final class MonkeyQrScanner: NSObject {
     scanner.onResult = nil
     scanner.onCancel = nil
     scanner.onFailure = nil
+    guard scanner.presentingViewController != nil else { complete(); return }
     scanner.dismiss(animated: !UIAccessibility.isReduceMotionEnabled, completion: complete)
-  }
-
-  private static func topViewController() -> UIViewController? {
-    guard UIApplication.shared.applicationState == .active else { return nil }
-    let scene = UIApplication.shared.connectedScenes
-      .compactMap { $0 as? UIWindowScene }
-      .first { $0.activationState == .foregroundActive }
-    var top = scene?.windows.first { $0.isKeyWindow }?.rootViewController
-    while let presented = top?.presentedViewController { top = presented }
-    return top
   }
 
   deinit { activationObservers.forEach { NotificationCenter.default.removeObserver($0) } }

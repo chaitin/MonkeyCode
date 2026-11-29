@@ -43,7 +43,7 @@ interface QrFrame {
 }
 
 interface QrScannerModule {
-  scan(): Promise<string | QrFrame | null>;
+  scan(): Promise<string | QrFrame | null | undefined>;
   decodeImage?(base64: string): Promise<string | QrFrame | null>;
   /** 关闭当前扫码界面（等同点「取消」），resolve(null)。 */
   cancel?(): void;
@@ -122,13 +122,15 @@ export async function scanQr(): Promise<string | null> {
     }
   }
   setScanning(true);
-  let value: string | QrFrame | null;
+  let value: string | QrFrame | null | undefined;
   try {
     value = await found.scan();
   } finally {
     setScanning(false);
   }
-  if (typeof value === 'string' || value === null) return value;
+  // iOS resolves with nil on cancel, which the RN bridge can deliver as undefined.
+  if (value == null) return null;
+  if (typeof value === 'string') return value;
   // Platform.OS 的类型里没有 'harmony'（RNOH 才有），先取成字符串再比较。
   if (String(Platform.OS) === 'harmony') {
     const decoded = decodeFrame(value);
