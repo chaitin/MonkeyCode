@@ -33,7 +33,7 @@
 - `device-workbench.ts`：通过平台将本机与远程页面及预览归入各自工作台；移动视图不重建主 frame 或存储分区。激活事件传递普通显示或设置返回原因。
 - `device-workbenches.ts`：同窗口设备切换、可选独立窗口、应用设置返回和账号清理。每台设备复用一份页面，激活工作台时由宿主显示窗口。应用设置关闭时标记返回原工作台。
 
-- `accounts.ts`：打开工作区目录时只接受绝对目录，拒绝普通文件并回传系统打开错误；串行协调账号变更并通知 runtime；临时授权链接与取消按请求 ID 及发起页面的主 frame 隔离，按尝试序号记录默认浏览器、系统唤起请求及结果，失败原因脱敏，链接仍可复制；排队前登记请求归属并计时，向原页面发送授权链接时记录总耗时，旧页面取消不影响新登录；协议可用时由浏览器确认返回，缺失时登录后恢复窗口；仅显式登录请求安全存储恢复指引，公开品牌 IPC 无需凭据；登录发现失败映射为中英文重试提示，不建立新登录态；已有密文但密钥缺失时拒绝生成替代密钥，显式登录提示保留数据；数据位置迁移后逐个检查 profile，密钥不可读或为空、auth 损坏或失钥但留有密文时保留旧位置。品牌请求接线内置 CA 验证；登录证书错误保留共享原因码。
+- `accounts.ts`：打开工作区目录时只接受绝对目录，拒绝普通文件并回传系统打开错误；空账号目录在创建数据密钥时一同持久化新设备 ID，旧目录沿用安装 ID；保留旧目录时记录路径映射，文件删除成功后才移除账号；串行协调账号变更并通知 runtime；临时授权链接与取消按请求 ID 及发起页面的主 frame 隔离，按尝试序号记录默认浏览器、系统唤起请求及结果，失败原因脱敏，链接仍可复制；排队前登记请求归属并计时，向原页面发送授权链接时记录总耗时，旧页面取消不影响新登录；协议可用时由浏览器确认返回，缺失时登录后恢复窗口；仅显式登录请求安全存储恢复指引，公开品牌 IPC 无需凭据；登录发现失败映射为中英文重试提示，不建立新登录态；已有密文但密钥缺失时拒绝生成替代密钥，显式登录提示保留数据；数据位置迁移后逐个检查 profile，密钥不可读或为空、auth 损坏或失钥但留有密文时保留旧位置。品牌请求接线内置 CA 验证；登录证书错误保留共享原因码。
 - `app-menu.ts`：应用菜单照抄 Electron 默认结构与 role（快捷键靠它们），macOS 应用菜单里 About / Hide / Quit 的产品名按语言取（默认菜单用 app.name 拼，不跟 Bundle 本地化名走）；Help 放产品官网入口（与设置页「更新」里的官网同一地址，带 UTM 来源参数），系统搜索框由 role 自带。编辑菜单保留撤销、剪切、复制、粘贴等 role；全选不再用默认 role，改向当前真正有焦点的页面派发可取消的 monkeyai:select-all 事件，与页面快捷键共用正文范围；页面未处理时才原生全选，保留输入及独立网页行为；导航或销毁导致失败时不重放。 View 菜单的放大、缩小和实际大小改为写入设备级 uiScale，使用共享六档步进。
 - `app-links.ts`：安装版注册 monkeyai，macOS/Windows 开发版注册 monkeyai-dev；只唤起所属实例，返回地址交给 runtime。
 - `attachments.ts`：实现 attachments 的模块边界；入口 previewAttachment、fileAttachment、fileAttachments、PastedAttachments。
@@ -50,7 +50,7 @@
 - `html-resources.ts`：HTML 相对资源的目录和类型边界；拒绝路径逃逸与编码分隔符。
 - `capture.ts`：反馈用的窗口截图：整窗按设备像素抓；太宽先缩到上限，PNG 超过反馈单张上限时改用 JPEG。
 - `chrome-login.ts`：调用时加载 SQLite，仅列出已登记且存在的 Chrome 配置；用户确认的配置标识在读取时复核，失效不跨档案回退；只读查询当前站点，不创建整库临时副本，失败不自动刷新，跳过 CHIPS Cookie，兼容旧版无分区列数据库；Windows 的 DPAPI 密钥由宿主注入解密函数。
-- `credentials.ts`：使用 safeStorage 封装 profile 数据密钥；ready 前按桌面标识与本用户正在运行的密钥库补齐 --password-store（认得桌面或没有运行证据时不猜），检测 WSL 与存储可用性，失败只返回错误，不触发界面；OAuth 凭据归 runtime。
+- `credentials.ts`：校验 auth.json 中可选的设备 ID，使用 safeStorage 封装 profile 数据密钥；ready 前按桌面标识与本用户正在运行的密钥库补齐 --password-store（认得桌面或没有运行证据时不猜），检测 WSL 与存储可用性，失败只返回错误，不触发界面；OAuth 凭据归 runtime。
 - `secure-storage-backend.ts`：密钥库后端白名单、启动时是否注入 --password-store 与菜单入口写哪个后端的纯数据层；只在 Chromium 认不出桌面且确实有密钥库运行时介入；不读文件、不碰 Electron。
 - `data-location.ts`：数据存储位置的纯逻辑：数据目录之外、落盘后改名写入的位置记录，数据目录、未完成（记着已挪到位的条目）与删除中标识，复制暂存目录，ready 前的启动模式解析（不为缺失位置建目录，不在删到一半或没复制完的目录上启动），按真实路径与内容归属的迁移目标校验（保留位置双向比较、按实际操作试写、含符号链接能力），恢复界面指定已有数据时的同一套检查，目录统计。
 - `data-migration.ts`：迁移与位置不可用两种启动模式：前者用目标盘上的临时 userData 显示进度并复制（直接使用已有数据、重新开始时只切换）、切换后重启，取消按钮经页面标题通知，失败按原因说明；后者让用户重试、重新指定（与设置里同一套检查）或改用默认位置（默认位置本身不能用时不提供），决定记进接下来要用的数据目录；AppImage 按原文件重启。
@@ -90,13 +90,14 @@
 - `pptx-export.ts`：校验工作区导出路径，保存快照变更使用共享 pptxValidationStale 错误码；整稿导出一次后检查全部页，内容未变时复用同一 PPTX 及报告，不创建离屏窗口；改页只使内容缓存失效，不自动导出；只读预览显式复用未变产物，报告缺失/检查不可用也不重复导出或复检；主动校对仍检查报告有效性；用户下载另走 file-save.ts，不经过本导出/校验流程。检查异常、报告/缓存记录失败仍返回已生成文件及未核实状态，不阻止预览。导出接口自带的保存门禁仍拒绝硬错误/检查未完成，疑似差异只接受显式提交的同一文件摘要，不弹原生警告；用户下载不再调用该保存门禁。保存框结束后校验并写入同一份不可变字节快照，防止产物被替换。
 - `pptx-layout-check.ts`：对原稿/实际 PPTX 的文字、页面比例、位置/换行、越界和位图差异做纯判断；原生图表区域跳过像素及文字匹配，结构仍由导出器验证；像素差异是疑似问题，不直接判损坏。
 - `pptx-layout-validation.ts`：内部失败使用可读诊断，只通过校验结果返回失败状态，不冒充跨 IPC 错误码；仅通过本机 Office 服务转换实际 PPTX 字节，隔离 Chromium/PDF.js 逐页渲染并与安全 HTML 原稿对照；扫描全部问题页，单页失败继续，未完成不标通过；写入带页码与对照图的 HTML/JSON 报告，说明批量修复、每轮统一复检及最多3轮；回收仅本轮窗口/预览会话。
-- `prefs.ts`：保存设备偏好与稳定 machine_id；向所有工作台广播界面偏好，renderer 不可改写机器标识。renderer 可写的键有白名单，自定义主题色 customAccent 仅收六位十六进制色号，自定义背景沿用共享有界位图或本机壁纸引用校验，仅写本机，动图和视频字节不进偏好文件；侧栏宽度 `sidebarWidth` 只收 200–480 像素，与 apps/web 的范围一致；`renderUserMarkdown` 与浏览器标签栏展开偏好 `browserTabsExpanded` 只收布尔值；共用 `workspaceChatSide` 接受四边停靠，`workspaceChatWidth` 收 320–960 像素，`workspaceChatHeight` 仍收 220–720 像素以兼容旧数据；旧 designChat 字段保留兼容。
+- `prefs.ts`：保存设备偏好与供旧账号目录使用的安装 machine_id；向所有工作台广播界面偏好，renderer 不可改写机器标识。renderer 可写的键有白名单，自定义主题色 customAccent 仅收六位十六进制色号，自定义背景沿用共享有界位图或本机壁纸引用校验，仅写本机，动图和视频字节不进偏好文件；侧栏宽度 `sidebarWidth` 只收 200–480 像素，与 apps/web 的范围一致；`renderUserMarkdown` 与浏览器标签栏展开偏好 `browserTabsExpanded` 只收布尔值；共用 `workspaceChatSide` 接受四边停靠，`workspaceChatWidth` 收 320–960 像素，`workspaceChatHeight` 仍收 220–720 像素以兼容旧数据；旧 designChat 字段保留兼容。
 - `preview-page-turn.ts`：实现 preview-page-turn 的模块边界；入口 previewPageTurn、consumePreviewPageTurn。
 - `renderer-recovery.ts`：主窗口渲染进程消失（崩溃、OOM、被杀）后的自动恢复策略：崩了原地重载；紧接着又崩就退回首页。
 - `restart-policy.ts`：运行时监督的重启策略：意外退出后按指数退避重新拉起，连续失败进入熔断。
 - `runtime-bin.ts`：定位 runtime、引擎、Office 预览及 DPAPI 程序；安装版从 Resources/bin/ 读取，鸿蒙使用固定 libs/arm64 目录；开发版从 resources/bin/<os>-<arch>/ 读取且允许环境变量覆盖。
 - `runtime-cli.ts`：驱动 runtime 登录与退出子命令；经 stdin 交数据密钥，按宿主能力传入 --desktop-return 的固定地址。
-- `runtime.ts`：从装配入口取得 WebSocket，按平台准备子进程环境与系统信息；本机 runtime 监督（烟测用 stopRuntime 收尾），按 PID 记录启动和退出，等待 ready 达 20 秒时记录 stderr 静默时长、页面端点、控制端账号业务代理与原生传输作用域；目录按小写 UUID 识别本机；runtimeReasonError 把 runtime 信封里的原因码转成 Error 以便跨 IPC；按固定目标换票，票据池处理续期错误后将原因码传给页面；握手失败可提交原票据重新核验；异步返回复核账号和 IPC 捕获的 frame 身份，账号变化清理绑定；重复停止共用收尾，退出期间禁止启动。本机远程状态不依赖窗口读取，连接恢复后重读；按请求序号、账号与进程丢弃迟到结果，停止和换账号先用 null 通知主进程清理资源，此信号不要求页面重查。
+- `runtime-handshake.ts`：以当前账号设备 ID 生成子进程 init，解析 ready 和回环端口，确认旧凭据交接。
+- `runtime.ts`：从装配入口取得 WebSocket，按平台准备子进程环境与系统信息；本机 runtime 监督（烟测用 stopRuntime 收尾），按 PID 记录启动和退出，等待 ready 达 20 秒时记录 stderr 静默时长、页面端点、控制端账号业务代理与原生传输作用域；目录按当前账号的设备 UUID 识别本机，比较时统一小写；runtimeReasonError 把 runtime 信封里的原因码转成 Error 以便跨 IPC；按固定目标换票，票据池处理续期错误后将原因码传给页面；握手失败可提交原票据重新核验；异步返回复核账号和 IPC 捕获的 frame 身份，账号变化清理绑定；重复停止共用收尾，退出期间禁止启动。本机远程状态不依赖窗口读取，连接恢复后重读；按请求序号、账号与进程丢弃迟到结果，停止和换账号先用 null 通知主进程清理资源，此信号不要求页面重查。
 - `secure-storage-dialog.ts`：只读探测 Linux 组件和 D-Bus 服务；启动、登录与托盘共用分页指引，安装后重新检测会话；剪贴板兼容同步/异步返回，实际完成后才提示复制成功，异步失败仍保留手动指引。
 - `secure-storage-help.ts`：生成中英文安装和恢复步骤；优先复用已知 D-Bus 会话，未知连接要求排查，KWallet 用户保留原钱包。
 - `session-notifications.ts`：系统通知绑定工作台；同名会话跨设备互不替换，点击显示原工作台，页面关闭或重载回收提醒。已读状态不在这里维护：它属于执行设备的会话 meta，由各客户端自己上报并在会话摘要里共享。

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 HTTP 替身、持久化报告与重启夹具。
- * [OUTPUT]: 验证 HTTP 403 后自动重试并续传新旧轮次，以及旧 forbidden 状态重新登记后恢复上传。
+ * [OUTPUT]: 验证设备证明与在途 403 交错时恢复首轮上传，其他退避继续生效，并覆盖旧 forbidden 状态。
  * [POS]: 约束上报失败后的恢复；已保存的报告和会话快照必须原样重试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,6 +17,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 )
 
 func TestForbiddenResponsePreservesNewTurnsForRetry(t *testing.T) {
@@ -81,10 +83,77 @@ func TestForbiddenResponsePreservesNewTurnsForRetry(t *testing.T) {
 		t.Fatal("new input rewrote the rejected report")
 	}
 	acceptReports.Store(true)
-	delete(s.retry, key)
+	s.retryAfterDeviceBound()
 	s.syncSession(context.Background(), sessionID)
 	if posts.Load() != 2 || s.states[sessionID].AckedTurn != 2 || s.Status().HeldSessions != 0 || s.Status().PendingTurns != 0 {
 		t.Fatalf("server recovery did not drain both turns: %+v", s.Status())
+	}
+}
+
+func TestDeviceBoundDuringFirstRegistrationRetriesAndUploadsFirstTurn(t *testing.T) {
+	firstPut := make(chan struct{})
+	proofDone := make(chan struct{})
+	var puts, posts atomic.Int64
+	s, info := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-MAI-Machine-ID") != machineID {
+			t.Error("session upload used the wrong device")
+		}
+		switch r.Method {
+		case http.MethodPut:
+			if puts.Add(1) == 1 {
+				close(firstPut)
+				select {
+				case <-proofDone:
+				case <-r.Context().Done():
+					return
+				}
+				w.WriteHeader(http.StatusForbidden)
+				fmt.Fprint(w, `{"error":{"code":"device_identity_required"}}`)
+				return
+			}
+			fmt.Fprint(w, `{"state_seq":1,"acked_turn":0}`)
+		case http.MethodPost:
+			posts.Add(1)
+			fmt.Fprint(w, `{"acked_turn":1}`)
+		}
+	})
+	start(t, s, info)
+	finished(t, s)
+	s.nextDevice, s.nextPolicy = time.Now().Add(time.Hour), time.Now().Add(time.Hour)
+	s.Start()
+	t.Cleanup(s.Stop)
+	select {
+	case <-firstPut:
+	case <-time.After(10 * time.Second):
+		t.Fatal("session registration did not start")
+	}
+	// 服务端已完成绑定，但绑定前发出的 PUT 可能更晚才返回 403。
+	s.DeviceBound()
+	close(proofDone)
+	deadline := time.Now().Add(15 * time.Second)
+	for s.Status().PendingTurns > 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := s.Status(); puts.Load() != 2 || posts.Load() != 1 || got.PendingTurns != 0 || got.HeldSessions != 0 {
+		t.Fatalf("first session and turn did not recover after proof: puts=%d posts=%d status=%+v", puts.Load(), posts.Load(), got)
+	}
+}
+
+func TestDeviceBoundPreservesUnrelatedBackoff(t *testing.T) {
+	s, _ := fixture(t, nil)
+	key := uploadKey{sessionID, uploadMetadata}
+	s.failed(sessionID, uploadMetadata, &controlplane.Error{Status: 403, Code: "device_identity_required"})
+	for _, failure := range []*controlplane.Error{
+		{Status: 503, Code: "unavailable"},
+		{Status: 403, Code: "permission_denied"},
+		{Status: 429, RetryAfter: time.Minute},
+	} {
+		s.failed(sessionID, uploadMetadata, failure)
+		until, global := s.retry[key], s.globalRetry
+		s.retryAfterDeviceBound()
+		if !until.After(time.Now()) || s.retry[key] != until || s.globalRetry != global {
+			t.Fatalf("binding reset unrelated HTTP %d backoff", failure.Status)
+		}
 	}
 }
 

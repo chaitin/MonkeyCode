@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号与凭据模块、AES-GCM、Electron 替身与可注入的文件系统故障。
- * [OUTPUT]: 验证账号缓存、旧密钥迁移、新账号初始化、失钥保护、删除中断与迁移清理拒绝空密钥。
+ * [OUTPUT]: 验证账号缓存、旧密钥迁移、新旧目录的设备 ID、失钥保护、删除中断与迁移清理拒绝空密钥。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -22,6 +22,7 @@ const realFs = require('node:fs')
 const desktop = fileURLToPath(new URL('../src/main/', import.meta.url))
 const bridgePath = fileURLToPath(new URL('../../../packages/host-bridge/src/index.ts', import.meta.url))
 const userId = '00000000-0000-4000-8000-000000000010'
+const legacyMachineId = '20000000-0000-4000-8000-000000000001'
 const otherId = '00000000-0000-4000-8000-000000000020'
 const server = { kind: 'private', url: 'https://server.invalid' }
 const tick = () => new Promise(resolve => setImmediate(resolve))
@@ -59,7 +60,7 @@ function fixture(t) {
     runLogin: async ({ target }) => { const user = { id: userId, name: 'User' }; const chosen = await target(user); loginTargets.push(chosen); realFs.writeFileSync(join(chosen.profileDir, 'credentials.enc.json'), '{"fixture":true}'); return user },
     runLogout: async () => {},
   }
-  const accounts = loadModule(join(desktop, 'accounts.ts'), { './server-certificates': { fetchWithServerCertificate: (input, init) => modernPlatformFixture(electron).desktopPlatform().fetch(input, init) }, electron, 'node:fs': fs, '@monkeyai/host-bridge': bridge, './credentials': credentials, './ipc': ipc, './runtime-cli': cli, './app-links': { desktopReturnURL: () => undefined }, './prefs': { readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
+  const accounts = loadModule(join(desktop, 'accounts.ts'), { './server-certificates': { fetchWithServerCertificate: (input, init) => modernPlatformFixture(electron).desktopPlatform().fetch(input, init) }, electron, 'node:fs': fs, '@monkeyai/host-bridge': bridge, './credentials': credentials, './ipc': ipc, './runtime-cli': cli, './app-links': { desktopReturnURL: () => undefined }, './prefs': { machineId: () => legacyMachineId, readPrefs: () => ({}) }, './locale': loadModule(join(desktop, 'locale.ts')) })
   const authPath = id => join(dir, 'profiles', id, 'auth.json')
   const readAuth = id => JSON.parse(realFs.readFileSync(authPath(id), 'utf8'))
   const readIndex = () => JSON.parse(realFs.readFileSync(join(dir, 'accounts.json'), 'utf8'))
@@ -175,16 +176,18 @@ test('missing keys never initialize over current or legacy encrypted profile dat
 })
 
 test('new accounts and older unencrypted profiles still initialize normally', async t => {
-  for (const previous of ['absent', 'empty', 'plaintext']) {
+  for (const previous of ['absent', 'empty', 'interrupted', 'plaintext', 'plaintextWithoutAuth']) {
     await t.test(previous, async t => {
       const f = fixture(t)
       const profile = f.accounts.profileDir(userId)
       if (previous !== 'absent') mkdirSync(profile, { recursive: true })
+      if (previous === 'interrupted') writeFileSync(join(profile, 'auth.json.123.tmp'), '{')
       const history = join(profile, 'runtime', 'history.json')
-      if (previous === 'plaintext') {
+      const hasHistory = previous.startsWith('plaintext')
+      if (hasHistory) {
         mkdirSync(dirname(history), { recursive: true })
         writeFileSync(history, '{"preserved":true}')
-        writeFileSync(join(profile, 'auth.json'), JSON.stringify({ loggedIn: false, user: { id: userId }, server }))
+        if (previous === 'plaintext') writeFileSync(join(profile, 'auth.json'), JSON.stringify({ loggedIn: false, user: { id: userId }, server }))
       }
       f.accounts.setupAccounts()
       assert.equal(f.accounts.dataKeysReadable(), true)
@@ -196,9 +199,32 @@ test('new accounts and older unencrypted profiles still initialize normally', as
       f.accounts.reloadAccounts()
       assert.equal(f.accounts.getDataKey(userId), key)
       assert.equal(f.accounts.dataKeysReadable(), true)
-      if (previous === 'plaintext') assert.equal(readFileSync(history, 'utf8'), '{"preserved":true}')
+      if (hasHistory) {
+        assert.equal(readFileSync(history, 'utf8'), '{"preserved":true}')
+        assert.equal(f.accounts.accountMachineId(userId), legacyMachineId)
+      } else {
+        assert.equal(f.accounts.accountMachineId(userId), f.readAuth(userId).machineId)
+        assert.notEqual(f.accounts.accountMachineId(userId), legacyMachineId)
+      }
     })
   }
+})
+
+test('损坏的账号设备 ID 阻止登录并保留原文件', async t => {
+  const f = fixture(t)
+  f.seed([userId, otherId], otherId)
+  const path = join(f.accounts.profileDir(userId), 'auth.json')
+  const original = JSON.stringify({ ...f.readAuth(userId), machineId: 'invalid' })
+  writeFileSync(path, original)
+  f.accounts.setupAccounts()
+  await assert.rejects(f.call('auth:login', server), /保留.*数据/)
+  assert.deepEqual(f.loginTargets, [])
+  assert.equal(readFileSync(path, 'utf8'), original)
+  assert.equal((await f.call('accounts:list')).accounts.length, 2)
+  await f.call('accounts:remove', userId, true)
+  assert.equal(f.accounts.currentAccount().id, otherId)
+  assert.equal((await f.call('auth:login', server)).account.id, userId)
+  assert.notEqual(f.accounts.accountMachineId(userId), legacyMachineId)
 })
 
 test('existing encrypted data stays readable across relogin and retained-account removal', async t => {
@@ -240,6 +266,7 @@ test('a failed profile deletion cannot turn surviving device data into a new-key
   const device = join(profile, 'device.enc.json')
   writeFileSync(device, 'old device ciphertext')
   f.accounts.setupAccounts()
+  const remove = f.fs.rmSync
   f.fs.rmSync = (path, options) => {
     if (path === profile && options?.recursive) {
       rmSync(authPath)
@@ -254,6 +281,12 @@ test('a failed profile deletion cannot turn surviving device data into a new-key
   assert.equal(readFileSync(device, 'utf8'), 'old device ciphertext')
   assert.deepEqual(f.loginTargets, [])
   assert.equal(f.accounts.dataKeysReadable(), false)
+  assert.equal(f.accounts.currentAccount(), null)
+  assert.deepEqual((await f.call('accounts:list')).accounts.map(a => a.id), [userId])
+  f.fs.rmSync = remove
+  await f.call('accounts:remove', userId, true)
+  assert.equal((await f.call('auth:login', server)).account.id, userId)
+  assert.notEqual(f.accounts.accountMachineId(userId), legacyMachineId)
 })
 
 test('unreadable paths and malformed auth keep original data and block migration cleanup', async t => {

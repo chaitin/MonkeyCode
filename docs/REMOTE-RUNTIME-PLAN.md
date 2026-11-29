@@ -160,7 +160,7 @@ flowchart TB
 | --- | --- | --- |
 | server_id 与受信任 issuer | 限定控制面和账号空间 | 控制面实例 |
 | user_id | 确认用户归属 | 账号 |
-| machine_id | 标识安装；服务端设备记录还必须包含 owner | 安装数据保留期间 |
+| machine_id | 标识执行设备；服务端设备记录还必须包含 owner | 托管模式随账号目录保留（旧目录兼容安装 ID），独立模式随安装状态根保留 |
 | session_id | 标识原会话 | 会话 |
 | sessions.device_id | 沿用已有字段，值对应执行设备的 machine_id | 会话宿主绑定 |
 | input.origin | 记录某轮输入来自哪个控制端 | 单次输入 |

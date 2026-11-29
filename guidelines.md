@@ -46,7 +46,7 @@ apps/runtime/go.mod - Go 运行时依赖。
 - [GitHub Actions](.github/guidelines.md)：校验入口、发行预检与安装包构建。
 - [架构与方案](docs/guidelines.md)：职责边界、存储协议和实施规格。
 - [Go runtime](apps/runtime/guidelines.md)：会话、持久操作、设备身份、控制面和可靠上报。
-- [桌面宿主](apps/desktop/guidelines.md)：设备身份与进程监督。
+- [桌面宿主](apps/desktop/guidelines.md)：托管设备身份与进程监督。新账号目录保存独立设备 ID，旧目录沿用原安装 ID。
 - [Win7 宿主](apps/desktop-win7/guidelines.md)：Electron 22 入口与兼容实现，复用桌面业务。
 - [浏览器扩展](apps/browser-extension/guidelines.md)：页面控制、frame 与文件传输。
 - [浏览器本机桥接](apps/browser-native-host/guidelines.md)：Native Messaging 与每用户本地传输。

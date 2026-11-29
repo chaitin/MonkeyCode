@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖账号索引、数据密钥封装、runtime-cli、系统默认协议应用与唤起接口、窗口显隐策略、公开品牌读取函数与内置 CA 验证。
- * [OUTPUT]: 提供账号状态、数据密钥与迁移清理检查、账号与品牌 IPC、校验绝对目录后用系统文件管理器打开、按请求及页面隔离的登录链接与取消、安全存储故障通知及登录失败文案。
+ * [OUTPUT]: 提供账号状态、随账号目录保存的设备 ID、数据密钥与迁移清理检查、账号与品牌 IPC、校验绝对目录后用系统文件管理器打开、按请求及页面隔离的登录链接与取消、安全存储故障通知及登录失败文案。
  * [POS]: 串行协调宿主账号变更，记录向页面交付登录链接的耗时及系统唤起结果。已有密文但缺失密钥时拒绝初始化与迁移清理。通过回调通知 runtime，不反向导入运行时监督模块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { realpath, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
@@ -12,10 +12,10 @@ import { app, BrowserWindow, shell, type IpcMainInvokeEvent, type WebContents } 
 import type { Account, AccountList, AuthStatus, AuthUser, ServerConfig } from '@monkeyai/host-bridge'
 import { canOpenDocumentInDefaultApp, isAccountId, readServerBranding, resolveAccountId } from '@monkeyai/host-bridge'
 import { CodedError, ErrorCode, errorCode } from '@monkeyai/protocol'
-import { openString, readAuthFile, requireSecureStorage, sealString, type AuthFile, dropLegacyCredentials as dropLegacyCredentialsFile, readLegacyCredentials, type LegacyCredentials } from './credentials'
+import { openString, profileMachineId, readAuthFile, requireSecureStorage, sealString, type AuthFile, dropLegacyCredentials as dropLegacyCredentialsFile, readLegacyCredentials, type LegacyCredentials } from './credentials'
 import { captureMainFrame, flag, handle, mainFrameAlive, none, text, type MainFrameIdentity } from './ipc'
 import { resolveLocale, type Locale } from './locale'
-import { readPrefs } from './prefs'
+import { machineId, readPrefs } from './prefs'
 import { LoginError, runLogin, runLogout } from './runtime-cli'
 import { desktopReturnURL } from './app-links'
 import { showAppWindow } from './window-visibility.ts'
@@ -69,7 +69,7 @@ export function setReloadCredentialsHook(fn: typeof reloadCredentials): void {
 //     prefs.json              设备级界面偏好（不隔离）
 //     accounts.json           账号索引：登录过的账号、当前账号、上次服务器
 //     profiles/<accountId>/   每个稳定账号独立的本机数据：
-//       auth.json               登录态：用户、服务器、数据密钥（见 credentials.ts）
+//       auth.json               登录态、数据密钥和新目录的设备 ID（见 credentials.ts）
 //       credentials.enc.json    runtime 保管的 token 与网关密钥，用数据密钥加密（docs/RUNTIME-ARCHITECTURE.md 第 7 节）
 //       runtime.lock            runtime：同一 profile 只跑一个运行时的锁；credentials.lock 是改写凭据文件的短事务锁
 //       runtime/                运行时数据：会话与事件日志（sessions/）、账号资源与引擎数据、本机 MCP 配置密文（ohmyagent/）
@@ -88,6 +88,8 @@ export function setReloadCredentialsHook(fn: typeof reloadCredentials): void {
 
 // 落盘的是 Account。AccountList 里的 loggedIn 是按内存登录态现算的视图字段，存下来会变陈旧。
 interface AccountsFile {
+  /** 仅保留目录名与用户 ID 不同的旧账号映射。 */
+  retainedProfiles?: Record<string, string>
   accounts: Account[]
   currentId: string | null
   lastServer: ServerConfig | null
@@ -104,6 +106,7 @@ export function profileDir(accountId: string): string {
 
 let index: AccountsFile | null = null
 const authCache = new Map<string, AuthFile | null>()
+let legacyMachineId: string | undefined
 
 function readAccountsFile(): AccountsFile {
   try {
@@ -121,6 +124,7 @@ function accountsState(): AccountsFile {
 export function reloadAccounts(): void {
   index = readAccountsFile()
   authCache.clear()
+  legacyMachineId = undefined
 }
 
 function writeJsonAtomic(target: string, value: unknown): void {
@@ -151,6 +155,16 @@ function readAuth(accountId: string, migrate = false): AuthFile | null {
 function writeAuth(accountId: string, file: AuthFile): void {
   writeJsonAtomic(authFile(accountId), file)
   authCache.set(accountId, file)
+}
+
+/** 托管 runtime 和桌面工作台共用当前账号的设备 ID。旧目录在升级后继续匹配原公钥和会话。 */
+export function accountMachineId(accountId: string): string {
+  return profileMachineId(readAuth(accountId)) ?? (legacyMachineId ??= machineId())
+}
+
+function writeLoginState(id: string, loggedIn: boolean, user: AuthUser, server: ServerConfig): void {
+  const previous = readAuth(id)
+  writeAuth(id, { loggedIn, user, server, dataKey: previous?.dataKey, machineId: previous?.machineId })
 }
 
 /** 旧版本 main 自己登录时存在 auth.json 里的 token 与网关密钥：升级后第一次拉起运行时时交接给它（runtime.ts） */
@@ -336,6 +350,19 @@ async function login(server: ServerConfig, superseded: () => boolean = () => fal
   }
 }
 
+/** 账号从列表移除后，保留数据的旧目录仍可按原用户找回。 */
+function loginProfileId(state: AccountsFile, userId: string): string {
+  const id = resolveAccountId(state.accounts, userId, state.currentId)
+  if (!state.retainedProfiles || state.accounts.some(account => account.id === id)) return id
+  const profiles = state.retainedProfiles
+  const target = Object.hasOwn(profiles, userId) ? profiles[userId] : id
+  if (!isAccountId(target) || state.accounts.some(account => account.id === target) ||
+      Object.entries(profiles).some(([owner, path]) => path === target && owner !== userId)) {
+    throw new CodedError(ErrorCode.accountIdConflict)
+  }
+  return target
+}
+
 async function completeLogin(server: ServerConfig, signal: AbortSignal, onAuthorize?: (url: string) => void): Promise<AuthStatus> {
   const normalized: ServerConfig = { kind: server.kind, url: server.url.replace(/\/+$/, '') }
   const chosen: { id?: string } = {}
@@ -354,7 +381,7 @@ async function completeLogin(server: ServerConfig, signal: AbortSignal, onAuthor
     // 同一地址重新登录（token 过期是最常见的情况）不停：凭据文件写好后让它重读，正在跑的任务不受影响
     async target(signedIn) {
       const before = accountsState()
-      const id = resolveAccountId(before.accounts, signedIn.id, before.currentId)
+      const id = loginProfileId(before, signedIn.id)
       chosen.id = id
       const existing = before.accounts.find(account => account.id === id)
       // 取消和 user 事件可能同时到：已经取消的登录不能再去停正在跑的运行时
@@ -365,17 +392,17 @@ async function completeLogin(server: ServerConfig, signal: AbortSignal, onAuthor
         if (signal.aborted) notifyAccountChanged()
       }
       signal.throwIfAborted()
-      for (const sub of ['runtime', 'packages']) mkdirSync(join(profileDir(id), sub), { recursive: true })
       // 登录时重新读盘并迁移旧格式；dataKey 保护已有本机数据，没有就生成
       readAuth(id, true)
-      return { profileDir: profileDir(id), dataKey: getDataKey(id) }
+      const dataKey = getDataKey(id)
+      for (const sub of ['runtime', 'packages']) mkdirSync(join(profileDir(id), sub), { recursive: true })
+      return { profileDir: profileDir(id), dataKey }
     },
   })
   if (chosen.id === undefined) throw new LoginError('invalid_user')
   const id = chosen.id
   const account: Account = { id, server: normalized, user, lastUsedAt: new Date().toISOString() }
-  const previous = readAuth(id)
-  writeAuth(id, { ...(previous?.dataKey ? { dataKey: previous.dataKey } : {}), loggedIn: true, user, server: normalized })
+  writeLoginState(id, true, user, normalized)
   if (!desktopReturn) bringAppToFront()
   const f = accountsState()
   const status = statusOf(writeAccounts({ ...f, accounts: [account, ...f.accounts.filter((a) => a.id !== id)], currentId: id, lastServer: normalized }))
@@ -390,9 +417,8 @@ async function logout(): Promise<AuthStatus> {
   if (current) {
     updatingAccount = current.id
     const confirmed = await beforeLogout(current.id).catch(() => false)
-    const file = readAuth(current.id)
     // 先把本地登录态改掉再去撤销，撤销失败也不能让用户留在登录态；dataKey 保留，数据还要能解
-    writeAuth(current.id, { ...(file?.dataKey ? { dataKey: file.dataKey } : {}), loggedIn: false, user: current.user, server: current.server })
+    writeLoginState(current.id, false, current.user, current.server)
     // 运行时没能自己撤销（没起来、崩溃退避中、超时）：用数据密钥让 logout 子命令替它撤销
     if (!confirmed) await revokeRuntimeCredentials(current.id, current.server.url)
     rmSync(runtimeCredentialsFile(current.id), { force: true })
@@ -439,13 +465,22 @@ function hasEncryptedProfileData(accountId: string): boolean {
 /** 复用 profile 数据密钥；仅在没有密钥且没有旧密文时生成，safeStorage 封装后存入 auth.json。 */
 export function getDataKey(accountId: string): string {
   requireSecureStorage()
-  const file = readAuth(accountId) ?? { loggedIn: false, user: null, server: null }
-  const existing = openString(file.dataKey)
+  const file = readAuth(accountId)
+  profileMachineId(file)
+  const existing = openString(file?.dataKey)
   if (existing) return existing
-  if (file.dataKey) throw new Error(ErrorCode.credentialsLocked)
+  if (file?.dataKey) throw new Error(ErrorCode.credentialsLocked)
   if (hasEncryptedProfileData(accountId)) throw new CodedError(ErrorCode.credentialsUnreadable)
+  // 登录先初始化空目录，再创建业务子目录。留有旧记录的目录继续使用安装级 ID。
+  const root = profileDir(accountId)
+  mkdirSync(root, { recursive: true })
+  const profile: AuthFile = file ?? { loggedIn: false, user: null, server: null }
+  // 首次写入在 rename 前中断时可能只留下临时文件，重试仍属于全新目录。
+  if (!file && readdirSync(root).every(name => /^auth\.json\.\d+\.tmp$/.test(name))) {
+    profile.machineId = randomUUID()
+  }
   const key = randomBytes(32).toString('base64')
-  writeAuth(accountId, { ...file, dataKey: sealString(key) })
+  writeAuth(accountId, { ...profile, dataKey: sealString(key) })
   return key
 }
 
@@ -465,6 +500,7 @@ export function dataKeysReadable(): boolean {
   return ids.every((id) => {
     try {
       const file = readAuthFile(authFile(id), false)
+      profileMachineId(file)
       return file?.dataKey ? Boolean(openString(file.dataKey)) : !hasEncryptedProfileData(id)
     } catch {
       return false
@@ -484,23 +520,33 @@ async function switchAccount(id: string, superseded: () => boolean = () => false
 
 /**
  * 移除账号：从索引摘掉、作废凭证。deleteData 为真时整个 profile 目录一起删；
- * 否则像退出登录那样只留数据密钥，会话等本机数据原地保留，同一用户重新登录会复用这个 profile（accountId 就是 user.id）。
+ * 保留目录时标记为未登录，设备身份、数据密钥和会话随目录保留。
  */
 async function removeAccount(id: string, deleteData: boolean): Promise<AccountList> {
   const f = accountsState()
   const account = f.accounts.find(account => account.id === id)
   if (!account) throw new Error(ErrorCode.unknownAccount)
-  const next = writeAccounts({ ...f, accounts: f.accounts.filter((a) => a.id !== id), currentId: f.currentId === id ? null : f.currentId })
+  // 删除失败或进程中断时保留账号入口，停止当前账号的自动启动，让用户能重试删除。
+  if (f.currentId === id) writeAccounts({ ...f, currentId: null })
   // 它的 runtime 已经停了（beforeAccountUpdate）：runtime 保管的凭据由这里撤销，不能随目录一起无声消失
-  await revokeRuntimeCredentials(id, account.server.url)
-  if (deleteData) rmSync(profileDir(id), { recursive: true, force: true })
-  else {
-    const file = readAuth(id)
-    writeAuth(id, { ...(file?.dataKey ? { dataKey: file.dataKey } : {}), loggedIn: false, user: account.user, server: account.server })
-    rmSync(runtimeCredentialsFile(id), { force: true })
+  try {
+    await revokeRuntimeCredentials(id, account.server.url)
+    if (deleteData) rmSync(profileDir(id), { recursive: true, force: true })
+    else {
+      writeLoginState(id, false, account.user, account.server)
+      rmSync(runtimeCredentialsFile(id), { force: true })
+    }
+  } finally {
+    authCache.delete(id)
   }
-  authCache.delete(id)
-  return accountList(next)
+  const latest = accountsState()
+  const retained = { ...latest.retainedProfiles, [account.user.id]: id }
+  if (deleteData || id === account.user.id) delete retained[account.user.id]
+  return accountList(writeAccounts({
+    ...latest,
+    accounts: latest.accounts.filter(a => a.id !== id),
+    retainedProfiles: Object.keys(retained).length ? retained : undefined,
+  }))
 }
 
 let pendingLoginRequest: { requestId: string | undefined; sender: WebContents; frame: MainFrameIdentity | undefined } | null = null

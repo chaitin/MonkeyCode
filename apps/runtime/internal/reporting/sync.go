@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖控制面 OAuth 客户端、会话快照、已生成报告与封存时间。
- * [OUTPUT]: 提供设置轮询、设备登记和会话上传。独立设备等待证明时继续上传会话。HTTP 403 保留原因并退避，明确归属冲突停止。
+ * [OUTPUT]: 提供设置轮询、设备登记和会话上传。独立设备等待证明时继续上传会话。设备证明成功后提前重试对应的 HTTP 403，明确归属冲突停止。
  * [POS]: 后台传输层；不等待报告构建，按请求职责保留确认、错误和退避。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -46,6 +46,11 @@ type uploadKey struct {
 	kind uploadKind
 }
 
+type uploadAttempt struct {
+	count            int
+	identityRequired bool
+}
+
 // blockingHold 只接受明确的宿主或归属冲突；其他 403 由后台自动重试。
 func blockingHold(code string) bool {
 	return code == "not_host" || code == "session_owned_by_other"
@@ -72,6 +77,16 @@ func (s *Service) workDue(id string, now time.Time) (metadata, turns bool) {
 	return metadata, turns
 }
 
+func (s *Service) retryAfterDeviceBound() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key, attempt := range s.attempts {
+		if attempt.identityRequired {
+			s.settle(key.id, key.kind)
+		}
+	}
+}
+
 func (s *Service) run() {
 	timer := time.NewTicker(time.Second)
 	defer timer.Stop()
@@ -83,6 +98,8 @@ func (s *Service) run() {
 			return
 		case <-timer.C:
 		case <-s.wake:
+		case <-s.deviceBound:
+			s.retryAfterDeviceBound()
 		}
 		now := time.Now()
 		s.mu.Lock()
@@ -599,10 +616,13 @@ func (s *Service) failed(id string, kind uploadKind, err error) {
 		rejected = true
 		shelved = shelvedLocally[code]
 	}
-	s.attempts[key]++
+	attempt := s.attempts[key]
+	attempt.count++
+	attempt.identityRequired = failure != nil && failure.Status == http.StatusForbidden && code == "device_identity_required"
+	s.attempts[key] = attempt
 	jitter := time.Duration(rand.IntN(1000)) * time.Millisecond
 	wait := retryInitial
-	for i := 1; i < s.attempts[key] && wait < retryMaximum; i++ {
+	for i := 1; i < attempt.count && wait < retryMaximum; i++ {
 		wait *= 2
 	}
 	if wait > retryMaximum {

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 Electron 设备目录、可信工作台列表与原子文件替换。
  * [OUTPUT]: 校验并广播共用工作区的四边停靠与宽高；提供浏览器标签栏开合、设备偏好、缩放、自定义主题色与本地背景校验、工作台偏好广播和稳定 machine_id。
- * [POS]: 宿主设备身份来源；renderer 不可改写机器标识。
+ * [POS]: 保存旧账号目录沿用的安装级机器标识；renderer 不可改写该标识。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomUUID } from 'node:crypto'
@@ -115,7 +115,7 @@ export function setupPrefs(): void {
   handle('prefs:set', (args): [Prefs] => [validatePrefsPatch(args[0])], (_event, patch) => writePrefsPatch(patch))
 }
 
-/** 安装级机器标识由 main 保存，renderer 的偏好接口不能改写。 */
+/** 旧账号目录使用的安装级机器标识。新目录由 accounts 在创建数据密钥时分配设备 ID。 */
 export function machineId(): string {
   const prefs = read()
   if (typeof prefs.machine_id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(prefs.machine_id)) return prefs.machine_id

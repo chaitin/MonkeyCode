@@ -13,6 +13,7 @@ import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { createUpdateController, normalizeReleaseNotes, readUpdatePreferences, releaseHistory, REMIND_LATER_MS } from '../src/main/update-controller.ts'
 import { ErrorCode } from '@monkeyai/protocol'
+import { runtimeFixture, settleRuntime, updaterFixture } from './fixtures/runtime-supervisor.mjs'
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
@@ -678,3 +679,36 @@ test('Windows 迁移排定时拒绝安装，保留已下载的状态，也不退
   assert.equal(host.quits(), 1)
   assert.equal(host.dialogs.length, 1)
 })
+
+for (const explicit of [true, false]) {
+  test(`Windows ${explicit ? 'restart update waits for runtime cleanup' : 'normal quit never launches NSIS'}`, { timeout: 5_000 }, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const f = runtimeFixture(t, { platform: 'win32', exitOnStop: false })
+    await f.runtime.syncRuntimeToAccount()
+    f.children[0].ready()
+    const update = updaterFixture(t, f)
+    await settleRuntime()
+    update.host.download()
+    await settleRuntime()
+    assert.equal(update.host.getStatus().state, 'downloaded')
+    if (explicit) { update.host.install(); update.host.install() }
+    else update.quit()
+    await settleRuntime()
+    assert.equal(f.children[0].stdin.ended, true)
+    update.quit()
+    await f.runtime.syncRuntimeToAccount()
+    t.mock.timers.tick(5_000)
+    await settleRuntime()
+    assert.equal(update.exited(), false)
+    assert.deepEqual(update.launches, [], 'runtime 仍在收尾，NSIS 不能提前启动或触发自动安装')
+    assert.equal(f.children.length, 1)
+    f.children[0].crash(0)
+    await settleRuntime()
+    assert.equal(update.exited(), true)
+    assert.deepEqual(update.launches, explicit ? [{
+      file: '/test-cache/update.exe',
+      args: ['--updated', '/S', '--force-run'],
+      runtimeExitCode: 0,
+    }] : [], '显式更新只安装一次并重新打开；普通退出不安装')
+  })
+}

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron safeStorage、系统环境和本机 auth.json。
- * [OUTPUT]: 提供数据密钥封装、旧凭据迁移、启动时的密钥库后端选择、环境检测及安全存储前置检查。
+ * [OUTPUT]: 提供账号设备 ID 校验、数据密钥封装、旧凭据迁移、启动时的密钥库后端选择、环境检测及安全存储前置检查。
  * [POS]: 桌面账号与运行时之间的数据密钥边界；OAuth 凭据由 runtime 保管。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { release } from 'node:os'
 import { app, safeStorage } from 'electron'
-import { CodedError, ErrorCode } from '@monkeyai/protocol'
+import { CodedError, DEVICE_UUID_PATTERN, ErrorCode } from '@monkeyai/protocol'
 import { KEYRING_BACKENDS, startupPasswordStore } from './secure-storage-backend'
 
 // main 只保管每个 profile 的数据密钥：系统安全存储加密后放在 auth.json。OAuth token 与网关密钥归运行时（credentials.enc.json）。
@@ -114,12 +114,15 @@ export interface AuthFile {
   loggedIn: boolean
   user: unknown
   server: unknown
+  /** 与新账号目录同寿命；旧目录缺省时沿用安装级 ID。 */
+  machineId?: string
   /** 本 profile 的数据密钥（base64 的 32 字节）：运行时用它封凭据文件与本机 MCP 配置；退出登录不删 */
   dataKey?: Sealed
 }
 
 /** 旧版本 main 自己登录时存在 auth.json 里的字段；运行时接手登录后不再写，升级后第一次拉起运行时时交接给它，就绪后去掉 */
 const LEGACY_KEYS = ['tokens', 'gatewayKey'] as const
+const deviceUUID = new RegExp(DEVICE_UUID_PATTERN)
 type LegacyFields = Partial<Record<(typeof LEGACY_KEYS)[number], Sealed>>
 
 /** 交接给运行时的旧凭据（解开后的 JSON，形状已核过） */
@@ -136,6 +139,13 @@ function writeJsonAtomic(path: string, value: unknown): void {
   } finally {
     rmSync(temporary, { force: true })
   }
+}
+
+/** 只在使用设备身份时校验；账号列表和撤销凭据仍可读取损坏 ID 所属的账号。 */
+export function profileMachineId(file: AuthFile | null): string | undefined {
+  const id = file?.machineId
+  if (id !== undefined && (typeof id !== 'string' || !deviceUUID.test(id))) throw new CodedError(ErrorCode.credentialsUnreadable)
+  return id
 }
 
 export function readAuthFile(path: string, migrate = true): AuthFile | null {

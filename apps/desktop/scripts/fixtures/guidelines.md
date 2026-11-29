@@ -4,6 +4,7 @@
 
 成员清单：
 
+- `runtime-supervisor.mjs`：加载按账号交付设备 ID 的启动握手，提供监督器与更新测试共享的子进程、IPC、真实 NSIS SDK 夹具。安装调用由测试记录，退出时核对运行时已结束。
 - `browser-local-files.ts`：真实内核验证工作目录及 /tmp 文件、相对资源、工具交互与读取；越界图片/脚本/iframe 和临时目录符号链接被拦截；旧内核只验文件及 CDP 读取，现代内核另外验证点击和截图。
 
 - `browser-mention-peer.ts`、`browser-mention-runner.mjs`：独立 Electron 配置与测试版 Chrome 共用浏览器服务，核对同名订单与断线行为。

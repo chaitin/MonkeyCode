@@ -63,7 +63,7 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
   prefs.json                            main：主题、语言、面板状态、改过的快捷键、更新偏好
   logs/data-migration.log               main：迁移结果；成功写在新位置，失败写在原位置
   profiles/<accountId>/
-    auth.json                           main：登录态（用户、服务器、是否登录）与数据密钥的密文
+    auth.json                           main：登录态、数据密钥的密文、新账号目录的设备 ID
     credentials.enc.json                runtime：OAuth token 与网关调用密钥，用数据密钥加密
     device.enc.json                     runtime：按服务端能力创建，设备执行种子、身份、登记版本、远程开关与待同步撤销；数据密钥加密
     device.lock                         runtime：设备身份文件读改写的短事务锁；取锁失败时拒绝修改
@@ -135,7 +135,7 @@ Composer 显示执行中、等待授权、等待回答和应用设置的状态�
 
 
 `accountId` 使用服务端稳定的 `user.id`；同一用户重新登录时复用账号 ID 和 profile 目录。服务器 URL 保存为可更新的连接信息。
-移除账号默认只把账号从索引摘掉并作废凭证：auth.json 只留数据密钥并标记未登录，credentials.enc.json 删除，profile 里的会话、工作区、技能包等原地保留，同一用户重新登录后复用；确认框勾选“同时删除本机数据”（`accounts:remove` 的第二个参数）时才删掉整个 profile 目录，并清掉内嵌浏览器、预览及远程窗口分区的存储。两种方式都和退出登录一样撤销 runtime 保管的凭据：它没在跑就由 `monkeyai-runtime logout` 代劳。
+移除账号默认只把账号从索引摘掉并作废凭证：auth.json 保留数据密钥和设备 ID，并标记未登录，credentials.enc.json 删除，profile 里的会话、工作区、技能包等原地保留，同一用户重新登录后复用；确认框勾选“同时删除本机数据”（`accounts:remove` 的第二个参数）时才删掉整个 profile 目录，并清掉内嵌浏览器、预览及远程窗口分区的存储。删除整个目录后，同一用户下次登录会以新设备 ID 和新执行密钥登记；原设备的会话归属保持在服务端。保留旧账号目录时，accounts.json 的 retainedProfiles 记录用户 ID 与旧目录名的映射。完整删除成功后移除映射；删除中断时账号仍在列表，可重试删除。两种方式都和退出登录一样撤销 runtime 保管的凭据：它没在跑就由 `monkeyai-runtime logout` 代劳。
 
 远程工作窗口使用 `persist:monkeyai-device-v2-<账号摘要>-<设备键摘要>` 分区。两段摘要分别保留 SHA-256 的前 128 位，以 32 个小写十六进制字符表示。账号摘要来自宿主 accountId；设备键包含 serverId、userId 和 machineId。Chromium 将数据写入 `sessionData/Partitions/`，默认位于 userData。目录名缩为 84 字符，给 Win7 的 IndexedDB 文件路径留出空间；自定义数据目录仍应避免过深路径。
 
@@ -200,10 +200,10 @@ Desktop 托管运行时退出登录会断开当前连接，保留开关与已有
 
 设备页的 `device_state_unavailable` 同时覆盖读取、解密、校验和写入失败，不能仅凭提示判定磁盘不可写。runtime 日志保留 `device.enc.json stage=...`：`decode_envelope` 表示外层 JSON 无效，`decrypt` 表示当前数据密钥无法验证密文，`decode_payload`、`seed`、`state_values` 表示解密后的结构或字段无效；`stat`、`read_file`、`lock`、`write` 保留系统错误。格式与解密诊断不输出文件正文、密钥或 OAuth。后台启动、显式开关与重登均记录失败阶段。
 
-排查时先确认当前数据目录，再备份对应 profile。重新登录保留 `auth.json` 的数据密钥与 `device.enc.json`，因此不能修复已损坏或无法解密的设备文件。不要单独删除这两个文件来重试：服务端已登记原公钥时，另一把执行密钥会触发登记冲突。优先恢复同一 profile 的有效备份；没有有效备份时，需要另行制定服务端设备身份恢复方案，当前客户端不提供密钥重置。
+排查时先确认当前数据目录，再备份对应 profile。重新登录保留 `auth.json` 的数据密钥与 `device.enc.json`，因此不能修复已损坏或无法解密的设备文件。不要单独删除这两个文件来重试：服务端已登记原公钥时，另一把执行密钥会触发登记冲突。优先恢复同一 profile 的有效备份；如果可以放弃该账号的本机数据，可在移除账号时勾选“同时删除本机数据”，再登录以新设备登记。已删除且尚未上报的记录无法通过新设备补传。
 
 数据密钥由 main 生成并用 safeStorage 加密保存在 auth.json。
-已有密钥原样复用。缺少 auth.json 或 dataKey 时，main 先检查当前和历史密文：`credentials.enc.json`、`device.enc.json`、`mcp.enc.json`、`gateway.enc.json` 和 `runtime/ohmyagent/connectors/user/local.enc.json`。任一文件存在，或无法确认文件是否存在时，拒绝生成替代密钥，也不向登录子进程交付落盘指令。显式登录提示保留应用数据并联系支持。新账号、空目录和只有明文数据的旧目录仍可初始化；磁盘格式不变。
+已有密钥原样复用。缺少 auth.json 或 dataKey 时，main 先检查当前和历史密文：`credentials.enc.json`、`device.enc.json`、`mcp.enc.json`、`gateway.enc.json` 和 `runtime/ohmyagent/connectors/user/local.enc.json`。任一文件存在，或无法确认文件是否存在时，拒绝生成替代密钥，也不向登录子进程交付落盘指令。显式登录提示保留应用数据并联系支持。全新或空账号目录生成新的设备 ID；已有 auth.json 或明文历史的旧目录沿用原设备 ID。
 数据位置迁移清理覆盖所有 profile，包括已从账号索引移除的目录。auth.json 损坏、无法读取，密钥无法解封或解封后为空，或缺少密钥但仍有上述密文时，保留旧位置。递归删除账号中断后遗留的密文同样受此保护；重新登录不会将残留目录当成新账号换钥。
 安全存储不可用时阻止登录和新密钥写入，不降级为 Base64 明文；Linux 只接受系统密钥库后端，拒绝 `basic_text` 和未知后端。使用前需启用并解锁系统钥匙串、GNOME Keyring 或 KWallet。后端保护范围见 [Electron safeStorage 文档](https://www.electronjs.org/docs/latest/api/safe-storage)。
 读取旧凭据时，在安全存储可用且解密成功后原子迁移为新格式，保留原数据密钥；解锁或迁移失败时保留原文件，不生成替代密钥。安全存储暂不可用时仍可退出登录并清除本地 token。
@@ -476,8 +476,8 @@ runtime 是 Go 二进制（`apps/runtime`），由 main 以 `monkeyai-runtime se
 
 ### 会话统计的提交与恢复
 
-设备级 `prefs.json.machine_id` 由 Electron main 生成 UUIDv4。
-退出或切换账号不会更换机器标识；renderer 不能写这个键。
+Electron main 在新账号目录的 `auth.json.machineId` 保存 UUIDv4，与封装后的数据密钥一起原子写入。
+旧目录缺少该字段时沿用 `prefs.json.machine_id`。普通退出、重登和切换账号均保留各自的设备 ID。
 宿主通过 init 将机器标识与系统信息交给 runtime。
 
 统计报告采用独立目录，不放进高频重写的 `meta.json`。
@@ -488,7 +488,7 @@ runtime 是 Go 二进制（`apps/runtime`），由 main 以 `monkeyai-runtime se
 `state.json.session` 保存待上传的标题及来源；改名生成新 `state_seq`。
 标题按值复制；本机投影变化不能改写已排队版本的内容。
 旧快照缺少标题时继续按原内容重试；恢复会话后另存新版本补齐标题。
-`held` 保存会话快照被拒或归属冲突的原因，`turn_held` 保存轮次上传被拒的原因；除归属冲突外都按最大退避重试，不永久挂起。`build_error` 保存本地构建或恢复故障。
+`held` 保存会话快照被拒或归属冲突的原因，`turn_held` 保存轮次上传被拒的原因；设备证明完成后提前重试上次返回 `403 device_identity_required` 的请求，其余拒绝遵循对应的退避和归属规则。`build_error` 保存本地构建或恢复故障。
 三个错误字段不进入 HTTP 对象；标题确认不清除轮次故障，报告生成成功不清除上传冲突。
 读取旧状态时，把来源明确的报告错误迁到对应字段。
 旧 `held=forbidden` 丢失了原始 403 原因，恢复时将 `acked_state` 置零，以原快照重新校验登记。

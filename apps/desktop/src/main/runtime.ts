@@ -1,19 +1,18 @@
 /**
- * [INPUT]: 依赖账号索引、目标绑定、跨版本 frame 检查、平台环境与系统信息、宿主解析出的服务端地址、注入的 WebSocket。
+ * [INPUT]: 依赖账号设备 ID、启动握手、目标绑定、跨版本 frame 检查、平台环境与系统信息、宿主解析出的服务端地址、注入的 WebSocket。
  * [OUTPUT]: 提供运行时生命周期、固定页面端点、按规范 UUID 识别的本机目录行、账号业务代理与含服务器地址的本机/远程原生传输作用域；握手失败重验票据，账号变化清空凭据；本机远程状态按账号和进程隔离，停止时作废。记录启动 PID 和等待 ready 期间的 stderr 静默时长。
  * [POS]: Electron 到 Go runtime 的宿主生命周期；远程票据失败时向页面保留原因码；启动超期按账号恢复，窗口交接以旧进程真实退出为准。停止请求共用收尾，退出期间禁止重新启动。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { spawn, type ChildProcess } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
-import { machineId, readPrefs } from './prefs'
+import { createRuntimeInit, readRuntimeEvent, runtimeEndpoint, finishCredentialHandoff } from './runtime-handshake'
 import { DeviceWindows, type DeviceAccountContext } from './device-windows'
 import { DeviceConnections } from './device-connections'
 import { app, type WebContents } from 'electron'
-import { currentAccount, dropLegacyCredentials, getDataKey, legacyCredentials, profileDir, setAccountChangeListener, setBeforeAccountUpdate, setLogoutHook, setReloadCredentialsHook } from './accounts'
+import { accountMachineId, currentAccount, getDataKey, profileDir, setAccountChangeListener, setBeforeAccountUpdate, setLogoutHook, setReloadCredentialsHook } from './accounts'
 import { captureMainFrame, handle, mainFrameAlive, text } from './ipc'
 import { runtimeOutputLogger, writeLog } from './logging'
-import { deviceName, osName as deviceOsName, osVersion } from './os-info'
+import { deviceName } from './os-info'
 import { engineBin, runtimeBin } from './runtime-bin'
 import { runtimeSpawnEnv } from './runtime-env'
 import { resolutionEnv } from './server-addresses'
@@ -40,18 +39,6 @@ export function setDeviceRemoteChangedListener(listener: typeof onDeviceRemoteCh
 }
 let onDeviceScopeChanged: () => void = () => {}
 export function setDeviceScopeChangedListener(listener: () => void): void { onDeviceScopeChanged = listener }
-
-// 切换账号时先停止旧进程，不删除其方案和记录。
-// init 行（参数、数据密钥、本机连接 token）经 stdin 交过去，它起好本机 HTTP 面后在 stdout 报
-// {"event":"ready","port"}。之后页面与 main 都经它的本机 HTTP 面用 WebSocket 连 /acp，地址与 token 由 runtime:endpoint 交给页面，
-// main 以能力进程身份连上去（@monkeyai/capability-kit 的 CapabilityHost）。
-// 意外退出后按指数退避重新拉起，连续失败进入熔断；停止时关 stdin（运行时视同宿主离开）并优雅等待，过期强杀，保证同一 profile 只有一个运行时。
-// 二进制的位置见 runtime-bin.ts。
-
-/** 上报给服务端的 device 字段；取值规则见 os-info.ts */
-function deviceIdentity(): { platform: string; os_version: string } {
-  return { platform: deviceOsName(), os_version: osVersion() }
-}
 
 export type RuntimeStatus = 'stopped' | 'starting' | 'ready' | 'exited'
 
@@ -144,12 +131,6 @@ function settleReadyWaiters(error?: Error): void {
   for (const waiter of readyWaiters.splice(0)) error ? waiter.reject(error) : waiter.resolve()
 }
 
-/** ready 状态行里的端口；格式不对按没有处理 */
-function runtimeEndpoint(port: unknown, token: string): RuntimeEndpoint | null {
-  if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return null
-  return { httpBase: `http://127.0.0.1:${port}`, token }
-}
-
 type Logger = ReturnType<typeof runtimeOutputLogger>
 
 /** stdout 的一行：JSON 状态行按事件处理，别的照常进日志 */
@@ -157,10 +138,7 @@ function onStdoutLine(record: AccountProcess, raw: string, logger: Logger): void
   const {proc,account} = record
   const line = raw.trim()
   if (!line) return
-  let event: { event?: unknown; port?: unknown; version?: unknown; reason?: unknown; credentials?: unknown } | null = null
-  if (line.startsWith('{')) {
-    try { event = JSON.parse(line) } catch { event = null }
-  }
+  const event = readRuntimeEvent(line)
   if (!event || event.event !== 'ready') {
     // 起不来的原因（例如 profile 被还没退干净的旧运行时占着：profile_locked）进控制台；进程退出后按退避重试
     if (event?.event === 'error' && child === proc) console.error(`[main] runtime refused to start: ${typeof event.reason === 'string' ? event.reason : 'unknown'}`)
@@ -178,11 +156,8 @@ function onStdoutLine(record: AccountProcess, raw: string, logger: Logger): void
   }
   record.port = event.port as number
   failures.delete(account.id)
-  // 旧凭据只有运行时确认写进了自己的凭据文件（ready 里 credentials 为 saved）才从 auth.json 去掉；
-  // 没写进去（磁盘满、权限不对）时它只在内存里，删掉旧副本就丢了唯一能持久恢复登录的那份，留到下次拉起再交
   if (record.handoff) {
-    if (event.credentials === 'saved') dropLegacyCredentials(account.id)
-    else console.warn('[main] the runtime did not save the handed-over credentials; keeping the old copy for the next start')
+    finishCredentialHandoff(account.id, event.credentials)
     record.handoff = false
   }
   if (child !== proc || currentAccount()?.id !== account.id || currentAccount()?.server.url !== account.server.url) return
@@ -233,20 +208,9 @@ async function start(account: Account): Promise<void> {
     idle()
     return
   }
-  // 本机 HTTP 面的 token 由这里生成，随 init 交给运行时，页面经 runtime:endpoint 拿到它；不进日志、不落盘。
-  // 版本与平台随反馈等上报进服务端；未打包的开发版统一记 dev，与设备上报的约定一致。
-  const token = randomBytes(32).toString('base64url')
-  // 旧版本 main 自己登录时存在 auth.json 里的 token 与网关密钥：升级后第一次拉起运行时时随 init 行交给它（它封进凭据文件），
-  // 就绪后再从 auth.json 去掉；没就绪就留着，下次拉起再交。和数据密钥一样只走 stdin
-  const legacy = legacyCredentials(account.id)
-  const init = { type: 'init', machineId: installationId(), device: {
-    ...deviceIdentity(), arch: process.arch,
-    locale: typeof readPrefs().locale === 'string' ? readPrefs().locale : app.getLocale(),
-    system_locale: app.getSystemLocale(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    electron_version: process.versions.electron,
-  }, serverUrl: account.server.url, userId: account.user.id, deviceName: deviceName(), dataKey, token, clientVersion: app.isPackaged ? app.getVersion() : 'dev', platform: 'desktop', webOrigin, ...(legacy ? { credentials: { server: account.server.url, ...legacy } } : {}) }
+  const init = createRuntimeInit(account, dataKey, webOrigin)
   const proc = spawn(bin, ['serve', '--profile-dir', profile, ...(engine ? ['--engine-bin', engine] : [])], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...env })
-  const record: AccountProcess = {account, proc, token, port: 0, handoff: !!legacy}
+  const record: AccountProcess = { account, proc, token: init.token, port: 0, handoff: !!init.credentials }
   activeRecord = record
   child = proc
   // 运行时与引擎的输出按行进日志文件并回显到控制台；init 行里的密钥不走这条路
@@ -608,13 +572,11 @@ const deviceConnections = new DeviceConnections(async (target, connectionId) => 
   if (!after || after.accountId !== account.accountId || after.serverUrl !== account.serverUrl || after.serverId !== account.serverId) throw new Error(ErrorCode.deviceTargetChanged)
   return result
 })
-let installationMachineId: string | undefined
-function installationId(): string { return installationMachineId ??= machineId() }
 
 function deviceAccount(): DeviceAccountContext | null {
   const account = currentAccount()
   const serverId = serverIdentity?.accountId === account?.id && serverIdentity?.serverUrl === account?.server.url ? serverIdentity?.serverId : undefined
-  return account ? { accountId: account.id, userId: account.user.id, serverUrl: account.server.url, machineId: installationId(), machineName: deviceName(), ...(serverId ? { serverId } : {}) } : null
+  return account ? { accountId: account.id, userId: account.user.id, serverUrl: account.server.url, machineId: accountMachineId(account.id), machineName: deviceName(), ...(serverId ? { serverId } : {}) } : null
 }
 
 export async function runtimeDevices(sender: WebContents): Promise<DeviceDirectory> {

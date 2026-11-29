@@ -116,7 +116,7 @@
 
 会话 id 由 runtime 在 `session/new` 时生成 UUIDv4，经 `session/create` 传给引擎，本地、引擎、服务端同值，终身不变；设计会话沿用 `engine.prepareSession()` 返回的 id。不由服务端签发：引擎会话与本机目录在服务端应答前就要有 id，子代理的 id 由引擎在 loop 内部同步生成无法先申请，服务端签发的 POST 重试仍要客户端幂等键，服务端已有客户端生成 UUID 的先例。服务端校验格式与版本位、按 token 决定归属、拒绝他人 id、限制每用户会话数。
 
-设备 id 在设备级 `prefs.json` 生成并持久化 `machine_id`，经 `HostInit` 交给 runtime，表示安装实例。退出或切换账号不改变该值。设备资料上报独立于会话，见 2.7 节；会话上报不依赖设备资料是否上传成功。
+Desktop 在全新账号目录的 `auth.json.machineId` 保存设备 ID，旧目录沿用安装级 `prefs.json.machine_id`。宿主经 `HostInit` 交给 runtime。退出或切换账号保留各自的设备 ID；删除整个账号目录后再登录会生成新 ID。设备资料上报独立于会话，见 2.7 节；会话上报不依赖设备资料是否上传成功。
 
 按[设备与运行时的定义](DEVICE-RUNTIME-DEFINITIONS.md)，owner/machine 定位设备，runtime 是该设备上的执行服务。sessions.device_id 继续表示执行安装；操作来源由 input.origin 表达。机器标识不是私钥证明，资料上报不能取得远程控制权。
 
@@ -250,7 +250,8 @@ PUT 与 POST 各自保存失败次数和退避时间，复用同一上传线程�
 | 轮次请求临时失败 | 只退避 POST；PUT 成功不重置该退避 |
 | 会话快照被拒（4xx）或响应无法解析 | 记 `held`，按最大退避 5 分钟重试，重启后立即重试一次，PUT 成功后清除；子会话等待父会话恢复 |
 | 明确宿主或归属冲突，`not_host` 或 `session_owned_by_other` | `held` 停止整个会话，不重试；不能借标题更新绕过 |
-| 其他 403，包括 `device_identity_required` | 保留原始原因，按请求范围记 `held` 或 `turn_held`，每 5 分钟自动重试；服务端恢复接收后自动补传 |
+| `403 device_identity_required` | 保留上报队列；设备绑定成功后提前重试上一次因缺少设备证明被拒的 PUT 或 POST，仍遵守账号限速 |
+| 其他 403 | 保留原始原因，按请求范围记 `held` 或 `turn_held`，每 5 分钟自动重试；服务端恢复接收后自动补传 |
 | 组织关闭、退出暂停、401 或 429 | 保留组织和账号级限制；429 遵守 Retry-After |
 | 服务端 410 | 标记清除并终止整个会话及其子会话，不重新登记 |
 

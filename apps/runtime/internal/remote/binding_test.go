@@ -1,11 +1,12 @@
 // [INPUT]: 依赖真实 TLS 中转替身、设备密钥文件和异步绑定生命周期。
-// [OUTPUT]: 验证零执行授权版本的只认证与重启复用、Upgrade 认证错误、旧服务兼容和迟到结果隔离。
+// [OUTPUT]: 验证零执行授权版本的只认证、保留目录重启与删除目录后同账号重新登记、Upgrade 认证错误、旧服务兼容和迟到结果隔离。
 // [POS]: runtime 设备绑定的集成回归，不把中转字节转发等同于业务鉴权。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package remote
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -45,13 +46,15 @@ func waitBinding(t *testing.T, binding *Binding, phase string) BindingStatus {
 	}
 }
 
-func TestBindingReusesPersistedKeyWithoutPublishing(t *testing.T) {
+func TestBindingReusesRetainedProfileAndRegistersFreshProfileWithoutPublishing(t *testing.T) {
 	opts := stateOptions(t)
 	token := strings.Repeat("b", 32)
 	nextToken := strings.Repeat("c", 32)
+	freshToken := strings.Repeat("d", 32)
 	relay, err := relayfixture.New(relayfixture.Config{ServerID: opts.Identity.ServerID, AdminToken: strings.Repeat("a", 32), Grants: []relayfixture.Grant{
 		{Token: token, ID: uuid.NewString(), UserID: opts.Identity.UserID, Scopes: []string{"device:bind"}},
 		{Token: nextToken, ID: uuid.NewString(), UserID: opts.Identity.UserID, Scopes: []string{"device:bind"}},
+		{Token: freshToken, ID: uuid.NewString(), UserID: opts.Identity.UserID, Scopes: []string{"device:bind", "device:connect"}},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -98,8 +101,33 @@ func TestBindingReusesPersistedKeyWithoutPublishing(t *testing.T) {
 	if restarted.Device.PublicKey != key || first.bootID == second.bootID || restarted.Device.Enabled || !restarted.Device.PendingRevoke || restarted.Device.GrantVersion != 0 {
 		t.Fatal("restart changed identity or reused boot id")
 	}
+	second.Close()
+	// 用户删除整个临时账号目录再登录。服务端保留原登记，宿主交付新设备 ID 和新数据密钥。
+	if err := os.RemoveAll(opts.ProfileDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(opts.ProfileDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	config.MachineID = uuid.NewString()
+	config.DataKey = make([]byte, 32)
+	if _, err := rand.Read(config.DataKey); err != nil {
+		t.Fatal(err)
+	}
+	freshOwner := identity.New(identity.Options{ProfileDir: opts.ProfileDir, ServerURL: opts.ServerURL, UserID: opts.Identity.UserID, DataKey: config.DataKey})
+	if err := freshOwner.Adopt(&identity.Credentials{Server: opts.ServerURL, UserID: opts.Identity.UserID, Tokens: &identity.TokenSet{AccessToken: freshToken, RefreshToken: "fresh-refresh", ExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)}}); err != nil {
+		t.Fatal(err)
+	}
+	config.AccessToken = freshOwner.AccessToken
+	fresh := NewBinding(config)
+	t.Cleanup(fresh.Close)
+	fresh.Refresh()
+	registered := waitBinding(t, fresh, "bound")
+	if registered.Device == nil || registered.Device.PublicKey == key || registered.Device.Enabled || registered.Device.PendingRevoke {
+		t.Fatalf("fresh registration reused the removed device state: %+v", registered)
+	}
 	request, _ := http.NewRequest(http.MethodGet, server.URL+"/api/v1/endpoints", nil)
-	request.Header.Set("Authorization", "Bearer "+nextToken)
+	request.Header.Set("Authorization", "Bearer "+freshToken)
 	response, err := server.Client().Do(request)
 	if err != nil {
 		t.Fatal(err)
@@ -107,15 +135,23 @@ func TestBindingReusesPersistedKeyWithoutPublishing(t *testing.T) {
 	defer response.Body.Close()
 	var listing struct {
 		Items []struct {
-			Status string `json:"status"`
-			State  string `json:"remote_access_state"`
+			Machine string `json:"machine_id"`
+			Status  string `json:"status"`
+			State   string `json:"remote_access_state"`
 		} `json:"items"`
 	}
 	if err := json.NewDecoder(response.Body).Decode(&listing); err != nil {
 		t.Fatal(err)
 	}
-	if len(listing.Items) != 1 || listing.Items[0].Status != "offline" || listing.Items[0].State != "disabled" {
-		t.Fatalf("bind-only published a device: %+v", listing)
+	devices := map[string]bool{}
+	for _, item := range listing.Items {
+		if item.Status != "offline" || item.State != "disabled" {
+			t.Fatalf("bind-only published a device: %+v", item)
+		}
+		devices[item.Machine] = true
+	}
+	if len(listing.Items) != 2 || !devices[opts.Identity.MachineID] || !devices[config.MachineID] {
+		t.Fatalf("expected both device registrations: %+v", listing)
 	}
 }
 

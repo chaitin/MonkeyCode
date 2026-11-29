@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖上报存储、引擎类型与账号 API。独立执行端提供设备资料可登记的信号。
+ * [INPUT]: 依赖上报存储、引擎类型与账号 API。设备服务在授权与设备绑定成功后通知上传线程。
  * [OUTPUT]: 提供登记、开启、轮次封存、删除与同步状态接口；开轮兜底登记，不覆盖旧文件，未知策略下保存新轮次边界，原始日志删除等待策略确认及报告生成。
  * 开轮固定执行专家；借用父快照只影响专家技能的资源命名空间。
  * [POS]: 会话生命周期与后台上传之间的协调层；分别保留元数据与轮次的退避。
@@ -49,7 +49,7 @@ type Service struct {
 	nextDevice       time.Time
 	lastDeviceEngine string
 	retry            map[uploadKey]time.Time
-	attempts         map[uploadKey]int
+	attempts         map[uploadKey]uploadAttempt
 	globalRetry      time.Time
 	errorCode        string
 	ctx              context.Context
@@ -58,6 +58,7 @@ type Service struct {
 	cancel           context.CancelFunc
 	done             chan struct{}
 	wake             chan struct{}
+	deviceBound      chan struct{}
 	start            sync.Once
 	buildWake        chan struct{}
 	buildGate        chan struct{}
@@ -78,9 +79,15 @@ type Status struct {
 func New(opts Options) (*Service, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	transport, cancelTransport := context.WithCancel(ctx)
-	s := &Service{transport: transport, cancelTransport: cancelTransport, opts: opts, root: filepath.Join(opts.ProfileDir, "runtime", "reporting"), states: map[string]*diskState{}, retry: map[uploadKey]time.Time{}, attempts: map[uploadKey]int{}, ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), buildWake: make(chan struct{}, 1), buildGate: make(chan struct{}, 1), buildRetry: map[string]time.Time{}}
+	s := &Service{
+		opts: opts, root: filepath.Join(opts.ProfileDir, "runtime", "reporting"),
+		ctx: ctx, cancel: cancel, transport: transport, cancelTransport: cancelTransport,
+		states: map[string]*diskState{}, discoveries: map[string]*toolDiscovery{},
+		retry: map[uploadKey]time.Time{}, attempts: map[uploadKey]uploadAttempt{},
+		done: make(chan struct{}), wake: make(chan struct{}, 1), deviceBound: make(chan struct{}, 1),
+		buildWake: make(chan struct{}, 1), buildGate: make(chan struct{}, 1), buildRetry: map[string]time.Time{},
+	}
 	s.buildGate <- struct{}{}
-	s.discoveries = map[string]*toolDiscovery{}
 	if !validID(opts.Device.MachineID) {
 		cancel()
 		return nil, errors.New("reporting_invalid_machine_id")
@@ -117,6 +124,18 @@ func (s *Service) notify() {
 	default:
 	}
 }
+
+// DeviceBound 允许上次因设备证明被拒的请求提前重试。上传线程会先收完在途响应。
+func (s *Service) DeviceBound() {
+	if s == nil {
+		return
+	}
+	select {
+	case s.deviceBound <- struct{}{}:
+	default:
+	}
+}
+
 func (s *Service) Start() {
 	if s != nil {
 		s.start.Do(func() {

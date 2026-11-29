@@ -1,24 +1,15 @@
 /**
- * [INPUT]: 依赖主进程监督器、设备访问与 IPC 模块、更新宿主、真实 NSIS 更新器及平台与进程替身。
- * [OUTPUT]: 验证三平台启动等待日志、监督、本机设备 ID 大小写识别、远程状态隔离和停止通知不重启旧账号；Windows 主动安装等运行时收尾，普通退出不安装。
+ * [INPUT]: 依赖主进程监督器、设备访问与 IPC 模块 及平台与进程替身。
+ * [OUTPUT]: 验证三平台启动等待日志、监督、本机设备 ID 大小写识别、远程状态隔离和停止通知不重启旧账号。
  * [POS]: 宿主监督与端点契约验证。远程票据被拒时检查跨 IPC 可见的错误消息。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test as nodeTest } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { createRequire } from 'node:module'
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { desktop, loadModule, runtimeFixture as fixture, settleRuntime as settle, userId } from './fixtures/runtime-supervisor.mjs'
 import { RESTART_COOLDOWN_MS, RESTART_FAILURE_LIMIT } from '../src/main/restart-policy.ts'
-
-const require = createRequire(import.meta.url)
-const ts = require('typescript')
-const desktop = fileURLToPath(new URL('../src/main/', import.meta.url))
-const userId = '00000000-0000-4000-8000-000000000010'
-const tick = () => new Promise(resolve => setImmediate(resolve))
-const settle = async () => { for (let i = 0; i < 6; i++) await tick() }
 
 test('remote access teardown releases power without a renderer query restarting the old account', async (t, platform) => {
   const f = fixture(t, { platform, exitOnStop: false }), active = new Set(), received = [], failures = []
@@ -179,87 +170,6 @@ function test(name, run) {
   }
 }
 
-function loadModule(path, dependencies = {}, hostProcess = process) {
-  const code = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-  const module = { exports: {} }
-  new Function('require', 'exports', 'module', 'process', code)(id => id in dependencies ? dependencies[id] : require(id), module.exports, module, hostProcess)
-  return module.exports
-}
-
-// 用替身 child_process.spawn 驱动真实的 runtime.ts：崩溃、ready 状态行、关 stdin、SIGTERM 与强杀都由测试触发。
-// 运行时的本机 HTTP 面 token 由 main 生成、随 init 行经 stdin 交过去，所以测试从替身收到的 init 行里读它。
-function fixture(t, { platform, machineId = '20000000-0000-4000-8000-000000000001', exitOnStop = true, runtimeBin = () => '/bin/monkeyai-runtime', writeLog = () => {}, activateBrowserRuntime = async () => undefined } = {}) {
-  let account = { id: userId, user: { id: userId, name: 'User' }, server: { kind: 'private', url: 'https://server.invalid' }, lastUsedAt: '' }
-  const children = [], handlers = new Map(), logged = [], capability = { requests: [], connects: [], answer: async () => ({}) }
-  let accountChanged = () => {}
-  let beforeAccountUpdate = async () => {}
-  let logoutHook = async () => false
-  let reloadHook = async () => false
-  let legacy = null
-  const dropped = []
-  class Child extends EventEmitter {
-    stdout = new EventEmitter()
-    stderr = new EventEmitter()
-    stdin = {
-      lines: [], ended: false,
-      write: data => { this.stdin.lines.push(String(data)); return true },
-      // 真实 Go runtime 收到 EOF 会退出；Windows 只走这条停止路径。
-      end: () => {
-        this.stdin.ended = true
-        if (exitOnStop) queueMicrotask(() => this.crash(0))
-      },
-      on() {},
-    }
-    killed = []
-    exitCode = null
-    signalCode = null
-    pid = 4000 + children.length
-    kill(signal) {
-      this.killed.push(signal)
-      if (exitOnStop && signal !== 'SIGKILL') queueMicrotask(() => this.crash(0))
-      return true
-    }
-    /** stdout 上的 ready 状态行；port 为 null 时不带端口 */
-    ready(port = 52011, extra = {}) {
-      this.stdout.emit('data', Buffer.from(JSON.stringify({ event: 'ready', version: '0.1.0', ...(port === null ? {} : { port }), ...extra }) + '\n'))
-    }
-    crash(code = 1) { if (this.exitCode !== null) return; this.exitCode = code; this.emit('exit', code) }
-    get init() { return JSON.parse(this.stdin.lines[0]) }
-  }
-  // IPC 只接受主窗口主 frame：连接请求带上主窗口的 webContents
-  const webContents = { mainFrame: { url: 'app://monkeyai', processId: 1, routingId: 1 }, isDestroyed: () => false, postMessage: () => {}, send: () => {} }
-  const window = { isDestroyed: () => false, webContents }
-  const appEvents = new Map(), quits = []
-  const electron = {
-    app: { getLocale: () => 'zh-CN', getSystemLocale: () => 'zh-CN', isPackaged: false, getAppPath: () => '/app', getVersion: () => '0.0.0-test', on: (name, handler) => appEvents.set(name, handler), quit: () => quits.push(true) },
-    ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
-    BrowserWindow: { getAllWindows: () => [window], fromWebContents: contents => (contents === webContents ? window : null) },
-  }
-  const childProcess = { spawn: (bin, args, options) => { const child = new Child(); child.bin = bin; child.args = args; child.options = options; children.push(child); return child } }
-  const accounts = {
-    currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key',
-    legacyCredentials: () => legacy, dropLegacyCredentials: id => dropped.push(id),
-    setAccountChangeListener: fn => { accountChanged = fn }, setBeforeAccountUpdate: fn => { beforeAccountUpdate = fn }, setLogoutHook: fn => { logoutHook = fn }, setReloadCredentialsHook: fn => { reloadHook = fn },
-  }
-  // main 的能力连接：记下 runtime 地址、它发的请求，并能替 runtime 推会话删除
-  class CapabilityHost {
-    constructor(options) { capability.options = options }
-    connect(endpoint) { capability.endpoint = endpoint; capability.connects.push(endpoint) }
-    disconnect() { capability.endpoint = null }
-    refresh() {}
-    request(method, params) { capability.requests.push({ method, params }); return capability.answer(method, params) }
-  }
-  const hostProcess = Object.create(process)
-  Object.defineProperty(hostProcess, 'platform', { value: platform })
-  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, './os-info': { deviceName: () => 'test-host', osName: () => ({ darwin: 'macos', win32: 'windows', linux: 'linux' })[platform], osVersion: () => '6.0.0' }, './prefs': { machineId: () => machineId, readPrefs: () => ({}) }, 'node:child_process': childProcess, './accounts': accounts, './runtime-bin': { runtimeBin, engineBin: () => '/bin/ohmyagent' }, './runtime-env': loadModule(join(desktop, 'runtime-env.ts')), './server-addresses': { resolutionEnv: async () => ({}) }, './browser/setup': { activateBrowserRuntime, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost }, './logging': { runtimeOutputLogger: stream => ({ write(chunk) { logged.push([stream, String(chunk)]) }, flush() {} }), writeLog }, './device-windows': loadModule(join(desktop, 'device-windows.ts')), './device-connections': loadModule(join(desktop, 'device-connections.ts')), './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) }, hostProcess)
-  t.after(() => { for (const child of children) child.crash(0) })
-  runtime.setupRuntime({ webOrigin: 'app://monkeyai' })
-  const invoke = (channel, ...args) => handlers.get(channel)({ sender: webContents, senderFrame: webContents.mainFrame }, ...args)
-  const endpoint = () => invoke('runtime:endpoint')
-  const beforeQuit = () => { const event = { prevented: false, preventDefault() { this.prevented = true } }; appEvents.get('before-quit')(event); return event }
-  return { runtime, children, endpoint, invoke, logged, capability, quits, beforeQuit, dropped, electron, hostProcess, beforeAccountUpdate: id => beforeAccountUpdate(id), setLegacy: value => { legacy = value }, logoutHook: (...args) => logoutHook(...args), account: () => account, reloadHook: (...args) => reloadHook(...args), logout: () => { account = null }, setAccount: next => { account = next }, switchAccount: next => { account = next; accountChanged() }, webContents }
-}
-
 const otherUser = '00000000-0000-4000-8000-000000000020'
 const otherAccount = { id: otherUser, user: { id: otherUser }, server: { kind: 'private', url: 'https://other.invalid' } }
 
@@ -357,59 +267,6 @@ test('切号时旧进程尚未就绪也会退出，迟到握手不改变新账�
 })
 
 // 执行真实 SDK 的 quitAndInstall、安装参数与退出钩子；Electron 生命周期与进程启动使用替身。
-function updaterFixture(t, f) {
-  const lifecycle = new EventEmitter(), launches = []
-  const { electron, hostProcess } = f
-  let exited = false
-  electron.autoUpdater = new EventEmitter()
-  electron.Notification = { isSupported: () => false }
-  electron.app.isPackaged = true
-  electron.app.once = lifecycle.once.bind(lifecycle)
-  electron.app.quit = () => {
-    if (exited || f.beforeQuit().prevented) return
-    lifecycle.emit('will-quit')
-    exited = true
-    lifecycle.emit('quit', {}, 0)
-  }
-  Object.defineProperties(hostProcess, { env: { value: {} }, resourcesPath: { value: '/test-resources' } })
-  const { NsisUpdater } = require('electron-updater/out/NsisUpdater')
-  const { BaseUpdater } = loadModule(require.resolve('electron-updater/out/BaseUpdater'), {
-    electron, './AppUpdater': require('electron-updater/out/AppUpdater'),
-  })
-  const updater = new NsisUpdater(undefined, {
-    version: '26.1012.3', isPackaged: true,
-    quit: () => electron.app.quit(),
-    onQuit: handler => lifecycle.once('quit', (_, code) => handler(code)),
-  })
-  updater.logger = null
-  updater.quitAndInstall = BaseUpdater.prototype.quitAndInstall.bind(updater)
-  const release = { version: '26.1013.1' }
-  updater.checkForUpdates = async () => { updater.emit('update-available', release); return { updateInfo: release } }
-  updater.downloadUpdate = async () => {
-    updater.downloadedUpdateHelper = { file: '/test-cache/update.exe', downloadedFileInfo: { isAdminRightsRequired: false } }
-    updater.emit('update-downloaded', release)
-    updater.addQuitHandler()
-    return []
-  }
-  updater.restoreDownloadedUpdate = async () => {}
-  updater.spawnLog = async (file, args) => {
-    launches.push({ file, args, runtimeExitCode: f.children[0]?.exitCode })
-    return true
-  }
-  const host = loadModule(join(desktop, 'updater.ts'), {
-    './window-visibility': loadModule(join(desktop, 'window-visibility.ts')),
-    electron, 'electron-updater': { autoUpdater: updater },
-    './windows-updater': { WindowsUpdater: class { constructor() { return updater } } },
-    './mac-updater': {},
-    'node:fs': { existsSync: file => file.endsWith('app-update.yml'), readFileSync: () => 'provider: generic\nurl: https://updates.example.test/win/x64\n' },
-    './prefs': { readPrefs: () => ({}), writePrefsPatch() {} },
-    './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }),
-    './update-controller': loadModule(join(desktop, 'update-controller.ts')),
-  }, hostProcess).setupUpdater()
-  t.after(() => lifecycle.emit('will-quit'))
-  return { host, launches, quit: () => electron.app.quit(), exited: () => exited }
-}
-
 test('unexpected exits back off exponentially, ready resets the schedule, and waiting connections fail fast', async (t, platform) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
   const f = fixture(t, { platform })
@@ -805,39 +662,6 @@ test('quitting prevents a pending startup from spawning after browser activation
   await f.runtime.syncRuntimeToAccount()
   assert.equal(f.children.length, 0)
 })
-
-for (const explicit of [true, false]) {
-  nodeTest(`Windows ${explicit ? 'restart update waits for runtime cleanup' : 'normal quit never launches NSIS'}`, { timeout: 5_000 }, async t => {
-    t.mock.timers.enable({ apis: ['setTimeout'] })
-    const f = fixture(t, { platform: 'win32', exitOnStop: false })
-    await f.runtime.syncRuntimeToAccount()
-    f.children[0].ready()
-    const update = updaterFixture(t, f)
-    await settle()
-    update.host.download()
-    await settle()
-    assert.equal(update.host.getStatus().state, 'downloaded')
-    if (explicit) { update.host.install(); update.host.install() }
-    else update.quit()
-    await settle()
-    assert.equal(f.children[0].stdin.ended, true)
-    update.quit()
-    await f.runtime.syncRuntimeToAccount()
-    t.mock.timers.tick(5_000)
-    await settle()
-    assert.equal(update.exited(), false)
-    assert.deepEqual(update.launches, [], 'runtime 仍在收尾，NSIS 不能提前启动或触发自动安装')
-    assert.equal(f.children.length, 1)
-    f.children[0].crash(0)
-    await settle()
-    assert.equal(update.exited(), true)
-    assert.deepEqual(update.launches, explicit ? [{
-      file: '/test-cache/update.exe',
-      args: ['--updated', '/S', '--force-run'],
-      runtimeExitCode: 0,
-    }] : [], '显式更新只安装一次并重新打开；普通退出不安装')
-  })
-}
 
 test('sessions deleted in the runtime are reported with the account they belong to', async (t, platform) => {
   const f = fixture(t, { platform })

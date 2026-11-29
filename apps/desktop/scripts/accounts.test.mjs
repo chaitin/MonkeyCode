@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖账号索引、主进程监督器与宿主替身。
  * [OUTPUT]: 验证绝对目录打开与文件拒绝、账号切换、凭据生命周期、登录链接交付耗时与主 frame 隔离、浏览器唤起日志脱敏与失败回退、登录失败文案及迁移后的密钥确认。
- * [POS]: 桌面账号边界测试；提供设备偏好替身。
+ * [POS]: 桌面账号边界测试。验证账号目录删除或保留时的设备 ID 和跨账号隔离。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { modernPlatformFixture } from './modern-platform-fixture.mjs'
@@ -31,6 +31,7 @@ function loadModule(path, dependencies = {}) {
   return module.exports
 }
 
+const legacyMachineId = '20000000-0000-4000-8000-000000000001'
 const bridge = loadModule(bridgePath, {
   './browser-url.ts': loadModule(fileURLToPath(new URL('../../../packages/host-bridge/src/browser-url.ts', import.meta.url))), './hotkeys.ts': loadModule(fileURLToPath(new URL('../../../packages/host-bridge/src/hotkeys.ts', import.meta.url))),
 })
@@ -85,7 +86,7 @@ function fixture(t, { desktopReturn = undefined, browserFailure = false, protoco
     },
     runLogout: async (profileDir, dataKey, server) => { logouts.push({ profileDir, dataKey, server }); rmSync(join(profileDir, 'credentials.enc.json'), { force: true }) },
   }
-  const accounts = loadModule(join(desktop, 'accounts.ts'), { './server-certificates': { fetchWithServerCertificate: (input, init, serverUrl) => { assert.equal(new URL(input).origin, new URL(serverUrl).origin); return modernPlatformFixture(electron).desktopPlatform().fetch(input, init) } }, electron, '@monkeyai/host-bridge': bridge, './credentials': credentials, './ipc': ipc, './runtime-cli': cli, './app-links': { desktopReturnURL: () => desktopReturn }, './prefs': { readPrefs: () => ({ locale }) }, './locale': loadModule(join(desktop, 'locale.ts')) })
+  const accounts = loadModule(join(desktop, 'accounts.ts'), { './server-certificates': { fetchWithServerCertificate: (input, init, serverUrl) => { assert.equal(new URL(input).origin, new URL(serverUrl).origin); return modernPlatformFixture(electron).desktopPlatform().fetch(input, init) } }, electron, '@monkeyai/host-bridge': bridge, './credentials': credentials, './ipc': ipc, './runtime-cli': cli, './app-links': { desktopReturnURL: () => desktopReturn }, './prefs': { machineId: () => legacyMachineId, readPrefs: () => ({ locale }) }, './locale': loadModule(join(desktop, 'locale.ts')) })
   accounts.setupAccounts()
   const authPath = id => join(dir, 'profiles', id, 'auth.json')
   const readAuth = id => JSON.parse(readFileSync(authPath(id), 'utf8'))
@@ -294,7 +295,7 @@ test('new account IDs are exactly the stable user ID and remain unchanged across
   // 凭据由运行时写进 profile，main 只记登录态与数据密钥
   assert.deepEqual(f.logins.map(login => login.profileDir), [f.accounts.profileDir(userId), f.accounts.profileDir(userId)])
   assert.equal(f.logins[0].dataKey, f.accounts.getDataKey(userId))
-  assert.deepEqual(Object.keys(f.readAuth(userId)).sort(), ['dataKey', 'loggedIn', 'server', 'user'])
+  assert.deepEqual(Object.keys(f.readAuth(userId)).sort(), ['dataKey', 'loggedIn', 'machineId', 'server', 'user'])
   assert.equal(existsSync(f.runtimeCredentials(userId)), true)
 })
 
@@ -317,10 +318,51 @@ test('legacy account ID, profile files and data key survive re-login through a n
   assert.equal(f.readIndex().currentId, legacyId)
   assert.equal(f.readAuth(legacyId).server.url, newServer.url)
   assert.equal(f.accounts.getDataKey(legacyId), 'data-key')
+  assert.equal(f.accounts.accountMachineId(legacyId), legacyMachineId)
   assert.equal(readFileSync(history, 'utf8'), '{"preserved":true}')
   assert.equal(existsSync(join(f.dir, 'profiles', userId)), false)
   // 凭据写进旧 profile，用它原来的数据密钥
   assert.deepEqual(f.logins, [{ server: newServer.url, lang: 'zh-CN', profileDir: f.accounts.profileDir(legacyId), dataKey: 'data-key' }])
+})
+
+test('保留旧账号目录后重新登录仍使用原私钥所在目录，完整删除后使用新设备', async t => {
+  const f = fixture(t)
+  const retained = '0123456789abcdef'
+  f.seed(retained)
+  await f.handlers.get('accounts:remove')({}, retained, false)
+  f.accounts.reloadAccounts()
+  f.setUser({ id: retained, name: 'Other' })
+  await assert.rejects(f.login(newServer), { code: ErrorCode.accountIdConflict })
+  f.setUser({ id: userId, name: 'User' })
+  const again = await f.login(newServer)
+  assert.equal(again.account.id, retained)
+  assert.equal(f.accounts.accountMachineId(retained), legacyMachineId)
+  assert.equal(f.accounts.getDataKey(retained), 'data-key')
+  await f.handlers.get('accounts:remove')({}, retained, true)
+  f.accounts.reloadAccounts()
+  assert.equal((await f.login(newServer)).account.id, userId)
+  assert.notEqual(f.accounts.accountMachineId(userId), legacyMachineId)
+})
+
+test('删除旧安装的账号数据后，托管 runtime 以新设备 ID 启动', async t => {
+  const f = fixture(t)
+  const legacyId = '0123456789abcdef'
+  f.seed(legacyId)
+  assert.equal(f.accounts.accountMachineId(legacyId), legacyMachineId)
+  await f.handlers.get('accounts:remove')({}, legacyId, true)
+  f.accounts.reloadAccounts()
+  const { account } = await f.login(oldServer)
+  const { createRuntimeInit } = loadModule(join(desktop, 'runtime-handshake.ts'), {
+    electron: { app: { getSystemLocale: () => 'zh-CN' } },
+    './accounts': f.accounts,
+    './prefs': { readPrefs: () => ({ locale: 'zh-CN' }) },
+    './os-info': { deviceName: () => 'test-host', osName: () => 'windows', osVersion: () => '10' },
+  })
+  const init = createRuntimeInit(account, f.accounts.getDataKey(account.id), 'app://monkeyai')
+  assert.equal(init.userId, userId)
+  assert.equal(init.machineId, f.readAuth(account.id).machineId)
+  assert.notEqual(init.machineId, legacyMachineId)
+  assert.notEqual(init.dataKey, 'data-key')
 })
 
 test('same-address re-login keeps the runtime running and asks it to re-read its credentials; different users stay isolated', async t => {
@@ -360,6 +402,11 @@ test('account validation accepts new UUIDs and old IDs but rejects traversal and
 test('account removal with local data stops its runtime, revokes its credentials and deletes the profile', async t => {
   const f = fixture(t)
   await f.login(oldServer)
+  f.setUser({ id: otherId, name: 'User' })
+  await f.login(newServer)
+  const oldDevice = f.accounts.accountMachineId(userId)
+  const otherDevice = f.accounts.accountMachineId(otherId)
+  assert.notEqual(oldDevice, otherDevice)
   let stopped = false
   f.accounts.setBeforeAccountUpdate(async id => {
     assert.equal(id, userId)
@@ -373,6 +420,17 @@ test('account removal with local data stops its runtime, revokes its credentials
   assert.deepEqual(removals, [[userId, true]], 'the hosts are told the data goes too')
   assert.deepEqual(f.logouts, [{ profileDir: f.accounts.profileDir(userId), dataKey: f.logins[0].dataKey, server: oldServer.url }])
   assert.equal(existsSync(f.accounts.profileDir(userId)), false)
+  assert.equal(f.readIndex().currentId, otherId)
+  f.accounts.reloadAccounts()
+  f.setUser({ id: userId, name: 'User' })
+  await f.login(oldServer)
+  const newDevice = f.accounts.accountMachineId(userId)
+  assert.match(newDevice, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+  assert.notEqual(newDevice, oldDevice)
+  assert.notEqual(f.accounts.getDataKey(userId), f.logins[0].dataKey)
+  f.accounts.reloadAccounts()
+  assert.equal(f.accounts.accountMachineId(userId), newDevice)
+  assert.equal(f.accounts.accountMachineId(otherId), otherDevice)
 })
 
 // 移除账号默认保留本机数据：账号从索引摘掉、凭证作废，profile 原地留着，同一用户（accountId 就是 user.id）再登录回到同一个 profile
@@ -382,6 +440,7 @@ test('account removal keeps the profile by default: credentials go, the data key
   const history = join(f.dir, 'profiles', userId, 'runtime', 'history.json')
   writeFileSync(history, '{"preserved":true}')
   const dataKey = f.accounts.getDataKey(userId)
+  const machineId = f.accounts.accountMachineId(userId)
   let stopped = false
   f.accounts.setBeforeAccountUpdate(async () => { stopped = true })
   const removals = []
@@ -397,7 +456,9 @@ test('account removal keeps the profile by default: credentials go, the data key
   assert.deepEqual(f.logouts, [{ profileDir: f.accounts.profileDir(userId), dataKey, server: oldServer.url }], 'the runtime credentials are revoked with the data key')
   assert.equal(existsSync(f.runtimeCredentials(userId)), false, 'the runtime copy goes too')
   assert.equal(f.accounts.getDataKey(userId), dataKey, 'the data key survives so the kept data stays readable')
+  f.accounts.reloadAccounts()
   const again = await f.login(oldServer)
+  assert.equal(f.accounts.accountMachineId(userId), machineId)
   assert.equal(again.account.id, userId)
   assert.equal(readFileSync(history, 'utf8'), '{"preserved":true}')
   assert.equal(f.accounts.getDataKey(userId), dataKey)
@@ -634,8 +695,10 @@ test('runtime supervisor restarts for an address change while retaining the same
     kill() { queueMicrotask(() => { if (this.exitCode === null) { this.exitCode = 0; this.emit('exit', 0) } }); return true }
   }
   const electron = { app: { getLocale: () => 'zh-CN', getSystemLocale: () => 'zh-CN', isPackaged: false, getAppPath: () => '/app', getVersion: () => '0.0.0-test', on: () => {} }, ipcMain: { handle: () => {} }, BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null } }
-  const accounts = { currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key', legacyCredentials: () => null, dropLegacyCredentials: () => {}, setAccountChangeListener: () => {}, setBeforeAccountUpdate: fn => { beforeUpdate = fn }, setLogoutHook: () => {}, setReloadCredentialsHook: () => {} }
-  const runtime = loadModule(join(desktop, 'runtime.ts'), { electron, './os-info': { deviceName: () => 'test-host', osName: () => 'linux', osVersion: () => '6.0.0' }, './prefs': { machineId: () => '20000000-0000-4000-8000-000000000001', readPrefs: () => ({}) }, 'node:child_process': { spawn: (_bin, args) => { const child = new Child(); child.args = args; children.push(child); return child } }, './accounts': accounts, './runtime-bin': { runtimeBin: () => '/bin/monkeyai-runtime', engineBin: () => undefined }, './runtime-env': loadModule(join(desktop, 'runtime-env.ts')), './server-addresses': { resolutionEnv: async () => ({}) }, './browser/setup': { activateBrowserRuntime: async () => undefined, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost: class { connect() {} disconnect() {} refresh() {} } }, './logging': { runtimeOutputLogger: () => ({ write() {}, flush() {} }), writeLog() {} }, './device-windows': loadModule(join(desktop, 'device-windows.ts')), './device-connections': loadModule(join(desktop, 'device-connections.ts')), './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) })
+  const accounts = { currentAccount: () => account, profileDir: id => `/profiles/${id}`, getDataKey: () => 'synthetic-key', accountMachineId: () => legacyMachineId, legacyCredentials: () => null, dropLegacyCredentials: () => {}, setAccountChangeListener: () => {}, setBeforeAccountUpdate: fn => { beforeUpdate = fn }, setLogoutHook: () => {}, setReloadCredentialsHook: () => {} }
+  const dependencies = { electron, './os-info': { deviceName: () => 'test-host', osName: () => 'linux', osVersion: () => '6.0.0' }, './prefs': { readPrefs: () => ({}) }, 'node:child_process': { spawn: (_bin, args) => { const child = new Child(); child.args = args; children.push(child); return child } }, './accounts': accounts, './runtime-bin': { runtimeBin: () => '/bin/monkeyai-runtime', engineBin: () => undefined }, './runtime-env': loadModule(join(desktop, 'runtime-env.ts')), './server-addresses': { resolutionEnv: async () => ({}) }, './browser/setup': { activateBrowserRuntime: async () => undefined, closeBrowserRuntime() {}, browserService: () => null, setBrowserCapabilityListener() {} }, './browser/capability': { browserCapability: () => ({ id: 'browser', manifest: () => null }) }, '@monkeyai/capability-kit': { CapabilityHost: class { connect() {} disconnect() {} refresh() {} } }, './logging': { runtimeOutputLogger: () => ({ write() {}, flush() {} }), writeLog() {} }, './device-windows': loadModule(join(desktop, 'device-windows.ts')), './device-connections': loadModule(join(desktop, 'device-connections.ts')), './restart-policy': loadModule(join(desktop, 'restart-policy.ts')), './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }) }
+  dependencies['./runtime-handshake'] = loadModule(join(desktop, 'runtime-handshake.ts'), dependencies)
+  const runtime = loadModule(join(desktop, 'runtime.ts'), dependencies)
   runtime.setupRuntime({ webOrigin: 'app://monkeyai' })
   t.after(async () => { if (account) { account = null; await runtime.syncRuntimeToAccount() } })
   await runtime.syncRuntimeToAccount()

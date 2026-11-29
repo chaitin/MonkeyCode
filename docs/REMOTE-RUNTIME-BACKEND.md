@@ -100,7 +100,7 @@ OAuth 接口使用表单编码及 OAuth 错误形状。新增 REST 与隧道消�
 
 ### 安装身份与首次发布
 
-machine_id 沿用本地安装 UUID。设备证明状态按 server/user 保存，由当前数据密钥封装，在证明前落盘。托管模式在 profile 生成执行种子；全新独立安装从受限密钥文件提供固定种子，设备授权申请与后续证明使用同一公钥。Desktop 和随包 runtime 使用同一个安装标识；一个 owner/machine 只有一套执行绑定。
+Desktop 的新账号目录保存独立 machine_id。旧账号目录沿用安装 UUID。设备证明状态按 server/user 保存，由当前数据密钥封装，在证明前落盘。托管模式在 profile 生成执行种子；全新独立安装从受限密钥文件提供固定种子，设备授权申请与后续证明使用同一公钥。Desktop 和随包 runtime 使用当前账号目录对应的同一个设备标识；一个 owner/machine 只有一套执行绑定。
 
 客户端将设备种子和登记版本保存在原 profile 的 `device.enc.json`。封装复用数据密钥的 AES-256-GCM，写入复用原子替换与文件同步。明文内容固定 server_id、owner、machine 和已确认 issuer。首次建文件前核对原凭据所属服务器与账号；无法解密、归属冲突或落盘失败时保留原文件并拒绝确认。设备密钥不随 OAuth token 换发。
 
