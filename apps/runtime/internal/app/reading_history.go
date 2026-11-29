@@ -112,15 +112,17 @@ func readingHistory(ctx context.Context, source *store.HistoryPage, mode, messag
 		m.Parts = make([]store.Part, 0, len(original.Parts))
 		for j, p := range original.Parts {
 			tool := source.ToolCalls[p.ToolCallID]
+			sources := store.SearchSourcePreview(tool)
 			// 创建回执显示在消息中；角色设定与草稿全文仍留给按需读取的工具详情。
 			created := tool != nil && tool.Status == "completed" && tool.Output != nil && (tool.IsError == nil || !*tool.IsError) && (tool.Name == "mcp__desktop_skills__ExpertCreate" || tool.Name == "mcp__desktop_skills__SkillCreate")
-			if fold && j < lastText && (p.Type == "thought" || p.Type == "text" || p.Type == "tool_call" && !created && (tool == nil || !inlineCall(tool.Name))) {
+			if fold && j < lastText && (p.Type == "thought" || p.Type == "text" || p.Type == "tool_call" && !created && len(sources) == 0 && (tool == nil || !inlineCall(tool.Name))) {
 				m.DeferredSteps++
 				continue
 			}
 			m.Parts = append(m.Parts, p)
 			if p.Type == "tool_call" && tool != nil {
 				t := *tool
+				t.SearchSources = sources
 				if !inlineCall(t.Name) && (t.Input != nil || t.Output != nil) {
 					if t.Name == "CronList" {
 						t.ScheduleList = store.ScheduleListPreview(tool)

@@ -18,8 +18,8 @@ import (
 // ReplayVersion 是 replay.jsonl 的格式版本；与 TS 内核一致，换内核期间冻结。
 const ReplayVersion = 11
 
-// 版本 12 重建定时任务短正文。原始事件损坏时，完整的 v10/v11 检查点可从工具回放恢复该索引。
-const SchemaVersion = 12
+// 版本 13 从原始事件为旧回答补回整轮搜索来源，历史分页不再依赖工具是否在当前页。
+const SchemaVersion = 13
 
 // ToolFilter 与引擎的同形；MarshalJSON 区分"没有这个键"与空数组。
 type ToolFilter = engine.ToolFilter
@@ -275,6 +275,7 @@ type Origin struct {
 }
 
 type Message struct {
+	SearchSources  []SearchSource  `json:"searchSources,omitempty"` // 仅轮末助手消息持有，可独立分页。
 	DeferredSteps  int             `json:"deferredSteps,omitempty"` // 仅在出站阅读页设置，不写入 replay。
 	TurnID         string          `json:"turnId,omitempty"`
 	Quote          *MessageQuote   `json:"quote,omitempty"`
@@ -293,6 +294,7 @@ type Message struct {
 }
 
 type ToolCall struct {
+	SearchSources   []SearchSource       `json:"searchSources,omitempty"`   // 出站预览，不随摘要或工具输出截断。
 	ScheduleList    *ScheduleListSummary `json:"scheduleList,omitempty"`    // 阅读页只带前两项及总数。
 	ScheduleEmpty   bool                 `json:"scheduleEmpty,omitempty"`   // 查询确实返回空列表，仅用于出站阅读页。
 	SchedulePreview string               `json:"schedulePreview,omitempty"` // 仅用于出站阅读页。

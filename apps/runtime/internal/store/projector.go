@@ -129,16 +129,49 @@ func finishProjection(p *projection, seq int64, at string) []*ReplayRecord {
 		}
 	}
 	records := make([]*ReplayRecord, 0, len(turn.messages))
+	var sources []SearchSource
+	seenSources := make(map[string]bool)
+	readIcons := make(map[string]string)
+	hitIcons := make(map[string]string)
 	for _, message := range turn.messages {
 		tools := map[string]*ToolCall{}
 		for _, part := range message.Parts {
 			if part.Type == "tool_call" {
 				if tool, ok := turn.toolCalls[part.ToolCallID]; ok {
 					tools[part.ToolCallID] = tool
+					if site, icon := openedSiteFavicon(tool); site != "" && icon != "" {
+						readIcons[site] = icon
+					}
+					for _, source := range SearchSourcePreview(tool) {
+						if source.Favicon != "" {
+							hitIcons[sourceIconSite(source.URL)] = source.Favicon
+						}
+						if !seenSources[source.URL] {
+							seenSources[source.URL] = true
+							sources = append(sources, source)
+						}
+					}
 				}
 			}
 		}
 		records = append(records, &ReplayRecord{Version: ReplayVersion, FromSeq: turn.from, ToSeq: seq, Message: message, ToolCalls: tools})
+	}
+	// 插话可以把一轮拆成多个分页记录；最终回答自己携带完整来源，不依赖之前的页。
+	if final := turn.last(); final != nil && final.Role == "assistant" {
+		if len(readIcons) > 0 || len(hitIcons) > 0 {
+			for i := range sources {
+				if sources[i].Favicon != "" {
+					continue
+				}
+				site := sourceIconSite(sources[i].URL)
+				if icon := hitIcons[site]; icon != "" {
+					sources[i].Favicon = icon
+				} else {
+					sources[i].Favicon = readIcons[site]
+				}
+			}
+		}
+		final.SearchSources = sources
 	}
 	return records
 }

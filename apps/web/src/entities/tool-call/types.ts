@@ -7,6 +7,7 @@
 import type { StoredToolCall } from '@monkeyai/protocol'
 
 export interface ToolCallView {
+  searchSources?: StoredToolCall['searchSources']
   scheduleList?: StoredToolCall['scheduleList']
   schedulePreview?: string
   scheduleEmpty?: boolean

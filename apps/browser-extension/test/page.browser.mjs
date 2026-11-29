@@ -332,6 +332,16 @@ test('三种搜索页面分别提取候选链接，百度嵌套标题不重复�
     const result = await f.page.evaluate('(' + readSearchContent.toString() + ')(' + JSON.stringify(engine) + ',8)')
     assert.equal(result.pageQuery, '检索词')
     assert.deepEqual(result.hits, [{ title: '候选', url: 'https://source.example/direct', snippet: engine === 'google' ? '' : '摘要' }])
+    // 不可读像素的站点图仍应带出地址，但不传旁边的内容缩略图。
+    const iconPath = new URL('/favicon.ico', url).href
+    await f.page.evaluate(({engine, iconPath}) => {
+      const parent = document.querySelector('h3 a, h2 a, a:has(h3)')
+      parent.insertAdjacentHTML('beforeend', '<img src="/cover"><img>')
+      const icon = parent.lastElementChild
+      icon.className = {baidu:'c-img-source', bing:'b_favicon', google:'XNo5Ab'}[engine]; icon.src = iconPath
+    }, {engine, iconPath})
+    const withIcon = await f.page.evaluate('(' + readSearchContent.toString() + ')(' + JSON.stringify(engine) + ',8)')
+    assert.equal(withIcon.hits[0].faviconUrl, iconPath)
   }
 })
 

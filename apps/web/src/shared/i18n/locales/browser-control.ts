@@ -5,6 +5,8 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const browserControlZh = {
+  searchSources: '查看 {{count}} 个搜索来源',
+  moreSources: '另有 {{count}} 个来源', fewerSources: '收起更多来源',
   resetSitePermissions: '重置网站权限', sitePermissionsHint: '清除当前账号在内置浏览器中对所有网站保存的允许和拒绝记录。刷新网页后，网站再次申请权限时可以重新选择；Chrome / Edge 的权限不受影响。', sitePermissionsReset: '网站权限选择已重置，请刷新网页后重试', sitePermissionsResetFailed: '重置网站权限失败，请重试',
   manageSystemBrowser: '管理系统浏览器', backToPage: '返回网页',
   title: '系统浏览器', embedded: '百智办公浏览器', cloud: '云浏览器', cloudSoon: '云浏览器即将推出', panelTitle: '让 AI 帮你操作网页', hint: '百智办公可以在你的 Chrome 或 Edge 中查看网页、点击和填写内容，沿用已登录的账号。',
@@ -88,6 +90,8 @@ export const browserControlZh = {
   },
 }
 export const browserControlEn = {
+  searchSources: 'View {{count}} search sources', searchSources_one: 'View {{count}} search source',
+  moreSources: '{{count}} more sources', moreSources_one: '1 more source', fewerSources: 'Show fewer sources',
   resetSitePermissions: 'Reset website permissions', sitePermissionsHint: 'Clear saved approvals and denials for all sites in the built-in browser for this account. Reload the page. If the site requests access again, you can choose again. Chrome and Edge permissions are unaffected.', sitePermissionsReset: 'Website permission choices reset. Reload the page and try again.', sitePermissionsResetFailed: 'Could not reset website permissions. Try again.',
   manageSystemBrowser: 'Manage system browser', backToPage: 'Back to page',
   title: 'System browser', embedded: 'MonkeyAI browser', cloud: 'Cloud browser', cloudSoon: 'Cloud browser is coming soon', panelTitle: 'Let AI work in your browser', hint: 'MonkeyAI can read pages, click and fill in forms in your Chrome or Edge, using your signed-in accounts.',
