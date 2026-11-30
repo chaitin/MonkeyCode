@@ -94,7 +94,7 @@ test('a resumed background agent is visible in the composer even when an old pla
   const dependencies: Record<string, unknown> = {
     'markstream-react': await import('markstream-react'),
     'react-i18next': fakeTranslation(),
-    'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
+    'react-router': { useLocation: () => ({ search: '' }), useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/spinner': { Spinner: () => createElement('span', { className: 'spinner' }) },

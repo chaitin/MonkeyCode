@@ -90,8 +90,8 @@ export const browserControlZh = {
   },
 }
 export const browserControlEn = {
-  searchSources: 'View {{count}} search sources', searchSources_one: 'View {{count}} search source',
-  moreSources: '{{count}} more sources', moreSources_one: '1 more source', fewerSources: 'Show fewer sources',
+  searchSources_other: 'View {{count}} search sources', searchSources_one: 'View {{count}} search source',
+  moreSources_other: '{{count}} more sources', moreSources_one: '{{count}} more source', fewerSources: 'Show fewer sources',
   resetSitePermissions: 'Reset website permissions', sitePermissionsHint: 'Clear saved approvals and denials for all sites in the built-in browser for this account. Reload the page. If the site requests access again, you can choose again. Chrome and Edge permissions are unaffected.', sitePermissionsReset: 'Website permission choices reset. Reload the page and try again.', sitePermissionsResetFailed: 'Could not reset website permissions. Try again.',
   manageSystemBrowser: 'Manage system browser', backToPage: 'Back to page',
   title: 'System browser', embedded: 'MonkeyAI browser', cloud: 'Cloud browser', cloudSoon: 'Cloud browser is coming soon', panelTitle: 'Let AI work in your browser', hint: 'MonkeyAI can read pages, click and fill in forms in your Chrome or Edge, using your signed-in accounts.',

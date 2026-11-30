@@ -49,7 +49,7 @@ for (const [language, locale] of [['zh-CN', zh], ['en-US', en]] as const) test(`
   const dependencies: Record<string, unknown> = {
     'markstream-react': await import('markstream-react'),
     'react-i18next': { useTranslation: () => ({ t: i18n.t.bind(i18n), i18n }) },
-    'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
+    'react-router': { useLocation: () => ({ search: '' }), useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
     '@hugeicons/react': { HugeiconsIcon: empty },
     '@hugeicons/core-free-icons': {},
     '@/services/design': { designCall: async () => { throw new Error('preview URL already has a token') } },

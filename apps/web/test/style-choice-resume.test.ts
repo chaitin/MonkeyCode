@@ -69,7 +69,7 @@ function fixture(options: { waiting?: string; untyped?: boolean; question?: bool
     react: { useCallback: (fn: unknown) => fn, useEffect() {}, useLayoutEffect() {}, useMemo: (fn: () => unknown) => fn(), useRef: () => ({ current: null }), useState: (value: unknown) => [value, () => {}] },
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-i18next': fakeTranslation(),
-    'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
+    'react-router': { useLocation: () => ({ search: '' }), useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
     sonner: { toast: { error: (message: string) => errors.push(message) } },
     '@/widgets/capabilities/useSessionSkillCommands': { useSessionSkillCommands: () => [] },
     '@/widgets/capabilities/useCapabilitySelection': { useCapabilitySelection: () => ({ total: 0 }) },
