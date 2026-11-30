@@ -1,3 +1,7 @@
+// [INPUT]: 使用专家包与知识库依赖的测试数据。
+// [OUTPUT]: 验证导入预览保留知识库依赖，并拒绝重复引用和空值。
+// [POS]: 专家包知识库依赖的存储回归。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
 import (

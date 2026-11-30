@@ -1,3 +1,7 @@
+// [INPUT]: 依赖工作区相对路径、Unicode 列坐标、文本快照或 SHA-256 摘要。
+// [OUTPUT]: 提供 SourceSelection 和 ParseSourceSelections，校验范围及快照表示。
+// [POS]: 草稿、附件和消息共用的文件选段契约。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
 import (

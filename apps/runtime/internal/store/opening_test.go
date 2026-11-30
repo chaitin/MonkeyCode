@@ -1,3 +1,7 @@
+// [INPUT]: 使用磁盘会话、不同版本检查点与首屏读取入口。
+// [OUTPUT]: 验证旧回放预览、其他会话可读，以及证据不符时舍弃预览。
+// [POS]: 会话首屏的读取边界回归。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
 import (

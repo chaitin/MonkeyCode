@@ -1,4 +1,4 @@
-// [INPUT]: 依赖会话检查点、打开文件的身份与回放读取边界。
+// [INPUT]: 依赖会话检查点、损坏后核验回放的恢复入口及打开文件的身份。
 // [OUTPUT]: 合并同一会话的加载，缓存坏记录，并协调回放读取、重建和删除。
 // [POS]: 共享锁保护缓存发布。磁盘重建只等待本会话正在使用旧回放的读者。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -208,7 +208,7 @@ func (s *Store) loadLocked(id, dir string, opening bool) (st *state, err error) 
 	if err != nil || plan == nil {
 		return nil, err
 	}
-	return s.load(plan)
+	return s.load(plan, files)
 }
 
 // CachedLive 只取已发布的实例，供管理器在索引锁内登记，不触发磁盘恢复。

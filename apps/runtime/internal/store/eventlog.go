@@ -1,5 +1,5 @@
 // [INPUT]: 依赖当前日志信封、旧原生事件的毫秒时间与 JSON 原文。
-// [OUTPUT]: 为历史重建、活动时间和标题查询统一解码两种事件；只转换内存视图，标记原生输入以恢复轮次边界。
+// [OUTPUT]: 统一解码两种事件。重放与检查点恢复共用从指定偏移校验连续序号的读取入口。
 // [POS]: store 的历史格式兼容边界；沿用现有投影器，不改写事件日志或实时写入格式。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -9,6 +9,24 @@ import (
 	"errors"
 	"time"
 )
+
+// visit 为空时只核对已提交的完整事件，不投影或写盘。
+func readEvents(path string, offset, lastSeq int64, visit func(Line, *Event) error) (int64, error) {
+	return readLines(path, offset, func(line Line) error {
+		event, err := decodeEvent(line.Raw)
+		if err != nil {
+			return badRecord("Invalid session event sequence", line.Start, line.Raw)
+		}
+		if _, ok := event.validatedMethod(); !ok || event.Seq != lastSeq+1 {
+			return badRecord("Invalid session event sequence", line.Start, line.Raw)
+		}
+		lastSeq = event.Seq
+		if visit != nil {
+			return visit(line, event)
+		}
+		return nil
+	})
+}
 
 // decodeEvent 兼容直接保存 event/stream 载荷的旧历史，允许同一日志继续追加新版信封。
 func decodeEvent(raw []byte) (*Event, error) {

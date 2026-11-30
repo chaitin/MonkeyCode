@@ -1,3 +1,7 @@
+// [INPUT]: 使用会话列表、首次输入和附件的磁盘投影。
+// [OUTPUT]: 验证空会话、首个回复前和重开后的卡片正文及附件名。
+// [POS]: 会话列表首条用户输入的回归。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
 import "testing"

@@ -18,7 +18,7 @@ import (
 // ReplayVersion 是 replay.jsonl 的格式版本；与 TS 内核一致，换内核期间冻结。
 const ReplayVersion = 11
 
-// 版本 12 从原始事件重建定时任务短正文，修正旧索引中被时间或网址冒号截断的内容。
+// 版本 12 重建定时任务短正文。原始事件损坏时，完整的 v10/v11 检查点可从工具回放恢复该索引。
 const SchemaVersion = 12
 
 // ToolFilter 与引擎的同形；MarshalJSON 区分"没有这个键"与空数组。

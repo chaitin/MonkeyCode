@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖兼容旧原生事件的日志解码、投影、活动时间恢复与原子文件写入。
  * [OUTPUT]: 交付回执作为真实协议记录且不生成正文或成果；恢复独立交付账本的最大修订；提供会话存取、历史投影及持久化游标；读取时恢复活动时间并修正随数据目录搬家的普通对话工作目录；检查点保留已投影的 Goal 标识，恢复不重复目标输入。
- * [POS]: 旧检查点从原始事件补全任务名称，完整加载后才发布缓存。磁盘工具查询只占用本会话的回放前缀。
+ * [POS]: 优先从原始事件重建旧检查点。检查点恢复与正常重放共用事件序号校验，加载完成后才发布缓存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package store
@@ -278,25 +278,12 @@ func (s *Store) fromCheckpoint(plan *loadPlan) *state {
 
 // replayEvents 从 st.eventBytes 处起逐条投影事件日志，回放记录写进 replayPath（为空时不写）；返回最后一条完整事件的结束位置。
 func (s *Store) replayEvents(st *state, eventPath, replayPath string) (int64, error) {
-	completeBytes := st.eventBytes
-	_, err := readLines(eventPath, st.eventBytes, func(line Line) error {
-		event, err := decodeEvent(line.Raw)
-		if err != nil {
-			return badRecord("Invalid session event sequence", line.Start, line.Raw)
-		}
-		_, valid := event.validatedMethod()
-		if !valid || event.Seq != st.lastSeq+1 {
-			return badRecord("Invalid session event sequence", line.Start, line.Raw)
-		}
+	return readEvents(eventPath, st.eventBytes, st.lastSeq, func(line Line, event *Event) error {
 		st.lastSeq = event.Seq
 		st.eventBytes = line.End
-		if _, err := s.project(st, event, replayPath); err != nil {
-			return err
-		}
-		completeBytes = line.End
-		return nil
+		_, err := s.project(st, event, replayPath)
+		return err
 	})
-	return completeBytes, err
 }
 
 // latestInfo 是没有搬家时会加载出的会话信息：meta 加上检查点之后的事件（标题、状态、错误……）。只取信息，不写回放记录。
@@ -309,7 +296,7 @@ func (s *Store) latestInfo(plan *loadPlan) (*SessionInfo, error) {
 }
 
 // load 从检查点或从头重放事件日志。
-func (s *Store) load(plan *loadPlan) (*state, error) {
+func (s *Store) load(plan *loadPlan, files loadFiles) (*state, error) {
 	saved := plan.saved
 	rebuild := !plan.valid
 	var st *state
@@ -323,17 +310,7 @@ func (s *Store) load(plan *loadPlan) (*state, error) {
 			st.dirty = true
 		}
 	} else {
-		// 子会话整个生命周期都在一轮里（父会话收尾时才结束），重放时先按运行中累积
-		initial := saved.SessionInfo.Clone()
-		initial.Files = []FileChange{}
-		initial.TaskSubjects = nil
-		if initial.Parent != nil {
-			initial.Status = "running"
-		} else {
-			initial.Status = "created"
-		}
-		initial.UpdatedAt = initial.CreatedAt
-		st = s.newState(plan.path, initial)
+		st = s.rebuildState(plan)
 	}
 	st.viewSeq = deref(saved.ViewSeq)
 	rebuiltPath := plan.replay
@@ -346,6 +323,14 @@ func (s *Store) load(plan *loadPlan) (*state, error) {
 	}
 	completeBytes, err := s.replayEvents(st, plan.eventPath, rebuiltPath)
 	if err != nil {
+		var bad invalidRecord
+		if rebuild && errors.As(err, &bad) && plan.canRecoverCheckpoint(files) && bad.offset < *saved.EventsOffset {
+			if err := plan.recoverCheckpoint(files, rebuiltPath, bad); err != nil {
+				return nil, err
+			}
+			// 已持久发布有效检查点。增量重放即使中断，下次打开也从该点继续。
+			return s.load(plan, files)
+		}
 		return nil, err
 	}
 	// 最后一条没有换行的事件尚未提交。中间的损坏记录会报错，不会跳过
@@ -415,6 +400,19 @@ func (s *Store) load(plan *loadPlan) (*state, error) {
 		return nil, err
 	}
 	return st, nil
+}
+
+// 子会话在父会话收尾前都属于同一轮。磁盘重建和离线核对必须从相同的初态投影。
+func (s *Store) rebuildState(plan *loadPlan) *state {
+	initial := plan.saved.SessionInfo.Clone()
+	initial.Files = []FileChange{}
+	initial.TaskSubjects = nil
+	initial.Status = "created"
+	if initial.Parent != nil {
+		initial.Status = "running"
+	}
+	initial.UpdatedAt = initial.CreatedAt
+	return s.newState(plan.path, initial)
 }
 
 func deref(value *int64) int64 {
