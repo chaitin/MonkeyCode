@@ -55,6 +55,9 @@ func publicKBList(item resource.Object, viewer string) resource.Object {
 }
 
 func publicKBDetail(item resource.Object, viewer string) resource.Object {
+	if resource.Pending(item) {
+		return item
+	}
 	out := publicKBList(item, viewer)
 	if !kbOwnedBy(item, viewer) {
 		return out

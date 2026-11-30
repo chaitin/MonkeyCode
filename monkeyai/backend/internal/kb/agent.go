@@ -90,6 +90,10 @@ func (s *Service) RegisterAgent(r chi.Router) {
 			resource.Fail(r.Context(), w, err)
 			return
 		}
+		if resource.Pending(item) {
+			resource.JSON(r.Context(), w, http.StatusAccepted, item)
+			return
+		}
 		out := publicKBDetail(item, user.ID)
 		resource.ETag(w, out)
 		resource.JSON(r.Context(), w, http.StatusCreated, out)
@@ -132,6 +136,10 @@ func (s *Service) RegisterAgent(r chi.Router) {
 		item, err := s.saveAvatar(r.Context(), user.ID, chi.URLParam(r, "id"), r.Header.Get("If-Match"), input, avatar, true)
 		if err != nil {
 			resource.Fail(r.Context(), w, err)
+			return
+		}
+		if resource.Pending(item) {
+			resource.JSON(r.Context(), w, http.StatusAccepted, item)
 			return
 		}
 		out := publicKBDetail(item, user.ID)

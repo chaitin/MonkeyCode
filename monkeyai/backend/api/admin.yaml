@@ -7,6 +7,62 @@ servers:
 security:
   - AdminSession: []
 paths:
+  /api/admin/v1/settings/member_resource_policy:
+    get:
+      summary: 获取六类成员资源的添加修改与分享策略，未配置时全部允许
+      responses:
+        '200': {description: 包含 value 和 schema_version 的设置记录}
+    patch:
+      summary: 原子更新一个成员策略项（仅超级管理员），保留其他策略
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resource_type, operation, mode]
+              properties:
+                resource_type: {type: string, enum: [model, kb, skill, expert, connector, rule]}
+                operation: {type: string, enum: [write, share]}
+                mode: {type: string, enum: [allow, approval, deny]}
+      responses:
+        '200': {description: 已保存的设置记录}
+        '400': {description: 无效或不完整的策略}
+  /api/admin/v1/approvals:
+    get:
+      summary: 查看所有待办与已处理申请（仅超级管理员）
+      parameters:
+        - {in: query, name: requester, schema: {type: string}}
+        - {in: query, name: status, schema: {type: string, enum: [pending, approved, rejected]}}
+        - {in: query, name: page, schema: {type: integer, minimum: 1}}
+        - {in: query, name: page_size, schema: {type: integer, minimum: 1, maximum: 5000}}
+      responses:
+        '200': {description: 含 items 和 total 的审核列表}
+  /api/admin/v1/approvals/{id}:
+    get:
+      summary: 获取脱敏审核详情，含变更前后值、技能清单及正文预览，不返回密钥或附件二进制
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: 审核详情和处理记录}
+  /api/admin/v1/approvals/{id}/decision:
+    post:
+      summary: 通过或拒绝一项待审申请（仅超级管理员）
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: {type: string, enum: [approved, rejected]}
+                reason: {type: string, description: 可选审核意见，最多 2000 字节}
+      responses:
+        '200': {description: 决定已保存，包含审核人及时间}
+        '409': {description: 申请已经处理}
   /api/kb/{id}/assets/{name}:
     get:
       summary: 读取知识库正文图片

@@ -45,6 +45,8 @@ func NewService(store *resource.Store, models *model.Service) *Service {
 		Decorate:       s.decorate,
 		DeleteFunc:     s.Delete,
 	})
+	s.CRUD.Def.PackDraft = packAvatarDraft
+	s.CRUD.Def.UnpackDraft = unpackAvatarDraft
 	return s
 }
 
@@ -280,6 +282,9 @@ func (s *Service) CreateUserKB(ctx context.Context, userID string, input resourc
 	if err != nil {
 		return nil, err
 	}
+	if resource.Pending(item) {
+		return item, nil
+	}
 	if err = s.decoratePermissions(ctx, item, userID); err != nil {
 		return nil, err
 	}
@@ -304,6 +309,11 @@ func (s *Service) deleteKB(ctx context.Context, actor, id, match string, persona
 		return err
 	}
 	defer rollback(ctx, tx, id)
+	if personal {
+		if err = resource.LockReviewOwner(ctx, tx, actor); err != nil {
+			return err
+		}
+	}
 	data, err := sqlc.New(tx).LockKbResource(ctx, id)
 	if err != nil {
 		return err
@@ -340,6 +350,11 @@ func (s *Service) deleteKB(ctx context.Context, actor, id, match string, persona
 	}
 	if err = resource.DeleteRelations(ctx, tx, "kb", id); err != nil {
 		return err
+	}
+	if personal {
+		if err = resource.RemoveResourceReviews(ctx, tx, actor, "kb", id); err != nil {
+			return err
+		}
 	}
 	if err = newRepository(tx).DeleteResource(ctx, id); err != nil {
 		return err

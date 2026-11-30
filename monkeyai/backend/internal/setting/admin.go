@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/memberpolicy"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/web"
 	"log/slog"
 	"net/http"
@@ -39,10 +40,42 @@ func (s *Service) RegisterAdmin(router chi.Router) {
 		settingJSON(r.Context(), w, http.StatusOK, record)
 	})
 	router.Put("/settings/{key}", s.putSetting)
+	router.Patch("/settings/"+memberpolicy.Key, s.patchMemberPolicy)
 	router.Post("/settings/email/test", s.testEmail)
 }
 
+func (s *Service) patchMemberPolicy(w http.ResponseWriter, r *http.Request) {
+	var patch struct {
+		Kind      string `json:"resource_type"`
+		Operation string `json:"operation"`
+		Mode      string `json:"mode"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&patch); err != nil || !memberpolicy.ValidChange(patch.Kind, patch.Operation, patch.Mode) {
+		settingError(r.Context(), w, 400, "资源策略项无效")
+		return
+	}
+	user, _ := identity.UserFromContext(r.Context())
+	writer, ok := s.store.(interface {
+		PatchMemberPolicy(context.Context, string, string, string, string) (Record, error)
+	})
+	if !ok {
+		settingError(r.Context(), w, 500, "无法保存成员策略")
+		return
+	}
+	saved, err := writer.PatchMemberPolicy(r.Context(), patch.Kind, patch.Operation, patch.Mode, user.ID)
+	if err != nil {
+		settingError(r.Context(), w, 500, "保存成员策略失败")
+		return
+	}
+	settingJSON(r.Context(), w, 200, saved)
+}
+
 func (s *Service) putSetting(w http.ResponseWriter, r *http.Request) {
+	if chi.URLParam(r, "key") == memberpolicy.Key {
+		w.Header().Set("Allow", "GET, PATCH")
+		settingError(r.Context(), w, 405, "请逐项修改成员策略")
+		return
+	}
 	if chi.URLParam(r, "key") == "branding" {
 		web.NotFound(w, r)
 		return

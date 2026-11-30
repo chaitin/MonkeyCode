@@ -79,19 +79,36 @@ func (s *Service) uploadIcon(w http.ResponseWriter, r *http.Request, admin bool)
 		return
 	}
 	ctx := r.Context()
+	id := chi.URLParam(r, "id")
+	user, _ := identity.UserFromContext(ctx)
+	key := "connector-icons/" + id + "/" + resource.ID() + "/icon." + format
+	if !admin {
+		out, e := s.Connectors.SaveMemberFile(ctx, user.ID, id, r.Header.Get("If-Match"), func(in resource.Object) error {
+			if err := s.storage.Put(ctx, key, data, "image/"+format); err != nil {
+				return err
+			}
+			in["_icon_key"] = key
+			return nil
+		})
+		if e != nil {
+			resource.Fail(ctx, w, e)
+			return
+		}
+		if resource.Pending(out) {
+			resource.JSON(ctx, w, 202, out)
+			return
+		}
+		resource.ETag(w, out)
+		resource.JSON(ctx, w, 200, out)
+		return
+	}
 	tx, err := s.Store.Pool.Begin(ctx)
 	if err != nil {
 		resource.Fail(r.Context(), w, err)
 		return
 	}
 	defer rollbackMCP(ctx, tx, chi.URLParam(r, "id"), "", "upload_icon")
-	id := chi.URLParam(r, "id")
-	u, _ := identity.UserFromContext(ctx)
-	user := u.ID
-	if admin {
-		user = ""
-	}
-	p, err := resource.DecodeObject(sqlc.New(tx).LockIconConnector(ctx, sqlc.LockIconConnectorParams{ID: id, UserID: user}))
+	p, err := resource.DecodeObject(sqlc.New(tx).LockIconConnector(ctx, sqlc.LockIconConnectorParams{ID: id, UserID: ""}))
 	if err != nil {
 		resource.Fail(r.Context(), w, err)
 		return
@@ -108,12 +125,11 @@ func (s *Service) uploadIcon(w http.ResponseWriter, r *http.Request, admin bool)
 		resource.Fail(r.Context(), w, resource.Conflict)
 		return
 	}
-	key := "connector-icons/" + id + "/" + resource.ID() + "/icon." + format
 	if err = s.storage.Put(ctx, key, data, "image/"+format); err == nil {
 		err = sqlc.New(tx).SetConnectorIcon(ctx, sqlc.SetConnectorIconParams{ID: id, IconS3Key: key})
 	}
 	if err == nil {
-		err = resource.Audit(ctx, tx, u.ID, "connector", id, "icon")
+		err = resource.Audit(ctx, tx, user.ID, "connector", id, "icon")
 	}
 
 	if err == nil {
@@ -124,11 +140,7 @@ func (s *Service) uploadIcon(w http.ResponseWriter, r *http.Request, admin bool)
 		return
 	}
 
-	if admin {
-		p, err = s.Connectors.Get(ctx, s.Store.Pool, id)
-	} else {
-		p, err = s.Connectors.GetUser(ctx, s.Store.Pool, id, u.ID)
-	}
+	p, err = s.Connectors.Get(ctx, s.Store.Pool, id)
 	if err != nil {
 		resource.Fail(r.Context(), w, err)
 		return

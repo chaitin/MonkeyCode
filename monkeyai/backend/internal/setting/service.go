@@ -9,10 +9,11 @@ import (
 	"slices"
 	"time"
 
+	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/memberpolicy"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/resource"
 )
 
-var Keys = []string{"branding", "authentication", "email", "billing", "session_reporting", "proxies", "mcp", "model_network"}
+var Keys = []string{"branding", "authentication", "email", "billing", "session_reporting", "proxies", "mcp", "model_network", memberpolicy.Key}
 
 var defaultSessionReporting = json.RawMessage(`{"enabled":true,"level":"stats"}`)
 
@@ -49,7 +50,12 @@ func (s *Service) Get(ctx context.Context, key string) (Record, error) {
 	if !slices.Contains(Keys, key) {
 		return Record{}, ErrUnknownKey
 	}
-	return s.store.Get(ctx, key)
+	record, err := s.store.Get(ctx, key)
+	if key == memberpolicy.Key && errors.Is(err, ErrNotFound) {
+		b, e := json.Marshal(memberpolicy.Default())
+		return Record{Key: key, Value: b, SchemaVersion: 1}, e
+	}
+	return record, err
 }
 
 func (s *Service) GetValue(ctx context.Context, key string) (json.RawMessage, error) {
@@ -88,6 +94,11 @@ func (s *Service) Put(ctx context.Context, key string, value json.RawMessage, sc
 		return Record{}, errors.New("schema_version 必须大于 0")
 	}
 	var object map[string]json.RawMessage
+	if key == memberpolicy.Key {
+		if _, err := memberpolicy.Parse(value); err != nil {
+			return Record{}, err
+		}
+	}
 	if err := json.Unmarshal(value, &object); err != nil || object == nil {
 		if err != nil {
 			slog.WarnContext(ctx, "操作失败", "module", "setting", "operation", "Put", "error", err)

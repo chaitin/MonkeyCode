@@ -19,7 +19,16 @@ import (
 )
 
 type Postgres struct {
-	pool *pgxpool.Pool
+	pool     *pgxpool.Pool
+	writeTx  pgx.Tx
+	createID string
+}
+
+func (p *Postgres) beginWrite(ctx context.Context) (pgx.Tx, error) {
+	if p.writeTx != nil {
+		return p.writeTx.Begin(ctx)
+	}
+	return p.pool.Begin(ctx)
 }
 
 func NewPostgres(pool *pgxpool.Pool) *Postgres {
@@ -69,7 +78,7 @@ func (p *Postgres) Create(ctx context.Context, item Model) (Model, error) {
 	if item.Provider == "" && item.Kind == KindText {
 		item.Provider = ProviderPassthrough
 	}
-	tx, err := p.pool.Begin(ctx)
+	tx, err := p.beginWrite(ctx)
 	if err != nil {
 		return Model{}, err
 	}
@@ -99,6 +108,7 @@ func (p *Postgres) Create(ctx context.Context, item Model) (Model, error) {
 	}
 	authorization, tagIDs := item.Authorization, item.TagIDs
 	item, err = readModel(sqlc.New(tx).CreateModel(ctx, sqlc.CreateModelParams{
+		ResourceID:       p.createID,
 		OwnershipType:    item.OwnershipType,
 		OwnerUserID:      item.OwnerUserID,
 		ModelID:          item.ModelID,
@@ -122,8 +132,10 @@ func (p *Postgres) Create(ctx context.Context, item Model) (Model, error) {
 		return Model{}, fmt.Errorf("创建模型: %w", err)
 	}
 	item.Authorization = normalizeAuthorization(authorization)
-	if err := replaceGrants(ctx, tx, item); err != nil {
-		return Model{}, err
+	if item.OwnershipType != "user" {
+		if err := replaceGrants(ctx, tx, item); err != nil {
+			return Model{}, err
+		}
 	}
 	if tagIDs != nil {
 		if err := resource.SaveTags(ctx, tx, "model", item.ID, item.OwnerUserID, tagIDs); err != nil {
@@ -145,7 +157,7 @@ func (p *Postgres) UpdateUser(ctx context.Context, item Model) (Model, error) {
 }
 
 func (p *Postgres) update(ctx context.Context, item Model, ownership string) (Model, error) {
-	tx, err := p.pool.Begin(ctx)
+	tx, err := p.beginWrite(ctx)
 	if err != nil {
 		return Model{}, err
 	}
@@ -260,12 +272,22 @@ func (p *Postgres) delete(ctx context.Context, id, ownership, userID string) err
 			logging.Event(ctx, slog.Default(), slog.LevelError, "model.operation.error", "回滚删除模型事务失败", "module", "model", "operation", "delete", "model_id", id, "error", err)
 		}
 	}()
+	if ownership == "user" {
+		if err = resource.LockReviewOwner(ctx, tx, userID); err != nil {
+			return err
+		}
+	}
 	result, err := sqlc.New(tx).DeleteModel(ctx, sqlc.DeleteModelParams{ID: id, OwnershipType: ownership, OwnerUserID: userID})
 	if err != nil {
 		return err
 	}
 	if result.RowsAffected() != 1 {
 		return ErrNotFound
+	}
+	if ownership == "user" {
+		if err = resource.RemoveResourceReviews(ctx, tx, userID, "model", id); err != nil {
+			return err
+		}
 	}
 	if _, err := sqlc.New(tx).DeleteGrants(ctx, id); err != nil {
 		return err

@@ -65,10 +65,15 @@ func NewService(store *resource.Store, publicURL string) *Service {
 		PrepareOverride:      s.validateConnector,
 		Validate:             s.validateConnector,
 		Persist: func(ctx context.Context, tx pgx.Tx, in resource.Object) error {
-			_, err := s.persistCredential(ctx, tx, in)
+			if k := in.String("_icon_key"); k != "" {
+				if err := sqlc.New(tx).SetConnectorIcon(ctx, sqlc.SetConnectorIconParams{ID: in.String("id"), IconS3Key: k}); err != nil {
+					return err
+				}
+			}
+			_, err := s.persistConnectorChanges(ctx, tx, in)
 			return err
 		},
-		PersistOverride: s.persistCredential,
+		PersistOverride: s.persistConnectorChanges,
 		Decorate:        s.decorateConnector, UserDecorate: userIcon,
 		References: func(ctx context.Context, tx pgx.Tx, id string) ([]resource.Object, error) {
 			return resource.DecodeObjects(sqlc.New(tx).ListConnectorReferences(ctx, id))
@@ -183,18 +188,23 @@ func (s *Service) validateConnector(ctx context.Context, tx pgx.Tx, in, old reso
 		revision = 1
 	} else if changed {
 		revision++
-		if mode != old.String("authorization_mode") {
-			if err := sqlc.New(tx).RevokeConnectorCredentials(ctx, old.String("id")); err != nil {
-				return err
-			}
-		}
 	}
 	in["config_revision"] = revision
+	in["_revokeCredentials"] = old.String("id") != "" && mode != old.String("authorization_mode")
 	in["connection_status"] = old.String("connection_status")
 	if changed || old.String("id") == "" {
 		in["connection_status"] = "unknown"
 	}
 	return nil
+}
+
+func (s *Service) persistConnectorChanges(ctx context.Context, tx pgx.Tx, in resource.Object) (bool, error) {
+	if in.Bool("_revokeCredentials") {
+		if err := sqlc.New(tx).RevokeConnectorCredentials(ctx, in.String("id")); err != nil {
+			return false, err
+		}
+	}
+	return s.persistCredential(ctx, tx, in)
 }
 
 func (s *Service) decorateConnector(ctx context.Context, q resource.Queryer, o resource.Object) error {

@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/logging"
@@ -30,6 +31,29 @@ func NewService(store *resource.Store, storage resource.Storage) *Service {
 	s.CRUD = resource.NewCRUD(store, resource.Definition{Kind: "skill", Repository: func(q resource.Queryer) resource.Repository { return sqlc.New(q) }, Path: "/skills", Fields: []string{"name", "description", "package_file_name", "package_s3_key", "package_size_bytes", "package_sha256", "file_count", "enabled"}, UserFields: []string{"name", "description", "content", "tag_ids", "package_bytes"}, OverrideFields: []string{"name", "description"}, AllowImportedEnabled: true, Hidden: []string{"package_s3_key"}, Validate: s.validate, Decorate: s.decorate, Persist: s.tags, References: func(ctx context.Context, tx pgx.Tx, id string) ([]resource.Object, error) {
 		return resource.DecodeObjects(sqlc.New(tx).ListReferences(ctx, id))
 	}})
+	s.CRUD.Def.PackDraft = func(in, d resource.Object) {
+		delete(d, "package_bytes")
+		// The staged manifest already contains the latest edits.
+		delete(d, "content")
+		d["name"], d["description"] = in["name"], in["description"]
+		d["_package"] = resource.Object{"package_s3_key": in["package_s3_key"], "package_sha256": in["package_sha256"], "package_size_bytes": in["package_size_bytes"]}
+	}
+	s.CRUD.Def.UnpackDraft = func(ctx context.Context, d resource.Object) error {
+		if d["_package"] == nil {
+			return nil
+		}
+		meta, err := resource.AsObject(d["_package"])
+		if err != nil {
+			return err
+		}
+		p, err := s.read(ctx, meta)
+		if err != nil {
+			return err
+		}
+		d["_draftPackage"] = &p
+		d["_draftPackageKey"] = meta.String("package_s3_key")
+		return nil
+	}
 	return s
 }
 func (s *Service) read(ctx context.Context, object resource.Object) (Package, error) {
@@ -59,8 +83,11 @@ func (s *Service) validate(ctx context.Context, tx pgx.Tx, in, old resource.Obje
 	var p Package
 	var err error
 	data, uploaded := in["package_bytes"].([]byte)
+	staged, _ := in["_draftPackage"].(*Package)
 	if uploaded {
 		p, err = Parse(data)
+	} else if staged != nil {
+		p = *staged
 	} else if old.String("id") != "" {
 		p, err = s.read(ctx, old)
 	} else {
@@ -85,7 +112,9 @@ func (s *Service) validate(ctx context.Context, tx pgx.Tx, in, old resource.Obje
 		}
 	}
 	key := old.String("package_s3_key")
-	if p.SHA != old.String("package_sha256") {
+	if !uploaded && staged != nil && staged.SHA == p.SHA {
+		key = in.String("_draftPackageKey")
+	} else if p.SHA != old.String("package_sha256") {
 		key = "skills/" + in.String("id") + "/" + resource.ID() + "/package.zip"
 		if err = s.storage.Put(ctx, key, p.Bytes, "application/zip"); err != nil {
 			return err
@@ -98,6 +127,15 @@ func (s *Service) validate(ctx context.Context, tx pgx.Tx, in, old resource.Obje
 	in["package_sha256"] = p.SHA
 	in["package_size_bytes"] = len(p.Bytes)
 	in["file_count"] = len(p.Files)
+	if in.Bool("_reviewPreview") {
+		names := make([]string, 0, len(p.Files))
+		for name := range p.Files {
+			names = append(names, name)
+		}
+		slices.Sort(names)
+		in["package_files"] = names
+		in["content"] = p.Content
+	}
 	return nil
 }
 func (s *Service) decorate(ctx context.Context, q resource.Queryer, o resource.Object) error {

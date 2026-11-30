@@ -8,6 +8,51 @@ servers:
 security:
   - OAuthAccessToken: []
 paths:
+  /api/v1/resources/mine:
+    get:
+      summary: 作者管理列表（不可作为运行目录）
+      description: 合并本人正式资源和唯一草稿。has_effective_content 标识是否有可运行的正式内容；draft 是可展示的草稿字段，不含密钥。拒绝后仍可修改重提。
+      parameters:
+        - {in: query, name: resource_type, required: true, schema: {type: string, enum: [model, kb, skill, expert, connector, rule]}}
+        - {in: query, name: page, schema: {type: integer, minimum: 1}}
+        - {in: query, name: page_size, schema: {type: integer, minimum: 1, maximum: 100}}
+      responses:
+        '200':
+          description: 包含 items 和 total 的本人资源列表
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MemberResourcePage'}
+  /api/v1/approvals:
+    get:
+      summary: 当前成员的申请记录
+      description: 可按 status、resource_type、action 分页查询；reason 是审核意见，summary 为脱敏内容。
+      responses:
+        '200':
+          description: 含 items 和 total 的审核列表
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MemberApprovalPage'}
+  /api/v1/approvals/{id}:
+    get:
+      summary: 读取本人的申请和处理结果
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: 审核记录
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MemberApproval'}
+        '404': {description: 不存在或不属于当前成员}
+  /api/v1/resources/drafts:
+    get:
+      summary: 查询本人尚未发布的草稿对应的申请
+      responses:
+        '200':
+          description: 待审核或被拒绝且仍有草稿的申请
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MemberApprovalPage'}
   /api/v1/system-images:
     get:
       summary: 查询管理员已发布的可用系统镜像
@@ -2677,6 +2722,12 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateUserModelInput'
       responses:
+        '202':
+          description: 已受理但尚未生效，不要提示创建或分享成功；保留返回的资源 ID 及审核单 ID。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApprovalReceipt'}
+        '403': {description: 成员安全策略禁止此操作}
         '201':
           description: 创建成功，密钥原文不返回。
           content:
@@ -2727,6 +2778,12 @@ paths:
             schema:
               $ref: '#/components/schemas/UserModelInput'
       responses:
+        '202':
+          description: 已受理但尚未生效，不要提示创建或分享成功；保留返回的资源 ID 及审核单 ID。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApprovalReceipt'}
+        '403': {description: 成员安全策略禁止此操作}
         '200':
           description: 修改成功。
           content:
@@ -2756,9 +2813,22 @@ paths:
         '500':
           $ref: '#/components/responses/ResourceError500'
   /api/v1/resources/shares:
+    get:
+      summary: 本人资源的有效授权和分享申请（含待审及被拒）
+      parameters:
+        - {in: query, name: resource_type, required: true, schema: {type: string}}
+        - {in: query, name: resource_id, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: grants 为有效授权，requests 为分享申请记录。两者不得混用。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MemberShareState'}
     post:
       summary: 批量分享自己的资源给指定用户或分组
-      description: 支持 model、rule、skill、connector、expert、kb；个人规则共享后接收者可选择使用，但不能强制应用。个人 Connector 的接收方使用自己的独立凭证。分享个人专家时，其所有者持有的个人 skill、connector 自动随专家授予只读使用权限，新增或移除依赖即时生效；规则、系统资源及他人资源仍需单独授权，不允许借专家转分享。个人知识库分享可指定 access_level=read_only 或 read_write，读写包含内容删除，不包含转授权。省略权限的新授权默认只读，重复分享保留已有权限；明确权限可更新对应主体的权限。每批资源 1—100 项，用户与分组 ID 合计 1—100 项；任一资源非本人所有、任一接收用户无效或分组不存在时整批回滚。禁止直接分享给自己，不允许接收方转分享。组授权覆盖其后代组成员并随成员关系变化即时生效；全零 UUID 根组表示全员授权，包括后续新增用户；个人知识库不允许新增全员分享，历史全员分享可保留或撤销。
+      parameters:
+        - {in: header, name: Prefer, schema: {type: string, enum: [return=representation]}, description: 全部立即生效时也返回包含 results 的 200 JSON；省略时保留原 204。}
+      description: 支持 model、rule、skill、connector、expert、kb；个人规则共享后接收者可选择使用，但不能强制应用。个人 Connector 的接收方使用自己的独立凭证。分享个人专家时，其所有者持有的个人 skill、connector 自动随专家授予只读使用权限，新增或移除依赖即时生效；规则、系统资源及他人资源仍需单独授权，不允许借专家转分享。个人知识库分享可指定 access_level=read_only 或 read_write，读写包含内容删除，不包含转授权。省略权限的新授权默认只读，重复分享保留已有权限；明确权限可更新对应主体的权限。每批资源 1—100 项，用户与分组 ID 合计 1—100 项；任一资源非本人所有、任一接收用户无效或分组不存在时整批回滚。禁止直接分享给自己，不允许接收方转分享。组授权覆盖其后代组成员并随成员关系变化即时生效；全零 UUID 根组表示全员授权，包括后续新增用户；个人知识库不允许新增全员分享，历史全员分享可保留或撤销。 同一批同时包含降权与新增接收人且需审核时，降权随本次请求立即生效，新增或升权项进入审核单。分享批准与内容批准相互独立，接收方只能使用已发布的正式内容。
       requestBody:
         required: true
         content:
@@ -2766,8 +2836,19 @@ paths:
             schema:
               $ref: '#/components/schemas/ShareResourcesInput'
       responses:
+        '202':
+          description: 已受理但尚未生效，不要提示创建或分享成功；保留返回的资源 ID 及审核单 ID。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApprovalReceipt'}
+        '403': {description: 成员安全策略禁止此操作}
         '204':
-          description: 整批分享成功，无响应体。
+          description: 全部目标均已生效且未要求逐项回执，无响应体。
+        '200':
+          description: 没有待处理目标；按 results 区分已生效与策略禁止。只要有合法降权，不会因其他目标被策略禁止而撤销该降权。
+          content:
+            application/json:
+              schema: {type: object, required: [results], properties: {results: {$ref: '#/components/schemas/ShareResults'}}}
         '400':
           $ref: '#/components/responses/ResourceError400'
         '401':
@@ -2778,7 +2859,7 @@ paths:
           $ref: '#/components/responses/ResourceError500'
     delete:
       summary: 批量撤销指定用户或分组的资源分享
-      description: 仅所有者可以撤销。只移除本批指定资源与用户或分组间的直接授权，不影响其他用户/分组的授权；专家分享撤销后，其依赖的继承权限一并失效，但保留依赖自身及其他专家授予的使用权限。不存在的授权视为成功，允许撤销已停用或已删除的接收对象。任一资源无权操作则整批回滚。
+      description: 仅所有者可以撤销。只移除指定资源与接收人间的直接授权和未生效分享目标；同批其他资源、用户或组不受影响。待办没有剩余目标才关闭。专家分享撤销后，其依赖的继承权限一并失效，但保留依赖自身及其他专家授予的使用权限。不存在的授权视为成功，允许撤销已停用或已删除的接收对象。任一资源无权操作则整批回滚。
       requestBody:
         required: true
         content:
@@ -2857,6 +2938,12 @@ paths:
             schema:
               $ref: '#/components/schemas/UserRuleInput'
       responses:
+        '202':
+          description: 已受理但尚未生效，不要提示创建或分享成功；保留返回的资源 ID 及审核单 ID。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApprovalReceipt'}
+        '403': {description: 成员安全策略禁止此操作}
         '201':
           description: 资源详情；仅资源所有者可编辑。
           headers:
@@ -2938,6 +3025,12 @@ paths:
               required:
               - package
       responses:
+        '202':
+          description: 已受理但尚未生效，不要提示创建或分享成功；保留返回的资源 ID 及审核单 ID。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApprovalReceipt'}
+        '403': {description: 成员安全策略禁止此操作}
         '201':
           description: 资源详情；仅资源所有者可编辑。
           headers:
@@ -3032,6 +3125,12 @@ paths:
               - required:
                 - prompt
       responses:
+        '202':
+          description: 已受理但尚未生效，不要提示创建或分享成功；保留返回的资源 ID 及审核单 ID。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApprovalReceipt'}
+        '403': {description: 成员安全策略禁止此操作}
         '201':
           description: 资源详情；仅资源所有者可编辑。
           headers:
@@ -3114,6 +3213,12 @@ paths:
               - url
               - authorization_mode
       responses:
+        '202':
+          description: 已受理但尚未生效，不要提示创建或分享成功；保留返回的资源 ID 及审核单 ID。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApprovalReceipt'}
+        '403': {description: 成员安全策略禁止此操作}
         '201':
           description: 资源详情；仅资源所有者可编辑。
           headers:
@@ -3241,6 +3346,11 @@ paths:
     put:
       summary: 上传连接图标
       responses:
+        '202':
+          description: 已受理但尚未生效，不要提示创建或分享成功；保留返回的资源 ID 及审核单 ID。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApprovalReceipt'}
         '200':
           description: 资源详情；仅资源所有者可编辑。
           headers:
@@ -3273,8 +3383,8 @@ paths:
       parameters:
       - name: If-Match
         in: header
-        required: true
-        description: 上次读取返回的 ETag，例如 "1"。
+        required: false
+        description: 修改已有正式内容时必填，值为上次读取返回的 ETag。首版草稿不需要。
         schema:
           type: string
       - name: id
@@ -3296,7 +3406,7 @@ paths:
                   description: PNG/JPEG，最多 1 MiB，最多 4096×4096。
               required:
               - icon
-      description: 系统连接由管理员维护，个人连接由所有者维护；携带连接 If-Match。
+      description: 系统连接由管理员维护，个人连接由所有者维护。正式连接需要 If-Match；首版草稿图标更新无需 If-Match，待审时复用原申请，被拒后重提创建新申请，正式发布前图标不可用。
   /api/v1/experts/{id}/manifest:
     get:
       summary: 读取当前用户可用专家的完整清单
@@ -3635,6 +3745,12 @@ paths:
               required:
               - package
       responses:
+        '202':
+          description: 已受理但尚未生效，不要提示创建或分享成功；保留返回的资源 ID 及审核单 ID。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApprovalReceipt'}
+        '403': {description: 成员安全策略禁止此操作}
         '400':
           $ref: '#/components/responses/ResourceError400'
         '401':
@@ -3721,6 +3837,12 @@ paths:
             schema:
               $ref: '#/components/schemas/UserExpertInput'
       responses:
+        '202':
+          description: 已受理但尚未生效，不要提示创建或分享成功；保留返回的资源 ID 及审核单 ID。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApprovalReceipt'}
+        '403': {description: 成员安全策略禁止此操作}
         '200':
           description: 资源详情；仅资源所有者可编辑。
           headers:
@@ -3812,6 +3934,12 @@ paths:
             schema:
               $ref: '#/components/schemas/UserRuleInput'
       responses:
+        '202':
+          description: 已受理但尚未生效，不要提示创建或分享成功；保留返回的资源 ID 及审核单 ID。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApprovalReceipt'}
+        '403': {description: 成员安全策略禁止此操作}
         '200':
           description: 资源详情；仅资源所有者可编辑。
           headers:
@@ -3897,6 +4025,12 @@ paths:
             schema:
               $ref: '#/components/schemas/UserSkillInput'
       responses:
+        '202':
+          description: 已受理但尚未生效，不要提示创建或分享成功；保留返回的资源 ID 及审核单 ID。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApprovalReceipt'}
+        '403': {description: 成员安全策略禁止此操作}
         '200':
           description: 资源详情；仅资源所有者可编辑。
           headers:
@@ -3983,6 +4117,12 @@ paths:
             schema:
               $ref: '#/components/schemas/UserConnectorInput'
       responses:
+        '202':
+          description: 已受理但尚未生效，不要提示创建或分享成功；保留返回的资源 ID 及审核单 ID。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApprovalReceipt'}
+        '403': {description: 成员安全策略禁止此操作}
         '200':
           description: 资源详情；仅资源所有者可编辑。
           headers:
@@ -4579,6 +4719,12 @@ paths:
               metadata: {contentType: application/json}
               avatar: {contentType: 'image/png, image/jpeg, image/webp'}
       responses:
+        '202':
+          description: 已受理但尚未生效，不要提示创建或分享成功；保留返回的资源 ID 及审核单 ID。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApprovalReceipt'}
+        '403': {description: 成员安全策略禁止此操作}
         '201':
           description: 个人知识库已创建
           headers:
@@ -4710,6 +4856,12 @@ paths:
               metadata: {contentType: application/json}
               avatar: {contentType: 'image/png, image/jpeg, image/webp'}
       responses:
+        '202':
+          description: 已受理但尚未生效，不要提示创建或分享成功；保留返回的资源 ID 及审核单 ID。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApprovalReceipt'}
+        '403': {description: 成员安全策略禁止此操作}
         '200':
           description: 更新后的知识库详情
           headers:
@@ -4755,7 +4907,7 @@ paths:
   /api/v1/kb/permissions/update:
     put:
       summary: 更新本人个人知识库的授权清单
-      description: 仅所有者可修改；以知识库现有 revision 进行并发控制。差异更新保留授权记录标识，省略现有主体的 access_level 时保留原权限，新主体默认只读。未包含的旧主体授权被移除；重复主体、非法权限及新增全员授权返回 400。
+      description: 仅所有者可修改；以知识库现有 revision 进行并发控制。该清单替代本库此前来自任一入口的分享意向；增加或扩大授权按当前策略处理，未包含的主体不再保留有效或待审授权。空清单同时撤回本库的所有授权与待审分享，不影响同批其他资源。差异更新保留授权记录标识，省略现有主体的 access_level 时保留原权限，新主体默认只读。重复主体、非法权限及新增全员授权返回 400。
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -4769,6 +4921,12 @@ paths:
                 kb_id: {type: string, format: uuid}
                 grants: {type: array, items: {$ref: '#/components/schemas/ResourceGrant'}}
       responses:
+        '202':
+          description: 已受理但尚未生效，不要提示创建或分享成功；保留返回的资源 ID 及审核单 ID。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApprovalReceipt'}
+        '403': {description: 成员安全策略禁止此操作}
         '200':
           description: 更新后的授权清单与知识库版本
           headers:
@@ -4967,6 +5125,7 @@ paths:
         '401': {description: 缺少、无效或缺少 mcp:invoke scope 的调用密钥}
         '415': {description: 请求不是 application/json}
 components:
+  # 成员写入客户端必须区分“成功生效”和“受理但未生效”。
   securitySchemes:
     DesignMediaBearer:
       type: http
@@ -5235,6 +5394,95 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
   schemas:
+    ApprovalReceipt:
+      type: object
+      description: HTTP 202 表示操作已受理但尚未生效。禁止时返回 403，不产生审核单；立即生效时沿用各操作原有成功响应。
+      required: [id, resource_id, approval_id, review_status, has_effective_content, waiting_for_content]
+      properties:
+        results: {$ref: '#/components/schemas/ShareResults'}
+        id: {type: string, format: uuid, description: 资源 ID，与 resource_id 相同；不是审核单 ID。}
+        resource_id: {type: string, format: uuid}
+        approval_id: {type: string, format: uuid}
+        review_status: {type: string, enum: [pending, approved]}
+        has_effective_content: {type: boolean, description: 提交时资源是否已有正式内容；批量分享时表示本批资源是否全部已有正式内容。不代表接收方已经获得授权。}
+        waiting_for_content: {type: boolean, description: 分享是否还需等待资源首次发布。即使分享已通过，也不能将等待中的分享视为有效授权。}
+    ShareResults:
+      type: array
+      description: 每个资源和接收对象一项。混合批次应读取各项的 approval_id，顶层只代表优先展示的审核单。全部禁止时结果在 error.references 中。
+      items:
+        type: object
+        required: [resource_type, resource_id, subject_type, subject_id, access_level, status]
+        properties:
+          resource_type: {type: string, enum: [model, kb, skill, expert, connector, rule]}
+          resource_id: {type: string, format: uuid}
+          subject_type: {type: string, enum: [user, group]}
+          subject_id: {type: string, format: uuid}
+          access_level: {type: string, enum: [read_only, read_write]}
+          status: {type: string, enum: [effective, pending, denied, waiting_for_content, revoked]}
+          approval_id: {type: string, format: uuid}
+    MemberResourcePage:
+      type: object
+      required: [items, total]
+      properties:
+        total: {type: integer, minimum: 0}
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, name, draft, review_status, approval_id, reason, has_effective_content, updated_at]
+            properties:
+              id: {type: string, format: uuid}
+              name: {type: string, description: 有草稿时显示草稿名称，否则显示正式名称。}
+              draft: {type: [object, 'null'], description: 仅展示脱敏草稿摘要，无草稿为 null。}
+              review_status: {enum: [pending, rejected, null], description: 当前草稿的状态；null 表示无草稿，不表示被拒。}
+              approval_id: {type: [string, 'null'], format: uuid, description: 当前草稿的审核单 ID，无草稿为 null。}
+              reason: {type: [string, 'null'], description: 当前草稿的审核意见，可为空；无草稿为 null。}
+              has_effective_content: {type: boolean, description: 是否存在正式内容。修改待审或被拒时仍可为 true；实际使用仍须通过原有启用和权限检查。}
+              updated_at: {type: string, format: date-time}
+    MemberApproval:
+      type: object
+      required: [id, requester_id, requester, action, resource_type, resource_id, summary, status, reason, created_at, reviewer_id, decided_at, waiting_for_content]
+      properties:
+        id: {type: string, format: uuid, description: 审核单 ID}
+        requester_id: {type: string, format: uuid}
+        requester: {type: string}
+        resource_type: {type: string, enum: [model, kb, skill, expert, connector, rule]}
+        resource_id: {type: string, format: uuid, description: 单项或批次代表资源 ID；批量分享的逐对象范围见 summary.items。}
+        action: {type: string, enum: [create, update, share, permissions]}
+        summary:
+          type: object
+          description: 按操作返回的脱敏摘要。分享和知识库授权的 items 由申请明细生成，withdrawn 为 true 的目标不再执行。不包含密钥或原始附件。
+          properties:
+            items:
+              type: array
+              items:
+                type: object
+                required: [type, id, subject_type, subject_id, access_level, withdrawn]
+                properties:
+                  type: {type: string, enum: [model, kb, skill, expert, connector, rule]}
+                  id: {type: string, format: uuid}
+                  subject_type: {type: string, enum: [user, group]}
+                  subject_id: {type: string, format: uuid, description: group 下的根组 ID 代表全员。}
+                  access_level: {type: string, enum: [read_only, read_write]}
+                  withdrawn: {type: boolean}
+        status: {type: string, enum: [pending, approved, rejected]}
+        waiting_for_content: {type: boolean, description: 按未撤回的明细和资源当前发布情况计算；某项资源尚未首次发布不妨碍其他已发布资源按各自授权使用。}
+        reason: {type: string, description: 审核意见，未填写时为空字符串。}
+        reviewer_id: {type: [string, 'null'], format: uuid}
+        decided_at: {type: [string, 'null'], format: date-time}
+        created_at: {type: string, format: date-time}
+    MemberApprovalPage:
+      type: object
+      required: [items, total]
+      properties:
+        total: {type: integer, minimum: 0}
+        items: {type: array, items: {$ref: '#/components/schemas/MemberApproval'}}
+    MemberShareState:
+      type: object
+      required: [grants, requests]
+      properties:
+        grants: {type: array, items: {$ref: '#/components/schemas/ResourceGrant'}, description: 当前已生效的授权。}
+        requests: {type: array, items: {$ref: '#/components/schemas/MemberApproval'}, description: 申请及处理记录；已批准的历史申请不代表授权仍未被撤回。}
     PairingError:
       type: object
       additionalProperties: false
@@ -8144,6 +8392,7 @@ components:
       type: object
       required: [grants, revision]
       properties:
+        results: {$ref: '#/components/schemas/ShareResults'}
         grants: {type: array, items: {$ref: '#/components/schemas/ResourceGrant'}}
         revision: {type: integer, minimum: 1}
     KbDetail:

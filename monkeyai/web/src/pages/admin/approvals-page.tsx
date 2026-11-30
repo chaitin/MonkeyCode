@@ -1,14 +1,15 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { api } from "@/lib/api"
 import { Search02Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useTranslation } from "react-i18next"
 import { Navigate } from "react-router-dom"
 
 import { TableExportButton } from "@/components/table-export-button"
-import {
-  AccountDialog,
-  type AccountMember,
-} from "@/components/billing/account-dialog"
+import { TableLoading } from "@/components/table-loading"
+import { TableLoadError } from "@/components/table-load-error"
+import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
+import { AccountDialog } from "@/components/billing/account-dialog"
 import { TablePagination } from "@/components/table-pagination"
 import { UserAvatar } from "@/components/user-avatar"
 import { Badge } from "@/components/ui/badge"
@@ -44,99 +45,15 @@ import { useAuth } from "@/hooks/use-auth"
 import { TABLE_DATE_TIME_OPTIONS } from "@/lib/date-time"
 import { DEFAULT_CONSOLE_PATH } from "@/lib/routes"
 
-function mockRequester(alias: string, name: string): AccountMember {
-  return {
-    id: `demo-user-${alias}`,
-    name,
-    email: `${alias}@example.com`,
-    role: "user",
-    supervised_groups: [],
-    status: "active",
-    joined_at: "2026-11-01T09:00:00+08:00",
-  }
-}
-
-const mockRequesters = {
-  chenSiyuan: mockRequester("chen.siyuan", "陈思远"),
-  linYue: mockRequester("lin.yue", "林悦"),
-  zhouHang: mockRequester("zhou.hang", "周航"),
-  xuNing: mockRequester("xu.ning", "许宁"),
-}
-
-const mockApprovals = [
-  {
-    id: "demo-01",
-    time: "2026-11-27T10:42:00+08:00",
-    requester: mockRequesters.chenSiyuan,
-    action: "addModel",
-    resource: "Qwen3-32B",
-    status: "pending",
-  },
-  {
-    id: "demo-02",
-    time: "2026-11-27T10:18:00+08:00",
-    requester: mockRequesters.linYue,
-    action: "shareKnowledgeBase",
-    resource: "新人入职手册",
-    status: "pending",
-  },
-  {
-    id: "demo-03",
-    time: "2026-11-27T09:56:00+08:00",
-    requester: mockRequesters.zhouHang,
-    action: "editModel",
-    resource: "DeepSeek-V3",
-    status: "rejected",
-  },
-  {
-    id: "demo-04",
-    time: "2026-11-27T09:21:00+08:00",
-    requester: mockRequesters.xuNing,
-    action: "shareModel",
-    resource: "Qwen2.5-72B",
-    status: "approved",
-  },
-  {
-    id: "demo-05",
-    time: "2026-11-26T17:34:00+08:00",
-    requester: mockRequesters.linYue,
-    action: "addKnowledgeBase",
-    resource: "客户服务指南",
-    status: "approved",
-  },
-  {
-    id: "demo-06",
-    time: "2026-11-26T16:08:00+08:00",
-    requester: mockRequesters.chenSiyuan,
-    action: "shareSkill",
-    resource: "会议纪要整理",
-    status: "pending",
-  },
-  {
-    id: "demo-07",
-    time: "2026-11-26T14:45:00+08:00",
-    requester: mockRequesters.xuNing,
-    action: "addExpert",
-    resource: "财务报销助手",
-    status: "approved",
-  },
-  {
-    id: "demo-08",
-    time: "2026-11-26T11:30:00+08:00",
-    requester: mockRequesters.zhouHang,
-    action: "addConnector",
-    resource: "项目工单",
-    status: "rejected",
-  },
-  {
-    id: "demo-09",
-    time: "2026-11-26T09:12:00+08:00",
-    requester: mockRequesters.linYue,
-    action: "editRule",
-    resource: "文档引用规范",
-    status: "approved",
-  },
-] as const
+const endpoint = "/api/admin/v1/approvals"
+const resourceLabels = {
+  model: "pages.models.title",
+  kb: "pages.knowledgeBases.title",
+  connector: "pages.security.mcpNetwork.title",
+  skill: "pages.skills.title",
+  expert: "pages.experts.title",
+  rule: "pages.rules.title",
+} as const
 
 const statusVariants = {
   approved: "successOutline",
@@ -144,28 +61,177 @@ const statusVariants = {
 } as const
 
 type Decision = keyof typeof statusVariants
-type Approval = Omit<(typeof mockApprovals)[number], "status"> & {
+type Approval = {
+  id: string
+  requester: string
+  requester_id: string
+  created_at: string
+  resource_id: string
+  resource_type: keyof typeof resourceLabels
+  action: "create" | "update" | "share" | "permissions"
+  summary: Record<string, unknown>
   status: Decision | "pending"
+  reason: string
 }
+const content = (a: Approval) =>
+  String(a.summary.display_name ?? a.summary.name ?? a.resource_id)
 
 const initialFilters = { requester: "", status: "all" }
 
+const reviewFields: Record<string, string> = {
+  name: "login.name",
+  display_name: "pages.models.displayName",
+  model_id: "pages.models.modelId",
+  protocol: "pages.models.protocol",
+  url: "pages.tools.url",
+  base_url: "pages.models.baseUrl",
+  skip_tls_verify: "pages.tools.skipTLSVerify",
+  authorization_mode: "pages.tools.authorizationMode",
+  authorization_method: "pages.tools.authorizationMethod",
+  package_files: "pages.approvals.detailLabels.files",
+  content: "pages.approvals.columns.content",
+}
+function ReviewDetails({ row }: { row: Approval }) {
+  const { t } = useTranslation()
+  const summary = row.summary
+  const show = (value: unknown) =>
+    value == null
+      ? "—"
+      : typeof value === "object"
+        ? JSON.stringify(value, null, 2)
+        : String(value)
+  const items = Array.isArray(summary.items) ? summary.items : []
+  const changes =
+    summary.changes && typeof summary.changes === "object"
+      ? Object.entries(
+          summary.changes as Record<string, { before: unknown; after: unknown }>
+        )
+      : Object.entries(summary)
+          .filter(
+            ([key]) =>
+              !["items", "revokes_credentials", "credential_changed"].includes(
+                key
+              )
+          )
+          .map(([key, after]) => [key, { before: null, after }] as const)
+  return (
+    <div className="max-h-[45vh] space-y-3 overflow-auto text-sm">
+      {summary.revokes_credentials === true && (
+        <p className="text-destructive">
+          {t("pages.approvals.detailLabels.revokes")}
+        </p>
+      )}
+      {summary.credential_changed === true && (
+        <p>{t("pages.approvals.detailLabels.credential")}</p>
+      )}
+      {items.length > 0 && (
+        <ul className="divide-y rounded-md border">
+          {items.map((item, i) => (
+            <li key={i} className="space-y-1 p-2">
+              <div>
+                {t(resourceLabels[item.type as keyof typeof resourceLabels])} ·{" "}
+                <bdi>{item.id}</bdi>
+              </div>
+              <div>
+                {t("pages.approvals.detailLabels.recipient")} ·{" "}
+                {item.subject_type} · <bdi>{item.subject_id}</bdi> ·{" "}
+                {t(
+                  item.access_level === "read_write"
+                    ? "kbPermissions.readWrite"
+                    : "kbPermissions.readOnly"
+                )}
+                {item.withdrawn
+                  ? " · " + t("pages.approvals.detailLabels.withdrawn")
+                  : ""}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {changes.length > 0 && (
+        <dl className="space-y-2">
+          {changes.map(([key, pair]) => (
+            <div key={key} className="rounded-md bg-muted p-3">
+              <dt className="font-medium">
+                {reviewFields[key] ? t(reviewFields[key]) : key}
+              </dt>
+              {pair.before != null && (
+                <dd className="whitespace-pre-wrap break-all text-muted-foreground">
+                  {t("pages.approvals.detailLabels.before")}：
+                  {show(pair.before)}
+                </dd>
+              )}
+              <dd className="whitespace-pre-wrap break-all">
+                {t("pages.approvals.detailLabels.after")}：{show(pair.after)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </div>
+  )
+}
+
 export function ApprovalsPage() {
   const { user } = useAuth()
+  return user?.role === "admin" ? (
+    <Inbox />
+  ) : (
+    <Navigate to={DEFAULT_CONSOLE_PATH} replace />
+  )
+}
+function Inbox() {
   const { i18n, t } = useTranslation()
   const [draft, setDraft] = useState(initialFilters)
   const [filters, setFilters] = useState(initialFilters)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(50)
-  const [records, setRecords] = useState<readonly Approval[]>(mockApprovals)
+  const [response, setResponse] = useState<{
+    key: string
+    items: Approval[]
+    total: number
+    error?: UiMessage
+  }>()
+  const [refresh, setRefresh] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [decisionError, setDecisionError] = useState("")
+  const [reason, setReason] = useState("")
   const [reviewId, setReviewId] = useState<Approval["id"] | null>(null)
-  const [profile, setProfile] = useState<AccountMember | null>(null)
+  const [profile, setProfile] = useState<string | null>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
 
-  if (user?.role !== "admin") {
-    return <Navigate to={DEFAULT_CONSOLE_PATH} replace />
-  }
+  const params = new URLSearchParams({
+    page: String(page),
+    page_size: String(pageSize),
+    requester: filters.requester.trim(),
+  })
+  if (filters.status !== "all") params.set("status", filters.status)
+  const path = endpoint + "?" + params.toString(),
+    key = path + ":" + refresh
+  useEffect(() => {
+    const c = new AbortController()
+    api<{ items: Approval[]; total: number }>(path, { signal: c.signal })
+      .then((r) => {
+        if (!c.signal.aborted) setResponse({ ...r, key })
+      })
+      .catch((e) => {
+        if (!c.signal.aborted)
+          setResponse({
+            items: [],
+            total: 0,
+            key,
+            error: uiError(e, "webUi.requestFailed"),
+          })
+      })
+    return () => c.abort()
+  }, [path, key])
+  const loading = response?.key !== key
+  const rows = loading ? [] : response.items
+  const action = (a: Approval) =>
+    t("audit.actions." + (a.action === "permissions" ? "grants" : a.action)) +
+    " · " +
+    t(resourceLabels[a.resource_type])
 
   const formatter = new Intl.DateTimeFormat(
     i18n.resolvedLanguage ?? i18n.language,
@@ -175,27 +241,24 @@ export function ApprovalsPage() {
     }
   )
 
-  const reviewing = records.find(
-    (row) => row.id === reviewId && row.status === "pending"
-  )
-  function decide(status: Decision) {
-    if (!reviewing) return
-    setRecords((current) =>
-      current.map((row) =>
-        row.id === reviewing.id && row.status === "pending"
-          ? { ...row, status }
-          : row
-      )
-    )
-    setReviewId(null)
+  const reviewing = rows.find((r) => r.id === reviewId)
+  async function decide(status: Decision) {
+    if (!reviewing || busy) return
+    setBusy(true)
+    setDecisionError("")
+    try {
+      await api(endpoint + "/" + reviewing.id + "/decision", {
+        method: "POST",
+        body: JSON.stringify({ status, reason: reason.trim() }),
+      })
+      setReviewId(null)
+      setRefresh((n) => n + 1)
+    } catch (e) {
+      setDecisionError(String(e))
+    } finally {
+      setBusy(false)
+    }
   }
-
-  const rows = records.filter(
-    (row) =>
-      row.requester.name.includes(filters.requester.trim()) &&
-      (filters.status === "all" || row.status === filters.status)
-  )
-  const pageRows = rows.slice((page - 1) * pageSize, page * pageSize)
   const statusOptions = [
     { value: "all", label: t("pages.feedback.allStates") },
     ...(["pending", "approved", "rejected"] as const).map((value) => ({
@@ -255,23 +318,20 @@ export function ApprovalsPage() {
               />
               {t("pages.operationLogs.filters.search")}
             </Button>
-            <TableExportButton
-              rows={rows}
+            <TableExportButton<Approval>
+              path={path}
               name={t("pages.approvals.title")}
               columns={[
                 [
                   t("pages.approvals.columns.time"),
-                  (row) => formatter.format(new Date(row.time)),
+                  (row) => formatter.format(new Date(row.created_at)),
                 ],
                 [
                   t("pages.approvals.columns.requester"),
-                  (row) => row.requester.name,
+                  (row) => row.requester,
                 ],
-                [
-                  t("pages.approvals.columns.action"),
-                  (row) => t(`pages.approvals.actions.${row.action}`),
-                ],
-                [t("pages.approvals.columns.content"), (row) => row.resource],
+                [t("pages.approvals.columns.action"), action],
+                [t("pages.approvals.columns.content"), content],
                 [
                   t("pages.approvals.columns.status"),
                   (row) => t(`pages.approvals.states.${row.status}`),
@@ -280,7 +340,11 @@ export function ApprovalsPage() {
             />
           </form>
           <div className="min-h-0 flex-1 overflow-auto [&_[data-slot=table-container]]:h-full">
-            <Table aria-label={t("pages.approvals.title")}>
+            <Table
+              aria-label={t("pages.approvals.title")}
+              aria-busy={loading}
+              className={!rows.length ? "h-full" : undefined}
+            >
               <TableHeader className="sticky top-0 z-10">
                 <TableRow>
                   <TableHead scope="col" className="ps-[var(--card-spacing)]">
@@ -307,34 +371,41 @@ export function ApprovalsPage() {
                       colSpan={5}
                       className="py-12 text-center text-muted-foreground"
                     >
-                      {t("pages.approvals.empty")}
+                      {loading ? (
+                        <TableLoading />
+                      ) : response?.error ? (
+                        <TableLoadError
+                          error={translateMessage(t, response.error)}
+                          onRetry={() => setRefresh((n) => n + 1)}
+                        />
+                      ) : (
+                        t("pages.approvals.empty")
+                      )}
                     </TableCell>
                   </TableRow>
                 )}
-                {pageRows.map((row) => (
+                {rows.map((row) => (
                   <TableRow key={row.id}>
                     <TableCell className="ps-[var(--card-spacing)] text-muted-foreground">
-                      <time dateTime={row.time}>
-                        {formatter.format(new Date(row.time))}
+                      <time dateTime={row.created_at}>
+                        {formatter.format(new Date(row.created_at))}
                       </time>
                     </TableCell>
                     <TableCell>
                       <button
                         type="button"
                         className="account-user-link flex max-w-52 cursor-pointer items-center gap-2 rounded-sm text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                        title={row.requester.email}
+                        title={row.requester}
                         aria-haspopup="dialog"
-                        onClick={() => setProfile(row.requester)}
+                        onClick={() => setProfile(row.requester_id)}
                       >
-                        <UserAvatar src={row.requester.avatar_url} />
-                        <bdi className="truncate">{row.requester.name}</bdi>
+                        <UserAvatar />
+                        <bdi className="truncate">{row.requester}</bdi>
                       </button>
                     </TableCell>
-                    <TableCell>
-                      {t(`pages.approvals.actions.${row.action}`)}
-                    </TableCell>
+                    <TableCell>{action(row)}</TableCell>
                     <TableCell className="text-muted-foreground">
-                      <bdi>{row.resource}</bdi>
+                      <bdi>{content(row)}</bdi>
                     </TableCell>
                     <TableCell className="pe-[var(--card-spacing)]">
                       {row.status === "pending" ? (
@@ -346,6 +417,8 @@ export function ApprovalsPage() {
                           onClick={(event) => {
                             triggerRef.current = event.currentTarget
                             setReviewId(row.id)
+                            setDecisionError("")
+                            setReason("")
                           }}
                         >
                           {t("pages.approvals.states.pending")}
@@ -364,9 +437,9 @@ export function ApprovalsPage() {
           <TablePagination
             page={page}
             pageSize={pageSize}
-            itemCount={pageRows.length}
-            total={rows.length}
-            loading={false}
+            itemCount={rows.length}
+            total={response?.total ?? 0}
+            loading={loading}
             onPageSizeChange={(size) => {
               setPageSize(size)
               setPage(1)
@@ -377,15 +450,12 @@ export function ApprovalsPage() {
         </CardContent>
       </Card>
       {profile && (
-        <AccountDialog
-          previewMember={profile}
-          onClose={() => setProfile(null)}
-        />
+        <AccountDialog userId={profile} onClose={() => setProfile(null)} />
       )}
       <Dialog
         open={Boolean(reviewing)}
         onOpenChange={(open) => {
-          if (!open) setReviewId(null)
+          if (!open && !busy) setReviewId(null)
         }}
       >
         {reviewing && (
@@ -400,12 +470,25 @@ export function ApprovalsPage() {
               <DialogTitle>{t("pages.approvals.title")}</DialogTitle>
               <DialogDescription>
                 {t("pages.approvals.reviewSummary", {
-                  requester: reviewing.requester.name,
-                  action: t(`pages.approvals.actions.${reviewing.action}`),
-                  resource: reviewing.resource,
+                  requester: reviewing.requester,
+                  action: action(reviewing),
+                  resource: content(reviewing),
                 })}
               </DialogDescription>
             </DialogHeader>
+            <ReviewDetails row={reviewing} />
+            <Input
+              value={reason}
+              disabled={busy}
+              aria-label={t("pages.approvals.reviewNote")}
+              placeholder={t("pages.approvals.reviewNote")}
+              onChange={(e) => setReason(e.target.value)}
+            />
+            {decisionError && (
+              <p role="alert" className="text-destructive">
+                {decisionError}
+              </p>
+            )}
             <DialogFooter>
               <DialogClose render={<Button type="button" variant="outline" />}>
                 {t("common.close")}
@@ -413,11 +496,16 @@ export function ApprovalsPage() {
               <Button
                 type="button"
                 variant="destructive"
+                disabled={busy}
                 onClick={() => decide("rejected")}
               >
                 {t("pages.approvals.reject")}
               </Button>
-              <Button type="button" onClick={() => decide("approved")}>
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={() => decide("approved")}
+              >
                 {t("pages.approvals.approve")}
               </Button>
             </DialogFooter>

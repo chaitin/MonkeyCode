@@ -41,6 +41,10 @@ func (s *Service) registerPersonalGrants(r chi.Router) {
 			return
 		}
 		defer rollback(r.Context(), tx, input.KbID)
+		if err = resource.LockReviewOwner(r.Context(), tx, user.ID); err != nil {
+			resource.Fail(r.Context(), w, err)
+			return
+		}
 		item, err := resource.DecodeObject(newRepository(tx).LockResource(r.Context(), input.KbID))
 		if err == nil && (item.String("ownership_type") != "user" || item.String("owner_user_id") != user.ID) {
 			err = resource.NotFound
@@ -51,11 +55,12 @@ func (s *Service) registerPersonalGrants(r chi.Router) {
 		if err == nil && r.Header.Get("If-Match") != fmt.Sprintf(`"%v"`, item["revision"]) {
 			err = resource.Conflict
 		}
+		var pending resource.Object
 		if err == nil {
-			err = resource.SaveKbGrants(r.Context(), tx, input.KbID, user.ID, input.Grants, true)
+			pending, err = resource.ReviewKbGrants(r.Context(), tx, input.KbID, user.ID, input.Grants)
 		}
 		if err == nil {
-			err = newRepository(tx).TouchResource(r.Context(), input.KbID)
+			err = s.CRUD.TouchShared(r.Context(), tx, input.KbID)
 		}
 		if err == nil {
 			err = resource.Audit(r.Context(), tx, user.ID, "kb", input.KbID, "grants")
@@ -69,6 +74,16 @@ func (s *Service) registerPersonalGrants(r chi.Router) {
 		}
 		if err != nil {
 			resource.Fail(r.Context(), w, err)
+			return
+		}
+		if pending != nil {
+			status := resource.ShareResponseStatus(pending)
+			if status == http.StatusOK {
+				resource.ETag(w, updated)
+				pending["grants"] = updated["grants"]
+				pending["revision"] = updated["revision"]
+			}
+			resource.JSON(r.Context(), w, status, pending)
 			return
 		}
 		resource.ETag(w, updated)

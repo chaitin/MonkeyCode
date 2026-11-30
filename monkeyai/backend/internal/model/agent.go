@@ -158,7 +158,17 @@ func (s *Service) RegisterAgent(router chi.Router) {
 		var item Model
 		var err error
 		status := http.StatusOK
-		if r.Method == http.MethodPost {
+		if p, ok := s.repository.(*Postgres); ok {
+			var pending resource.Object
+			item, pending, err = s.submitPersonal(r.Context(), p, user.ID, chi.URLParam(r, "modelID"), input)
+			if err == nil && pending != nil {
+				resource.JSON(r.Context(), w, http.StatusAccepted, pending)
+				return
+			}
+			if r.Method == http.MethodPost {
+				status = http.StatusCreated
+			}
+		} else if r.Method == http.MethodPost {
 			item, err = s.CreateUser(r.Context(), user.ID, input)
 			status = http.StatusCreated
 		} else {

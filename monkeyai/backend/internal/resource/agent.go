@@ -2,15 +2,41 @@ package resource
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/identity"
+	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/resource/sqlc"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 )
 
 func owned(o Object, actor string) bool {
 	return actor != "" && o.String("ownership_type") == "user" && o.String("owner_user_id") == actor
+}
+
+// Check ownership before staging an upload. A first draft has an ID but no published row yet.
+func (c *CRUD) RequireOwnerOrCreateDraft(ctx context.Context, id, actor string) error {
+	q := c.Store.Pool
+	item, err := DecodeObject(c.Def.Repository(q).GetResource(ctx, id))
+	if err == nil {
+		if !owned(item, actor) {
+			return NotFound
+		}
+		return nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	action, err := draftAction(ctx, q, c.Def.Kind, id, actor)
+	if err != nil {
+		return err
+	}
+	if action != "create" {
+		return NotFound
+	}
+	return nil
 }
 
 func (c *CRUD) GetUser(ctx context.Context, q Queryer, id, actor string) (Object, error) {
@@ -60,7 +86,18 @@ func (c *CRUD) LockOwned(ctx context.Context, tx pgx.Tx, id, actor string) error
 }
 
 func (c *CRUD) TouchShared(ctx context.Context, tx pgx.Tx, id string) error {
-	return c.Def.Repository(tx).TouchResource(ctx, id)
+	repo := c.Def.Repository(tx)
+	before, err := DecodeObject(repo.LockResource(ctx, id))
+	if err != nil {
+		return err
+	}
+	if err = repo.TouchResource(ctx, id); err != nil {
+		return err
+	}
+	// A grant-only change increments revision once without changing content. Only
+	// advance a draft based on that exact revision, never revive a stale edit.
+	revision := before.Int("revision")
+	return sqlc.New(tx).AdvanceDraftMatch(ctx, sqlc.AdvanceDraftMatchParams{ResourceType: c.Def.Kind, ResourceID: id, PreviousMatch: fmt.Sprintf(`"%d"`, revision), NextMatch: fmt.Sprintf(`"%d"`, revision+1)})
 }
 
 func (c *CRUD) RegisterAgent(router chi.Router) {

@@ -77,6 +77,9 @@ var NotFound = &Error{Status: 404, Code: "not_found", Message: "资源不存在�
 var Conflict = &Error{Status: 412, Code: "revision_conflict", Message: "资源已更新，请刷新后重试"}
 
 func JSON(ctx context.Context, w http.ResponseWriter, status int, v any) {
+	if obj, ok := v.(Object); ok && Pending(obj) && (status == 200 || status == 201) {
+		status = http.StatusAccepted
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(v); err != nil {
@@ -155,7 +158,9 @@ type Queryer interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 }
-type Store struct{ Pool *pgxpool.Pool }
+type Store struct {
+	Pool *pgxpool.Pool
+}
 
 func NewStore(p *pgxpool.Pool) *Store { return &Store{Pool: p} }
 func CanUseSystem(ctx context.Context, q Queryer, user string) (bool, error) {
@@ -276,6 +281,8 @@ func Audit(ctx context.Context, tx pgx.Tx, actor, kind, id, action string) error
 }
 
 type Definition struct {
+	PackDraft            func(Object, Object)
+	UnpackDraft          func(context.Context, Object) error
 	Kind, Path           string
 	Repository           func(Queryer) Repository
 	Fields               []string
@@ -388,117 +395,63 @@ func (c *CRUD) Save(ctx context.Context, actor, id, match string, in Object) (Ob
 	return c.save(ctx, actor, id, match, in, false)
 }
 func (c *CRUD) save(ctx context.Context, actor, id, match string, in Object, personal bool) (Object, error) {
+	return c.saveChange(ctx, actor, id, match, in, personal, nil)
+}
+
+// SaveMemberFile merges a trusted attachment into the same content save as ordinary edits.
+// The callback runs only after checking policy, ownership and the submitted ETag.
+func (c *CRUD) SaveMemberFile(ctx context.Context, actor, id, match string, attach func(Object) error) (Object, error) {
+	return c.saveChange(ctx, actor, id, match, Object{}, true, attach)
+}
+func (c *CRUD) saveChange(ctx context.Context, actor, id, match string, in Object, personal bool, attach func(Object) error) (Object, error) {
 	tx, err := c.Store.Pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { rollback(ctx, tx, "save", id) }()
-	old := Object{}
-	create := id == ""
-	if create {
-		id = ID()
-	} else {
-		old, err = DecodeObject(c.Def.Repository(tx).LockResource(ctx, id))
-		if err != nil {
-			return nil, err
-		}
-		if personal && !owned(old, actor) {
-			return nil, NotFound
-		}
-		imported, err := Imported(ctx, tx, c.Def.Kind, id)
-		if err != nil {
-			return nil, err
-		}
-		if imported {
-			if personal {
-				return nil, ImportedReadOnly
-			}
-			if old.String("ownership_type") == "user" {
-				return nil, Invalid("个人资源仅允许治理删除")
-			}
-			if match == "" {
-				return nil, &Error{Status: 428, Code: "precondition_required", Message: "更新需要 If-Match"}
-			}
-			if match != fmt.Sprintf(`"%v"`, old["revision"]) {
-				return nil, Conflict
-			}
-			return c.override(ctx, tx, actor, id, in, old)
-		}
-		if err = RequireEditable(ctx, tx, c.Def.Kind, id); err != nil {
-			return nil, err
-		}
-		if old.String("ownership_type") == "user" && !personal {
-			return nil, Invalid("个人资源仅允许治理删除")
-		}
-		if match == "" {
-			return nil, &Error{Status: 428, Code: "precondition_required", Message: "更新需要 If-Match"}
-		}
-		if match != fmt.Sprintf(`"%v"`, old["revision"]) {
-			return nil, Conflict
-		}
-	}
-	in["id"] = id
-	in["actor_id"] = actor
-	in["ownership_type"] = "system"
+	create, review := id == "", false
 	if personal {
-		in["ownership_type"] = "user"
-		if slices.Contains(c.Def.Fields, "enabled") {
-			in["enabled"] = true
-			if !create {
-				in["enabled"] = old["enabled"]
+		s, e := BeginContentSave(ctx, tx, actor, c.Def.Kind, id)
+		if e != nil {
+			return nil, e
+		}
+		id, create, review = s.ID, s.Create, s.Review
+		draft := s.Draft
+		if draft != nil {
+			if c.Def.UnpackDraft != nil {
+				if _, newPackage := in["package_bytes"]; newPackage {
+					delete(draft, "_package")
+				}
+				if e = c.Def.UnpackDraft(ctx, draft); e != nil {
+					return nil, e
+				}
+			}
+			for k, v := range draft {
+				if _, ok := in[k]; !ok {
+					in[k] = v
+				}
 			}
 		}
+	} else if create {
+		id = ID()
 	}
-	if name, ok := in["name"].(string); ok {
-		in["name"] = strings.TrimSpace(name)
-	}
-	if in.String("name") == "" || len(in.String("name")) > 200 {
-		return nil, Invalid("名称不能为空且不能超过 200 字节")
-	}
-	if c.Def.Validate != nil {
-		if err = c.Def.Validate(ctx, tx, in, old); err != nil {
-			return nil, err
-		}
-	}
-	payload := Object{"id": id, "actor_id": actor, "ownership_type": in["ownership_type"]}
-	for _, key := range c.Def.Fields {
-		if value, ok := in[key]; ok {
-			payload[key] = value
-		}
-	}
-	data, err := json.Marshal(payload)
+	out, old, err := c.saveTx(ctx, tx, actor, id, match, in, personal, create, review, attach)
 	if err != nil {
 		return nil, err
 	}
-	if create {
-		err = c.Def.Repository(tx).CreateResource(ctx, data)
-	} else {
-		err = c.Def.Repository(tx).UpdateResource(ctx, data)
-	}
-
-	if err != nil {
-		return nil, err
-	}
-	if grants, ok := in["grants"]; ok && !personal {
-		if err = SaveGrants(ctx, tx, c.Def.Kind, id, actor, grants, false); err != nil {
+	if out != nil && !Pending(out) {
+		return out, nil
+	} // Imported administrator overrides already complete their own transaction.
+	if personal && !Pending(out) {
+		if err = ClearDraft(ctx, tx, actor, c.Def.Kind, id); err != nil {
 			return nil, err
 		}
-	}
-	if c.Def.Persist != nil {
-		if err = c.Def.Persist(ctx, tx, in); err != nil {
-			return nil, err
-		}
-	}
-	if raw, ok := in["tag_ids"]; ok && (c.Def.Kind == "expert" || c.Def.Kind == "connector" || c.Def.Kind == "rule" || c.Def.Kind == "kb") {
-		if err = SaveTags(ctx, tx, c.Def.Kind, id, actor, raw); err != nil {
-			return nil, err
-		}
-	}
-	if err = Audit(ctx, tx, actor, c.Def.Kind, id, "save"); err != nil {
-		return nil, err
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return nil, err
+	}
+	if Pending(out) {
+		return out, nil
 	}
 	if c.Def.AfterSave != nil {
 		if err = c.Def.AfterSave(ctx, id, in, old); err != nil {
@@ -509,6 +462,158 @@ func (c *CRUD) save(ctx context.Context, actor, id, match string, in Object, per
 		return c.GetUser(ctx, c.Store.Pool, id, actor)
 	}
 	return c.Get(ctx, c.Store.Pool, id)
+}
+
+func (c *CRUD) PublishDraft(ctx context.Context, tx pgx.Tx, a Approval, in Object) error {
+	if c.Def.UnpackDraft != nil {
+		if err := c.Def.UnpackDraft(ctx, in); err != nil {
+			return err
+		}
+	}
+	match := in.String("_match")
+	delete(in, "_match")
+	_, _, err := c.saveTx(ctx, tx, a.RequesterID, a.ResourceID, match, in, true, a.Action == "create", false, nil)
+	return err
+}
+
+func (c *CRUD) saveTx(ctx context.Context, tx pgx.Tx, actor, id, match string, in Object, personal, create, stage bool, attach func(Object) error) (out, previous Object, err error) {
+	// The inner function preserves the ordinary validation/ownership checks for publication.
+	old := Object{}
+	out, err = func() (Object, error) {
+		if !create {
+			old, err = DecodeObject(c.Def.Repository(tx).LockResource(ctx, id))
+			if err != nil {
+				return nil, err
+			}
+			if personal && !owned(old, actor) {
+				return nil, NotFound
+			}
+			imported, err := Imported(ctx, tx, c.Def.Kind, id)
+			if err != nil {
+				return nil, err
+			}
+			if imported {
+				if personal {
+					return nil, ImportedReadOnly
+				}
+				if old.String("ownership_type") == "user" {
+					return nil, Invalid("个人资源仅允许治理删除")
+				}
+				if match == "" {
+					return nil, &Error{Status: 428, Code: "precondition_required", Message: "更新需要 If-Match"}
+				}
+				if match != fmt.Sprintf(`"%v"`, old["revision"]) {
+					return nil, Conflict
+				}
+				return c.override(ctx, tx, actor, id, in, old)
+			}
+			if err = RequireEditable(ctx, tx, c.Def.Kind, id); err != nil {
+				return nil, err
+			}
+			if old.String("ownership_type") == "user" && !personal {
+				return nil, Invalid("个人资源仅允许治理删除")
+			}
+			if match == "" {
+				return nil, &Error{Status: 428, Code: "precondition_required", Message: "更新需要 If-Match"}
+			}
+			if match != fmt.Sprintf(`"%v"`, old["revision"]) {
+				return nil, Conflict
+			}
+		}
+		in["id"] = id
+		if attach != nil {
+			if _, ok := in["name"]; !ok {
+				in["name"] = old.String("name")
+			}
+			if err = attach(in); err != nil {
+				return nil, err
+			}
+		}
+		in["actor_id"] = actor
+		in["ownership_type"] = "system"
+		if personal {
+			in["ownership_type"] = "user"
+			if slices.Contains(c.Def.Fields, "enabled") {
+				in["enabled"] = true
+				if !create {
+					in["enabled"] = old["enabled"]
+				}
+			}
+		}
+		if name, ok := in["name"].(string); ok {
+			in["name"] = strings.TrimSpace(name)
+		}
+		if in.String("name") == "" || len(in.String("name")) > 200 {
+			return nil, Invalid("名称不能为空且不能超过 200 字节")
+		}
+		draft := Object{}
+		if stage {
+			in["_reviewPreview"] = true
+			for _, k := range c.Def.UserFields {
+				if v, ok := in[k]; ok {
+					draft[k] = v
+				}
+			}
+			draft["_match"] = match
+			if icon, ok := in["_icon_key"]; ok {
+				draft["_icon_key"] = icon
+			}
+		}
+		if c.Def.Validate != nil {
+			if err = c.Def.Validate(ctx, tx, in, old); err != nil {
+				return nil, err
+			}
+		}
+		if stage {
+			if c.Def.PackDraft != nil {
+				c.Def.PackDraft(in, draft)
+			}
+			action := "update"
+			if create {
+				action = "create"
+			}
+			return QueueDraft(ctx, tx, actor, c.Def.Kind, id, action, ReviewSummary(old, in), draft)
+		}
+		payload := Object{"id": id, "actor_id": actor, "ownership_type": in["ownership_type"]}
+		for _, key := range c.Def.Fields {
+			if value, ok := in[key]; ok {
+				payload[key] = value
+			}
+		}
+		data, err := json.Marshal(payload)
+		if err != nil {
+			return nil, err
+		}
+		if create {
+			err = c.Def.Repository(tx).CreateResource(ctx, data)
+		} else {
+			err = c.Def.Repository(tx).UpdateResource(ctx, data)
+		}
+
+		if err != nil {
+			return nil, err
+		}
+		if grants, ok := in["grants"]; ok && !personal {
+			if err = SaveGrants(ctx, tx, c.Def.Kind, id, actor, grants, false); err != nil {
+				return nil, err
+			}
+		}
+		if c.Def.Persist != nil {
+			if err = c.Def.Persist(ctx, tx, in); err != nil {
+				return nil, err
+			}
+		}
+		if raw, ok := in["tag_ids"]; ok && (c.Def.Kind == "expert" || c.Def.Kind == "connector" || c.Def.Kind == "rule" || c.Def.Kind == "kb") {
+			if err = SaveTags(ctx, tx, c.Def.Kind, id, actor, raw); err != nil {
+				return nil, err
+			}
+		}
+		if err = Audit(ctx, tx, actor, c.Def.Kind, id, "save"); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	}()
+	return out, old, err
 }
 
 // override updates the whitelisted fields of a package-managed resource and
@@ -658,6 +763,21 @@ func (c *CRUD) delete(ctx context.Context, actor, id, match string, personal boo
 		return err
 	}
 	defer func() { rollback(ctx, tx, "delete", id) }()
+	if personal {
+		if err = LockReviewOwner(ctx, tx, actor); err != nil {
+			return err
+		}
+	} else {
+		row, e := DecodeObject(c.Def.Repository(tx).GetResource(ctx, id))
+		if e != nil {
+			return e
+		}
+		if owner := row.String("owner_user_id"); owner != "" {
+			if e = LockReviewOwner(ctx, tx, owner); e != nil {
+				return e
+			}
+		}
+	}
 	o, err := DecodeObject(c.Def.Repository(tx).LockResource(ctx, id))
 	if err != nil {
 		return err
@@ -688,6 +808,9 @@ func (c *CRUD) delete(ctx context.Context, actor, id, match string, personal boo
 	}
 	if o.String("ownership_type") == "user" {
 		if _, err = sqlc.New(tx).DeleteGrants(ctx, sqlc.DeleteGrantsParams{ResourceType: c.Def.Kind, ResourceID: id}); err != nil {
+			return err
+		}
+		if err = RemoveResourceReviews(ctx, tx, o.String("owner_user_id"), c.Def.Kind, id); err != nil {
 			return err
 		}
 	}

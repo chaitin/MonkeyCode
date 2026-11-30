@@ -180,6 +180,8 @@ SELECT
         WHERE
             rag.resource_type = sqlc.arg(resource_type)
             AND rag.resource_id = sqlc.arg(resource_id)
+            AND NOT EXISTS (SELECT 1 FROM resource_drafts d JOIN approval_requests a ON a.id=d.approval_id
+                            WHERE d.resource_type=rag.resource_type AND d.resource_id=rag.resource_id AND a.action='create')
             AND ((rag.all_users AND EXISTS (
                     SELECT 1 FROM users u WHERE u.id = sqlc.narg(user_id) AND u.status = 'active' AND u.deleted_at IS NULL
                 ))

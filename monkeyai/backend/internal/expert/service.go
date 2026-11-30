@@ -26,6 +26,8 @@ type Service struct {
 
 func (s *Service) WithStorage(storage resource.Storage) *Service {
 	s.storage = storage
+	s.CRUD.Def.PackDraft = packAvatarDraft
+	s.CRUD.Def.UnpackDraft = unpackAvatarDraft
 	return s
 }
 

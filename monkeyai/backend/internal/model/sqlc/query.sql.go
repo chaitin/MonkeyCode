@@ -15,8 +15,8 @@ import (
 const createModel = `-- name: CreateModel :one
 INSERT INTO models (ownership_type, owner_user_id, model_id, display_name, protocol, base_url, api_key,
     advanced_config, credit_multiplier, kind, provider, provider_options, image_config, image_pricing,
-    video_config, video_pricing, embedding_config, proxy_id, enabled)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, TRUE)
+    video_config, video_pricing, embedding_config, proxy_id, enabled, id)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, TRUE, coalesce(nullif($19::text,'')::uuid,gen_random_uuid()))
 RETURNING
     id, ownership_type, owner_user_id, model_id, display_name, protocol, base_url, api_key, advanced_config, credit_multiplier, enabled, created_at, updated_at, deleted_at, kind, provider, provider_options, image_config, image_pricing, video_config, video_pricing, proxy_id, embedding_config
 `
@@ -40,6 +40,7 @@ type CreateModelParams struct {
 	VideoPricing     []byte
 	EmbeddingConfig  []byte
 	ProxyID          string
+	ResourceID       string
 }
 
 func (q *Queries) CreateModel(ctx context.Context, arg CreateModelParams) (Model, error) {
@@ -62,6 +63,7 @@ func (q *Queries) CreateModel(ctx context.Context, arg CreateModelParams) (Model
 		arg.VideoPricing,
 		arg.EmbeddingConfig,
 		arg.ProxyID,
+		arg.ResourceID,
 	)
 	var i Model
 	err := row.Scan(

@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/database"
+	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/memberpolicy"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/setting/sqlc"
 
 	"github.com/jackc/pgx/v5"
@@ -19,6 +20,18 @@ type Postgres struct {
 
 func NewPostgres(pool *pgxpool.Pool) *Postgres {
 	return &Postgres{pool: pool}
+}
+
+func (p *Postgres) PatchMemberPolicy(ctx context.Context, kind, operation, mode, actor string) (Record, error) {
+	defaults, err := json.Marshal(memberpolicy.Default())
+	if err != nil {
+		return Record{}, err
+	}
+	row, err := sqlc.New(p.pool).PatchMemberPolicy(ctx, sqlc.PatchMemberPolicyParams{Defaults: defaults, Kind: kind, Operation: operation, Mode: mode, Actor: actor})
+	if err != nil {
+		return Record{}, err
+	}
+	return Record{Key: row.Key, Value: row.Value, SchemaVersion: int(row.SchemaVersion), UpdatedByUserID: row.UpdatedByUserID, UpdatedAt: row.UpdatedAt}, nil
 }
 
 func (p *Postgres) Get(ctx context.Context, key string) (Record, error) {

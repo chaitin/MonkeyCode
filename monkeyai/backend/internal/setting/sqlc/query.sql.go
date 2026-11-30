@@ -91,6 +91,51 @@ func (q *Queries) ListSettings(ctx context.Context) ([]ListSettingsRow, error) {
 	return items, nil
 }
 
+const patchMemberPolicy = `-- name: PatchMemberPolicy :one
+INSERT INTO settings (key,value,schema_version,updated_by_user_id)
+VALUES ('member_resource_policy', jsonb_set($1::jsonb,
+ ARRAY[$2::text,$3::text], to_jsonb($4::text)), 1, $5::uuid)
+ON CONFLICT (key) DO UPDATE SET
+ value=jsonb_set(settings.value, ARRAY[$2::text,$3::text], to_jsonb($4::text)),
+ updated_by_user_id=EXCLUDED.updated_by_user_id, updated_at=now()
+RETURNING key,value,schema_version,updated_by_user_id,updated_at
+`
+
+type PatchMemberPolicyParams struct {
+	Defaults  []byte
+	Kind      string
+	Operation string
+	Mode      string
+	Actor     string
+}
+
+type PatchMemberPolicyRow struct {
+	Key             string
+	Value           []byte
+	SchemaVersion   int32
+	UpdatedByUserID string
+	UpdatedAt       time.Time
+}
+
+func (q *Queries) PatchMemberPolicy(ctx context.Context, arg PatchMemberPolicyParams) (PatchMemberPolicyRow, error) {
+	row := q.db.QueryRow(ctx, patchMemberPolicy,
+		arg.Defaults,
+		arg.Kind,
+		arg.Operation,
+		arg.Mode,
+		arg.Actor,
+	)
+	var i PatchMemberPolicyRow
+	err := row.Scan(
+		&i.Key,
+		&i.Value,
+		&i.SchemaVersion,
+		&i.UpdatedByUserID,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const proxyInUse = `-- name: ProxyInUse :one
 SELECT EXISTS (
     SELECT 1 FROM models m WHERE m.proxy_id = $1 AND m.deleted_at IS NULL

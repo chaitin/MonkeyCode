@@ -99,6 +99,8 @@
   "model_config_invalid": {"zh-CN":"模型配置无效，请检查模型名称、协议、服务地址和能力配置。", "en-US":"The model configuration is invalid. Check the model name, protocol, service URL, and capabilities."},
   "model_capability_invalid": {"zh-CN":"模型能力配置不受支持，请检查画质、比例或视频参数。", "en-US":"The model capability settings are not supported. Check image quality, aspect ratios, or video parameters."},
   "api_key_error": {"zh-CN":"调用密钥操作失败，请检查名称、权限和有效期后重试。", "en-US":"The API key operation failed. Check the name, scopes, and expiration, then try again."},
+  "member_resource_denied": {"zh-CN":"安全策略禁止此资源操作。", "en-US":"The member resource policy does not allow this operation."},
+  "approval_decided": {"zh-CN":"申请已经处理，请刷新列表。", "en-US":"This request has already been reviewed. Refresh the list."},
   "sharing_invalid": {"zh-CN":"分享参数无效，请检查资源和接收用户或分组。", "en-US":"The sharing request is invalid. Check the resources and recipient users or groups."},
   "sharing_recipient_invalid": {"zh-CN":"接收用户或分组不存在或已停用，请重新选择。", "en-US":"A recipient user or group is missing or disabled. Please select it again."},
   "sharing_self_denied": {"zh-CN":"不能将资源分享给自己。", "en-US":"You cannot share a resource with yourself."},

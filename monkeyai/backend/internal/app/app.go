@@ -362,7 +362,10 @@ func newApplicationHandlerWithMembers(ctx context.Context, logger *slog.Logger, 
 	skills.RegisterAgent(account)
 	experts.RegisterAgent(account)
 	knowledgeBases.RegisterAgent(account)
-	store.RegisterSharing(account, map[string]resource.Shareable{"model": modelRepo, "rule": rules, "skill": skills.CRUD, "connector": connectors.Connectors, "expert": experts.CRUD, "kb": knowledgeBases.CRUD})
+	shareables := map[string]resource.Shareable{"model": modelRepo, "rule": rules, "skill": skills.CRUD, "connector": connectors.Connectors, "expert": experts.CRUD, "kb": knowledgeBases.CRUD}
+	store.RegisterSharing(account, shareables)
+	sharePublisher := resource.SharePublisher(shareables)
+	store.RegisterReviews(admin, account, map[string]resource.Publish{"model": models.PublishDraft, "rule": rules.PublishDraft, "skill": skills.CRUD.PublishDraft, "connector": connectors.Connectors.PublishDraft, "expert": experts.CRUD.PublishDraft, "kb": knowledgeBases.CRUD.PublishDraft, "share": sharePublisher, "permissions": sharePublisher})
 	settings.RegisterAgent(agent)
 	connectors.RegisterAgent(account)
 	resources.RegisterAgent(account)

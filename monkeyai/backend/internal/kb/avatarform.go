@@ -31,6 +31,19 @@ type avatarChange struct {
 	old  string
 }
 
+func packAvatarDraft(in, d resource.Object) {
+	delete(d, avatarChangeKey)
+	if a, ok := in[avatarChangeKey].(*avatarChange); ok {
+		d["_avatar_key"] = a.key
+	}
+}
+func unpackAvatarDraft(_ context.Context, d resource.Object) error {
+	if key, ok := d["_avatar_key"].(string); ok {
+		d[avatarChangeKey] = &avatarChange{key: key}
+	}
+	return nil
+}
+
 func readAvatar(data []byte) (*avatarChange, error) {
 	if len(data) > avatarUploadLimit {
 		return nil, resource.InvalidCode("kb_avatar_too_large", "图标大小不能超过 1 MiB")
@@ -108,7 +121,7 @@ func (s *Service) saveAvatar(ctx context.Context, actor, id, match string, in re
 	if avatar != nil {
 		if id != "" {
 			if personal {
-				if _, err := s.CRUD.GetUser(ctx, s.store.Pool, id, actor); err != nil {
+				if err := s.CRUD.RequireOwnerOrCreateDraft(ctx, id, actor); err != nil {
 					return nil, err
 				}
 			}
@@ -147,7 +160,7 @@ func (s *Service) saveAvatar(ctx context.Context, actor, id, match string, in re
 			s.discardUnusedAvatar(ctx, avatar.old)
 		}
 	}
-	if err == nil && personal {
+	if err == nil && personal && !resource.Pending(out) {
 		if err = s.decoratePermissions(ctx, out, actor); err != nil {
 			return nil, err
 		}

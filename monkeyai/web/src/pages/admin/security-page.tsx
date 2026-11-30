@@ -1,8 +1,12 @@
-import { useRef, useState } from "react"
+import { createContext, useContext, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Navigate } from "react-router-dom"
 
 import { NetworkSettingsCard } from "@/components/network-settings-card"
+import { TableLoading } from "@/components/table-loading"
+import { useAppToast } from "@/components/animated-toast-provider"
+import { LocalizedMessage } from "@/components/localized-message"
+import { uiError } from "@/lib/ui-message"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,12 +29,35 @@ import {
 } from "@/components/ui/select"
 import { useAuth } from "@/hooks/use-auth"
 import { DEFAULT_CONSOLE_PATH } from "@/lib/routes"
+import { api } from "@/lib/api"
+import { Button } from "@/components/ui/button"
 
 type MemberPolicy = "allow" | "approval" | "deny"
 type MemberResource =
   "models" | "knowledgeBases" | "skills" | "experts" | "mcp" | "rules"
 
-// 仅用于界面预览；选项状态不持久化，也不影响实际权限。
+const resourceKeys = {
+  models: "model",
+  knowledgeBases: "kb",
+  skills: "skill",
+  experts: "expert",
+  mcp: "connector",
+  rules: "rule",
+} as const
+type Policies = Record<
+  (typeof resourceKeys)[MemberResource],
+  Record<"write" | "share", MemberPolicy>
+>
+const endpoint = "/api/admin/v1/settings/member_resource_policy"
+const PolicyContext = createContext<{
+  value: Policies
+  busy: boolean
+  save: (
+    kind: keyof Policies,
+    operation: "write" | "share",
+    mode: MemberPolicy
+  ) => Promise<void>
+} | null>(null)
 function MemberPolicyOption({
   resource,
   action,
@@ -39,7 +66,10 @@ function MemberPolicyOption({
   action: "addition" | "sharing"
 }) {
   const { t } = useTranslation()
-  const [policy, setPolicy] = useState<MemberPolicy>("allow")
+  const settings = useContext(PolicyContext)!
+  const kind = resourceKeys[resource]
+  const operation = action === "addition" ? "write" : "share"
+  const policy = settings.value[kind][operation]
   const [pendingPolicy, setPendingPolicy] = useState<MemberPolicy | null>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const label = t(
@@ -67,6 +97,7 @@ function MemberPolicyOption({
         </ItemContent>
         <ItemActions className="ms-auto max-w-full">
           <Select<MemberPolicy>
+            disabled={settings.busy}
             items={items}
             value={policy}
             onValueChange={(value) => {
@@ -114,7 +145,7 @@ function MemberPolicyOption({
           <AlertDialogAction
             onClick={() => {
               if (pendingPolicy === null) return
-              setPolicy(pendingPolicy)
+              void settings.save(kind, operation, pendingPolicy)
               setPendingPolicy(null)
             }}
           >
@@ -127,36 +158,110 @@ function MemberPolicyOption({
 }
 
 export function SecurityPage() {
-  const { t } = useTranslation()
   const { user } = useAuth()
   if (user?.role !== "admin")
     return <Navigate to={DEFAULT_CONSOLE_PATH} replace />
 
-  return (
-    <section className="flex flex-1 flex-col gap-4 p-4 pt-0">
-      <NetworkSettingsCard settingKey="model_network">
-        <MemberPolicyOption resource="models" action="addition" />
-        <MemberPolicyOption resource="models" action="sharing" />
-      </NetworkSettingsCard>
-      {(["knowledgeBases", "skills", "experts", "mcp", "rules"] as const).map(
-        (resource) =>
-          resource === "mcp" ? (
-            <NetworkSettingsCard key={resource} settingKey="mcp">
-              <MemberPolicyOption resource="mcp" action="addition" />
-              <MemberPolicyOption resource="mcp" action="sharing" />
-            </NetworkSettingsCard>
+  return <SecuritySettings />
+}
+
+function SecuritySettings() {
+  const { t } = useTranslation()
+  const { showToast } = useAppToast()
+  const [value, setValue] = useState<Policies | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [refresh, setRefresh] = useState(0)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    const c = new AbortController()
+    api<{ value: Policies }>(endpoint, { signal: c.signal })
+      .then((r) => {
+        if (!c.signal.aborted) {
+          setValue(r.value)
+          setLoadFailed(false)
+        }
+      })
+      .catch((e) => {
+        if (c.signal.aborted) return
+        setLoadFailed(true)
+        showToast({
+          status: "error",
+          title: (
+            <LocalizedMessage message={uiError(e, "webUi.requestFailed")} />
+          ),
+        })
+      })
+    return () => c.abort()
+  }, [refresh, showToast])
+  async function save(
+    kind: keyof Policies,
+    operation: "write" | "share",
+    mode: MemberPolicy
+  ) {
+    setBusy(true)
+    try {
+      const r = await api<{ value: Policies }>(endpoint, {
+        method: "PATCH",
+        body: JSON.stringify({ resource_type: kind, operation, mode }),
+      })
+      setValue(r.value)
+    } catch (e) {
+      setValue(null)
+      setLoadFailed(true)
+      showToast({
+        status: "error",
+        title: <LocalizedMessage message={uiError(e, "webUi.requestFailed")} />,
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+  function retry() {
+    setLoadFailed(false)
+    setRefresh((n) => n + 1)
+  }
+  function policyOptions(resource: MemberResource) {
+    if (!value)
+      return (
+        <div className="flex min-h-40 items-center justify-center">
+          {loadFailed ? (
+            <Button variant="outline" onClick={retry}>
+              {t("statistics.retry")}
+            </Button>
           ) : (
-            <Card key={resource}>
-              <CardHeader>
-                <CardTitle>{t(`pages.${resource}.title`)}</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <MemberPolicyOption resource={resource} action="addition" />
-                <MemberPolicyOption resource={resource} action="sharing" />
-              </CardContent>
-            </Card>
-          )
-      )}
-    </section>
+            <TableLoading />
+          )}
+        </div>
+      )
+    return (
+      <>
+        <MemberPolicyOption resource={resource} action="addition" />
+        <MemberPolicyOption resource={resource} action="sharing" />
+      </>
+    )
+  }
+  return (
+    <PolicyContext.Provider value={value ? { value, busy, save } : null}>
+      <section className="flex flex-1 flex-col gap-4 p-4 pt-0">
+        <NetworkSettingsCard settingKey="model_network">
+          {policyOptions("models")}
+        </NetworkSettingsCard>
+        {(["knowledgeBases", "skills", "experts", "mcp", "rules"] as const).map(
+          (resource) =>
+            resource === "mcp" ? (
+              <NetworkSettingsCard key={resource} settingKey="mcp">
+                {policyOptions("mcp")}
+              </NetworkSettingsCard>
+            ) : (
+              <Card key={resource}>
+                <CardHeader>
+                  <CardTitle>{t(`pages.${resource}.title`)}</CardTitle>
+                </CardHeader>
+                <CardContent>{policyOptions(resource)}</CardContent>
+              </Card>
+            )
+        )}
+      </section>
+    </PolicyContext.Provider>
   )
 }

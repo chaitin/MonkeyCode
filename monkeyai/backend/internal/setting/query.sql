@@ -43,3 +43,12 @@ ON CONFLICT (KEY)
     schema_version,
     updated_by_user_id,
     updated_at;
+
+-- name: PatchMemberPolicy :one
+INSERT INTO settings (key,value,schema_version,updated_by_user_id)
+VALUES ('member_resource_policy', jsonb_set(sqlc.arg(defaults)::jsonb,
+ ARRAY[sqlc.arg(kind)::text,sqlc.arg(operation)::text], to_jsonb(sqlc.arg(mode)::text)), 1, sqlc.arg(actor)::uuid)
+ON CONFLICT (key) DO UPDATE SET
+ value=jsonb_set(settings.value, ARRAY[sqlc.arg(kind)::text,sqlc.arg(operation)::text], to_jsonb(sqlc.arg(mode)::text)),
+ updated_by_user_id=EXCLUDED.updated_by_user_id, updated_at=now()
+RETURNING key,value,schema_version,updated_by_user_id,updated_at;
