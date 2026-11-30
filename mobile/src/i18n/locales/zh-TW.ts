@@ -1681,6 +1681,7 @@ export const zhTW = {
     join: '{message}。{hint}',
     fallback: '發生了一些問題', fallbackWithCode: '{fallback}（{code}）',
     unknownHint: '如果反覆出現，請把括號裡的錯誤碼告知技術支援。',
+    member_resource_denied: { message: "管理員已禁止此操作。" },
     network_error: { message: '網路不可用', hint: '檢查一下 Wi-Fi 或行動網路，然後重試。' },
     request_timeout: { message: '請求逾時', hint: '網路較慢或裝置忙碌中，請稍後重試。' },
     acp_timeout: { message: '裝置回應逾時', hint: '電腦可能正在處理長任務，請稍後再試。' },

@@ -1742,6 +1742,7 @@ export const frFR = {
     join: '{message} {hint}',
     fallback: 'Un problème est survenu', fallbackWithCode: '{fallback} ({code})',
     unknownHint: 'Si cela se reproduit, communiquez le code entre parenthèses au support.',
+    member_resource_denied: { message: "Votre administrateur a interdit cette action." },
     network_error: { message: 'Pas de connexion réseau', hint: 'Vérifiez le Wi-Fi ou les données mobiles, puis réessayez.' },
     request_timeout: { message: 'Délai de requête dépassé', hint: 'Le réseau est lent ou l’appareil est occupé. Réessayez dans un instant.' },
     acp_timeout: { message: "L'appareil n'a pas répondu à temps", hint: "Votre ordinateur traite peut-être une tâche longue. Réessayez plus tard." },

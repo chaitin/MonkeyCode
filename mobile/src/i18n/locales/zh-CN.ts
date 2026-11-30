@@ -1875,6 +1875,7 @@ export const zhCN = {
     fallback: '出了点问题',
     fallbackWithCode: '{fallback}（{code}）',
     unknownHint: '如果反复出现，把括号里的错误码告诉技术支持。',
+    member_resource_denied: { message: "管理员已禁止此操作。" },
     network_error: { message: '网络不可用', hint: '检查一下 Wi-Fi 或流量，然后重试。' },
     request_timeout: { message: '请求超时', hint: '网络较慢或设备正忙，稍后重试。' },
     acp_timeout: { message: '设备响应超时', hint: '电脑可能正在处理长任务，稍后再试。' },

@@ -1701,6 +1701,7 @@ export const thTH = {
     join: '{message} {hint}',
     fallback: 'เกิดข้อผิดพลาด', fallbackWithCode: '{fallback} ({code})',
     unknownHint: 'หากเกิดซ้ำ แจ้งรหัสข้อผิดพลาดในวงเล็บให้ฝ่ายสนับสนุน',
+    member_resource_denied: { message: "ผู้ดูแลระบบไม่อนุญาตให้ดำเนินการนี้" },
     network_error: { message: 'ไม่มีการเชื่อมต่อเครือข่าย', hint: 'ตรวจสอบ Wi-Fi หรือข้อมูลมือถือ แล้วลองใหม่' },
     request_timeout: { message: 'คำขอหมดเวลา', hint: 'เครือข่ายช้าหรืออุปกรณ์ไม่ว่าง ลองใหม่ภายหลัง' },
     acp_timeout: { message: 'อุปกรณ์ตอบกลับไม่ทันเวลา', hint: 'คอมพิวเตอร์อาจกำลังทำงานยาว ลองใหม่ภายหลัง' },

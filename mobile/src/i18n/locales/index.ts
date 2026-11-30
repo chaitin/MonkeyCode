@@ -2,7 +2,8 @@
  * [INPUT]: 无外部依赖。
  * [OUTPUT]: 把 i18n 核心的全部语言注册进运行时，并导出简中键树。
  * [POS]: 语言资源的装配点；新增语言时只改这里和 locales/ 下的文件。
- * [PROTOCOL]: 九份字典必须键对齐，缺键会回退简中（tests/i18n.test.ts 校验）。
+ * 九份字典共享键与插值，缺键时回退简中。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
 import { registerLocale, type Dictionary, type Locale } from '../index';

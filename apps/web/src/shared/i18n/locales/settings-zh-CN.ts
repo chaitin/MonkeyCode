@@ -1,9 +1,10 @@
 /**
- * [INPUT]: 依赖 diagnostics 的本机诊断词表、 knowledge-bases 的知识库词表、cloud-computers 的云电脑词表、device-install 的 deviceInstallZh、phone-pairing 的 phonePairingZh、experts 的专家词表；其余为静态文案。
+ * [INPUT]: 依赖 resource-sharing 的分享词表、 diagnostics 的本机诊断词表、 knowledge-bases 的知识库词表、cloud-computers 的云电脑词表、device-install 的 deviceInstallZh、phone-pairing 的 phonePairingZh、experts 的专家词表；其余为静态文案。
  * [OUTPUT]: 提供 settingsZh；资源页共用用途提示标签；独立 runtime 升级步骤、设备移除确认与重新接入说明、安装目标架构选择、手机 APP 配对弹窗与设备接入、远程访问用途与连接步骤、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 区分本机授权过期、需在指定设备上授权和暂时断线。提供目标分区已保存默认预算及未自定义状态文案。
  * [POS]: locales 的设置文案模块，由 zh-CN.ts 聚合；更新提示的产品名由品牌状态插值。设备存储故障覆盖读取与保存，引导提供诊断日志。工作台签票失败时说明目标设备的授权状态。远程访问撤销后提示恢复，凭据暂不可读时提示重试，隧道中断时说明自动重连。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { resourceSharingZh } from './resource-sharing.ts'
 import { diagnosticsZh } from './diagnostics.ts'
 import { cloudComputersZh } from './cloud-computers.ts'
 import { deviceInstallZh, runtimeGuideZh } from './device-install.ts'
@@ -142,64 +143,7 @@ export const settingsZh = {
     deleteHint: '删除后，使用或接收共享的用户将无法继续使用。',
     categories: { team: '团队', mine: '我创建的', shared: '他人分享' },
     empty: { team: '暂无团队资源', mine: '暂无个人资源', shared: '暂无共享给你的资源' },
-    sharing: {
-      action: '共享',
-      title: '共享“{{name}}”',
-      description: '接收者可使用资源，不能编辑或转共享。',
-      modelHint: '接收者通过网关使用你的模型，不会获得 API Key；调用会消耗你的上游账户额度。',
-      ruleHint: '接收者收到后默认不启用，由他们自己在规则设置或单个对话里打开。是否必选由管理员在后台决定，共享时设置不了。',
-      connectorHint: '需要认证时，接收者使用自己的凭证。共享不会复制你的密钥，也不会开放服务模板的管理权限。',
-      expertHint: '共享专家不会自动共享其依赖。接收者还需要拥有相关模型、规则、技能和工具的使用权限，否则专家可能暂不可用。',
-      searchLabel: '添加用户',
-      searchPlaceholder: '搜索用户名或邮箱',
-      searchResults: '搜索结果',
-      searching: '搜索中…',
-      noResults: '未找到匹配用户',
-      searchFailed: '用户搜索失败',
-      queryTooLong: '搜索内容过长，请缩短关键词。',
-      searchLimit: '仅显示前 20 个结果，可补充关键词缩小范围。',
-      selected: '已选 {{count, number}} 个对象',
-      removeSelection: '取消选择 {{name}}',
-      selectionLimit: '用户和分组合计每次最多选择 100 个。',
-      alreadyShared: '已共享',
-      recipients: '已共享的对象',
-      none: '尚未共享给用户或分组',
-      loading: '正在加载共享状态…',
-      loadFailed: '无法加载共享状态',
-      actionFailed: '无法更新共享权限，请稍后重试。',
-      retry: '重试',
-      shareSelected: '共享给 {{count, number}} 个对象',
-      sharing: '正在共享…',
-      shared: '已共享给 {{count, number}} 人',
-      revoke: '取消共享',
-      revokeUser: '取消与 {{name}} 的共享',
-      revoking: '正在取消…',
-      revoked: '已取消共享',
-      close: '关闭',
-      targetType: '共享对象类型',
-      users: '用户',
-      groups: '分组',
-      user: '用户',
-      group: '分组',
-      groupPrefix: '分组：',
-      groupSearchLabel: '添加分组',
-      groupSearchPlaceholder: '搜索分组名称',
-      groupSearchFailed: '分组搜索失败',
-      noGroups: '未找到匹配分组',
-      groupTree: '分组',
-      rootGroup: '根分组',
-      rootGroupHint: '包含全部成员，共享后所有人都可使用。',
-      inheritedShare: '已随上级共享',
-      groupListLoading: '正在加载分组…',
-      groupListFailed: '无法加载分组列表',
-      groupListEmpty: '暂无可共享的分组',
-      groupListUnsupported: '当前服务器不支持列出全部分组，请输入关键词搜索。',
-      groupHint: '共享给分组后，该分组及其所有下级分组的成员均可使用，成员变动后权限随之更新。',
-      revokeHint: '取消共享仅撤销这条授权；用户仍可能通过其他分组或单独授权访问。',
-      sharedTargets: '已共享给 {{count, number}} 个对象',
-      sharedGroups: '已共享给 {{count, number}} 个分组',
-      sharedUsersAndGroups: '已共享给 {{users, number}} 人、{{groups, number}} 个分组',
-    },
+    sharing: resourceSharingZh,
   },
   groups: { general: '常规', workspace: '助手配置' },
   sections: {

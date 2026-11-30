@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 API 的认证请求、store 的资源标识和技能打包。
- * [OUTPUT]: 提供资源读写、含知识库的共享和连接器凭证接口；输入校验、公开预览与技能上传由同包独立文件实现。
+ * [OUTPUT]: 提供资源读写的正式详情或审核单、含知识库的逐项共享回执和连接器凭证接口；输入校验、公开预览与技能上传由同包独立文件实现。
  * [POS]: 控制面资源客户端；编辑详情核对所有权，修改和删除由个人资源接口在事务中核对所有者和版本。知识库内容校验独立权限。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -28,8 +28,9 @@ var headerNamePattern = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
 // ResourceDetail 是带版本的资源详情。
 type ResourceDetail struct {
-	Resource map[string]any `json:"resource"`
-	ETag     string         `json:"etag"`
+	Resource map[string]any `json:"resource,omitempty"`
+	ETag     string         `json:"etag,omitempty"`
+	*ApprovalReceipt
 }
 
 // CredentialDetail 是带版本的凭证详情。
@@ -217,7 +218,7 @@ func (c *ResourceClient) Save(ctx context.Context, kind string, input any, id, e
 		}
 		return nil, err
 	}
-	return c.detail(response, resourceID)
+	return c.writeDetail(response, resourceID)
 }
 
 // Delete 删一个自己拥有的资源。
@@ -360,6 +361,7 @@ func (c *ResourceClient) Recipients(ctx context.Context, kind, id string) (*Reso
 
 // Share 把资源共享给用户或分组，或撤销指定的直接授权。
 type ShareResult struct {
+	Results                []ShareOutcome `json:"results,omitempty"`
 	UnsharedKnowledgeBases []struct {
 		ID     string `json:"id"`
 		Name   string `json:"name"`
@@ -386,13 +388,7 @@ func (c *ResourceClient) Share(ctx context.Context, kind, id string, userIDs, gr
 	if remove {
 		method = http.MethodDelete
 	}
-	var result *ShareResult
-	var out any
-	if kind == "expert" && !remove {
-		out = &result
-	}
-	err = c.api.Request(ctx, "/api/v1/resources/shares", method, targets.Body(kind, resourceID), out)
-	return result, err
+	return c.api.ChangeShares(ctx, method, kind, resourceID, targets)
 }
 
 func (c *ResourceClient) credentialPath(id, credentialID string) (string, error) {

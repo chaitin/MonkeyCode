@@ -1,9 +1,10 @@
 /**
- * [INPUT]: 依赖 diagnostics 的本机诊断词表、 knowledge-bases 的知识库词表、cloud-computers 的云电脑词表、device-install 的 deviceInstallEn、phone-pairing 的 phonePairingEn、experts 的专家词表；其余为静态文案。
+ * [INPUT]: 依赖 resource-sharing 的分享词表、 diagnostics 的本机诊断词表、 knowledge-bases 的知识库词表、cloud-computers 的云电脑词表、device-install 的 deviceInstallEn、phone-pairing 的 phonePairingEn、experts 的专家词表；其余为静态文案。
  * [OUTPUT]: 提供 settingsEn；资源页共用用途提示标签；独立 runtime 升级步骤、设备移除确认与重新接入说明、安装目标架构选择、手机 APP 配对弹窗与设备接入、远程访问用途与连接步骤、账号与退出等待、技能校验与拒绝原因、更新安装策略、外观和快捷键文案，含当前对话搜索的固定按键说明。 区分本机授权过期、需在指定设备上授权和暂时断线。提供目标分区已保存默认预算及未自定义状态文案。
  * [POS]: locales 的设置文案模块，由 en-US.ts 聚合；更新提示的产品名由品牌状态插值。设备存储故障覆盖读取与保存，引导提供诊断日志。工作台签票失败时说明目标设备的授权状态。远程访问撤销后提示恢复，凭据暂不可读时提示重试，隧道中断时说明自动重连。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { resourceSharingEn } from './resource-sharing.ts'
 import { diagnosticsEn } from './diagnostics.ts'
 import { cloudComputersEn } from './cloud-computers.ts'
 import { deviceInstallEn, runtimeGuideEn } from './device-install.ts'
@@ -142,64 +143,7 @@ export const settingsEn = {
     deleteHint: 'People using this resource, including recipients, will lose access.',
     categories: { team: 'Team', mine: 'Created by me', shared: 'Shared with me' },
     empty: { team: 'No team resources', mine: 'No personal resources', shared: 'No resources shared with you' },
-    sharing: {
-      action: 'Share',
-      title: 'Share “{{name}}”',
-      description: 'Recipients can use this resource, but cannot edit or reshare it.',
-      modelHint: 'Recipients use your model through the gateway without receiving the API key. Their calls consume your upstream account balance.',
-      ruleHint: 'Recipients start with the rule off and turn it on themselves, in rule settings or in a single conversation. Whether a rule is required is decided by an administrator, not here.',
-      connectorHint: 'When authentication is needed, recipients use their own credentials. Sharing does not copy your keys or grant access to manage the service template.',
-      expertHint: 'Sharing an expert does not share its dependencies. Recipients also need access to the referenced models, rules, skills and tools, or the expert may be unavailable.',
-      searchLabel: 'Add people',
-      searchPlaceholder: 'Search by name or email',
-      searchResults: 'Search results',
-      searching: 'Searching…',
-      noResults: 'No matching users',
-      searchFailed: 'Could not search users',
-      queryTooLong: 'Search text is too long. Use a shorter query.',
-      searchLimit: 'Showing up to 20 results. Refine your search to find more.',
-      selected: '{{count, number}} recipients selected',
-      removeSelection: 'Deselect {{name}}',
-      selectionLimit: 'Select up to 100 users and groups combined.',
-      alreadyShared: 'Shared',
-      recipients: 'Shared with',
-      none: 'Not shared with any users or groups',
-      loading: 'Loading sharing status…',
-      loadFailed: 'Could not load sharing status',
-      actionFailed: 'Could not update sharing permissions. Please try again.',
-      retry: 'Retry',
-      shareSelected: 'Share with {{count, number}} recipients',
-      sharing: 'Sharing…',
-      shared: 'Shared with {{count, number}} users',
-      revoke: 'Remove access',
-      revokeUser: 'Remove access for {{name}}',
-      revoking: 'Removing…',
-      revoked: 'Access removed',
-      close: 'Close',
-      targetType: 'Recipient type',
-      users: 'Users',
-      groups: 'Groups',
-      user: 'User',
-      group: 'Group',
-      groupPrefix: 'Group: ',
-      groupSearchLabel: 'Add groups',
-      groupSearchPlaceholder: 'Search group names',
-      groupSearchFailed: 'Group search failed',
-      noGroups: 'No matching groups',
-      groupTree: 'Groups',
-      rootGroup: 'Root group',
-      rootGroupHint: 'Includes everyone. Sharing with it makes the resource available to all users.',
-      inheritedShare: 'Covered by a parent group',
-      groupListLoading: 'Loading groups…',
-      groupListFailed: 'Could not load groups',
-      groupListEmpty: 'No groups available to share with',
-      groupListUnsupported: 'This server cannot list all groups. Search by group name instead.',
-      groupHint: 'Members of the group and all its subgroups can use the resource. Access follows changes in group membership.',
-      revokeHint: 'Revoking removes only this grant. Users may still have access through other groups or individual grants.',
-      sharedTargets: 'Shared with {{count, number}} recipients',
-      sharedGroups: 'Shared with {{count, number}} groups',
-      sharedUsersAndGroups: 'Shared with {{users, number}} users and {{groups, number}} groups',
-    },
+    sharing: resourceSharingEn,
   },
   groups: { general: 'General', workspace: 'Assistant configuration' },
   sections: {

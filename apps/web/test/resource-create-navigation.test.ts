@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实资源目录、创建菜单、筛选浮层、表单及 React DOM，替换设置仓库与宿主。
- * [OUTPUT]: 验证创建时的字段定位、规则与手动技能的正文校验、已有技能包的编辑兼容，以及创建、导入、取消和编辑后的目录状态。
+ * [OUTPUT]: 验证创建时的字段定位、规则与手动技能的正文校验、已有技能包的编辑兼容，以及创建、导入、取消和编辑后的目录状态。待审草稿显示单号；模型回执缺失时保留原目录。
  * [POS]: 资源创建后的导航回归，覆盖五类资源、媒体模型、本地 MCP 与部分导入成功。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,6 +16,7 @@ window.PointerEvent ??= window.MouseEvent as typeof PointerEvent
 const { createRoot } = await import('react-dom/client')
 after(() => dom.close())
 // 各类资源用不同形状的目录夹具，保存时更新真实分区订阅的仓库。
+const reviewNotices: string[] = []
 let settings: UseBoundStore<StoreApi<any>>
 const auth = create(() => ({ account: { user: { id: 'me' }, server: { url: 'https://server.test' } } }))
 const { load, source } = createSourceLoader({
@@ -26,7 +27,7 @@ const { load, source } = createSourceLoader({
   },
   '@hugeicons/react': { HugeiconsIcon: () => null },
   '@hugeicons/core-free-icons': {},
-  sonner: { toast: { success() {}, error() {} } },
+  sonner: { toast: { message(text: string) { reviewNotices.push(text) }, success(text: string) { reviewNotices.push(text) }, error() {} } },
   '@/entities/account/store': { useAuth: auth },
   '@/features/settings/store': { useSettings: (select: any) => settings(select) },
   '@/features/sessions/store': { useSessions: (select: any) => select({ ready: true }) },
@@ -64,7 +65,7 @@ async function mount(t: TestContext, component: React.ComponentType<any>, state:
       server: { experts: [], skills: [], rules: [], connectors: [] },
     },
     saveResource: async (kind: string, input: any, id?: string) => save(kind, input, id),
-    saveModel: async (input: any, id?: string) => save('model', input, id),
+    saveModel: async (input: any, id?: string) => ({ id: save('model', input, id).resource.id }),
     createSkill: async (input: any) => save('skill', input),
     getSkillTags: async () => ({ version: 'v1', tags: [] }),
     saveMcp: async (mcp: any[]) => settings.setState((state: any) => ({ config: { ...state.config, mcp } })),
@@ -375,4 +376,28 @@ test('a late save does not navigate after the form was unmounted', async t => {
   await submit()
   await React.act(async () => root.render(null))
   await React.act(async () => { finish(); await tick() })
+})
+
+test('a pending rule closes its editor with the approval ID and keeps the current directory', async t => {
+  const { view } = await mount(t, sections.Rules, {
+    saveResource: async () => ({ resource_id: 'rule-draft', approval_id: 'review-42' }),
+  })
+  await click(button('settings.rules.create', view))
+  await fill('rule-name', 'Review this rule')
+  await fill('rule-content', 'Draft instructions')
+  await submit()
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+  assert.equal(reviewNotices.at(-1), 'settings.models.reviewPending · review-42')
+  selected(view, 'team')
+})
+
+test('a model save with no receipt reports an unconfirmed result and keeps the current directory', async t => {
+  const { view } = await mount(t, sections.Models, { saveModel: async () => undefined })
+  const item = cases[0]
+  await click(button(item.add, view))
+  for (const [id, value] of Object.entries(item.fields)) await fill(id, value)
+  await submit()
+  assert.equal(document.querySelector('[role="dialog"]'), null)
+  assert.equal(reviewNotices.at(-1), 'settings.resources.sharing.outcome.unconfirmed')
+  selected(view, 'team')
 })

@@ -533,7 +533,7 @@ runtime 通过 `_meta.configReads={version:1,maxBytes:268435456}` 声明能力�
 
 initialize 的 `_meta.resourceWrites` 返回 `{version:1,maxBytes:67108864,kinds:["rule","skill","expert"]}`，operations.methods 同时声明上述方法。请求 JSON 最多 64 MiB；runtime 在读取正文前取得两个写入名额之一，读取限时 30 秒。名额由已受理任务持有到执行结束，观察连接断开不能提前释放。任务执行限时三分钟，回执写出限时 15 秒。中转等待上游响应头最多 225 秒；客户端等待最多三分钟，超时后只查询操作结果。
 
-成功应答为 `{target,result:{kind,resourceId,etag}}`。不返回完整资源正文。更新原样传递编辑器的 ETag；412 冲突保存为 failed，同一 operationId 返回原失败。已经尝试向资源服务器写入但未取得确定结果时，保存 outcome_unknown，不自动重新创建。明确拒绝的 4xx 除 408 外保存为 failed。尚未发出变更的本机校验失败也保存为 failed。
+资源正式生效时返回 `{target,result:{kind,resourceId,etag}}`。控制面返回 202 时，持久操作完成并返回 `{target,result:{kind,resourceId,approval_id}}`。审核中的内容不进入运行目录。不返回完整资源正文。更新原样传递编辑器的 ETag；412 冲突保存为 failed，同一 operationId 返回原失败。已经尝试向资源服务器写入但未取得确定结果时，保存 outcome_unknown，不自动重新创建。明确拒绝的 4xx 除 408 外保存为 failed。尚未发出变更的本机校验失败也保存为 failed。
 
 `_monkeyai/operations/get` 查询资源写入时额外要求 resources:manage。资源服务器正文不写入 runtime 操作记录；控制端先持久保存参数再提交，同一设备保留的资源操作记录合计最多 64 MiB。成功回执确认后，设置页单独刷新配置；刷新失败不能转成保存失败或触发重发。连接器凭据不进入该本机持久记录。
 

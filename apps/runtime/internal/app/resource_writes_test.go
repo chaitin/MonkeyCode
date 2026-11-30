@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实资源客户端、持久操作、HTTP 写入和可控控制面。
-// [OUTPUT]: 验证大正文保存、重启去重、ETag 冲突与确认丢失不重放。
+// [OUTPUT]: 验证大正文保存、重启去重、ETag 冲突与确认丢失不重放。待审回执按原操作去重。
 // [POS]: 资源写入数据通道回归，以控制面实际变更次数证明幂等。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -200,4 +200,39 @@ func TestResourceWriteDisconnectRetainsBudgetUntilExecutionCompletes(t *testing.
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatal("accepted resource write did not complete after disconnect")
+}
+
+func TestResourceWriteApprovalCompletesOriginalOperation(t *testing.T) {
+	a, auth := configApp(t, access.SessionRead, access.ResourcesManage)
+	a.registerOperations()
+	resourceID, approvalID := uuid.NewString(), uuid.NewString()
+	var posts atomic.Int32
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/rules" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		posts.Add(1)
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": resourceID, "resource_id": resourceID, "approval_id": approvalID, "review_status": "pending"})
+	}))
+	defer backend.Close()
+	api := controlplane.New(backend.URL, func(context.Context) (string, error) { return "token", nil })
+	defer api.Stop()
+	a.configSync = configsync.New(configsync.Options{API: api, UserID: a.opts.UserID})
+	a.resourceClient = controlplane.NewResourceClient(api, a.opts.UserID)
+	params := map[string]any{"kind": "rule", "input": map[string]any{"name": "Rule", "content": "draft"}, "_meta": map[string]any{"operationId": uuid.NewString()}}
+	for range 2 {
+		resp := writeResourceHTTP(t, a, auth, "_monkeyai/resources/save", params)
+		var reply struct {
+			Result map[string]string `json:"result"`
+		}
+		if resp.Code != http.StatusOK || json.Unmarshal(resp.Body.Bytes(), &reply) != nil || reply.Result["resourceId"] != resourceID || reply.Result["approval_id"] != approvalID || len(reply.Result) != 3 {
+			t.Fatalf("unexpected pending receipt %d %s", resp.Code, resp.Body.String())
+		}
+	}
+	if posts.Load() != 1 {
+		t.Fatalf("approval submitted %d times", posts.Load())
+	}
 }

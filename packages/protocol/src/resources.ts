@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖模型协议中的用户摘要。
- * [OUTPUT]: 导出资源定义、授权、凭证、工具、含知识库的共享与专家 ZIP 导入协议类型，以及头像保存、ZIP 导入能力和图片响应版本。 专家导入结果区分复用和新建，声明可继续状态。
+ * [OUTPUT]: 导出资源定义、授权、凭证、工具、含知识库的共享与专家 ZIP 导入协议类型，以及头像保存、ZIP 导入能力和图片响应版本。 专家导入结果区分复用和新建，声明可继续状态。区分正式资源、审核单及逐项分享状态。
  * [POS]: 客户端与运行时的资源契约；凭证详情与含网关的目录视图分开定义。个人连接器详情与写入共用服务端的 skip_tls_verify 字段。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -176,13 +176,14 @@ export interface ExpertImportProgress {
 }
 
 /** 跨资源创建不是事务；失败时保留已确认创建的个人资源，不自动重放。 */
-export interface ExpertImportResult {
+export interface ExpertImportResult extends Partial<ResourceApprovalReceipt> {
   expert?: ResourceDetail<UserExpert>
   skills: { name: string; id: string; reused?: boolean }[]
   rules: { name: string; id: string; reused?: boolean }[]
   canResume?: boolean
   cause?: 'timeout' | 'connection' | 'conflict'
   error?: string
+  pendingResource?: string
   failedResource?: string
   outcomeUnknown?: boolean
 }
@@ -370,6 +371,21 @@ export interface MCPGateway {
   authentication: 'api_key'
   required_scope: 'mcp:invoke'
 }
+export interface ResourceApprovalReceipt {
+  resource_id: string
+  approval_id: string
+}
+export interface ResourceShareOutcome {
+  resource_type: ShareableResourceType
+  resource_id: string
+  subject_type: 'user' | 'group'
+  subject_id: string
+  access_level?: 'read_only' | 'read_write'
+  /** 旧 runtime 丢弃回执且回读未能确认该授权时，控制端标记 unconfirmed。 */
+  status: 'effective' | 'pending' | 'denied' | 'waiting_for_content' | 'revoked' | 'unconfirmed'
+  approval_id?: string
+}
 export interface ResourceShareResult {
+  results?: ResourceShareOutcome[]
   unshared_knowledge_bases?: { id: string; name: string; reason: string }[]
 }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实操作协调器、资源 HTTP 发送器和可控持久存储。
- * [OUTPUT]: 验证落盘先于发送、大正文、小回执、断线只查询及凭据排除。
+ * [OUTPUT]: 验证落盘先于发送、大正文、小回执、断线只查询及凭据排除。覆盖没有 ETag 的待审回执。
  * [POS]: 资源写入的控制端恢复回归；不会用再次提交模拟恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -98,4 +98,16 @@ test('a receipt for another resource cannot confirm the requested update and the
   t.mock.method(globalThis, 'fetch', async () => { calls++; return Response.json({ target: { serverId: target.serverId, userId: target.userId, machineId: target.machineId }, result: { kind: 'rule', resourceId: randomUUID(), etag: '"2"' } }) })
   await assert.rejects(f.writer.submit(f.agent, '_monkeyai/resources/save', { kind: 'rule', id, etag: '"1"', input: { content: 'new' }, _meta: { operationId: randomUUID() } }), /invalid_operation_response/)
   assert.equal(calls, 1)
+})
+
+test('a pending rule receipt survives recovery without a published revision or a second submission', async t => {
+  const f = fixture(t), resourceId = randomUUID(), approval_id = randomUUID()
+  const pending = { kind: 'rule', resourceId, approval_id }
+  let writes = 0
+  const connection = f.operations.attach(target, support, async () => { writes++; return pending })
+  const value = await f.operations.execute(connection, '_monkeyai/resources/save', { kind: 'rule', id: resourceId, etag: '"7"', input: { content: 'draft' } })
+  assert.deepEqual(value, pending)
+  assert.equal(writes, 1)
+  assert.equal([...f.storage.entries.values()][0].state, 'completed')
+  assert.deepEqual([...f.storage.entries.values()][0].result, pending)
 })

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 API 认证传输、资源版本与所有权校验，以及 store 技能预检和 ZIP 规范化。
- * [OUTPUT]: 提供技能创建、导入与替换；ErrSkillPackageRejected 保留服务端拒绝分类和有界原因摘要。 替换沿用用户确认的版本，上传预算为两分钟。
+ * [OUTPUT]: 提供技能创建、导入与替换；ErrSkillPackageRejected 保留服务端拒绝分类和有界原因摘要。 替换沿用用户确认的版本，上传预算为两分钟。上传受理时保留审核单号。
  * [POS]: ResourceClient 的技能上传边界；校验失败不上传，明确拒绝不丢失具体原因，不透传响应正文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -63,7 +63,7 @@ func (c *ResourceClient) upload(ctx context.Context, data []byte, id, etag strin
 		}
 		return nil, err
 	}
-	return c.detail(response, resourceID)
+	return c.writeDetail(response, resourceID)
 }
 
 // ErrSkillPackageRejected 标记明确的服务端拒绝；具体原因由安全摘要补充。

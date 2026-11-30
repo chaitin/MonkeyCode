@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 store 已整体预检的专家包、头像能力、ResourceClient 和 API 生命周期。
-// [OUTPUT]: 核对头像后顺序导入技能、规则和专家。进度模式先核对个人依赖，返回复用标记、失败位置和可继续状态。
+// [OUTPUT]: 核对头像后顺序导入技能、规则和专家。进度模式先核对个人依赖，返回复用标记、失败位置和可继续状态。依赖待审时停止后续创建并返回审核单。
 // [POS]: 专家导入编排；不覆盖、回滚或重试整个包。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -29,14 +29,16 @@ type ExpertImportResource struct {
 }
 
 type ExpertImportResult struct {
-	Expert         *ResourceDetail        `json:"expert,omitempty"`
-	Skills         []ExpertImportResource `json:"skills"`
-	Rules          []ExpertImportResource `json:"rules"`
-	Error          string                 `json:"error,omitempty"`
-	FailedResource string                 `json:"failedResource,omitempty"`
-	CanResume      bool                   `json:"canResume,omitempty"`
-	Cause          string                 `json:"cause,omitempty"`
-	OutcomeUnknown bool                   `json:"outcomeUnknown,omitempty"`
+	*ApprovalReceipt
+	Expert          *ResourceDetail        `json:"expert,omitempty"`
+	Skills          []ExpertImportResource `json:"skills"`
+	Rules           []ExpertImportResource `json:"rules"`
+	Error           string                 `json:"error,omitempty"`
+	PendingResource string                 `json:"pendingResource,omitempty"`
+	FailedResource  string                 `json:"failedResource,omitempty"`
+	CanResume       bool                   `json:"canResume,omitempty"`
+	Cause           string                 `json:"cause,omitempty"`
+	OutcomeUnknown  bool                   `json:"outcomeUnknown,omitempty"`
 }
 
 // ImportExpert 只接收已整体预检的包。输入校验失败返回 error；能力拒绝与执行失败返回 result、nil，
@@ -198,6 +200,11 @@ func (c *ResourceClient) importExpert(ctx context.Context, pkg *store.ExpertPack
 			if result.OutcomeUnknown && progress == nil {
 				result.Error += "; creation outcome unknown, do not automatically retry"
 			}
+			return result, nil
+		}
+		if detail != nil && detail.ApprovalReceipt != nil {
+			result.ApprovalReceipt = detail.ApprovalReceipt
+			result.PendingResource = s.kind + ":" + s.name
 			return result, nil
 		}
 		if !reused {

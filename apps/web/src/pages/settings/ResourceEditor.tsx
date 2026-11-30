@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库的资源详情与写入、共享资源表单及当前窗口的错误译文。调用方可提供业务写入失败的译法。
- * [OUTPUT]: 资源详情、操作及通用弹窗；只读详情支持局部样式与头部元信息；共享文字提供窄栏样式标记；resetKey 清除旧错误，reloadOnFailure 指定提交失败的重读条件，错误按原因本地化。 成功通知使用回执到达时的界面语言。删除有独立等待文案，其他操作可提供 busyLabel。
+ * [OUTPUT]: 资源详情、操作及通用弹窗；只读详情支持局部样式与头部元信息；共享文字提供窄栏样式标记；resetKey 清除旧错误，reloadOnFailure 指定提交失败的重读条件，错误按原因本地化。 成功通知使用回执到达时的界面语言。删除有独立等待文案，其他操作可提供 busyLabel。待审核的提交显示审核单号，跳过已生效回调。
  * [POS]: 设置资源的通用表单边界。支持调用方在提交时校验并定位无效字段，校验通过后才锁定写入；写入期间阻止关闭，失败时保留输入。账号技能删除说明共享接收者会失去访问权限。删除固定用户看到的版本；旧目录缺少版本或用户选择重新加载时读取详情。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -95,6 +95,8 @@ export function ResourceActions({
     </div>
   )
 }
+
+export const KEEP_RESOURCE_DIALOG_OPEN = Symbol('keep resource dialog open')
 
 export function ResourceDialog({
   title,
@@ -201,8 +203,16 @@ export function ResourceDialog({
             setFailure(null)
             void Promise.resolve()
               .then(onSave)
-              .then(() => {
+              .then((receipt: unknown) => {
                 if (!active.current) return
+                if (receipt === KEEP_RESOURCE_DIALOG_OPEN) return
+                if (receipt && typeof receipt === 'object' && 'approval_id' in receipt && typeof receipt.approval_id === 'string') {
+                  toast.message(t('settings.models.reviewPending') + ' · ' + receipt.approval_id, {
+                    description: 'reviewHint' in receipt && typeof receipt.reviewHint === 'string' ? receipt.reviewHint : undefined,
+                  })
+                  onClose()
+                  return
+                }
                 onSaved?.()
                 const message = latestSuccess.current
                 toast.success(typeof message === 'function' ? message() : message)

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖资源客户端、ETag、持久操作、已验证设备身份及有界 HTTP 正文。
-// [OUTPUT]: 持久受理文本资源写入，只返回资源编号和版本；规则就地发布，其他文本资源在后台核对目录。观察端断线不撤销执行。
+// [OUTPUT]: 持久受理文本资源写入，返回资源编号及正式版本或审核单号；规则就地发布，其他文本资源在后台核对目录。观察端断线不撤销执行。
 // [POS]: 资源大正文的数据入口；连接器凭据和本机路径导入不进入此协议。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -124,6 +124,9 @@ func (a *App) resourceWriteHTTP(w http.ResponseWriter, r *http.Request, auth *ac
 				return nil, errors.Join(operation.ErrUnknown, err)
 			}
 			return nil, err
+		}
+		if detail.ApprovalReceipt != nil {
+			return map[string]any{"kind": kind, "resourceId": detail.ResourceID, "approval_id": detail.ApprovalID}, nil
 		}
 		// 回执发布归已受理任务；观察端断线及去重查询不会重放创建。
 		a.afterResourceWrite(ctx, kind, optionalText(payload["id"]), detail, "background")

@@ -400,6 +400,7 @@ export function friendlyError(error: unknown, t: TranslateError, connectors?: Co
   if (imageFailure) return t(imageFailure.error === ErrorCode.imageVectorizationUnavailable ? 'imageProcessing.vectorization' : 'imageProcessing.' + imageFailure.reason)
   // 跨 IPC 与前端异常共用原因码映射；旧运行时的固定错误文本保留兼容入口。
   const message = errorMessage(error)
+  if (message === 'member_resource_denied') return t('settings.resources.sharing.policyDenied')
   if (message === 'canvas_extract_copy_webm' || message === 'canvas_extract_copy_mp4') {
     return t('videoEdit.extraction.copy', { format: message === 'canvas_extract_copy_webm' ? 'WebM' : 'MP4' })
   }

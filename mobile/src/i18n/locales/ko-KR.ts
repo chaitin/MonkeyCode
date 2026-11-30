@@ -1696,6 +1696,7 @@ export const koKR = {
     join: '{message} {hint}',
     fallback: '문제가 발생했습니다', fallbackWithCode: '{fallback}({code})',
     unknownHint: '계속 발생하면 괄호 안의 오류 코드를 지원팀에 알려 주세요.',
+    member_resource_denied: { message: "관리자가 이 작업을 금지했습니다." },
     network_error: { message: '네트워크를 사용할 수 없습니다', hint: 'Wi-Fi 또는 데이터 연결을 확인한 뒤 다시 시도하세요.' },
     request_timeout: { message: '요청 시간이 초과되었습니다', hint: '네트워크가 느리거나 기기가 바쁩니다. 잠시 후 다시 시도하세요.' },
     acp_timeout: { message: '기기 응답 시간이 초과되었습니다', hint: '컴퓨터가 긴 작업을 처리 중일 수 있습니다. 나중에 다시 시도하세요.' },

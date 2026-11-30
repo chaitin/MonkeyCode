@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 个人模型详情、共享接入地址解析与对话容量和思考预设、媒体表单状态和设置接口。
- * [OUTPUT]: 对话/图片/视频共用稳定弹窗，切换只替换字段并保留各类型草稿、对话型号选择与测试结果；刷新型号列表保留仍在列表中的草稿，刷新失败保留上次结果。接入信息变化后丢弃旧测试与发现回包。服务端思考档位和默认值随模型保存。对话容量预填可改，手填和批量添加均提示输出超限。
+ * [OUTPUT]: 模型进入审核时保留审核单，已创建数量只计有正式回执的模型，缺少单号与正式资源标识时展示未确认。对话/图片/视频共用稳定弹窗，切换只替换字段并保留各类型草稿、对话型号选择与测试结果；刷新型号列表保留仍在列表中的草稿，刷新失败保留上次结果。接入信息变化后丢弃旧测试与发现回包。服务端思考档位和默认值随模型保存。对话容量预填可改，手填和批量添加均提示输出超限。
  * [POS]: 新建先填写接入信息，可从服务商选取或手填型号。每个型号独立配置高级设置，编辑仅提交改动的思考配置。各类型共用保存回执、首错聚焦和列表通知。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -101,8 +101,10 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
   const [protocol, setProtocol] = useState<ModelType>('openai_chat_completions')
   const [advanced, setAdvanced] = useState(() => newAdvancedDraft())
   const saveNotice = useRef('')
+  const published = useRef(false)
   function receiptNotice(receipt: ModelSaveReceipt | void, requested?: ReasoningConfig) {
     if (receipt?.approval_id) return t('settings.models.reviewPending') + ' (' + receipt.approval_id + ')'
+    if (!receipt?.id) return t('settings.resources.sharing.outcome.unconfirmed')
     if (requested && receipt?.reasoning_saved !== true) return t('settings.models.reasoningUnconfirmed')
     return ''
   }
@@ -285,6 +287,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
       },
       id ?? undefined,
     )
+    published.current = Boolean(receipt?.id && !receipt.approval_id)
     saveNotice.current = receiptNotice(receipt, changed ? reasoning : undefined)
   }
   /** 成功的行离开列表，失败的留下并显示原因；有失败就让对话框留着重试 */
@@ -307,6 +310,8 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
       return notice ? [input.display_name + ' · ' + notice] : []
     })
     const failed = results.filter((result) => result.error).length
+    const created = results.filter(result => !result.error && result.id && !result.approval_id).length
+    published.current = created > 0
     const confirmed = results.length - failed - notices.length
     if (confirmed) notices.unshift(t('settings.models.addedMany', { count: confirmed }))
     saveNotice.current = notices.join(' · ')
@@ -323,10 +328,10 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
     })
     if (failed) {
       if (failed < results.length) {
-        onCreated?.()
+        if (published.current) onCreated?.()
         toast.success(saveNotice.current)
       }
-      throw new Error(t('settings.models.partialFailure', { succeeded: results.length - failed, failed }))
+      throw new Error(t('settings.models.partialFailure', { succeeded: created, failed }))
     }
   }
 
@@ -334,7 +339,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
     <ResourceDialog
       title={t(id ? 'settings.models.editTitle' : 'settings.models.addTitle')}
       onClose={onClose}
-      onSaved={id ? undefined : onCreated}
+      onSaved={() => { if (!id && published.current) onCreated?.() }}
       valid={(!id || Boolean(model)) && (kind === 'text' ? selected.length <= MAX_MODELS_CREATE : media.canSubmit)}
       validateFields
       resetKey={kind}
@@ -345,8 +350,11 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
       submitLabel={kind === 'text' && batch ? t('settings.models.addMany', { count: selected.length }) : undefined}
       successText={() => saveNotice.current || t('settings.resources.saved')}
       onSave={async () => {
-        if (kind !== 'text') saveNotice.current = receiptNotice(await media.submit())
-        else if (batch) await submitBatch()
+        if (kind !== 'text') {
+          const receipt = await media.submit()
+          published.current = Boolean(receipt?.id && !receipt.approval_id)
+          saveNotice.current = receiptNotice(receipt)
+        } else if (batch) await submitBatch()
         else await submitSingle()
       }}
     >
@@ -460,7 +468,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
                     </Button>
                   </div>
                   {testStatus(item.id)}
-                  {draft.error && <p className="break-words text-xs text-destructive select-text">{draft.error}</p>}
+                  {draft.error && <p className="break-words text-xs text-destructive select-text">{draft.error === 'member_resource_denied' ? t('settings.resources.sharing.policyDenied') : draft.error}</p>}
                   <ModelFormField field="name" id={'model-row-name-' + item.id} value={draft.name} onChange={name => editDraft(item.id, { name })} />
                   <ModelAdvancedSettings modelId={item.id} draft={draft} onChange={patch => editDraft(item.id, patch)} />
                 </li>

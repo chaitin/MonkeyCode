@@ -1698,6 +1698,7 @@ export const jaJP = {
     join: '{message}。{hint}',
     fallback: '問題が発生しました', fallbackWithCode: '{fallback}（{code}）',
     unknownHint: '繰り返し発生する場合は、括弧内のエラーコードをサポートにお知らせください。',
+    member_resource_denied: { message: "管理者がこの操作を禁止しています。" },
     network_error: { message: 'ネットワークに接続できません', hint: 'Wi-Fi またはモバイル通信を確認して再試行してください。' },
     request_timeout: { message: 'リクエストがタイムアウトしました', hint: '通信が遅いか、デバイスが混み合っています。しばらくしてから再試行してください。' },
     acp_timeout: { message: 'デバイスの応答がタイムアウトしました', hint: 'パソコンが長いタスクを処理中の可能性があります。後で再試行してください。' },

@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖知识库授权快照、账号接收者搜索、共用分组树、共享表单与紧凑授权样式。
- * [OUTPUT]: 用户列表与可折叠分组树编辑完整授权草稿；逐行展示已知继承权限，并向权限选择器提供对应的读屏说明，按 UTF-8 字节校验搜索，按原 ETag 保存。
+ * [OUTPUT]: 用户列表与可折叠分组树编辑完整授权草稿；逐行展示已知继承权限，并向权限选择器提供对应的读屏说明，按 UTF-8 字节校验搜索，按原 ETag 保存。只在直接授权有改动时提交。混合回执按接收者展示授权结果。
  * [POS]: 个人知识库创建者的授权入口；根分组与普通分组均可授权，服务端拒绝时保留草稿。共享冲突按当前窗口语言显示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ROOT_GROUP_ID, type GroupSummary, type KnowledgeAccessLevel, type KnowledgeGrant } from '@monkeyai/protocol'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -18,7 +18,10 @@ import { useSettings } from '@/features/settings/store'
 import { useKnowledgeQuery } from '@/features/settings/useKnowledgeQuery'
 import { knowledgeGrantInput, knowledgeGrantKey, knowledgeWriteError } from '@/features/settings/knowledge-permissions'
 import { groupListUnsupported, groupTree, type GroupNode } from '@/features/settings/resource-groups'
-import { ResourceDialog } from '../ResourceEditor'
+import { Button } from '@monkeyai/ui/components/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
+import { KEEP_RESOURCE_DIALOG_OPEN, ResourceDialog } from '../ResourceEditor'
+import { ShareOutcomeList, type NamedShareOutcome } from './ShareOutcomeList'
 import './knowledge-permissions.css'
 
 const GROUP_SEARCH_LIMIT = 100
@@ -30,7 +33,8 @@ export function KnowledgePermissionsDialog({ client, id, name, userId, onClose, 
   const { t } = useTranslation()
   const load = useCallback(() => client.permissions(id), [client, id])
   const state = useKnowledgeQuery(load)
-  const [draft, setDraft] = useState<KnowledgeGrant[]>([])
+  const [edited, setEdited] = useState<KnowledgeGrant[] | null>(null)
+  const draft = edited ?? state.data?.grants ?? []
   const [kind, setKind] = useState('user'), [query, setQuery] = useState('')
   const [results, setResults] = useState<KnowledgeGrant[]>([])
   const [searching, setSearching] = useState(false), [searchError, setSearchError] = useState(false)
@@ -42,7 +46,7 @@ export function KnowledgePermissionsDialog({ client, id, name, userId, onClose, 
   const searchUsers = useSettings(s => s.searchUsers), searchGroups = useSettings(s => s.searchGroups)
   const q = query.trim()
   const queryTooLong = new TextEncoder().encode(q).length > 200
-  useEffect(() => { if (state.data) setDraft(state.data.grants) }, [state.data])
+  useEffect(() => { setEdited(null) }, [state.data])
   useEffect(() => {
     let active = true
     setResults([]); setSearchError(false); setGroupsUnsupported(false)
@@ -65,7 +69,9 @@ export function KnowledgePermissionsDialog({ client, id, name, userId, onClose, 
     }, 250)
     return () => { active = false; clearTimeout(timer) }
   }, [kind, q, queryTooLong, userId, searchUsers, searchGroups, retry])
-  const grants = useMemo(() => new Map(draft.map(grant => [knowledgeGrantKey(grant), grant])), [draft])
+  const grants = new Map(draft.map(grant => [knowledgeGrantKey(grant), grant]))
+  const changed = Boolean(edited && state.data && (grants.size !== state.data.grants.length ||
+    state.data.grants.some(grant => grants.get(knowledgeGrantKey(grant))?.access_level !== grant.access_level)))
   // 已授权主体保留在所属分类，搜索、折叠或切换分类不能删改完整授权草稿。
   const known = [...new Map([...(state.data?.grants ?? []), ...results, ...draft].map(grant => [knowledgeGrantKey(grant), grant])).values()]
   const rows = known.filter(grant => kind === 'user' ? Boolean(grant.user_id) : !grant.user_id)
@@ -94,7 +100,8 @@ export function KnowledgePermissionsDialog({ client, id, name, userId, onClose, 
   function change(grant: KnowledgeGrant, value: string | null) {
     if (!value) return
     const key = knowledgeGrantKey(grant)
-    setDraft(current => {
+    setEdited(previous => {
+      const current = previous ?? state.data?.grants ?? []
       const rest = current.filter(item => knowledgeGrantKey(item) !== key)
       if (value === 'none') return rest
       const updated = { ...grant, access_level: value as KnowledgeAccessLevel }
@@ -137,13 +144,31 @@ export function KnowledgePermissionsDialog({ client, id, name, userId, onClose, 
       </li>
     })
   }
+  const [receipt, setReceipt] = useState<NamedShareOutcome[]>([])
   const searchLabel = t('settings.knowledgeBases.' + (kind === 'user' ? 'searchUsers' : 'searchGroups'))
+  if (receipt.length) return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
+    <DialogContent><DialogHeader><DialogTitle>{t('settings.knowledgeBases.permissionsTitle', { name })}</DialogTitle></DialogHeader>
+      <ShareOutcomeList items={receipt} />
+      <DialogFooter><Button onClick={onClose}>{t('settings.resources.sharing.close')}</Button></DialogFooter>
+    </DialogContent></Dialog>
   return <ResourceDialog title={t('settings.knowledgeBases.permissionsTitle', { name })}
     className="knowledge-permissions-dialog" onClose={onClose} onSaved={onSaved}
-    loading={state.loading} error={state.error} reload={state.refresh} reloadOnFailure={() => false} valid={Boolean(state.data)}
+    loading={state.loading} error={state.error} reload={state.refresh} reloadOnFailure={() => false} valid={changed}
     formatFailure={knowledgeWriteError}
-    onSave={() => client.savePermissions(id, draft.map(knowledgeGrantInput), state.data!.etag)}>
+    onSave={async () => {
+      const result = await client.savePermissions(id, draft.map(knowledgeGrantInput), state.data!.etag)
+      if (!result?.results?.some(item => item.status !== 'effective' && item.status !== 'revoked')) return
+      const names = new Map(known.map(grant => [knowledgeGrantKey(grant), label(grant)]))
+      const rows = result.results.map(item => {
+        const key = item.subject_id === ROOT_GROUP_ID ? 'all' : item.subject_type + ':' + item.subject_id
+        return { ...item, name: names.get(key) ?? item.subject_id }
+      })
+      setReceipt(rows)
+      onSaved()
+      return KEEP_RESOURCE_DIALOG_OPEN
+    }}>
     <div className="knowledge-permissions-content">
+      <p className="text-sm text-muted-foreground">{t('settings.resources.sharing.replaceGrants')}</p>
       <div className="knowledge-permissions-toolbar">
         <InputGroup className="knowledge-permissions-search" data-search-field>
           <InputGroupAddon><HugeiconsIcon icon={Search01Icon} size={16} aria-hidden="true" /></InputGroupAddon>

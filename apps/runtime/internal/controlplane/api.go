@@ -51,12 +51,9 @@ func responseError(response *http.Response, message string, captureBody bool) *E
 	}
 	var body struct {
 		Error struct {
-			Code       string `json:"code"`
-			Message    string `json:"message"`
-			References struct {
-				AckedTurn *int64 `json:"acked_turn"`
-				StateSeq  *int64 `json:"state_seq"`
-			} `json:"references"`
+			Code       string          `json:"code"`
+			Message    string          `json:"message"`
+			References json.RawMessage `json:"references"`
 		} `json:"error"`
 	}
 	if json.NewDecoder(bytes.NewReader(raw)).Decode(&body) == nil {
@@ -64,10 +61,21 @@ func responseError(response *http.Response, message string, captureBody bool) *E
 			e.Code = body.Error.Code
 		}
 		e.Detail = logDetail(body.Error.Message)
-		if n := body.Error.References.AckedTurn; n != nil && *n >= 0 {
+		var refs struct {
+			AckedTurn *int64 `json:"acked_turn"`
+			StateSeq  *int64 `json:"state_seq"`
+		}
+		// 分享拒绝可返回逐项数组；上报恢复字段只接受对象。
+		if len(body.Error.References) > 0 && body.Error.References[0] == '{' {
+			_ = json.Unmarshal(body.Error.References, &refs)
+		}
+		if e.Status == http.StatusForbidden && e.Code == "member_resource_denied" {
+			e.Message = e.Code
+		}
+		if n := refs.AckedTurn; n != nil && *n >= 0 {
 			e.AckedTurn = n
 		}
-		if n := body.Error.References.StateSeq; n != nil && *n >= 0 {
+		if n := refs.StateSeq; n != nil && *n >= 0 {
 			e.StateSeq = n
 		}
 	}

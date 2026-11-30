@@ -212,6 +212,8 @@ operationRecovery.design 在中英文中标识设计操作，避免恢复入口�
 - `canvas-assets.ts`：画布指针工具、素材侧栏、视频工程入口、图层导入与合成用语。模式说明区分保留布局和缩放叠合。会话请求原样传入工具名。
 - `image-edit.ts`：区分生成、编辑、抠图、消除与图层分离。为提示词、标注、结果标题及图片下载错误提供当地用语。
 
+- `resource-sharing.ts`：中英文账号资源分享、待审、策略禁止与有效授权反馈。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 
 专家 ZIP 导入的 reviewImportConnections 提供未完成映射时的主按钮文案；importBindTo 明确依赖与所选连接器的绑定关系。

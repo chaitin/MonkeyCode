@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 及连接能力、控制端账号代理、持久操作、资源数据通道和执行设备返回的配置视图。
- * [OUTPUT]: 封装本机模型请求日志开关与按会话定位，诊断读取保留期间已确认的开关；提供独立的摘要展示和生成偏好；投影当前运行时的账号恢复动作；导出 useSettings 与含各用途默认模型的配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，账号图片读取保留实际版本；封装设置查询、默认知识库、默认目标预算与凭证记忆写入。 专家导入进度按请求和账号分发。资源增删改确认后在后台读取执行设备快照，首份连接器凭证完成后核对目录。账号代理变更仅同步受影响的资源目录。
+ * [OUTPUT]: 封装本机模型请求日志开关与按会话定位，诊断读取保留期间已确认的开关；提供独立的摘要展示和生成偏好；投影当前运行时的账号恢复动作；导出 useSettings 与含各用途默认模型的配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，账号图片读取保留实际版本；封装设置查询、默认知识库、默认目标预算与凭证记忆写入。 专家导入进度按请求和账号分发。资源增删改确认后在后台读取执行设备快照，首份连接器凭证完成后核对目录。账号代理变更仅同步受影响的资源目录。旧 runtime 缺少逐项分享回执时回读有效授权。
  * [POS]: 设置数据入口；知识库共享与接收者搜索走账号代理，不依赖执行设备；账号授权与执行配置分别路由，配置读取与本机诊断独立。首次读取后接收变更通知，回执与通知共用满足修订的配置读取，按单项写入设备默认值，与凭证记忆在当前窗口按序提交，按回执修订拒绝旧配置，丢弃跨账号响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,7 +14,7 @@ import { clientConfigReads } from '@/services/acp/config-reads'
 import { clientResourceSupport } from '@/services/acp/resource-support'
 import { configReadRevision, isConfigResourceRead, ErrorCode, type ConfigReadReference } from '@monkeyai/protocol'
 import { errorMessage } from '@/shared/errors'
-import { isResourceWriteRequest, type ResourceWriteReceipt } from '@monkeyai/protocol'
+import { isResourceWriteRequest, type ResourceApprovalReceipt, type ResourceWriteReceipt } from '@monkeyai/protocol'
 import { requestWithRecovery, acknowledgeOperation } from '@/services/acp/operations'
 
 import { connectorServerKey, type GoalPreferences } from '@monkeyai/protocol'
@@ -176,6 +176,7 @@ export interface SkillImportProgress {
   results: SkillImportResult[]
 }
 export interface SkillImportResult {
+  approval_id?: string
   path: string
   name: string
   error: string | null
@@ -231,7 +232,7 @@ interface SettingsState {
   refreshConnectors(): Promise<void>
   restartEngine(): Promise<void>
   getResource<K extends ManagedResourceType>(kind: K, id: string): Promise<ResourceDetail<ManagedResources[K]>>
-  saveResource<K extends ManagedResourceType>(kind: K, input: ResourceInputs[K], id?: string, etag?: string, refresh?: 'afterCredential'): Promise<ResourceDetail<ManagedResources[K]> | (K extends 'connector' ? never : ResourceWriteReceipt)>
+  saveResource<K extends ManagedResourceType>(kind: K, input: ResourceInputs[K], id?: string, etag?: string, refresh?: 'afterCredential'): Promise<ResourceApprovalReceipt | ResourceDetail<ManagedResources[K]> | (K extends 'connector' ? never : ResourceWriteReceipt)>
   deleteResource(kind: ManagedResourceType, id: string, etag: string): Promise<void>
   getSkillManifest(id: string): Promise<SkillManifest>
   getExpertDetails(id: string): Promise<ExpertDetailsView>
@@ -243,12 +244,12 @@ interface SettingsState {
   getResourceImage(kind: ResourceImageKind, id: string, expectedPath?: string): Promise<ResourceImage>
   prepareSkill(id: string): Promise<void>
   retrySkill(id: string): Promise<void>
-  uploadSkill(path: string, id?: string, etag?: string): Promise<ResourceDetail<UserSkill>>
+  uploadSkill(path: string, id?: string, etag?: string): Promise<ResourceDetail<UserSkill> | ResourceApprovalReceipt>
   discoverSkills(paths: string[]): Promise<SkillImportSource[]>
   discoverExpert(path: string): Promise<ExpertImportPreview>
   importExpert(path: string, sha256: string, connectors: Record<string, string>, hasAvatar?: boolean, onProgress?: (value: ExpertImportProgress) => void, knowledgeBases?: Record<string,string>): Promise<ExpertImportResult>
   importSkills(sources: SkillImportSource[], onProgress?: (progress: SkillImportProgress) => void): Promise<SkillImportResult[]>
-  createSkill(input: { name: string; description: string; content: string }): Promise<ResourceDetail<UserSkill> | ResourceWriteReceipt>
+  createSkill(input: { name: string; description: string; content: string }): Promise<ResourceDetail<UserSkill> | ResourceApprovalReceipt | ResourceWriteReceipt>
   getRecipients(kind: ShareableResourceType, id: string): Promise<ResourceRecipients>
   shareResource(kind: ShareableResourceType, id: string, targets: ShareTargets, remove?: boolean): Promise<ResourceShareResult | void>
   listCredentials(id: string): Promise<ConnectorCredential[]>
@@ -565,9 +566,11 @@ export const useSettings = create<SettingsState>((set, get) => {
         if (current !== generation) throw new Error(STALE)
         onProgress?.({ completed: results.length, total: sources.length, current: source.skillName ?? source.name, currentPath: source.path, results: [...results] })
         let error = source.error ?? null
+        let approval: string | undefined
         if (!error) {
           try {
-            await get().uploadSkill(source.path)
+            const receipt = await get().uploadSkill(source.path)
+            if (receipt && 'approval_id' in receipt) approval = receipt.approval_id
           } catch (err) {
             if (current !== generation || isStale(err)) throw new Error(STALE)
             // 原因码可附带服务端已净化的拒绝摘要，保留完整原因交给共享文案映射。
@@ -575,7 +578,7 @@ export const useSettings = create<SettingsState>((set, get) => {
             error = typeof reason === 'string' ? reason : err instanceof Error ? err.message : String(err)
           }
         }
-        results.push({ path: source.path, name: source.skillName ?? source.name, error })
+        results.push({ path: source.path, name: source.skillName ?? source.name, error, ...(approval && { approval_id: approval }) })
       }
       if (current !== generation) throw new Error(STALE)
       onProgress?.({ completed: results.length, total: sources.length, results: [...results] })
@@ -583,7 +586,25 @@ export const useSettings = create<SettingsState>((set, get) => {
     },
     createSkill: (input) => mutate('skills/create', input, false, undefined, 'background'),
     getRecipients: (kind, id) => query('recipients', { kind, id }),
-    shareResource: (kind, id, targets, remove = false) => mutate('share', { kind, id, ...targets, remove }),
+    shareResource: async (kind, id, targets, remove = false) => {
+      const epoch = generation
+      const receipt = await mutate<ResourceShareResult | undefined>('share', { kind, id, ...targets, remove })
+      if (epoch !== generation) throw new Error(STALE)
+      if (remove || receipt?.results) return receipt
+      // 旧 runtime 丢弃分享响应正文。只回读有效授权，不重放写入。
+      let grants: ResourceRecipients | undefined
+      try { grants = await get().getRecipients(kind, id) } catch { /* 无法确认的对象保留未确认状态。 */ }
+      if (epoch !== generation) throw new Error(STALE)
+      const results = (['user', 'group'] as const).flatMap(type => {
+        const confirmed = new Set((type === 'user' ? grants?.users : grants?.groups)?.map(item => item.id))
+        const ids = type === 'user' ? targets.user_ids : targets.group_ids
+        return (ids ?? []).map(subject_id => ({
+          resource_type: kind, resource_id: id, subject_type: type, subject_id,
+          status: confirmed.has(subject_id) ? 'effective' as const : 'unconfirmed' as const,
+        }))
+      })
+      return { ...receipt, results }
+    },
     listCredentials: id => query('connectors/credentials', { id }),
     getCredential: (id, credentialId) => query('connectors/credentials/get', { id, credentialId }),
     createCredential: async (id, input, refresh) => {

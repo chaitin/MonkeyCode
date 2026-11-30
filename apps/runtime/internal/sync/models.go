@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 ConfigSync、控制面请求和 store 资源标识校验。
- * [OUTPUT]: 提供个人对话/图片/视频模型读写、用户搜索和模型共享接口；媒体输入按类型校验，不要求 Token 能力。 设置页可在后台核对模型目录与网关密钥，删除回执立即撤下对应模型。
- * [POS]: sync 的模型写入边界。单项与批量写入均校验容量和思考配置，并从响应提取审核与档位确认结果。编辑其他字段时重读推理开关，让服务端保留当前档位。
+ * [OUTPUT]: 提供个人对话/图片/视频模型读写、用户搜索和模型共享接口；媒体输入按类型校验，不要求 Token 能力。 设置页可在后台核对模型目录与网关密钥，删除回执立即撤下对应模型。模型和其他资源共用逐项分享回执。
+ * [POS]: sync 的模型写入边界。单项与批量写入均校验容量和思考配置，从控制面写回执提取审核单与档位确认结果。编辑其他字段时重读推理开关，让服务端保留当前档位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package sync
@@ -250,17 +250,15 @@ func (c *ConfigSync) SaveModel(ctx context.Context, id string, input any, backgr
 	if err != nil {
 		return nil, err
 	}
-	path, method := "/api/v1/models", "POST"
 	if id != "" {
 		caps, _ := body["advanced_config"].(map[string]any)
-		modelID, err := c.preparePersonalModelWrite(ctx, id, caps)
+		id, err = c.preparePersonalModelWrite(ctx, id, caps)
 		if err != nil {
 			return nil, err
 		}
-		path, method = modelPath(modelID), "PUT"
 	}
-	var item map[string]any
-	if err := c.o.API.Request(ctx, path, method, body, &item); err != nil {
+	item, err := c.o.API.WritePersonalModel(ctx, id, body)
+	if err != nil {
 		return nil, err
 	}
 	c.observeReasoningConfig(item)
@@ -284,8 +282,8 @@ func (c *ConfigSync) CreateModels(ctx context.Context, inputs any, background bo
 	}
 	results := make([]map[string]any, 0, len(bodies))
 	for index, body := range bodies {
-		var item map[string]any
-		if err := c.o.API.Request(ctx, "/api/v1/models", "POST", body, &item); err != nil {
+		item, err := c.o.API.WritePersonalModel(ctx, "", body)
+		if err != nil {
 			results = append(results, map[string]any{"index": index, "error": err.Error()})
 			continue
 		}
@@ -432,31 +430,33 @@ func (c *ConfigSync) GetModelRecipients(ctx context.Context, id string) (*contro
 
 // ShareModel 把模型共享给指定用户与分组。
 func (c *ConfigSync) ShareModel(ctx context.Context, id string, userIDs, groupIDs []string) error {
-	return c.changeModelSharing(ctx, id, userIDs, groupIDs, "POST")
+	_, err := c.ChangeModelSharing(ctx, id, userIDs, groupIDs, "POST")
+	return err
 }
 
 // RevokeModelShare 撤销指定用户与分组的直接授权。
 func (c *ConfigSync) RevokeModelShare(ctx context.Context, id string, userIDs, groupIDs []string) error {
-	return c.changeModelSharing(ctx, id, userIDs, groupIDs, "DELETE")
+	_, err := c.ChangeModelSharing(ctx, id, userIDs, groupIDs, "DELETE")
+	return err
 }
 
-func (c *ConfigSync) changeModelSharing(ctx context.Context, id string, userIDs, groupIDs []string, method string) error {
+func (c *ConfigSync) ChangeModelSharing(ctx context.Context, id string, userIDs, groupIDs []string, method string) (*controlplane.ShareResult, error) {
 	id, err := store.ResourceID(id)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	targets, err := controlplane.ValidateShareTargets(userIDs, groupIDs, c.o.UserID, method == "DELETE")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// 接收方不可转共享；请求写入前再次读取详情验证所有权
 	if _, err := c.GetModel(ctx, id); err != nil {
-		return err
+		return nil, err
 	}
-	body := targets.Body("model", id)
-	if err := c.o.API.Request(ctx, "/api/v1/resources/shares", method, body, nil); err != nil {
-		return err
+	result, err := c.o.API.ChangeShares(ctx, method, "model", id, targets)
+	if err != nil {
+		return nil, err
 	}
 	c.RefreshModelsAfterMutation(ctx)
-	return nil
+	return result, nil
 }

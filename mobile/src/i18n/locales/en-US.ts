@@ -1721,6 +1721,7 @@ export const enUS = {
     join: '{message} {hint}',
     fallback: 'Something went wrong', fallbackWithCode: '{fallback} ({code})',
     unknownHint: 'If this keeps happening, give the error code in brackets to support.',
+    member_resource_denied: { message: "Your administrator has disabled this action." },
     network_error: { message: 'No network connection', hint: 'Check Wi-Fi or mobile data, then try again.' },
     request_timeout: { message: 'Request timed out', hint: 'The network is slow or the device is busy. Try again shortly.' },
     acp_timeout: { message: 'The device did not respond in time', hint: 'Your computer may be working on a long task. Try again later.' },

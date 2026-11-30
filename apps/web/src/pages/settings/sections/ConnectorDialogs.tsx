@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库的连接器详情、保存与凭证创建接口，以及共享字段校验、ResourceDialog 与请求头编辑器。
- * [OUTPUT]: 导出 ConnectorDialog 和 looksLikeSecret。表单核对保存回执中的 TLS 设置，再提交首份凭证。
+ * [OUTPUT]: 导出 ConnectorDialog 和 looksLikeSecret。表单核对保存回执中的 TLS 设置，再提交首份凭证。定义待审时跳过凭证写入。
  * [POS]: 连接器定义编辑器；描述只属于连接器本身，密钥只进凭证。新建请求头认证时一并保存首份个人凭证，已有凭证由 ConnectorAccess 管理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -86,10 +86,12 @@ export function ConnectorDialog({ id, onCreated, onClose }: { id: string | null;
         if (saved.current?.definition !== definition) {
           const previousTls = saved.current?.skipTlsVerify ?? detail.detail?.resource.skip_tls_verify ?? false
           if (form.skipTlsVerify !== previousTls) input.skip_tls_verify = form.skipTlsVerify
-          const { resource, etag } = await save(
+          const receipt = await save(
             'connector', input, saved.current?.id ?? id ?? undefined,
             saved.current?.etag ?? detail.detail?.etag, withCredential ? 'afterCredential' : undefined,
           )
+          if ('approval_id' in receipt) return withCredential ? { ...receipt, reviewHint: t('settings.resources.sharing.credentialDeferred') } : receipt
+          const { resource, etag } = receipt
           // 旧 runtime 或服务端可能静默过滤该字段。回执缺字段时，不能认定校验策略已经改变。
           const confirmedTls = resource.skip_tls_verify ?? previousTls
           saved.current = { id: resource.id, etag, skipTlsVerify: confirmedTls }

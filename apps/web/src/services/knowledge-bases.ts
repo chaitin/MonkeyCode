@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖账号请求代理、调用方注入的身份守卫和知识库协议。
- * [OUTPUT]: 提供绑定账号的知识库、图标、正文图片与文档客户端。目录分页可中止，文本导入按后缀、字节上限、正文和编码报告具体原因。
+ * [OUTPUT]: 提供绑定账号的知识库、图标、正文图片与文档客户端。目录分页可中止，文本导入按后缀、字节上限、正文和编码报告具体原因。整库保存和授权更新可返回审核单。
  * [POS]: 设置页到账号控制面的接缝；请求前后核对身份，不重放写操作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { KNOWLEDGE_DIRECTORY_PAGE_SIZE, KNOWLEDGE_DOCUMENT_MAX_BYTES } from '@monkeyai/protocol'
-import type { EnvironmentScope, KnowledgeBaseDetail, KnowledgeBaseInput, KnowledgeBasePage, KnowledgeBaseQuery, KnowledgeDocument, KnowledgeDocumentInput, KnowledgeDocumentPage, KnowledgeDocumentQuery, KnowledgeDocumentSummary, KnowledgeDocumentMove, KnowledgeDocumentBatch, KnowledgeDocumentBatchResult, KnowledgeGrantInput, KnowledgeGrantsDetail, ResourceImage } from '@monkeyai/protocol'
+import type { EnvironmentScope, KnowledgeBaseDetail, KnowledgeBaseInput, KnowledgeBasePage, KnowledgeBaseQuery, KnowledgeDocument, KnowledgeDocumentInput, KnowledgeDocumentPage, KnowledgeDocumentQuery, KnowledgeDocumentSummary, KnowledgeDocumentMove, KnowledgeDocumentBatch, KnowledgeDocumentBatchResult, KnowledgeGrantInput, KnowledgeGrantsDetail, ResourceApprovalReceipt, ResourceShareResult, ResourceImage } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { requestAccount } from './account'
 
@@ -25,10 +25,10 @@ export function knowledgeClient(scope: EnvironmentScope, isCurrent: () => boolea
     get: (id: string) => request<KnowledgeBaseDetail>(M.knowledgeBasesGet.name, { id }),
     image: (id: string) => request<ResourceImage>(M.knowledgeBasesImage.name, { id }),
     asset: (id: string, name: string) => request<ResourceImage>(M.knowledgeAssetsGet.name, { id, name }),
-    save: (input: KnowledgeBaseInput, id?: string, etag?: string) => request<KnowledgeBaseDetail>(M.knowledgeBasesSave.name, { input, id, etag }),
+    save: (input: KnowledgeBaseInput, id?: string, etag?: string) => request<KnowledgeBaseDetail | ResourceApprovalReceipt>(M.knowledgeBasesSave.name, { input, id, etag }),
     remove: (id: string, etag: string) => request(M.knowledgeBasesDelete.name, { id, etag }),
     permissions: (id: string) => request<KnowledgeGrantsDetail>(M.knowledgePermissionsGet.name, { id }),
-    savePermissions: (id: string, grants: KnowledgeGrantInput[], etag: string) => request<KnowledgeGrantsDetail>(M.knowledgePermissionsSet.name, { id, grants, etag }),
+    savePermissions: (id: string, grants: KnowledgeGrantInput[], etag: string) => request<(KnowledgeGrantsDetail | ResourceApprovalReceipt) & ResourceShareResult>(M.knowledgePermissionsSet.name, { id, grants, etag }),
     restudyDocument: (id: string, documentId: string) => request<KnowledgeDocumentBatchResult>(M.knowledgeDocumentsRestudy.name, { id, documentId }),
     documents: (query: KnowledgeDocumentQuery) => request<KnowledgeDocumentPage>(M.knowledgeDocumentsList.name, query),
     directory: async (id: string, signal?: AbortSignal) => {

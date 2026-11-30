@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实权限规则、账号客户端、文档/授权表单与隔离 DOM。缺省图标客户端保持隔离且不读取图片。
- * [OUTPUT]: 验证权限与管理隔离、原版本提交、根分组继承、搜索边界，以及十语切换后冲突、批量失败与授权草稿的状态。
+ * [OUTPUT]: 验证权限与管理隔离、原版本提交、根分组继承、搜索边界，以及十语切换后冲突、批量失败与授权草稿的状态。验证未改授权不提交，部分生效时显示逐项结果。
  * [POS]: 知识库协作权限回归；选择操作限定当前展开的菜单，所有账号与 HTTP 写入均由替身承接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -482,4 +482,41 @@ test('unsupported group listing retains keyword search and permission drafts', {
     await submit()
     assert.deepEqual(writes, [['kb', [{ group_id: 'team', access_level: 'read_write' }], '"7"']])
   } finally { search.searchGroups = originalSearch; await React.act(async () => root.unmount()); container.remove() }
+})
+
+test('mixed KB permission receipt displays each recipient and never reports a pending grant as saved', async () => {
+  const { KnowledgePermissionsDialog } = loader.load(loader.source('pages/settings/sections/KnowledgePermissionsDialog.tsx'))
+  let closed = 0, saved = 0
+  const client = {
+    permissions: async () => ({ etag: '"4"', grants: [{ id: 'a', user_id: user.id, user, access_level: 'read_only' }, { id: 'b', group_id: group.id, group, access_level: 'read_write' }] }),
+    savePermissions: async () => ({ resource_id: 'kb', approval_id: 'review-1', results: [
+      { subject_type: 'user', subject_id: user.id, status: 'pending', approval_id: 'review-1' },
+      { subject_type: 'group', subject_id: group.id, status: 'effective' },
+    ] }),
+  }
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
+  try {
+    await React.act(async () => root.render(React.createElement(KnowledgePermissionsDialog, { client, id: 'kb', name: 'KB', userId: 'owner', onClose() { closed++ }, onSaved() { saved++ } })))
+    const saveButton = document.querySelector<HTMLButtonElement>('button[type=submit]')!
+    assert.equal(saveButton.disabled, true)
+    await submit()
+    const alice = 'settings.knowledgeBases.subjectPermission name=Alice'
+    await click(alice)
+    await click('settings.knowledgeBases.access.read_write')
+    assert.equal(saveButton.disabled, false)
+    await click(alice)
+    await click('settings.knowledgeBases.access.read_only')
+    assert.equal(saveButton.disabled, true, 'reverting an edit must preserve outstanding requests')
+    await submit()
+    assert.equal(saved, 0)
+    await click(alice)
+    await click('settings.knowledgeBases.access.read_write')
+    await submit()
+    const feedback = document.querySelector('[role=status]')!
+    assert.match(feedback.textContent!, /Alice.*outcome.pending.*review-1/)
+    assert.match(feedback.textContent!, /Product.*outcome.effective/)
+    assert.equal(saved, 1)
+    assert.equal(closed, 0)
+    assert.equal(document.querySelector('form'), null)
+  } finally { await React.act(async () => root.unmount()); container.remove() }
 })

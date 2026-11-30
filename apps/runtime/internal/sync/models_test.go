@@ -1,5 +1,5 @@
 // [INPUT]: 个人对话模型的写入参数。
-// [OUTPUT]: 验证老目录回退、普通编辑保留开关，以及单项与批量保存的档位和审核回执。
+// [OUTPUT]: 验证老目录回退、普通编辑保留开关，以及单项与批量保存的档位、审核单与缺失回执。
 // [POS]: sync 模型写入边界的容量回归。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package sync
@@ -108,6 +108,7 @@ func TestReasoningWriteReceipts(t *testing.T) {
 		{"PUT", "/api/v1/models/" + id, 200, map[string]any{"id": id, "advanced_config": map[string]any{"supports_reasoning": true, "reasoning": map[string]any{"supported_efforts": []any{"high", "low"}, "default_effort": "high"}}}},
 		{"POST", "/api/v1/models", 202, map[string]any{"id": id, "resource_id": id, "approval_id": approval}},
 		{"POST", "/api/v1/models", 403, map[string]any{"error": "forbidden"}},
+		{"POST", "/api/v1/models", 202, map[string]any{"id": id, "resource_id": id}},
 	}
 	api := packageAPI(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" && r.URL.Path == "/api/v1/models" {
@@ -156,8 +157,8 @@ func TestReasoningWriteReceipts(t *testing.T) {
 			t.Fatalf("directory model %s config=%+v err=%v", resource, config, err)
 		}
 	}
-	items, err := c.CreateModels(context.Background(), []any{input, input}, false)
-	if err != nil || len(items) != 2 || !reflect.DeepEqual(items[0], map[string]any{"index": 0, "id": id, "approval_id": approval}) || items[1]["error"] == nil || writes != len(responses) {
+	items, err := c.CreateModels(context.Background(), []any{input, input, input}, false)
+	if err != nil || len(items) != 3 || !reflect.DeepEqual(items[0], map[string]any{"index": 0, "id": id, "approval_id": approval}) || items[1]["error"] == nil || items[2]["error"] != nil || items[2]["id"] != nil || writes != len(responses) {
 		t.Fatalf("batch: receipts=%v writes=%d err=%v", items, writes, err)
 	}
 	rows, version = []any{disabled}, "all-disabled"

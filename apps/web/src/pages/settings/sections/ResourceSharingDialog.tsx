@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前账号、设置仓库的接收者查询与共享写入、共用分组树及共享弹窗控件。
- * [OUTPUT]: 提供资源向用户或分组共享、查看接收者和撤销授权的弹窗。按窗口语言列出未随专家共享的知识库。
+ * [OUTPUT]: 提供资源向用户或分组共享、查看接收者和撤销授权的弹窗。按窗口语言列出未随专家共享的知识库。只有生效对象进入接收者列表，其他结果按对象显示。
  * [POS]: 各资源分区共用的共享入口；区分用户与分组授权，写入时阻止重复提交和关闭，失败保留选择并折叠原始报错。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -21,6 +21,7 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useAuth } from '@/entities/account/store'
 import { useSettings } from '@/features/settings/store'
 import { groupListUnsupported, groupTree, type GroupNode } from '@/features/settings/resource-groups'
+import { ShareOutcomeList, type NamedShareOutcome } from './ShareOutcomeList'
 import { errorMessage } from '@/shared/errors'
 
 const MAX_RECIPIENTS = 100
@@ -75,6 +76,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
   const [groupList, setGroupList] = useState<GroupListState | null>(null)
   const [selected, setSelected] = useState<Recipient[]>([])
   const [mutation, setMutation] = useState<string | null>(null)
+  const [outcomes, setOutcomes] = useState<NamedShareOutcome[]>([])
   const [actionError, setActionError] = useState<string | null>(null)
   const [unsharedBooks, setUnsharedBooks] = useState<string[]>([])
   const mounted = useRef(true)
@@ -185,10 +187,21 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
         ),
       result => {
         if (resource.kind === 'expert') setUnsharedBooks((result?.unshared_knowledge_bases ?? []).filter(book => book.reason === 'cannot_manage_visibility').map(book => book.name))
-        setRecipients((previous) => [...new Map([...previous, ...users].map((user) => [recipientKey(user), user])).values()])
+        const byTarget = new Map(result?.results?.filter(row => row.resource_type === resource.kind && row.resource_id === resource.id)
+          .map(row => [row.subject_type + '/' + row.subject_id, row]))
+        const effective = users.filter(user => byTarget.get(recipientKey(user))?.status === 'effective')
+        const updates = users.map(({ type, id, name }): NamedShareOutcome => ({
+          ...byTarget.get(type + '/' + id) ?? {
+            resource_type: resource.kind, resource_id: resource.id, subject_type: type, subject_id: id, status: 'unconfirmed',
+          },
+          name,
+        })).filter(row => row.status !== 'effective')
+        const submitted = new Set(users.map(recipientKey))
+        setOutcomes(previous => [...previous.filter(item => !submitted.has(item.subject_type + '/' + item.subject_id)), ...updates])
+        setRecipients((previous) => [...new Map([...previous, ...effective].map((user) => [recipientKey(user), user])).values()])
         setSelected([])
         setQuery('')
-        toast.success(t('settings.resources.sharing.sharedTargets', { count: users.length }))
+        if (effective.length) toast.success(t('settings.resources.sharing.sharedTargets', { count: effective.length }))
       },
     )
   }
@@ -198,15 +211,16 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
     const key = recipientKey(user)
     const root = user.type === 'group' && user.id === ROOT_GROUP_ID
     const alreadyShared = recipientIds.has(key)
+    const waiting = outcomes.some(item => item.subject_type + '/' + item.subject_id === key && (item.status === 'pending' || item.status === 'waiting_for_content'))
     const checked = selectedIds.has(key)
     return (
       <label className="flex cursor-pointer items-center gap-3 px-3 py-2">
         <Checkbox
           checked={alreadyShared || checked}
-          disabled={!ready || busy || alreadyShared || (!checked && selected.length >= MAX_RECIPIENTS)}
+          disabled={!ready || busy || alreadyShared || waiting || (!checked && selected.length >= MAX_RECIPIENTS)}
           aria-label={userLabel(user)}
           onCheckedChange={(value) => {
-            if (!ready || busy || alreadyShared) return
+            if (!ready || busy || alreadyShared || waiting) return
             setSelected((previous) => {
               if (!value) return previous.filter((item) => recipientKey(item) !== key)
               return previous.some((item) => recipientKey(item) === key) || previous.length >= MAX_RECIPIENTS ? previous : [...previous, user]
@@ -415,9 +429,10 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
               ))}
           </section>
           {recipients.some(item => item.type === 'group') && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.revokeHint')}</p>}
-          {unsharedBooks.length > 0 && <p role="status" className="text-sm">{t('settings.experts.shareSkippedKnowledge', { names: new Intl.ListFormat(i18n.language).format(unsharedBooks) })}</p>}
+          {unsharedBooks.length > 0 && <p role="status" className="text-sm">{t(outcomes.length ? 'settings.resources.sharing.skippedBooks' : 'settings.experts.shareSkippedKnowledge', { names: new Intl.ListFormat(i18n.language).format(unsharedBooks) })}</p>}
+          <ShareOutcomeList items={outcomes} />
           {actionError && (
-            <SharingError title={t('settings.resources.sharing.actionFailed')} detail={actionError} />
+            <SharingError title={t(actionError === 'member_resource_denied' ? 'settings.resources.sharing.policyDenied' : 'settings.resources.sharing.actionFailed')} detail={actionError === 'member_resource_denied' ? null : actionError} />
           )}
         </div>
         <DialogFooter className="border-t px-6 py-4">

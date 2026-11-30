@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主选择的路径、技能发现与导入接口、个人技能目录和共享错误文案。
- * [OUTPUT]: 导出 SkillImportDialog，用当前语言的分类名称说明新技能去向和同名跳过原因、按当地数字格式区分已处理数量和成功数量，有成功项时通知列表。
+ * [OUTPUT]: 导出 SkillImportDialog，用当前语言的分类名称说明新技能去向和同名跳过原因、按当地数字格式区分已处理数量和成功数量，有成功项时通知列表。逐项展示待审核的技能和审核单号。
  * [POS]: 技能分区的导入表单；排除重名技能，提交期间阻止关闭，保留部分失败结果。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -47,6 +47,7 @@ export function SkillImportDialog({ paths, onCreated, onClose }: { paths: string
   const busy = phase === 'importing'
   const preview = phase === 'preview'
   const resultByPath = new Map(results.map((result) => [result.path, result]))
+  const pending = results.filter(result => result.approval_id).length
   const failures = results.filter((result) => result.error).length
 
   function errorText(message: string) {
@@ -103,7 +104,7 @@ export function SkillImportDialog({ paths, onCreated, onClose }: { paths: string
       })
       if (active.current) {
         setResults(imported)
-        if (imported.some(result => !result.error)) onCreated?.()
+        if (imported.some(result => !result.error && !result.approval_id)) onCreated?.()
       }
     } catch (err) {
       if (active.current) setError(errorMessage(err))
@@ -155,7 +156,7 @@ export function SkillImportDialog({ paths, onCreated, onClose }: { paths: string
               <div className="space-y-3 border-y bg-muted/30 px-6 py-3">
                 <p role="status" className="flex items-center gap-2 text-sm">
                   {busy && <Spinner />}
-                  {phase === 'done' ? t('settings.skills.importSummary', { success: results.length - failures, failed: failures })
+                  {phase === 'done' ? t('settings.skills.importSummary', { success: results.length - failures - pending, failed: failures }) + (pending ? ' · ' + t('settings.models.reviewPending') + ' (' + pending + ')' : '')
                     : progress?.current ? t('settings.skills.importProgress', { current: progress.current, completed: progress.completed, total: submitted.length })
                     : t('settings.skills.importingLabel')}
                 </p>
@@ -203,7 +204,7 @@ export function SkillImportDialog({ paths, onCreated, onClose }: { paths: string
                         {exists && !source.error && <p className="text-xs text-muted-foreground">{t('settings.skills.importExistsHint', { category })}</p>}
                         {message && <p className="break-words text-xs text-destructive select-text">{errorText(message)}</p>}
                       </div>
-                      <Badge variant={message ? 'destructive' : preview ? 'outline' : 'secondary'}>{t('settings.skills.' + status)}</Badge>
+                      <Badge variant={message ? 'destructive' : preview ? 'outline' : 'secondary'}>{result?.approval_id ? t('settings.models.reviewPending') + ' · ' + result.approval_id : t('settings.skills.' + status)}</Badge>
                     </li>
                   )
                 })}

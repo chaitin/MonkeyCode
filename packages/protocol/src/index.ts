@@ -152,7 +152,7 @@ export type {
   ShareableResourceType,
   GroupSummary,
   ShareTargets,
-  ResourceShareResult,
+  ResourceShareResult, ResourceShareOutcome, ResourceApprovalReceipt,
   ResourceRecipients,
   ResourceGrant,
   UserResource,

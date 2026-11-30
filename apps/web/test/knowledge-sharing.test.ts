@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实知识库分区与共享弹窗、隔离 DOM，以及账号和请求替身。
- * [OUTPUT]: 验证创建者授权、撤销与失败重试，专家部分共享后十语切换时保留原始知识库名和授权范围，摘要刷新、账号隔离及执行设备离线时的账号路由。
+ * [OUTPUT]: 验证创建者授权、撤销与失败重试，专家部分共享后十语切换时保留原始知识库名和授权范围，摘要刷新、账号隔离及执行设备离线时的账号路由。覆盖混合授权结果和旧 runtime 的回读确认。
  * [POS]: 知识库复用资源共享的交互回归；不向真实账号写入授权。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -37,13 +37,15 @@ test('knowledge sharing uses the account proxy while the execution device is off
     const executionConfig = { viewRevision: 11, source: 'execution' }
     useSettings.setState({ config: executionConfig })
     assert.deepEqual(await useSettings.getState().getRecipients('kb', 'mine'), { users: [], groups: [] })
-    await useSettings.getState().shareResource('kb', 'mine', { user_ids: ['alice'] })
+    const outcome = await useSettings.getState().shareResource('kb', 'mine', { user_ids: ['alice'] })
+    assert.equal(outcome.results[0].status, 'unconfirmed', '旧 runtime 丢失回执时仅信任已生效的授权')
     await useSettings.getState().searchUsers('Alice')
     await useSettings.getState().searchGroups('')
     await useSettings.getState().searchGroups('Engineering', 20)
     assert.deepEqual(calls, [
       ['_monkeyai/resources/recipients', { kind: 'kb', id: 'mine' }],
       ['_monkeyai/resources/share', { kind: 'kb', id: 'mine', user_ids: ['alice'], remove: false }],
+      ['_monkeyai/resources/recipients', { kind: 'kb', id: 'mine' }],
       ['_monkeyai/users/search', { q: 'Alice', limit: 20 }],
       ['_monkeyai/groups/search', { q: '', limit: 100 }],
       ['_monkeyai/groups/search', { q: 'Engineering', limit: 20 }],
@@ -81,6 +83,10 @@ test('knowledge owners share with users and groups; recipients remain read-only 
       if (failShare) throw new Error('connection_refused')
       if (targets.user_ids) users = remove ? [] : [alice]
       if (targets.group_ids) groups = remove ? [] : [group]
+      return { results: [
+        ...(targets.user_ids ?? []).map(subject_id => ({ subject_type: 'user', subject_id })),
+        ...(targets.group_ids ?? []).map(subject_id => ({ subject_type: 'group', subject_id })),
+      ].map(row => ({ ...row, resource_type: kind, resource_id: id, status: 'effective' })) }
     },
   }))
   const loader = createSourceLoader({
@@ -176,7 +182,7 @@ test('专家共享后切换语言会更新知识库列表，撤销只影响选�
     searchGroups: async () => [group],
     shareResource: async (...args: unknown[]) => {
       writes.push(args)
-      return { unshared_knowledge_bases: names.map((name, i) => ({ id: String(i), name, reason: 'cannot_manage_visibility' })) }
+      return { results: [{ resource_type: 'expert', resource_id: 'expert', subject_type: 'group', subject_id: group.id, status: 'effective' }], unshared_knowledge_bases: names.map((name, i) => ({ id: String(i), name, reason: 'cannot_manage_visibility' })) }
     },
   }))
   const loader = createSourceLoader({
@@ -215,4 +221,47 @@ test('专家共享后切换语言会更新知识库列表，撤销只影响选�
   await click(i18n.t(prefix + 'revokeUser', { name: 'Research (research)' }))
   assert.deepEqual(writes[1], ['expert', 'expert', { group_ids: ['research'] }, true])
   assert.ok(!dialog.textContent?.includes(names[0]))
+})
+
+test('sharing shows only effective grants and keeps pending, denied and unpublished targets separate', async t => {
+  const statuses = ['effective', 'pending', 'denied', 'waiting_for_content'] as const
+  const groups = [...statuses, 'omitted'].map(id => ({ id, name: id }))
+  let writes = 0
+  const notices: string[] = []
+  const useSettings = create(() => ({
+    getRecipients: async () => ({ users: [], groups: [] }),
+    searchGroups: async () => groups,
+    shareResource: async () => {
+      writes++
+      return { results: statuses.map(status => ({ resource_type: 'rule', resource_id: 'r', subject_type: 'group', subject_id: status, status, ...(status === 'pending' && { approval_id: 'review-1' }) })) }
+    },
+  }))
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(),
+    '@/entities/account/store': { useAuth: create(() => ({ account: { user: { id: 'owner' } } })) },
+    '@/features/settings/store': { useSettings }, sonner: { toast: { success(message: string) { notices.push(message) } } },
+    '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
+  })
+  const { ResourceSharingDialog } = loader.load(loader.source('pages/settings/sections/ResourceSharingDialog.tsx'))
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove() })
+  await React.act(async () => root.render(React.createElement(ResourceSharingDialog, { resource: { id: 'r', name: 'rule', kind: 'rule' }, onClose() {} })))
+  const dialog = document.querySelector('[role=dialog]')!
+  async function click(label: string) {
+    const target = [...dialog.querySelectorAll<HTMLElement>('button, [role=checkbox]')].find(el => el.getAttribute('aria-label') === label || el.textContent === label)
+    assert.ok(target, label)
+    await React.act(async () => target.click())
+  }
+  await click('settings.resources.sharing.groups')
+  for (const group of groups) await click(group.name)
+  await click('settings.resources.sharing.shareSelected count=5')
+  assert.equal(writes, 1)
+  assert.deepEqual(notices, ['settings.resources.sharing.sharedTargets count=1'])
+  const effective = dialog.querySelector('[aria-label="settings.resources.sharing.recipients"]')!
+  assert.equal(effective.querySelectorAll('li').length, 1)
+  assert.match(effective.textContent!, /effective/)
+  const feedback = dialog.querySelector('ul[role=status]')!
+  for (const status of statuses.slice(1)) assert.ok(feedback.textContent!.includes('outcome.' + status))
+  assert.match(feedback.textContent!, /review-1/)
+  assert.match(feedback.textContent!, /omitted.*outcome.unconfirmed/)
 })

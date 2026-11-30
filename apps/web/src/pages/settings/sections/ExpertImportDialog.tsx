@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 本机 ZIP 路径、专家预检/导入仓库、当前连接器目录、共享 ExpertPreview 与错误文案。
- * [OUTPUT]: 预览依赖，在弹窗边界内滚动选择连接器，展示运行时进度和本地化的部分结果。先引导选择包内引用的知识库，再选择连接器。支持核对已保存依赖后继续。
+ * [OUTPUT]: 预览依赖，在弹窗边界内滚动选择连接器，展示运行时进度和本地化的部分结果。先引导选择包内引用的知识库，再选择连接器。支持核对已保存依赖后继续。待审依赖显示审核单与专家导入停止的位置。
  * [POS]: 专家库导入弹窗；仅在请求进行时锁定提交，运行时确认可继续后才提供恢复入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -93,8 +93,8 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
     requestAnimationFrame(() => bodyRef.current?.querySelector<HTMLElement>('#expert-import-connector-' + Math.max(0, index))?.focus())
   }
 
-  const failure = result?.failedResource?.match(/^(skill|rule|expert):(.+)$/s)
-  const resource = failure ? t('settings.experts.importItem.' + failure[1], { name: failure[2] }) : ''
+  const step = (result?.pendingResource ?? result?.failedResource)?.match(/^(skill|rule|expert):(.+)$/s)
+  const resource = step ? t('settings.experts.importItem.' + step[1], { name: step[2] }) : ''
   const rawError = result?.error?.split('; creation outcome unknown')[0] ?? ''
   const status = rawError.match(/HTTP (\d{3})\b/)?.[1]
   let reason = ''
@@ -172,12 +172,14 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
         ]} />}
         {result && <section aria-label={t('settings.experts.importResults')} className="expert-details-state space-y-3 border-t text-sm">
           {result.expert && <p role="status">{t('settings.experts.importCreated', { name: result.expert.resource.name })}</p>}
-          {!result.expert && <div role="alert" className="space-y-2">
+          {result.approval_id && <p role="status">{resource} · {t('settings.models.reviewPending')} · {result.approval_id}</p>}
+          {result.approval_id && step?.[1] !== 'expert' && <p>{t('settings.experts.importExpertPending')}</p>}
+          {!result.expert && !result.approval_id && <div role="alert" className="space-y-2">
             <p className="font-medium">{resource
               ? t(result.outcomeUnknown ? 'settings.experts.importUnconfirmedItem' : 'settings.experts.importStoppedItem', { resource })
               : t('settings.experts.importStopped')}</p>
             {reason && <p className="break-words">{reason}</p>}
-            {failure && failure[1] !== 'expert' && <p>{t('settings.experts.importExpertPending')}</p>}
+            {step && step[1] !== 'expert' && <p>{t('settings.experts.importExpertPending')}</p>}
             {(result.outcomeUnknown || !result.error) && !result.canResume && <p>{t('settings.experts.importUnknown')}</p>}
           </div>}
           {(result.skills.length > 0 || result.rules.length > 0) && <>

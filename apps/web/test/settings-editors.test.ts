@@ -3610,7 +3610,12 @@ test('sharing combines user and group selections and revokes only the selected g
     getRecipients: async () => ({ users: [], groups: [] }),
     searchUsers: async () => [user],
     searchGroups: async () => [group],
-    shareResource: async (...args: unknown[]) => { writes.push(args) },
+    shareResource: async (...args: [string, string, { user_ids?: string[]; group_ids?: string[] }, boolean?]) => {
+      writes.push(args)
+      const [resource_type, resource_id, targets] = args
+      return { results: (['user', 'group'] as const).flatMap(subject_type => (targets[`${subject_type}_ids`] ?? [])
+        .map(subject_id => ({ resource_type, resource_id, subject_type, subject_id, status: 'effective' }))) }
+    },
   }, { resource: { kind: 'model', id: 'model-id', name: 'My model' }, onClose() {} })
   const dialog = document.querySelector('[role="dialog"]')!
   const search = async (text: string) => {
@@ -3681,7 +3686,11 @@ test('group tab shows the group tree without a keyword, loads once per dialog an
     getRecipients: async () => ({ users: [], groups: [design] }),
     searchUsers: async () => [],
     searchGroups: async (...args: unknown[]) => { calls.push(args); return args[0] === '' ? [frontend, root, orphan, design, ...teams, engineering] : [engineering] },
-    shareResource: async (...args: unknown[]) => { writes.push(args) },
+    shareResource: async (...args: [string, string, { group_ids: string[] }]) => {
+      writes.push(args)
+      const [resource_type, resource_id, targets] = args
+      return { results: targets.group_ids.map(subject_id => ({ resource_type, resource_id, subject_type: 'group', subject_id, status: 'effective' })) }
+    },
   }, { resource: { kind: 'rule', id: 'rule-id', name: 'Rule' }, onClose() {} })
   const dialog = document.querySelector('[role="dialog"]')!
   const treeOf = () => dialog.querySelector('[aria-label="settings.resources.sharing.groupTree"]')

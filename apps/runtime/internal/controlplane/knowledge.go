@@ -1,5 +1,5 @@
 // [INPUT]: 依赖账号 API、知识库权限、强 ETag 校验和图标表单编码。
-// [OUTPUT]: 提供知识库及目录节点的分页读取和按权限写入；图标随元信息保存，正文图片委托账号读取，保留原 ETag、文档版本和父节点。
+// [OUTPUT]: 提供知识库及目录节点的分页读取和按权限写入；图标随元信息保存，正文图片委托账号读取，保留原 ETag、文档版本和父节点。整库保存区分正式版本与待审草稿。
 // [POS]: 知识库控制面适配；移动、删除和重学委托 knowledge_operations，写入不自动重放。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -147,23 +147,23 @@ func knowledgeInput(input any, document bool) (map[string]any, error) {
 }
 
 // knowledgeJSON 保留原响应 ETag；读取预算覆盖文档正文的 JSON 转义。
-func (c *ResourceClient) knowledgeJSON(ctx context.Context, path string, options RequestOptions) (map[string]any, string, error) {
+func (c *ResourceClient) knowledgeJSON(ctx context.Context, path string, options RequestOptions) (map[string]any, *http.Response, error) {
 	options.NoRedirect = true
 	response, err := c.fetchDetail(ctx, path, options)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusNoContent {
-		return map[string]any{}, "", nil
+		return map[string]any{}, response, nil
 	}
 	const max = 8 << 20
 	data, err := io.ReadAll(io.LimitReader(response.Body, max+1))
 	var out map[string]any
 	if err != nil || len(data) > max || json.Unmarshal(data, &out) != nil || out == nil {
-		return nil, "", errors.New("invalid_knowledge_response")
+		return nil, nil, errors.New("invalid_knowledge_response")
 	}
-	return out, response.Header.Get("ETag"), nil
+	return out, response, nil
 }
 
 func (c *ResourceClient) knowledgeDetail(ctx context.Context, id string, options RequestOptions) (*ResourceDetail, error) {
@@ -171,10 +171,18 @@ func (c *ResourceClient) knowledgeDetail(ctx context.Context, id string, options
 	if err != nil {
 		return nil, err
 	}
-	out, etag, err := c.knowledgeJSON(ctx, path, options)
+	out, response, err := c.knowledgeJSON(ctx, path, options)
 	if err != nil {
 		return nil, err
 	}
+	if response.StatusCode == http.StatusAccepted && (options.Method == http.MethodPost || options.Method == http.MethodPut) {
+		approval, err := contentApproval(out, id)
+		if err != nil {
+			return nil, err
+		}
+		return &ResourceDetail{ApprovalReceipt: approval}, nil
+	}
+	etag := response.Header.Get("ETag")
 	revision, valid := safeInteger(out["revision"])
 	resourceID, _ := out["id"].(string)
 	if _, err := store.ResourceID(resourceID); err != nil || (id != "" && resourceID != id) {
