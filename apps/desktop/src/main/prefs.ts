@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖本机语言匹配、Electron 设备目录、可信工作台列表与原子文件替换。
  * [OUTPUT]: 校验并广播共用工作区的四边停靠与宽高；提供浏览器标签栏开合、设备偏好、缩放、自定义主题色与本地背景校验、工作台偏好广播和稳定 machine_id。
- * [POS]: 保存旧账号目录沿用的安装级机器标识；renderer 不可改写该标识。
+ * [POS]: 保存旧账号沿用的安装级机器标识及宿主渲染偏好。读取失败时界面采用默认值，写入前须能读取已有文件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomUUID } from 'node:crypto'
@@ -83,7 +83,7 @@ export function onPrefsChanged(listener: PrefsListener): () => void {
 }
 
 export function writePrefsPatch(patch: Prefs): Prefs {
-  const next = { ...read(), ...patch }
+  const next = { ...readStored(), ...patch }
   write(next)
   if (Object.hasOwn(patch, 'theme')) applyNativeTheme(next.theme)
   for (const listener of listeners) listener(next, patch)
@@ -97,11 +97,17 @@ function applyNativeTheme(value: unknown): void {
 }
 
 function read(): Prefs {
+  try { return readStored() } catch { return {} }
+}
+
+function readStored(): Prefs {
   try {
     const value: unknown = JSON.parse(readFileSync(file(), 'utf8'))
     return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Prefs : {}
-  } catch {
-    return {}
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
+    if (error instanceof SyntaxError) throw new Error(ErrorCode.invalidPrefs)
+    throw error
   }
 }
 
@@ -123,7 +129,7 @@ export function setupPrefs(): void {
 
 /** 旧账号目录使用的安装级机器标识。新目录由 accounts 在创建数据密钥时分配设备 ID。 */
 export function machineId(): string {
-  const prefs = read()
+  const prefs = readStored()
   if (typeof prefs.machine_id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(prefs.machine_id)) return prefs.machine_id
   const id = randomUUID()
   write({ ...prefs, machine_id: id })

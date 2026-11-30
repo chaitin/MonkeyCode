@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖现代 Electron 的视图、导航、协议与网络 API，以及共用的手动跳转适配。
- * [OUTPUT]: 提供 modernPlatform，按工作台组合页面与预览；接入 Chromium 新页保留 opener，页面销毁后仍可安全重复回收；网络请求可指定 session，图片剪贴板使用异步 ClipboardItem 写入。
+ * [OUTPUT]: 提供 modernPlatform，Windows 声明首屏恢复能力，按工作台组合页面与预览；接入 Chromium 新页保留 opener，页面销毁后仍可安全重复回收；网络请求可指定 session，图片剪贴板使用异步 ClipboardItem 写入。
  * [POS]: 现代桌面适配器；工作台整体移动且保留主 frame；外壳与原生网页同步圆角，内容尺寸和位置不变；后台浏览器摘下以保留宿主焦点。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -64,6 +64,7 @@ function nativeView(owner: () => BrowserWindow, container: View, partition: stri
 
 export const modernPlatform: DesktopPlatform = {
   supportsWindowOpenView: true,
+  windowsRendererStartupRecovery: process.platform === 'win32',
   features: { design: true, browserControl: true, chromeImport: true, officePreview: true },
   appName: 'MonkeyAI',
   appScheme: 'monkeyai',
