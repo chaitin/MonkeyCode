@@ -19,6 +19,7 @@ import (
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/skill"
 	"github.com/go-chi/chi/v5"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net/http/httptest"
 	"strings"
@@ -100,6 +101,47 @@ func TestMemberReviewLifecycle(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
+	t.Run("客户端只读查询当前账号策略", func(t *testing.T) {
+		const path = "/member/settings/member_resource_policy"
+		request := func(method, token string, status int) *httptest.ResponseRecorder {
+			t.Helper()
+			r := httptest.NewRequest(method, path+"?user_id="+users["reviewer"], nil)
+			if token != "" {
+				r.Header.Set("Authorization", "Bearer "+token)
+			}
+			w := httptest.NewRecorder()
+			root.ServeHTTP(w, r)
+			if w.Code != status {
+				t.Fatalf("%s: %d, 期望 %d: %s", method, w.Code, status, w.Body.String())
+			}
+			return w
+		}
+		check := func(token string, want memberpolicy.Policy) {
+			t.Helper()
+			w := request("GET", token, 200)
+			var got struct{ Value memberpolicy.Policy }
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || !maps.Equal(got.Value, want) {
+				t.Fatalf("策略不符: %s, %v", w.Body.String(), err)
+			}
+			if !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
+				t.Fatal("不应缓存账号策略")
+			}
+		}
+		request("GET", "", 401)
+		request("PATCH", "author", 405)
+		check("author", memberpolicy.Default())
+		mode := memberpolicy.Default()
+		mode["model"] = memberpolicy.Modes{Write: "approval", Share: "deny"}
+		b, err := json.Marshal(mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = settings.Put(ctx, memberpolicy.Key, b, 1, users["reviewer"]); err != nil {
+			t.Fatal(err)
+		}
+		check("author", mode)
+		check("reviewer", memberpolicy.Default())
+	})
 	set("approval")
 	t.Run("两位管理员修改不同策略互不覆盖", func(t *testing.T) {
 		repo := setting.NewPostgres(pool)

@@ -28,6 +28,13 @@ func Default() Policy {
 	}
 	return p
 }
+func Effective(role string, stored []byte) (Policy, error) {
+	if role == "admin" || stored == nil {
+		return Default(), nil
+	}
+	return Parse(stored)
+}
+
 func Parse(b []byte) (Policy, error) {
 	var p Policy
 	if err := json.Unmarshal(b, &p); err != nil {

@@ -41,15 +41,16 @@ func readApproval(b []byte, err error) (a Approval, e error) {
 
 var policyDenied = &Error{Status: 403, Code: "member_resource_denied", Message: "安全策略禁止此资源操作"}
 
-func MemberMode(ctx context.Context, q Queryer, actor, kind, action string) (string, error) {
+func effectiveMemberPolicy(ctx context.Context, q Queryer, actor string) (memberpolicy.Policy, error) {
 	v, err := sqlc.New(q).ReviewPolicy(ctx, actor)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	if v.Role == "admin" || v.Policy == nil {
-		return "allow", nil
-	}
-	p, err := memberpolicy.Parse(v.Policy)
+	return memberpolicy.Effective(v.Role, v.Policy)
+}
+
+func MemberMode(ctx context.Context, q Queryer, actor, kind, action string) (string, error) {
+	p, err := effectiveMemberPolicy(ctx, q, actor)
 	if err != nil {
 		return "", err
 	}
@@ -230,8 +231,29 @@ func (s *Store) Decide(ctx context.Context, admin, id, status, reason string, pu
 	}
 	return a, tx.Commit(ctx)
 }
+func (s *Store) getMemberPolicy(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	w.Header().Set("Cache-Control", "private, no-store")
+	u, ok := identity.UserFromContext(ctx)
+	if !ok {
+		Fail(ctx, w, &Error{Status: http.StatusUnauthorized, Code: "invalid_token", Message: "缺少有效的访问凭据"})
+		return
+	}
+	p, err := effectiveMemberPolicy(ctx, s.Pool, u.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		Fail(ctx, w, &Error{Status: http.StatusUnauthorized, Code: "invalid_token", Message: "访问凭据无效"})
+		return
+	}
+	if err != nil {
+		Fail(ctx, w, err)
+		return
+	}
+	JSON(ctx, w, http.StatusOK, Object{"value": p})
+}
+
 func (s *Store) RegisterReviews(admin, account chi.Router, publish map[string]Publish) {
 	s.registerInventory(account)
+	account.Get("/settings/"+memberpolicy.Key, s.getMemberPolicy)
 	list := func(mine, drafts bool) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			p, n, err := TablePageParams(r)

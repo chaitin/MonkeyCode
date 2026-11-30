@@ -2877,6 +2877,33 @@ paths:
           $ref: '#/components/responses/ResourceError404'
         '500':
           $ref: '#/components/responses/ResourceError500'
+  /api/v1/settings/member_resource_policy:
+    get:
+      summary: 读取当前账号生效的六类个人资源操作策略
+      description: 以 Bearer 令牌识别账号，不接受目标用户参数。普通成员和分组主管使用成员策略；超级管理员或策略未配置时六类均为 allow。write 表示添加或修改，share 表示新增或扩大分享，不限制撤销或降权。此结果不代表对具体资源的授权，实际操作仍由服务端校验。
+      responses:
+        '200':
+          description: 完整策略，只读，不缓存。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [value]
+                properties:
+                  value:
+                    type: object
+                    required: [model, kb, skill, expert, connector, rule]
+                    additionalProperties: false
+                    properties:
+                      model: {$ref: '#/components/schemas/MemberResourceModes'}
+                      kb: {$ref: '#/components/schemas/MemberResourceModes'}
+                      skill: {$ref: '#/components/schemas/MemberResourceModes'}
+                      expert: {$ref: '#/components/schemas/MemberResourceModes'}
+                      connector: {$ref: '#/components/schemas/MemberResourceModes'}
+                      rule: {$ref: '#/components/schemas/MemberResourceModes'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/ResourceError403'}
+        '500': {$ref: '#/components/responses/InternalError'}
   /api/v1/settings:
     get:
       summary: 读取 Agent 设置
@@ -5602,6 +5629,13 @@ components:
           access_level: {type: string, enum: [read_only, read_write]}
           status: {type: string, enum: [effective, pending, denied, waiting_for_content, revoked]}
           approval_id: {type: string, format: uuid}
+    MemberResourceModes:
+      type: object
+      required: [write, share]
+      additionalProperties: false
+      properties:
+        write: {type: string, enum: [allow, approval, deny]}
+        share: {type: string, enum: [allow, approval, deny]}
     MemberResourcePage:
       type: object
       required: [items, total]
