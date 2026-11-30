@@ -370,3 +370,39 @@ describe('索引为空时自动重建', () => {
   });
 });
 
+describe('只清凭据、保留索引', () => {
+  const ACCOUNT_KEY = accountKeyOf(SESSION.serverUrl, SESSION.userId);
+
+  it('clearCredential 删掉密钥库条目，但账号仍留在列表里', async () => {
+    const keychain = fakeKeychain();
+    await keychain.setGenericPassword(ACCOUNT_KEY, JSON.stringify(SESSION), {
+      service: serviceOf(ACCOUNT_KEY),
+    });
+    const storage = fakeStorage({
+      [ACCOUNTS_KEY]: JSON.stringify([
+        {
+          accountKey: ACCOUNT_KEY,
+          serverUrl: SESSION.serverUrl,
+          userId: SESSION.userId,
+          userName: SESSION.userName,
+          lastUsedAt: 1,
+        },
+      ]),
+      [CURRENT_ACCOUNT_KEY]: ACCOUNT_KEY,
+    });
+    const store = createAccountStore({ platformOS: 'android', keychain, storage });
+
+    await store.clearCredential(ACCOUNT_KEY);
+
+    expect(keychain.entries.has(serviceOf(ACCOUNT_KEY))).toBe(false);
+    // 索引与指针保持原样：登录页能列出「已退出」的账号
+    expect(JSON.parse(storage.data.get(ACCOUNTS_KEY) as string)).toHaveLength(1);
+    expect(storage.data.get(CURRENT_ACCOUNT_KEY)).toBe(ACCOUNT_KEY);
+
+    await expect(store.load()).resolves.toBeNull();
+    const accounts = await store.listAccounts();
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0].accountKey).toBe(ACCOUNT_KEY);
+  });
+});
+

@@ -99,13 +99,27 @@ iOS MetricKit 归类。判定不出来就是 `unknown`，不猜。
 |---|---|---|
 | `auth.start` | `server`、`mode`(`embedded`/`browser`/`pairing`) | info |
 | `auth.stage` | `stage`(`brand_probe`/`authorize`/`callback`/`exchange`/`me`/`keychain`)、`ms`、`code` | 失败 warn |
-| `auth.ok` | `ms`、`user_id` | info |
+| `auth.ok` | `ms`、`user_id`、`mode`(`server`/`pairing`) | info |
 | `auth.fail` | `stage`、`code`、`ms` | error |
 | `auth.abandon` | `stage`、`elapsed_ms` | info |
 | `auth.deep_link` | `kind`(`oauth`/`pair`/`unknown`)、`present` | info |
 | `auth.restore.result` | `ok`、`background`、`code` | warn |
+| `auth.refresh.result` | `ok`、`ms`、`rt_prefix`、`next_rt_prefix`、`rotated`、`code`、`status`、`msg` | 失败 warn |
+| `auth.session.expired` | `stage`、`code`(`invalid_grant`)、`kept_account` | warn |
+| `auth.refresh.persist.failed` | `attempt`、`code`、`msg` | error |
 
 不记 `code` / `state` / `code_verifier`；授权 URL 只记 host 与阶段。
+
+`auth.refresh.result` 是「登录态丢失」的第一现场：`code=invalid_grant` 才会清凭据，
+网络错误与 5xx 必须保留凭据。`auth.session.expired` 里的 `kept_account` 表示
+是否保留了账号索引条目（现在的行为是保留，列表里显示「已退出」）。
+
+`rt_prefix` / `next_rt_prefix` 是 refresh token 的**原文前 8 位**（base64url）。
+服务端只存 sha256，所以摘要对不上任何线上数据；记原文前缀才能配合
+「时间点 + 用户」在服务端定位是哪一版令牌。8 位只截断不脱敏，剩余 56 字节
+仍是密码学强度，够用且能与服务端日志/工单精确对齐。
+`rotated` 表示服务端这次是否换了新 token。同一份 `rt_prefix` 出现两次、第二次失败，
+基本就是「轮换了但没存住」导致的**重放**，服务端会因此撤销整个授权族。
 
 ### 4.4 通用请求
 
