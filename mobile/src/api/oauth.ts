@@ -9,9 +9,24 @@
 import { OAUTH_CLIENT_ID, OAUTH_REDIRECT_URI } from '../config';
 import { ApiError, ClientError, joinUrl } from './http';
 import { t } from '../i18n';
+import { logEvent } from '../log';
 
 /** OAuth 端点的超时；与 Go 端 identity.go 的 httpTimeout 一致。 */
 export const OAUTH_TIMEOUT_MS = 15_000;
+
+/**
+ * refresh token 的日志前缀：原文前 8 位。
+ *
+ * 服务端只存 sha256，没有明文，所以摘要没法拿来和线上数据对照；
+ * 记原文前缀才能配合「时间点 + 用户」在服务端日志/数据库里定位是哪一版。
+ * 长度固定 8 位：48 字节随机令牌的空间下碰撞可以忽略，
+ * 而 8 个 base64url 字符不足以还原令牌（剩余 56 字节仍是密码学强度）。
+ *
+ * 只在 refresh 结果里出现，不随普通请求落盘。
+ */
+export function refreshTokenPrefix(token: string): string {
+  return token.slice(0, 8);
+}
 
 /**
  * 一次换票/刷新的结果。
@@ -218,18 +233,50 @@ export async function refreshToken(options: {
   refreshToken: string;
   signal?: AbortSignal;
 }): Promise<TokenGrant> {
-  const body = await postForm(
-    options.serverUrl,
-    '/oauth/token',
-    {
-      grant_type: 'refresh_token',
-      client_id: OAUTH_CLIENT_ID,
-      refresh_token: options.refreshToken,
-    },
-    'refresh',
-    options.signal,
-  );
-  return parseTokenGrant(body);
+  const startedAt = Date.now();
+  const rtPrefix = refreshTokenPrefix(options.refreshToken);
+  try {
+    const body = await postForm(
+      options.serverUrl,
+      '/oauth/token',
+      {
+        grant_type: 'refresh_token',
+        client_id: OAUTH_CLIENT_ID,
+        refresh_token: options.refreshToken,
+      },
+      'refresh',
+      options.signal,
+    );
+    const grant = parseTokenGrant(body);
+    logEvent('auth.refresh.result', 'info', {
+      scope: 'oauth',
+      ok: true,
+      ms: Date.now() - startedAt,
+      rt_prefix: rtPrefix,
+      // 服务端没有轮换时沿用旧值，两者相等就说明没换
+      next_rt_prefix: refreshTokenPrefix(
+        grant.refreshToken ?? options.refreshToken,
+      ),
+      rotated: Boolean(
+        grant.refreshToken && grant.refreshToken !== options.refreshToken,
+      ),
+    });
+    return grant;
+  } catch (error) {
+    /*
+      刷新失败是「登录态丢失」链条里最关键的一条证据：
+      invalid_grant 要让用户重登，网络/5xx 则保留凭据。
+      错误对象在这里统一归一（code/status/msg 由日志层提取），不记 token。
+    */
+    logEvent('auth.refresh.result', 'warn', {
+      scope: 'oauth',
+      ok: false,
+      ms: Date.now() - startedAt,
+      rt_prefix: rtPrefix,
+      error,
+    });
+    throw error;
+  }
 }
 
 /**

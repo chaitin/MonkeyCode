@@ -72,6 +72,17 @@ export function isTextPath(path: string): boolean {
 }
 
 /**
+ * 这个路径是 Markdown 文档（决定按文档渲染还是纯文本）。
+ *
+ * 服务端只把 .md / .markdown 标成 kind=markdown，.mdx 落到 text；老版本执行端
+ * 甚至可能整类都报 text。渲染方式按扩展名再判一次，与服务端的 kind 取并集，
+ * 这样两种服务端都能得到文档视图。只看扩展名，不看内容。
+ */
+export function isMarkdownPath(path: string): boolean {
+  return /\.(?:md|markdown|mdx)$/i.test(baseName(path));
+}
+
+/**
  * 怎么取这个文件的内容：走 ACP 的 workspace/read，还是签一个 link 走 HTTP。
  *
  * **只影响取数通道，不决定能否预览。** 能不能预览看 canPreview —— 两者是

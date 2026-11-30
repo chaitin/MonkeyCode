@@ -14,6 +14,7 @@ import {
   exchangeCode,
   refreshToken as refreshTokenRequest,
   revokeToken,
+  type TokenGrant,
 } from '../api/oauth';
 import { createLogger, describeError, maskSecret } from '../lib/log';
 import { logEvent } from '../log';
@@ -196,8 +197,22 @@ class SessionAuthService implements AuthService {
   private session: AuthSession | null = null;
   private waiter: Waiter | null = null;
   private listeners = new Set<(session: AuthSession | null) => void>();
-  /** 同一时刻只允许一个刷新在途，避免并发刷新把 refresh_token 用两次 */
-  private refreshing: Promise<string> | null = null;
+  /**
+   * 刷新请求按 refresh token 合并。
+   *
+   * 服务端把「同一个 refresh token 被用两次」判为重放，并按 RFC 9700 撤销
+   * 整个授权族。所以并发路径（accessToken 取用、切账号、登录页探测）
+   * 必须共用同一次请求，而不是各发各的。
+   */
+  private readonly grantRequests = new Map<string, Promise<TokenGrant>>();
+  /**
+   * 针对「当前这份 refresh token」的在途刷新。
+   *
+   * 与 grantRequests 的区别：这里覆盖刷新之后的落盘与失效清理。
+   * 同一份 token 的并发调用必须共享同一次结果，否则会二次清凭据、
+   * 二次弹「登录已失效」。
+   */
+  private refreshing: { key: string; run: Promise<string> } | null = null;
   private urlSubscription: { remove(): void } | null = null;
   private initialUrlHandled = false;
   private restoreAttempted = false;
@@ -641,6 +656,7 @@ class SessionAuthService implements AuthService {
     scopes?: string[];
     signal?: AbortSignal;
   }): Promise<AuthSession> {
+    const startedAt = Date.now();
     if (input.signal?.aborted) throw new Error('pairing_cancelled');
     if (!(await this.store.available())) {
       throw new AuthError(
@@ -682,6 +698,13 @@ class SessionAuthService implements AuthService {
     }
     this.setSession(session);
     log.info('配对登录完成', { userId: session.userId });
+    // 与浏览器登录共用一个成功事件，mode 区分来源（见 docs/APP-LOGGING.md 4.3）
+    logEvent('auth.ok', 'info', {
+      scope: 'login-flow',
+      mode: 'pairing',
+      user_id: session.userId,
+      ms: Date.now() - startedAt,
+    });
     return session;
   }
 
@@ -832,38 +855,53 @@ class SessionAuthService implements AuthService {
    * 用响应时刻只会更保守，本地过期时间绝不会晚于服务端。
    */
   private refresh(session: AuthSession): Promise<string> {
-    if (this.refreshing) return this.refreshing;
+    /*
+      调用方可能拿着刷新前的旧快照进来（并发，或 await 之间被切走）。
+      以当前会话为准：拿旧 refresh token 再刷一次会被判重放。
+    */
+    const base = this.latestSessionFor(session);
+    const key = this.grantKey(base);
+    const inFlight = this.refreshing;
+    if (inFlight && inFlight.key === key) return inFlight.run;
 
     const run = (async () => {
       try {
-        const grant = await this.oauth.refreshToken({
-          serverUrl: session.serverUrl,
-          refreshToken: session.refreshToken,
-        });
-        const next: AuthSession = {
-          ...session,
-          accessToken: grant.accessToken,
-          // 刷新响应可能不轮换 refresh_token，此时沿用旧的
-          refreshToken: grant.refreshToken ?? session.refreshToken,
-          expiresAt: this.clock() + grant.expiresIn * 1000,
-          grantId: grant.grantId ?? session.grantId,
-          scopes: grant.scopes ?? session.scopes,
-        };
+        const grant = await this.requestGrant(base);
+        const next = this.withGrant(base, grant);
         this.lifetimeMs = grant.expiresIn * 1000;
 
-        // 落盘失败不阻断本次使用：内存里已有可用 token，下次启动再重试
-        try {
-          await this.store.save(next);
-        } catch {
-          /* 见上 */
-        }
         this.setSession(next);
+        /*
+          服务端已经把旧 refresh token 轮换掉了。新 token 没落盘就意味着
+          下次启动会拿旧 token 再刷一次，被判重放后整个授权族被撤销——
+          所以这里不能像以前那样静默吞掉，必须重试并留下证据。
+
+          落盘最终失败也不阻断本次使用：内存里已经是新 token，
+          本次进程内不会再触发重放；重启后最多丢一次登录，好过当场登出。
+        */
+        await this.persist(next);
         return next.accessToken;
       } catch (error) {
         if (isInvalidGrant(error)) {
-          // 授权已失效：清凭据、要求重新登录
+          /*
+            授权已失效：清凭据、要求重新登录。
+
+            只清凭据不清索引：账号还在用户名下，登录页要能列出它，
+            让用户一键重登。把索引一起删掉会让界面退回「没有账号的欢迎页」，
+            看起来像账号凭空消失——26.1120.1 那次反馈就是这个观感。
+          */
           this.setSession(null);
-          await this.store.clear();
+          if (this.store.clearCredential) {
+            await this.store.clearCredential();
+          } else {
+            await this.store.clear();
+          }
+          logEvent('auth.session.expired', 'warn', {
+            scope: 'auth',
+            stage: 'refresh',
+            code: 'invalid_grant',
+            kept_account: Boolean(this.store.clearCredential),
+          });
           throw new AuthError(
             AuthErrorCode.sessionExpired,
             t('authf.sessionExpired'),
@@ -871,13 +909,107 @@ class SessionAuthService implements AuthService {
         }
         // 网络错误、超时、5xx：保留凭据，交给调用方重试
         throw error;
-      } finally {
-        this.refreshing = null;
       }
     })();
-
-    this.refreshing = run;
+    this.refreshing = { key, run };
+    // 用 then(, ) 而不是 finally：避免派生一个没人接的 rejected promise
+    run.then(
+      () => {
+        if (this.refreshing?.run === run) this.refreshing = null;
+      },
+      () => {
+        if (this.refreshing?.run === run) this.refreshing = null;
+      },
+    );
     return run;
+  }
+
+  /**
+   * 同一个 refresh token 只发一次刷新请求。
+   *
+   * accessToken() 取用、切账号、登录页探测都会刷新；并发走到这里时共用
+   * 同一个 Promise。否则第二个请求拿的还是旧 token，服务端按重放处理，
+   * 直接把整个授权族撤销。
+   */
+  private requestGrant(
+    session: AuthSession,
+  ): Promise<TokenGrant> {
+    const key = `${session.serverUrl}\n${session.refreshToken}`;
+    const existing = this.grantRequests.get(key);
+    if (existing) return existing;
+    const run = this.oauth.refreshToken({
+      serverUrl: session.serverUrl,
+      refreshToken: session.refreshToken,
+    }).finally(() => {
+      this.grantRequests.delete(key);
+    });
+    this.grantRequests.set(key, run);
+    return run;
+  }
+
+  private grantKey(session: AuthSession): string {
+    return `${session.serverUrl}\n${session.refreshToken}`;
+  }
+
+  /**
+   * 同一账号如果内存里的会话已经更新过（refresh token 变了），以内存为准。
+   *
+   * 登录页探测、切账号、accessToken() 都可能拿到旧快照；用旧 refresh token
+   * 再刷一次会被服务端判重放，代价是整个授权族被撤销。
+   */
+  private latestSessionFor(session: AuthSession): AuthSession {
+    const current = this.session;
+    if (
+      current &&
+      current.serverUrl === session.serverUrl &&
+      current.userId === session.userId &&
+      current.refreshToken !== session.refreshToken
+    ) {
+      return current;
+    }
+    return session;
+  }
+
+  /**
+   * 保存刷新后的凭据，失败重试两次。
+   *
+   * 重试是因为这里失败的代价不对称：一次偶发的 KeyStore 忙/锁屏，
+   * 换来的是重启后必然重放、整族被撤销。
+   */
+  private async persist(session: AuthSession): Promise<boolean> {
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        await this.store.save(session);
+        return true;
+      } catch (error) {
+        if (attempt === 3) {
+          logEvent('auth.refresh.persist.failed', 'error', {
+            scope: 'auth',
+            attempt,
+            error,
+          });
+          return false;
+        }
+        await new Promise(resolve => {
+          const timer = setTimeout(resolve, 100 * attempt);
+          // 单测与后台任务里不该因为这个定时器吊住事件循环
+          (timer as unknown as { unref?: () => void }).unref?.();
+        });
+      }
+    }
+    return false;
+  }
+
+  /** 把刷新结果套到旧会话上；响应没轮换 refresh token 时沿用旧值。 */
+  private withGrant(session: AuthSession, grant: TokenGrant): AuthSession {
+    return {
+      ...session,
+      accessToken: grant.accessToken,
+      refreshToken: grant.refreshToken ?? session.refreshToken,
+      expiresAt: this.clock() + grant.expiresIn * 1000,
+      grantId: grant.grantId ?? session.grantId,
+      scopes: grant.scopes ?? session.scopes,
+    };
   }
 
   /* ---------------- 多账号 ---------------- */
@@ -926,8 +1058,10 @@ class SessionAuthService implements AuthService {
    * 超时后按 unreachable 处理，下次进列表会再探。
    */
   async probeAccount(accountKey: string): Promise<AccountHealth> {
-    const stored = await this.accounts.load(accountKey).catch(() => null);
-    if (!stored) return 'expired';
+    const loaded = await this.accounts.load(accountKey).catch(() => null);
+    if (!loaded) return 'expired';
+    // 索引里可能是刷新前的旧快照：以内存里更新的那份为准，避免重放旧 token
+    const stored = this.latestSessionFor(loaded);
 
     const signal = createTimeoutSignal(PROBE_TIMEOUT_MS);
 
@@ -957,24 +1091,27 @@ class SessionAuthService implements AuthService {
       // 401 落到下面走刷新
     }
 
-    // 2) 刷新。成功就把新凭据存回去，失败按原因分三类
-    try {
-      const grant = await this.oauth.refreshToken({
-        serverUrl: stored.serverUrl,
-        refreshToken: stored.refreshToken,
-        signal,
-      });
-      const next: AuthSession = {
-        ...stored,
-        accessToken: grant.accessToken,
-        refreshToken: grant.refreshToken ?? stored.refreshToken,
-        expiresAt: this.clock() + grant.expiresIn * 1000,
-        grantId: grant.grantId ?? stored.grantId,
-        scopes: grant.scopes ?? stored.scopes,
-      };
+    /*
+      2) 刷新。成功就把新凭据存回去，失败按原因分三类。
 
-      // 存不进去也不能报失效：令牌本身是好的，只是这次没落盘
-      await this.accounts.save(next).catch(() => undefined);
+      走 requestGrant 而不是直接调 oauth：探测与 accessToken() 可能同时
+      对同一个账号刷新，重复使用同一个 refresh token 会被服务端判重放，
+      整族撤销。这里共用同一次请求，也避免两个响应互相覆盖。
+    */
+    try {
+      const grant = await this.requestGrant(stored);
+      const next = this.withGrant(stored, grant);
+
+      // 存不进去不能报失效，但必须留下证据：重启后会重放旧 token
+      try {
+        await this.accounts.save(next);
+      } catch (error) {
+        logEvent('auth.refresh.persist.failed', 'error', {
+          scope: 'auth',
+          attempt: 1,
+          error,
+        });
+      }
       return 'ok';
     } catch (error) {
       if (isInvalidGrant(error)) {

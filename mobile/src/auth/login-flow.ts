@@ -213,6 +213,7 @@ export async function beginServerLogin(
     log.info('登录成功', { userId: session.userId });
     logEvent('auth.ok', 'info', {
       scope: 'login-flow',
+      mode: 'server',
       ms: Date.now() - startedAt,
       user_id: session.userId,
     });

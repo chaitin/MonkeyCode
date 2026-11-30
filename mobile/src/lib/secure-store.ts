@@ -695,6 +695,38 @@ export class MultiAccountCredentialStore {
   }
 
   /**
+   * 只删凭据，保留索引条目。
+   *
+   * 令牌被服务端判失效（invalid_grant）时用这个：账号还在用户的名下，
+   * 只是需要重新登录。保留条目，登录页就能显示「已退出」并提供重登入口，
+   * 而不是把用户变成「新用户」。
+   */
+  async clearCredential(accountKey?: string): Promise<void> {
+    if (isUnsupportedPlatform(this.platformOS)) return;
+    const keychain = this.keychain;
+    if (!keychain) return;
+    const key = accountKey ?? (await this.currentKey());
+    if (!key) return;
+    try {
+      await keychain.resetGenericPassword({ service: serviceOf(key) });
+    } catch (error) {
+      log.warn('清除凭据失败', describeError(error));
+      logEvent('keychain.op.result', 'warn', {
+        scope: 'secure-store',
+        op: 'delete',
+        platform: this.platformOS,
+        error,
+      });
+    }
+    // 兼容旧版本的单槽位记录
+    try {
+      await keychain.resetGenericPassword({ service: LEGACY_CREDENTIAL_SERVICE });
+    } catch {
+      /* 没有就无所谓 */
+    }
+  }
+
+  /**
    * 从旧版单账号存储迁移到多账号。
    *
    * 旧版把凭据放在固定的 LEGACY_CREDENTIAL_SERVICE 下，
@@ -746,6 +778,7 @@ export const credentialStore = {
   load: () => accountStore.load(),
   save: (session: AuthSession) => accountStore.save(session),
   clear: () => accountStore.clear(),
+  clearCredential: () => accountStore.clearCredential(),
 };
 
 export function createCredentialStore(
@@ -757,6 +790,7 @@ export function createCredentialStore(
     load: () => store.load(),
     save: session => store.save(session),
     clear: () => store.clear(),
+    clearCredential: () => store.clearCredential(),
   };
 }
 

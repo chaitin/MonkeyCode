@@ -28,6 +28,13 @@ export interface CredentialStore {
   load(): Promise<AuthSession | null>;
   save(session: AuthSession): Promise<void>;
   clear(): Promise<void>;
+  /**
+   * 只清凭据、保留账号索引条目。
+   *
+   * 服务端判 refresh token 失效时用：账号还在，只需要重新登录。
+   * 未实现时调用方退回 clear()（会连索引一起删）。
+   */
+  clearCredential?(): Promise<void>;
   /** 平台是否具备可用密钥库 */
   available(): Promise<boolean>;
 }
