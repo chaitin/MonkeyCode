@@ -1,5 +1,5 @@
 // [INPUT]: 依赖冻结的旧原生事件混合日志、临时会话目录和公开历史接口。
-// [OUTPUT]: 验证旧格式重建、中断与插话边界、当前格式回声、工具保真、活动时间、标题及损坏拒绝；原始事件不变。
+// [OUTPUT]: 验证旧格式重建、中断与插话边界、当前格式回声、工具保真和活动时间。已提交事件缺失时保留旧回放。
 // [POS]: store 历史格式回归；合成样本独立于用户数据，覆盖升级和后续追加。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -48,6 +48,17 @@ func writeNativeHistoryLines(t *testing.T, f *historyFixture, lines [][]byte) []
 		}
 		events = append(events, append(encoded, '\n')...)
 	}
+	// 这些事件组成独立的旧历史，从空检查点开始。原样本已提交的六条消息属于另一段历史。
+	var m metaFile
+	if err := json.Unmarshal(f.read("meta.json"), &m); err != nil {
+		t.Fatal(err)
+	}
+	m.LastEventSeq, m.ReplayAppliedSeq, m.EventsOffset = 0, 0, 0
+	m.MessageCount, m.ReplayBytes, m.ViewSeq = 0, 0, 0
+	if err := writeJSON(f.path("meta.json"), m); err != nil {
+		t.Fatal(err)
+	}
+	f.write("replay.jsonl", nil)
 	f.write("events.jsonl", events)
 	return events
 }
@@ -121,8 +132,8 @@ func TestNativeHistoryRebuildsMixedLog(t *testing.T) {
 
 func TestNativeHistoryActivityAtCheckpoint(t *testing.T) {
 	f := nativeHistoryFixture(t)
-	lines := bytes.SplitAfter(f.read("events.jsonl"), []byte("\n"))
-	f.write("events.jsonl", bytes.Join(lines[:11], nil))
+	lines := bytes.Split(f.read("events.jsonl"), []byte("\n"))
+	writeNativeHistoryLines(t, f, lines[:11])
 	f.store = f.open()
 	page := f.page(f.store, PageOptions{})
 	if len(page.Messages) != 4 || page.Session.Status != "idle" {
@@ -142,6 +153,20 @@ func TestNativeHistoryActivityAtCheckpoint(t *testing.T) {
 	}
 	if !bytes.Equal(events, f.read("events.jsonl")) || !bytes.Equal(replay, f.read("replay.jsonl")) {
 		t.Fatal("activity recovery changed raw events or replay")
+	}
+}
+
+func TestNativeHistoryKeepsCommittedReplayWhenEventsAreMissing(t *testing.T) {
+	f := nativeHistoryFixture(t)
+	meta, replay := f.read("meta.json"), f.read("replay.jsonl")
+	lines := bytes.SplitAfter(f.read("events.jsonl"), []byte("\n"))
+	short := bytes.Join(lines[:11], nil)
+	f.write("events.jsonl", short)
+	if err := f.open().Prepare("session"); err == nil {
+		t.Fatal("缺失已提交事件时接受了较短的旧历史")
+	}
+	if !bytes.Equal(short, f.read("events.jsonl")) || !bytes.Equal(replay, f.read("replay.jsonl")) || !bytes.Equal(meta, f.read("meta.json")) {
+		t.Fatal("旧历史的原始日志、回放或检查点被覆盖")
 	}
 }
 

@@ -1,5 +1,5 @@
 // [INPUT]: 已退出运行时的账号目录、明确指定的会话和操作系统账号锁。
-// [OUTPUT]: RecoverCheckpointOffline 复用普通打开的恢复规则，仅在证实旧检查点可恢复时写入。
+// [OUTPUT]: RecoverCheckpointOffline 核对已提交日志的终点，仅在证实旧检查点可恢复时写入。
 // [POS]: 旧客户端的支持入口。临时投影置于系统临时目录，已提交检查点后的事件由客户端打开时重放。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -48,9 +48,10 @@ func RecoverCheckpointOffline(profileDir, id string) (bool, error) {
 	if err := tmp.Close(); err != nil {
 		return false, err
 	}
-	_, err = s.replayEvents(s.rebuildState(plan), plan.eventPath, tmp.Name())
+	st := s.rebuildState(plan)
+	end, err := s.replayEvents(st, plan.eventPath, tmp.Name())
 	if err == nil {
-		return false, nil
+		return false, plan.checkEventEnd(end, st.lastSeq)
 	}
 	var bad invalidRecord
 	if !errors.As(err, &bad) || bad.offset >= *plan.saved.EventsOffset {

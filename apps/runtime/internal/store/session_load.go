@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话检查点、损坏后核验回放的恢复入口及打开文件的身份。
-// [OUTPUT]: 合并同一会话的加载，缓存坏记录，并协调回放读取、重建和删除。
+// [OUTPUT]: 合并同一会话的加载，核对日志是否到达已提交位置，缓存损坏并协调回放读写。
 // [POS]: 共享锁保护缓存发布。磁盘重建只等待本会话正在使用旧回放的读者。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 )
@@ -20,14 +21,19 @@ type invalidRecord struct {
 	digest  [sha256.Size]byte
 }
 
+const maxRecordSample = 256 << 10
+
 // 重试时只复核坏行的有界前缀，覆盖保留修改时间的原位修复。
 // 其他位置的修改由文件身份、长度、修改时间或显式释放缓存识别。
 func badRecord(reason string, offset int64, raw []byte) invalidRecord {
-	const maxSample = 256 << 10
-	if len(raw) < maxSample {
+	if len(raw) < maxRecordSample {
 		raw = append(raw[:len(raw):len(raw)], '\n')
 	}
-	sample := raw[:min(len(raw), maxSample)]
+	return sampledRecord(reason, offset, raw)
+}
+
+func sampledRecord(reason string, offset int64, raw []byte) invalidRecord {
+	sample := raw[:min(len(raw), maxRecordSample)]
 	return invalidRecord{fmt.Sprintf("%s at %d", reason, offset), offset, len(sample), sha256.Sum256(sample)}
 }
 
@@ -233,6 +239,24 @@ type loadPlan struct {
 	relocated bool
 	// rebased：这次加载修正了工作目录；重放完把当时的最后序号记为这次搬家记录的区间终点
 	rebased bool
+}
+
+// 只有完整事件的字节位置和序号都落后时，才能判定已提交的日志缺失。
+func (p *loadPlan) checkEventEnd(end, lastSeq int64) error {
+	if end >= deref(p.saved.EventsOffset) || lastSeq >= deref(p.saved.ReplayAppliedSeq) {
+		return nil
+	}
+	file, err := os.Open(p.eventPath)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	// 残行可能没有换行，也可能已经被截空。按磁盘原样采样，供下次重试识别原位修复。
+	sample, err := io.ReadAll(io.NewSectionReader(file, end, maxRecordSample))
+	if err != nil {
+		return err
+	}
+	return sampledRecord("Session event log ends before its committed checkpoint", end, sample)
 }
 
 func (s *Store) plan(id string) (*loadPlan, error) {

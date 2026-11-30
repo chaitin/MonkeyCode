@@ -1,5 +1,5 @@
 // [INPUT]: 真实写入的多轮会话、旧元数据、损坏的原始事件与完整或不可信的回放。
-// [OUTPUT]: 验证普通打开自动恢复、消息及任务保真、尾部只追加一次和拒绝时的文件完整性。
+// [OUTPUT]: 验证自动与离线恢复、跨平台文件目标、尾部只追加一次和已提交日志缺失时的文件完整性。
 // [POS]: 会话检查点恢复回归。使用临时目录和公开存储入口，不依赖现场编号或文件大小。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -163,17 +163,65 @@ func TestLegacyCheckpointRecoveryRequiresConsistentEvidence(t *testing.T) {
 
 func TestHealthyLegacyHistoryStillRebuildsFromEvents(t *testing.T) {
 	f, m := legacyRecoveryFixture(t, 10)
+	events := f.read("events.jsonl")
+	f.write("events.jsonl", append(bytes.Clone(events), '{'))
 	before := f.read("replay.jsonl")
 	f.write("replay.jsonl", bytes.ReplaceAll(before, []byte("first saved turn"), []byte("other saved turn")))
 	putRecoveryMeta(f, m)
 	if err := f.open().Prepare("session"); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(before, f.read("replay.jsonl")) {
-		t.Fatal("健康原始事件未纠正错误回放")
+	if !bytes.Equal(before, f.read("replay.jsonl")) || !bytes.Equal(events, f.read("events.jsonl")) {
+		t.Fatal("健康原始事件应纠正错误回放并只截去未提交的尾行")
 	}
 	if matches, _ := filepath.Glob(f.path("meta.before-recovery-*.json")); len(matches) != 0 {
 		t.Fatal("正常重建执行了故障恢复")
+	}
+}
+
+func TestRebuildPreservesMissingCommittedTail(t *testing.T) {
+	for _, damage := range []string{"zeroed", "truncated"} {
+		t.Run(damage, func(t *testing.T) {
+			f, m := legacyRecoveryFixture(t, 11)
+			meta := putRecoveryMeta(f, m)
+			events, replay := f.read("events.jsonl"), f.read("replay.jsonl")
+			target := bytes.Index(events, []byte("damaged delta"))
+			if target < 0 {
+				t.Fatal("缺少测试事件")
+			}
+			start := bytes.LastIndexByte(events[:target], '\n') + 1
+			damaged := bytes.Clone(events[:start])
+			if damage == "zeroed" {
+				damaged = append(damaged, make([]byte, len(events)-start)...)
+			}
+			f.write("events.jsonl", damaged)
+			stamp, err := os.Stat(f.path("events.jsonl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok, err := RecoverCheckpointOffline(f.root, "session"); ok || err == nil {
+				t.Error("离线工具接受了缺失的已提交事件", err)
+			}
+			s := f.open()
+			for range 2 {
+				if err := s.Prepare("session"); err == nil {
+					t.Fatal("重建接受了缺失的已提交事件")
+				}
+			}
+			if failure, ok := s.failures["session"]; !ok || !failure.err.matches(f.path("events.jsonl")) {
+				t.Fatal("重复打开会重新扫描同一份残缺日志")
+			}
+			if !bytes.Equal(damaged, f.read("events.jsonl")) || !bytes.Equal(replay, f.read("replay.jsonl")) || !bytes.Equal(meta, f.read("meta.json")) {
+				t.Fatal("缺失已提交事件时改写了会话文件")
+			}
+			f.write("events.jsonl", events)
+			if err := os.Chtimes(f.path("events.jsonl"), stamp.ModTime(), stamp.ModTime()); err != nil {
+				t.Fatal(err)
+			}
+			if page := f.page(s, PageOptions{}); len(page.Messages) != 4 {
+				t.Fatal("恢复原日志后仍无法读取完整历史")
+			}
+		})
 	}
 }
 
@@ -235,5 +283,35 @@ func TestRebuiltToolInputUsesExactJSONValues(t *testing.T) {
 	}
 	if sameRebuiltRecord(want, record(`{"z":9007199254740992,"a":true}`), t.TempDir()) {
 		t.Fatal("核对时丢失了工具输入数字精度")
+	}
+}
+
+func TestRebuiltRecordChecksWindowsFileTargetsOnOtherPlatforms(t *testing.T) {
+	const cwd = `C:\work`
+	if filepath.IsAbs(cwd) {
+		t.Skip("在非 Windows 平台核对 Windows 回放")
+	}
+	record := func(path, uri string) *ReplayRecord {
+		return &ReplayRecord{Message: &Message{
+			Files: []FileChange{{Path: path}},
+			Parts: []Part{{Type: "file", URI: uri}},
+		}}
+	}
+	rebuilt := func() *ReplayRecord {
+		return record(`C:\work/D:\dir\old\..\saved.txt`, "file:///C:%5Cwork%5Ca.png")
+	}
+	if !sameRebuiltRecord(record(`D:\dir\saved.txt`, "file:///C:/work/a.png"), rebuilt(), cwd) {
+		t.Fatal("跨平台路径写法应能定位到同一文件")
+	}
+	if sameRebuiltRecord(record(`D:\dir\other.txt`, "file:///C:/work/a.png"), rebuilt(), cwd) {
+		t.Fatal("接受了指向其他文件的改动记录")
+	}
+	if sameRebuiltRecord(record(`D:\dir\saved.txt`, "file:///C:/work/b.png"), rebuilt(), cwd) {
+		t.Fatal("接受了指向其他文件的附件")
+	}
+	share := func() *ReplayRecord { return record(`C:\work/\\server\share\dir\..\saved.txt`, "") }
+	if !sameRebuiltRecord(record(`\\server\share\saved.txt`, ""), share(), cwd) ||
+		sameRebuiltRecord(record(`\\server\other\saved.txt`, ""), share(), cwd) {
+		t.Fatal("跨平台核对未保留共享目录")
 	}
 }

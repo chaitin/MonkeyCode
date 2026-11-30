@@ -1,4 +1,4 @@
-// [INPUT]: 依赖旧检查点、完整回放、原始日志的提交边界和定时任务名称投影。
+// [INPUT]: 依赖旧检查点、完整回放及其文件目标、原始日志的提交边界和定时任务名称投影。
 // [OUTPUT]: 校验可恢复的旧会话，备份原元数据并持久发布当前检查点。
 // [POS]: 原始事件重建遇到已提交区间内的坏行时使用。后续事件仍走正常增量重放。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -13,8 +13,10 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
@@ -263,17 +265,41 @@ func (p *loadPlan) readCommittedReplay(prefix *json.Decoder) (map[string]string,
 	return subjects, last, nil
 }
 
+var windowsReplayVolume = regexp.MustCompile(`^(?:[A-Za-z]:/|//[^/]+/[^/]+(?:/|$))`)
+
+func windowsReplayPath(name, projectedCwd string) string {
+	slashed := strings.ReplaceAll(name, `\`, "/")
+	// Unix 重新投影时会把 Windows 绝对路径当成相对路径，额外拼上一层工作目录。
+	if projectedCwd != "" {
+		if nested, ok := strings.CutPrefix(slashed, strings.TrimRight(projectedCwd, "/")+"/"); ok && windowsReplayVolume.MatchString(nested) {
+			slashed = nested
+		}
+	}
+	volume := windowsReplayVolume.FindString(slashed)
+	if volume == "" {
+		return name
+	}
+	return strings.TrimSuffix(volume, "/") + path.Clean("/"+slashed[len(volume):])
+}
+
 func sameRebuiltRecord(record, generated *ReplayRecord, cwd string) bool {
 	if !filepath.IsAbs(cwd) {
-		// 异平台副本重新投影的绝对路径使用本机分隔符。其余字段仍须一致。
-		for _, msg := range []*Message{record.Message, generated.Message} {
-			for i := range msg.Files {
-				msg.Files[i].Path = ""
+		root := strings.ReplaceAll(cwd, `\`, "/")
+		if windowsReplayVolume.MatchString(root) {
+			for i, f := range record.Message.Files {
+				record.Message.Files[i].Path = windowsReplayPath(f.Path, "")
 			}
-			for i := range msg.Parts {
-				if msg.Parts[i].Type == "file" {
-					msg.Parts[i].URI = ""
+			for i, f := range generated.Message.Files {
+				generated.Message.Files[i].Path = windowsReplayPath(f.Path, root)
+			}
+			for i, part := range generated.Message.Parts {
+				if part.Type == "file" && strings.HasPrefix(part.URI, "file://") {
+					generated.Message.Parts[i].URI = strings.ReplaceAll(part.URI, "%5C", "/")
 				}
+			}
+		} else if path.IsAbs(cwd) {
+			for i, f := range generated.Message.Files {
+				generated.Message.Files[i].Path = filepath.ToSlash(f.Path)
 			}
 		}
 	}

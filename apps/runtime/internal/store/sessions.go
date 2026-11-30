@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖兼容旧原生事件的日志解码、投影、活动时间恢复与原子文件写入。
  * [OUTPUT]: 交付回执作为真实协议记录且不生成正文或成果；恢复独立交付账本的最大修订；提供会话存取、历史投影及持久化游标；读取时恢复活动时间并修正随数据目录搬家的普通对话工作目录；检查点保留已投影的 Goal 标识，恢复不重复目标输入。
- * [POS]: 优先从原始事件重建旧检查点。检查点恢复与正常重放共用事件序号校验，加载完成后才发布缓存。
+ * [POS]: 优先从原始事件重建旧检查点。重建确认日志到达已提交位置后才可截去未提交尾行或替换回放。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package store
@@ -333,7 +333,9 @@ func (s *Store) load(plan *loadPlan, files loadFiles) (*state, error) {
 		}
 		return nil, err
 	}
-	// 最后一条没有换行的事件尚未提交。中间的损坏记录会报错，不会跳过
+	if err := plan.checkEventEnd(completeBytes, st.lastSeq); err != nil {
+		return nil, err
+	}
 	if completeBytes != plan.eventSize {
 		if err := os.Truncate(plan.eventPath, completeBytes); err != nil {
 			return nil, err
