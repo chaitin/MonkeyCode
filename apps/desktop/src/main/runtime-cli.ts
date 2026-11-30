@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖 runtime-bin 的进程入口、日志适配器、账号传入的登录选项与服务端地址解析。
- * [OUTPUT]: 提供 runLogin、runLogout、LoginError 和登录目标类型。
+ * [OUTPUT]: 提供 runLogin、runLogout、macOS 登录浏览器查询、指定应用打开与 Windows 系统选择器、LoginError 和登录目标类型。
  * [POS]: 桌面与 runtime 登录子命令的协议边界；传递页面选项与宿主解析出的服务端地址，token 始终留在 runtime。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { spawn, type ChildProcess } from 'node:child_process'
-import type { AuthUser, DesktopLocale } from '@monkeyai/host-bridge'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import type { AuthUser, DesktopLocale, LoginBrowser } from '@monkeyai/host-bridge'
 import { CodedError, ErrorCode } from '@monkeyai/protocol'
 import { runtimeOutputLogger } from './logging'
 import { runtimeSpawnEnv } from './runtime-env'
@@ -162,6 +162,39 @@ export async function runLogin(options: LoginOptions): Promise<AuthUser> {
     }, line => stdout.write(line + '\n'))
     proc.stdin?.write(JSON.stringify({ type: 'init' }) + '\n')
   })
+}
+
+/** 授权参数只走 stdin。登录结束时同时中止查询、打开或系统选择器。 */
+function browserCommand(args: string[], input: string, signal: AbortSignal): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(runtimeBin(), ['choose-login-browser', ...args], { windowsHide: true, signal }, (error, stdout) => {
+      if (error && !signal.aborted) reject(new Error('login_browser_picker_failed'))
+      else resolve(stdout)
+    })
+    child.stdin?.on('error', () => { /* 子进程提前退出由回调报告。 */ })
+    child.stdin?.end(input)
+  })
+}
+
+export async function listLoginBrowsers(url: string, signal: AbortSignal): Promise<LoginBrowser[]> {
+  if (process.platform !== 'darwin') throw new Error(ErrorCode.invalidRequest)
+  const output = await browserCommand(['list'], JSON.stringify({ url }), signal)
+  if (signal.aborted) throw new CodedError(ErrorCode.loginCancelled)
+  const result: unknown = JSON.parse(output)
+  if (!Array.isArray(result) || !result.every(item => item && typeof item.id === 'string' && typeof item.name === 'string' && typeof item.isDefault === 'boolean')) {
+    throw new Error('login_browser_picker_failed')
+  }
+  return result
+}
+
+export async function openLoginBrowser(url: string, signal: AbortSignal, browserId?: string): Promise<void> {
+  if (process.platform === 'darwin' && browserId) {
+    await browserCommand(['open'], JSON.stringify({ url, id: browserId }), signal)
+  } else if (process.platform === 'win32' && browserId === undefined) {
+    await browserCommand([], url, signal)
+  } else {
+    throw new Error(ErrorCode.invalidRequest)
+  }
 }
 
 /** 让运行时撤销这个 profile 保管的凭据并删掉文件；做不到也返回（调用方删文件兜底），只记日志 */

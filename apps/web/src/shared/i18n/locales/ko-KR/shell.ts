@@ -247,6 +247,8 @@ export default {
     },
     backToApp: "설정으로 돌아가기",
     browserHint: "브라우저에서 로그인을 완료하세요. 브라우저가 열리지 않으면 링크를 복사한 다음 이 기기의 브라우저에서 여세요.",
+    chooseBrowser: "브라우저 선택…",
+    chooseBrowserFailed: "로그인 링크를 열 수 없습니다. 링크를 복사하여 이 기기의 브라우저에서 여세요.",
     busy: "브라우저에서 로그인을 완료하기를 기다리는 중…",
     button: "로그인",
     cancel: "로그인 취소",

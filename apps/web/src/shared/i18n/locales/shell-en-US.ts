@@ -219,6 +219,8 @@ export default {
     cancelling: 'Cancelling sign-in…',
     preparing: 'Preparing sign-in…',
     browserHint: 'Complete sign-in in your browser. If it did not open, copy the link and open it in a browser on this device.',
+    chooseBrowser: 'Choose a browser…',
+    chooseBrowserFailed: 'Could not open the sign-in link. Copy the link and open it in a browser on this device.',
     copyLink: 'Copy sign-in link',
     linkCopied: 'Sign-in link copied',
     copyFailed: 'Could not copy. Select the link below and copy it manually.',

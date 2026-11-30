@@ -247,6 +247,8 @@ export default {
     },
     backToApp: "返回設定",
     browserHint: "請在瀏覽器中完成登入。如果瀏覽器沒有開啟，請複製連結，再用這部裝置的瀏覽器開啟。",
+    chooseBrowser: "選擇瀏覽器開啟…",
+    chooseBrowserFailed: "無法開啟登入連結。請複製連結，在本機瀏覽器中開啟。",
     busy: "等待瀏覽器完成登入…",
     button: "登入",
     cancel: "取消登入",

@@ -199,6 +199,8 @@ export default {
     cancelling: '正在取消登录…',
     preparing: '正在准备登录…',
     browserHint: '请在浏览器中完成登录。若未自动打开，可复制链接，在本机浏览器中打开。',
+    chooseBrowser: '选择浏览器打开…',
+    chooseBrowserFailed: '无法打开登录链接。请复制链接，在本机浏览器中打开。',
     copyLink: '复制登录链接',
     linkCopied: '已复制登录链接',
     copyFailed: '复制失败，请选中下方链接手动复制。',

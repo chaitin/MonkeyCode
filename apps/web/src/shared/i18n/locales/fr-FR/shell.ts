@@ -249,6 +249,8 @@ export default {
     },
     backToApp: "Revenir aux paramètres",
     browserHint: "Terminez la connexion dans votre navigateur. S’il ne s’est pas ouvert, copiez le lien et ouvrez-le dans un navigateur sur cet appareil.",
+    chooseBrowser: "Choisir un navigateur…",
+    chooseBrowserFailed: "Impossible d’ouvrir le lien de connexion. Copiez le lien et ouvrez-le dans un navigateur sur cet appareil.",
     busy: "En attente de la connexion dans le navigateur…",
     button: "Se connecter",
     cancel: "Annuler la connexion",

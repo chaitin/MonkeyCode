@@ -27,7 +27,7 @@ UpdateStatus.installPending 表示主动安装已受理、正在复检或等待�
 
 `getRuntimeEndpoint` 允许在远程建连前核验当前票据及文件域名，核验失败不回退缓存端点。
 
-`index.ts` 的 login 与 switchAccount 可接收 LoginRequest。
+`index.ts` 的 login 与 switchAccount 可接收 LoginRequest。支持页面菜单的宿主通过 listLoginBrowsers 返回候选应用与默认状态。chooseLoginBrowser 接收当前链接和所选应用标识，使用系统选择器时可省略标识。
 requestId 将授权链接回调与取消绑定到同一次请求。
 回调只交付本次临时授权链接，供本机浏览器手动登录。
 链接不含 token；调用方在登录结束后清除链接。

@@ -248,6 +248,8 @@ export default {
     },
     backToApp: "Zurück zu den Einstellungen",
     browserHint: "Schließen Sie die Anmeldung im Browser ab. Falls er sich nicht geöffnet hat, kopieren Sie den Link und öffnen Sie ihn in einem Browser auf diesem Gerät.",
+    chooseBrowser: "Browser auswählen…",
+    chooseBrowserFailed: "Der Anmeldelink konnte nicht geöffnet werden. Kopieren Sie den Link und öffnen Sie ihn in einem Browser auf diesem Gerät.",
     busy: "Warten auf die Anmeldung im Browser…",
     button: "Anmelden",
     cancel: "Anmeldung abbrechen",

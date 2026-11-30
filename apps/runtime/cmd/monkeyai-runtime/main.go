@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主握手、身份子命令、支持分段计时的服务器 TLS 策略与 App。
- * [OUTPUT]: 提供托管、独立运行、Linux 安装、前台启动和主动升级命令；独立状态根不读取宿主 init。
+ * [OUTPUT]: 分派 Windows 浏览器选择器与 macOS 登录浏览器查询和打开命令，提供托管、独立运行、Linux 安装、前台启动和主动升级命令；独立状态根不读取宿主 init。
  * [POS]: 命令分派与旧宿主协议边界；HTTP 生命周期由 serve.go 复用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -22,6 +22,7 @@
 //	logout --profile-dir <dir> [--server <url>]
 //	       stdin 第一行收 {"type":"init","dataKey"}；撤销网关密钥与 token、删凭据文件，stdout 报 done。
 //	       这个 profile 还有 serve 在跑（runtime.lock 被占）就不替它收尾：报 {"event":"error","reason":"runtime_running","pid"} 以 1 退出
+//	choose-login-browser：Windows 从 stdin 读取授权 URI 并显示系统选择器。macOS 的 list/open 从 stdin 读取 JSON，查询或打开候选应用。
 //	certificates：导出内置 CA 公共证书
 //	verify-certificate：stdin 接收 {hostname,certificates}，离线校验服务器证书链
 //	version
@@ -79,6 +80,8 @@ func main() {
 		os.Exit(runInstalledRuntime(os.Args[2:]))
 	case "login":
 		os.Exit(login(os.Args[2:]))
+	case "choose-login-browser":
+		os.Exit(chooseLoginBrowser())
 	case "logout":
 		os.Exit(logout(os.Args[2:]))
 	case "status":

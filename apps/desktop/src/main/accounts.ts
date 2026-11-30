@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖跨进程登录失败原因、账号索引、数据密钥封装、runtime-cli、系统默认协议应用与唤起接口、窗口显隐策略、公开品牌读取函数与内置 CA 验证。
- * [OUTPUT]: 提供账号状态、随账号目录保存的设备 ID、数据密钥与迁移清理检查、账号与品牌 IPC、校验绝对目录后用系统文件管理器打开、按请求及页面隔离的登录链接与取消、安全存储故障通知及登录失败原因。
+ * [OUTPUT]: 提供账号状态、随账号目录保存的设备 ID、数据密钥与迁移清理检查、账号与品牌 IPC、校验绝对目录后用系统文件管理器打开、按请求及页面隔离的授权链接、浏览器查询、打开与取消、安全存储故障通知及登录失败原因。
  * [POS]: 串行协调宿主账号变更，记录向页面交付登录链接的耗时及系统唤起结果。已有密文但缺失密钥时拒绝初始化与迁移清理。通过回调通知 runtime，不反向导入运行时监督模块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,14 +9,14 @@ import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, wr
 import { realpath, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import { app, BrowserWindow, shell, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import type { Account, AccountList, AuthStatus, AuthUser, ServerConfig } from '@monkeyai/host-bridge'
+import type { Account, AccountList, AuthStatus, AuthUser, LoginBrowser, ServerConfig } from '@monkeyai/host-bridge'
 import { canOpenDocumentInDefaultApp, isAccountId, readServerBranding, resolveAccountId } from '@monkeyai/host-bridge'
 import { CodedError, ErrorCode, errorCode, LOGIN_FAILURE_PREFIX } from '@monkeyai/protocol'
 import { openString, profileMachineId, readAuthFile, requireSecureStorage, sealString, type AuthFile, dropLegacyCredentials as dropLegacyCredentialsFile, readLegacyCredentials, type LegacyCredentials } from './credentials'
 import { captureMainFrame, flag, handle, mainFrameAlive, none, text, type MainFrameIdentity } from './ipc'
 import { resolveLocale, type Locale } from './locale'
 import { machineId, readPrefs } from './prefs'
-import { LoginError, runLogin, runLogout } from './runtime-cli'
+import { listLoginBrowsers, LoginError, openLoginBrowser, runLogin, runLogout } from './runtime-cli'
 import { desktopReturnURL } from './app-links'
 import { showAppWindow } from './window-visibility.ts'
 import { fetchWithServerCertificate } from './server-certificates'
@@ -325,6 +325,7 @@ async function login(server: ServerConfig, superseded: () => boolean = () => fal
   try {
     return await completeLogin(server, attempt.signal, onAuthorize)
   } finally {
+    attempt.abort() // 登录结束时一并收起仍在等待选择的浏览器窗口。
     if (pendingLogin === attempt) pendingLogin = null
   }
 }
@@ -528,15 +529,37 @@ async function removeAccount(id: string, deleteData: boolean): Promise<AccountLi
   }))
 }
 
-let pendingLoginRequest: { requestId: string | undefined; sender: WebContents; frame: MainFrameIdentity | undefined } | null = null
+interface LoginRequestOwner {
+  requestId: string | undefined
+  sender: WebContents
+  frame: MainFrameIdentity | undefined
+  authorization?: {
+    url: string
+    listing?: Promise<LoginBrowser[]>
+    opening?: Promise<void>
+  }
+}
+
+let pendingLoginRequest: LoginRequestOwner | null = null
+
+function activeBrowserRequest(event: IpcMainInvokeEvent, url: string) {
+  const owner = pendingLoginRequest
+  const authorization = owner?.authorization
+  const signal = pendingLogin?.signal
+  if (!authorization || authorization.url !== url || !signal || signal.aborted || owner.sender !== event.sender || !mainFrameAlive(owner.sender, owner.frame)) {
+    throw new Error(ErrorCode.invalidRequest)
+  }
+  return { authorization, signal }
+}
 
 /** 排队前登记请求归属；链接回传与显式取消共用同一请求及主 frame 身份。 */
 async function runAccountLogin(event: IpcMainInvokeEvent, requestId: string | undefined, run: (superseded: () => boolean, onAuthorize?: (url: string) => void) => Promise<AuthStatus>): Promise<AuthStatus> {
   const startedAt = performance.now()
-  const owner = { requestId, sender: event.sender, frame: requestId ? captureMainFrame(event.sender) : undefined }
+  const owner: LoginRequestOwner = { requestId, sender: event.sender, frame: requestId ? captureMainFrame(event.sender) : undefined }
   pendingLoginRequest = owner
   const onAuthorize = requestId ? (url: string) => {
-    if (!mainFrameAlive(owner.sender, owner.frame)) return
+    if (pendingLoginRequest !== owner || !mainFrameAlive(owner.sender, owner.frame)) return
+    if (owner.authorization?.url !== url) owner.authorization = { url }
     owner.sender.send('auth:authorize', { requestId, url })
     console.info(`[auth] authorize delivered elapsed_ms=${Math.round(performance.now() - startedAt)}`)
   } : undefined
@@ -569,6 +592,20 @@ export function setupAccounts(): void {
     const r = await runAccountLogin(event, id, (superseded, onAuthorize) => login(server, superseded, onAuthorize)).catch((error: unknown) => { throw loginFailure(error) })
     notifyAccountChanged()
     return r
+  })
+  const loginUrl = (value: unknown) => text(value, ErrorCode.invalidRequest, 64 * 1024)
+  handle('auth:listLoginBrowsers', (args): [string] => [loginUrl(args[0])], async (event, url) => {
+    const { authorization, signal } = activeBrowserRequest(event, url)
+    authorization.listing ??= listLoginBrowsers(url, signal).finally(() => { authorization.listing = undefined })
+    const browsers = await authorization.listing
+    if (activeBrowserRequest(event, url).authorization !== authorization) throw new Error(ErrorCode.invalidRequest)
+    return browsers
+  })
+  handle('auth:chooseLoginBrowser', (args): [string, string | undefined] =>
+    [loginUrl(args[0]), args[1] === undefined ? undefined : text(args[1], ErrorCode.invalidRequest, 4096)], async (event, url, browserId) => {
+    const { authorization, signal } = activeBrowserRequest(event, url)
+    authorization.opening ??= openLoginBrowser(url, signal, browserId).finally(() => { authorization.opening = undefined })
+    await authorization.opening
   })
   handle('auth:cancelLogin', (args): [string | undefined] => [args[0] === undefined ? undefined : text(args[0], ErrorCode.invalidRequest, 64)], (event, id) => {
     if (id !== undefined && (!pendingLoginRequest || pendingLoginRequest.requestId !== id || pendingLoginRequest.sender !== event.sender || !mainFrameAlive(event.sender, pendingLoginRequest.frame))) return

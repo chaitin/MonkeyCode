@@ -74,6 +74,8 @@ test('retry and same-account sign-in work in place across workspace and settings
   }
   const navigate = (path: unknown) => { navigations.push(path) }
   const loader = createSourceLoader({
+    '@hugeicons/core-free-icons': {},
+    '@hugeicons/react': { HugeiconsIcon: () => null },
     sonner: { toast: { error: publish, loading: publish, dismiss: (id: string) => feedback.delete(id) } },
     'react-i18next': { Translation, useTranslation: () => translator },
     'react-router': { useNavigate: () => navigate },

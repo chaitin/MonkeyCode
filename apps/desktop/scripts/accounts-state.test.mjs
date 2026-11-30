@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号与凭据模块、AES-GCM、Electron 替身与可注入的文件系统故障。
- * [OUTPUT]: 验证账号缓存、旧密钥迁移、新旧目录的设备 ID、失钥保护、删除中断与迁移清理拒绝空密钥。
+ * [OUTPUT]: 验证浏览器查询与打开的请求归属、并发合并和迟到查询拒绝、账号缓存、旧密钥迁移、新旧目录的设备 ID、失钥保护、删除中断与迁移清理拒绝空密钥。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -42,7 +42,7 @@ function fixture(t) {
   const reads = { count: 0 }
   const fs = { ...realFs, readFileSync: (...args) => { reads.count++; return realFs.readFileSync(...args) } }
   const handlers = new Map()
-  const webContents = { mainFrame: {} }
+  const webContents = { mainFrame: { processId: 1, routingId: 2, url: 'monkeyai://app/login' }, isDestroyed: () => false, send() {} }
   const window = { webContents, isMinimized: () => false, show() {}, focus() {} }
   const event = { sender: webContents, senderFrame: webContents.mainFrame }
   const electron = {
@@ -75,8 +75,60 @@ function fixture(t) {
       realFs.writeFileSync(join(dir, 'profiles', row.id, 'credentials.enc.json'), '{"fixture":true}')
     }
   }
-  return { dir, fs, accounts, handlers, credentials, reads, seed, readAuth, readIndex, loginTargets, call: (name, ...args) => handlers.get(name)(null, ...args) }
+  return { dir, fs, accounts, handlers, cli, credentials, reads, seed, readAuth, readIndex, loginTargets, call: (name, ...args) => handlers.get(name)(null, ...args) }
 }
+
+test('当前登录链接的并发查询和打开分别合并，登录结束后拒绝迟到结果', async t => {
+  const f = fixture(t)
+  f.accounts.setupAccounts()
+  const url = server.url + '/oauth/authorize?state=current&code_challenge=test'
+  const authorized = Promise.withResolvers()
+  const finishLogin = Promise.withResolvers()
+  const runLogin = f.cli.runLogin
+  f.cli.runLogin = async options => {
+    options.authorize(url)
+    authorized.resolve()
+    await finishLogin.promise
+    return runLogin(options)
+  }
+  const opened = []
+  f.cli.openLoginBrowser = (address, signal, id) => {
+    opened.push([address, id])
+    return new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
+  }
+  const browsers = [{ id: 'safari', name: 'Safari', isDefault: false }]
+  const queries = []
+  f.cli.listLoginBrowsers = () => {
+    const query = Promise.withResolvers()
+    queries.push(query)
+    return query.promise
+  }
+  const list = address => f.call('auth:listLoginBrowsers', address)
+  const choose = address => f.call('auth:chooseLoginBrowser', address, 'safari')
+  await assert.rejects(list(url), /invalid_request/)
+  await assert.rejects(choose(url), /invalid_request/)
+  const login = f.call('auth:login', server, 'picker-test')
+  await authorized.promise
+  await assert.rejects(choose(url + '&extra=1'), /invalid_request/)
+  await assert.rejects(list(url + '&extra=1'), /invalid_request/)
+  const firstList = list(url)
+  const reopenedList = list(url)
+  assert.equal(queries.length, 1, '同一授权链接的并发查询只启动一个系统进程')
+  queries[0].resolve(browsers)
+  assert.deepEqual(await Promise.all([firstList, reopenedList]), [browsers, browsers])
+  const lateList = assert.rejects(list(url), /invalid_request/)
+  assert.equal(queries.length, 2, '上次查询结束后可以重新读取系统候选项')
+  const first = choose(url)
+  const second = choose(url)
+  assert.deepEqual(opened, [[url, 'safari']])
+  finishLogin.resolve()
+  assert.equal((await login).loggedIn, true)
+  queries[1].resolve(browsers)
+  await lateList
+  await Promise.all([first, second])
+  await assert.rejects(list(url), /invalid_request/)
+  await assert.rejects(choose(url), /invalid_request/)
+})
 
 test('the hot path never touches the disk after startup', t => {
   const f = fixture(t)

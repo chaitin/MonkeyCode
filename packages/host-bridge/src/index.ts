@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖桌面语言匹配、协议类型、工作台激活原因、宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、可选的知识库原生窗口及本机目录打开接口、LoginRequest 的临时授权链接与取消归属、设备改名与移除、手机配对、Linux x64/arm64 发行版本查询、安装选择与下载命令回执、读取与 ACP 超时诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离，新报告可指定窗口语言，校验问题可携带图片能力错误。
+ * [OUTPUT]: 提供 HostApi、可选的知识库原生窗口及本机目录打开接口、LoginRequest 的临时授权链接、取消归属与可选浏览器查询和打开接口、设备改名与移除、手机配对、Linux x64/arm64 发行版本查询、安装选择与下载命令回执、读取与 ACP 超时诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离，新报告可指定窗口语言，校验问题可携带图片能力错误。
  * [POS]: 前端与 Electron preload 的宿主边界；更新状态包含安装复检与调度等待，会话数据另走 ACP 与 HTTP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -301,6 +301,13 @@ export interface LoginRequest {
   onAuthorize(url: string): void
 }
 
+/** 由系统登记的授权链接处理应用。id 只用于本次选择。 */
+export interface LoginBrowser {
+  id: string
+  name: string
+  isDefault: boolean
+}
+
 export interface AuthStatus {
   loggedIn: boolean
   /** 当前账号；未登录时为 null */
@@ -398,7 +405,7 @@ export interface HostApi {
   getBranding(server: ServerConfig): Promise<Branding | null>
   /**
    * 登录到指定服务器。宿主负责整个流程：在 127.0.0.1 上临时监听回调、用系统浏览器打开授权页、
-   * PKCE 换 token、拉用户信息、凭证加密落盘。request.onAuthorize 只接收本次临时授权链接，供手动复制；不含 token。
+   * PKCE 换 token、拉用户信息、凭证加密落盘。request.onAuthorize 只接收本次临时授权链接，供手动打开；不含 token。
    * 登录成功即创建或激活对应账号的 profile；链接只保留到本次登录结束。
    * 用户在浏览器里没完成时会一直等，直到 cancelLogin 或超时（5 分钟）。
    */
@@ -412,6 +419,10 @@ export interface HostApi {
   switchAccount(id: string, request?: LoginRequest): Promise<AuthStatus>
   /** 把账号从本机账号列表移除并作废凭证；`deleteData` 为真时连它的全部本地数据一起删，否则数据保留给下次登录 */
   removeAccount(id: string, options?: RemoveAccountOptions): Promise<AccountList>
+  /** 支持页面下拉菜单的宿主返回当前授权链接的候选应用。 */
+  listLoginBrowsers?(url: string): Promise<LoginBrowser[]>
+  /** 通过选定应用打开当前授权链接。使用系统选择器的宿主省略应用标识。 */
+  chooseLoginBrowser?(url: string, browserId?: string): Promise<void>
   /** 用系统浏览器打开外部链接 */
   openExternal(url: string): Promise<void>
   /** 在系统文件管理器里定位到这个文件或目录；浏览器版无事发生 */

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 Electron IPC、注入的文件路径函数、宿主能力与 HostApi 契约。
+ * [INPUT]: 依赖 Electron IPC、注入的文件路径函数、登录浏览器的平台能力、宿主能力与 HostApi 契约。
  * [OUTPUT]: 暴露 window.monkeyai，包含按请求隔离的临时登录链接与取消、读取与 ACP 超时诊断、Linux 分架构发行版本查询、安装下载、设备改名与移除、手机配对、独立 PPTX 另存、本机目录打开、知识库独立窗口、工作台、账号、偏好、浏览器权限、Blob 分块暂存和上传订阅，以及当前浏览器页面的受限外部打开。
  * [POS]: 隔离渲染进程与主进程；持续批注转交显式草稿请求与回执，所有参数由主进程校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -30,11 +30,17 @@ async function invokeLogin(channel: 'auth:login' | 'accounts:switch', value: Ser
 
 // preload 实现 @monkeyai/host-bridge 的 HostApi 并挂到 window.monkeyai。
 // 只暴露宿主的事；参数在 main 侧校验。
-export function exposeHostApi(getPathForFile: (file: File) => string, features?: HostFeatures): void {
+export function exposeHostApi(getPathForFile: (file: File) => string, features?: HostFeatures, loginBrowserPlatform?: 'darwin' | 'win32'): void {
   const host: HostApi = {
     kind: 'electron',
     ...(features ? { features } : {}),
     platform: process.platform as HostPlatform,
+    ...(loginBrowserPlatform && {
+      chooseLoginBrowser: (url: string, browserId?: string) => ipcRenderer.invoke('auth:chooseLoginBrowser', url, browserId),
+    }),
+    ...(loginBrowserPlatform === 'darwin' && {
+      listLoginBrowsers: (url: string) => ipcRenderer.invoke('auth:listLoginBrowsers', url),
+    }),
     getAppInfo: () => ipcRenderer.invoke('app:info'),
     listFonts: () => ipcRenderer.invoke('fonts:list'),
     getDiagnostics: () => ipcRenderer.invoke('diagnostics:get'),

@@ -11,6 +11,11 @@
 - `tls_login_test.go`：真实 HTTPS 验证发现阶段拒绝不可信证书；保留已有可信根后的授权、登录保存、续期和退出撤销。
 
 - `login_test.go`：管道驱动 login/logout，验证保存握手、取消撤销、回调入口及独立运行隔离。桌面回退退出撤销凭据并保留设备开关。
+- `login_browser_windows.go`：从标准输入读取 HTTP(S) 授权链接，调用 Windows 系统选择器打开链接。关闭选择器视为正常返回。
+- `login_browser_darwin.go`：只分派 list/open，系统 osascript 继承 stdin 和取消信号。
+- `login_browser_darwin_test.go`：验证候选数据、同名安装、完整链接传递与未登记应用拒绝。
+- `login_browser_macos.js`：用 NSWorkspace 返回应用标识、显示名和默认状态；打开时按当前链接重新核对所选应用。
+- `login_browser_other.go`：Windows 与 macOS 之外的平台对选择浏览器命令返回不支持。
 - `main.go`：命令分派与旧宿主登录协议；run 读取安装记录，--state-dir 显式选择独立运行，不读取 Desktop init。托管 login、logout 按输入或已有凭据限定 CA 来源；登录记录验链起止和授权链接发出时相对于命令开始的耗时。提供公共证书导出与离线验证子命令。
 - `run.go`：沿安装账号和状态根前台启动，不接受身份或路径覆盖；正常信号收尾与子进程失败分别返回。
 - `serve.go`：向 stderr 记录托管 init、账号锁及共用的证书、服务初始化、本机 HTTP 和写入就绪回执的阶段。两种部署共用 App、本机 HTTP 和有界收尾；只有托管入口监听 stdin EOF。按启动配置绑定服务端 CA 范围。

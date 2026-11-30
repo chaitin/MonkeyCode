@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖登录页面、真实账号 store 与可控宿主替身。
- * [OUTPUT]: 验证登录与取消、授权链接隔离、按服务器统计本机账号和安全存储错误的十语恢复提示。
+ * [OUTPUT]: 验证登录与取消、授权链接隔离、选择浏览器与复制回退、按服务器统计本机账号和安全存储错误的十语恢复提示。
  * [POS]: 登录入口的交互回归；不打开系统浏览器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
-import type { Account, AuthStatus, LoginRequest, ServerConfig, ServerKind } from '@monkeyai/host-bridge'
+import type { Account, AuthStatus, HostApi, LoginRequest, ServerConfig, ServerKind } from '@monkeyai/host-bridge'
 import * as protocol from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
@@ -17,7 +17,7 @@ import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/loa
 const account = (id: string, name: string, kind: ServerKind, url: string): Account =>
   ({ id, server: { kind, url }, user: { id, name }, lastUsedAt: '2026-01-01T00:00:00.000Z' })
 
-async function fixture(t: any, options: { realLanguage?: boolean; signedIn?: string; otherAccounts?: Account[]; pendingSwitch?: boolean; pendingLogin?: boolean; beforeCancel?: () => Promise<void>; clipboardFailure?: boolean; writeClipboard?: (url: string) => Promise<void>; hostKind?: string; brandingFailure?: Error; loginFailure?: Error; switchFailure?: Error } = {}) {
+async function fixture(t: any, options: { realLanguage?: boolean; signedIn?: string; otherAccounts?: Account[]; pendingSwitch?: boolean; pendingLogin?: boolean; beforeCancel?: () => Promise<void>; listLoginBrowsers?: HostApi['listLoginBrowsers']; chooseLoginBrowser?: HostApi['chooseLoginBrowser']; clipboardFailure?: boolean; writeClipboard?: (url: string) => Promise<void>; hostKind?: string; brandingFailure?: Error; loginFailure?: Error; switchFailure?: Error } = {}) {
   const dom = createMarkdownDom()
   const window = document.defaultView!
   const globals = ['HTMLInputElement', 'HTMLButtonElement', 'HTMLDivElement', 'HTMLAnchorElement', 'SVGElement', 'Document', 'ShadowRoot']
@@ -74,6 +74,8 @@ async function fixture(t: any, options: { realLanguage?: boolean; signedIn?: str
       return status()
     },
     cancelLogin: async (requestId?: string) => { calls.push('cancelLogin'); cancelledRequestIds.push(requestId); await options.beforeCancel?.(); cancelSwitch?.(new protocol.CodedError(protocol.ErrorCode.loginCancelled)) },
+    listLoginBrowsers: options.listLoginBrowsers,
+    chooseLoginBrowser: options.chooseLoginBrowser,
     openExternal: async () => {},
   }
   const navigations: { to: unknown; replace: unknown }[] = []
@@ -193,12 +195,77 @@ test('授权链接就绪后可复制，取消与新登录隔离旧回调和复�
   assert.deepEqual(f.navigations, [{ to: '/', replace: true }])
 })
 
+test('选择浏览器打开同一授权链接，关闭或失败后仍可复制和继续登录', async t => {
+  const requests: Array<{ url: string; resolve: () => void; reject: () => void }> = []
+  const f = await fixture(t, {
+    pendingLogin: true,
+    chooseLoginBrowser: url => new Promise<void>((resolve, reject) => requests.push({ url, resolve, reject })),
+  })
+  await f.click(f.submit())
+  assert.equal(f.button('login.chooseBrowser'), undefined)
+  const url = 'https://ai.acme.com/oauth/authorize?state=current&redirect_uri=http%3A%2F%2F127.0.0.1%3A4321%2Fcallback'
+  await f.authorize(url)
+  const picker = f.button('login.chooseBrowser')!
+  await f.click(picker)
+  assert.ok(picker.disabled)
+  await f.click(picker)
+  assert.equal(requests.length, 1)
+  await React.act(async () => requests[0]!.reject())
+  assert.equal(picker.disabled, false)
+  assert.ok(f.text().includes('login.chooseBrowserFailed'))
+  await f.click(f.button('login.copyLink'))
+  assert.deepEqual(f.copiedLinks, [url])
+  await f.click(picker)
+  await React.act(async () => requests[1]!.resolve())
+  assert.deepEqual(requests.map(r => r.url), [url, url])
+  assert.equal(f.text().includes('login.chooseBrowserFailed'), false)
+  assert.equal(f.submit().textContent, 'login.busy')
+  assert.equal(f.loginServers.length, 1)
+  await f.finish()
+  assert.equal(f.button('login.chooseBrowser'), undefined)
+})
+
+test('Mac 下拉菜单复用本次链接，只在选中应用后打开，关闭后忽略迟到列表', async t => {
+  const url = 'https://ai.acme.com/oauth/authorize?state=menu&redirect_uri=http%3A%2F%2F127.0.0.1'
+  const opened: unknown[][] = []
+  const requests: string[] = []
+  const candidates = [{ id: 'chrome', name: 'Chrome', isDefault: true }, { id: 'safari', name: 'Safari', isDefault: false }]
+  let resolveFirst!: (items: typeof candidates) => void
+  const first = new Promise<typeof candidates>(resolve => { resolveFirst = resolve })
+  const f = await fixture(t, { pendingLogin: true,
+    listLoginBrowsers: async address => { requests.push(address); return requests.length === 1 ? first : candidates },
+    chooseLoginBrowser: async (...args) => { opened.push(args) },
+  })
+  await f.click(f.submit())
+  await f.authorize(url)
+  assert.deepEqual(requests, [])
+  const trigger = f.button('login.chooseBrowser')!
+  await f.click(trigger)
+  assert.equal(trigger.getAttribute('aria-expanded'), 'true')
+  assert.ok(f.text().includes('settings.common.loading'))
+  const menu = document.querySelector('[role="menu"]')!
+  await React.act(async () => menu.dispatchEvent(new document.defaultView!.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false')
+  await f.click(trigger)
+  await React.act(async () => { resolveFirst([]) })
+  const items = [...document.querySelectorAll('[role="menuitem"]')]
+  assert.ok(items.find(item => item.textContent?.includes('Chrome'))?.textContent?.includes('settings.common.default'))
+  assert.deepEqual(opened, [])
+  await f.click(items.find(item => item.textContent === 'Safari'))
+  assert.deepEqual(opened, [[url, 'safari']])
+  assert.deepEqual(requests, [url, url])
+  assert.equal(f.loginServers.length, 1)
+  await f.finish()
+  assert.equal(f.button('login.chooseBrowser'), undefined)
+})
+
 test('剪贴板失败提供可选中的完整链接，超时后清除复制入口', async t => {
   const f = await fixture(t, { pendingLogin: true, clipboardFailure: true })
   await f.click(f.submit())
   const link = 'https://ai.acme.com/oauth/authorize?state=manual&code_challenge=pkce'
   await f.authorize(link)
   await f.click(f.button('login.copyLink'))
+  assert.equal(f.button('login.chooseBrowser'), undefined)
   assert.ok(f.text().includes('login.copyFailed'))
   assert.equal(f.button('login.linkCopied'), undefined)
   const input = document.querySelector<HTMLInputElement>('input[aria-label="login.link"]')!

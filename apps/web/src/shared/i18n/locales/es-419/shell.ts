@@ -249,6 +249,8 @@ export default {
     },
     backToApp: "Volver a la configuración",
     browserHint: "Completa el inicio de sesión en el navegador. Si no se abrió, copia el enlace y ábrelo en un navegador de este dispositivo.",
+    chooseBrowser: "Elegir navegador…",
+    chooseBrowserFailed: "No se pudo abrir el enlace de inicio de sesión. Copia el enlace y ábrelo en un navegador de este dispositivo.",
     busy: "Esperando a que inicies sesión en el navegador…",
     button: "Iniciar sesión",
     cancel: "Cancelar inicio de sesión",
