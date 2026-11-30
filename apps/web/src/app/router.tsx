@@ -7,6 +7,8 @@
 import { useSyncExternalStore, type ReactNode } from 'react'
 import { createBrowserRouter, Navigate, Outlet, useLocation, useParams } from 'react-router'
 import { AppShell } from './shell/AppShell'
+import { CreatedResourceCard } from './shell/CreatedResourceCard'
+import { CreationReceiptRenderer } from '@/features/sessions/CreatedResourceCard'
 import { useAuth } from '@/entities/account/store'
 import { AccountWorkspace } from './AccountWorkspace'
 import { SETTINGS_SECTIONS } from '@/features/settings/sections'
@@ -95,7 +97,7 @@ export const router = createBrowserRouter([
       { path: '/settings/:section?', element: <SettingsRedirect /> },
       {
         path: '/',
-        element: <AppShell />,
+        element: <CreationReceiptRenderer.Provider value={CreatedResourceCard}><AppShell /></CreationReceiptRenderer.Provider>,
         children: [
           { index: true, element: <HomePage />, errorElement: <RouteErrorPage /> },
           { path: 'schedules/:planId?', element: <SchedulesRoute />, errorElement: <RouteErrorPage /> },

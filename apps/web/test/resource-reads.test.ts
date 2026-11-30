@@ -43,7 +43,6 @@ test('resource getters use the data channel and preserve complete detail and ETa
   await f.store.getState().getSkillManifest('skill')
   await f.store.getState().getExpertDetails('expert')
   await f.store.getState().getSkillContent('skill')
-  await f.store.getState().getPackageFlows(['skill'])
   await f.store.getState().getSkillTags()
   await f.store.getState().getExpertTags()
   await f.store.getState().getConnectorTags()

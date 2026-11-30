@@ -567,6 +567,20 @@
       }
     }
   },
+  "_monkeyai/schedules/takeRecoveredNotices": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32600,
+      "data": {
+        "reason": "permission_denied"
+      }
+    }
+  },
   "_monkeyai/schedules/save": {
     "notObject": {
       "code": -32602,
@@ -1252,6 +1266,29 @@
       }
     }
   },
+  "_monkeyai/runtime/request-logging/get": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": "ok"
+  },
+  "_monkeyai/runtime/request-logging/set": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_enabled"
+      }
+    }
+  },
   "_monkeyai/device/remote/status": {
     "notObject": {
       "code": -32602,
@@ -1725,29 +1762,6 @@
       }
     },
     "empty": "ok"
-  },
-  "_monkeyai/runtime/request-logging/get": {
-    "notObject": {
-      "code": -32602,
-      "data": {
-        "reason": "params_object_required"
-      }
-    },
-    "empty": "ok"
-  },
-  "_monkeyai/runtime/request-logging/set": {
-    "notObject": {
-      "code": -32602,
-      "data": {
-        "reason": "params_object_required"
-      }
-    },
-    "empty": {
-      "code": -32602,
-      "data": {
-        "reason": "missing_enabled"
-      }
-    }
   },
   "_monkeyai/config/display/set": {
     "notObject": {

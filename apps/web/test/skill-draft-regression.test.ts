@@ -26,7 +26,7 @@ test('同一工作区跨对话删除后，重开创建对话不会恢复入口�
   })
   const { SessionSkillDrafts } = loader.load(loader.source('features/sessions/SessionSkillDrafts.tsx'))
   const el = document.createElement('div'), root = createRoot(el)
-  t.after(async () => { await React.act(() => root.unmount()) })
+  t.after(async () => { await React.act(async () => root.unmount()) })
   const show = (session: string, operation: string) => React.act(async () => {
     const cwd = session === 'other' ? '/work/other' : '/work/one'
     root.render(React.createElement(SessionSkillDrafts, { key: session, cwd, session, account: scope,
@@ -54,7 +54,7 @@ test('只编辑过流程的会话在原草稿删除后不显示旧卡片', async
   })
   const { SessionSkillDrafts } = loader.load(loader.source('features/sessions/SessionSkillDrafts.tsx'))
   const el = document.createElement('div'), root = createRoot(el)
-  t.after(async () => { await React.act(() => root.unmount()) })
+  t.after(async () => { await React.act(async () => root.unmount()) })
   const visit = (session: string, files: ReturnType<typeof history>) => React.act(async () => {
     root.render(React.createElement(SessionSkillDrafts, {key:session, account:scope, cwd:'/one', session, files, onPrompt() {}, onImport() {}}))
   })

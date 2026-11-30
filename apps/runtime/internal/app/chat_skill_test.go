@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -150,7 +151,14 @@ func TestChatSkillGuards(t *testing.T) {
 	var out struct {
 		Result struct{ Tools []scheduleTool }
 	}
-	if json.Unmarshal(w.Body.Bytes(), &out) != nil || len(out.Result.Tools) != 4 {
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tool := range out.Result.Tools {
+		names = append(names, tool.Name)
+	}
+	if !slices.Equal(names, []string{"SkillFind", "SkillCreate", "SkillUpdate", "SkillDelete", "ExpertGet", "ExpertSwitch"}) {
 		t.Fatal(w.Body.String())
 	}
 }

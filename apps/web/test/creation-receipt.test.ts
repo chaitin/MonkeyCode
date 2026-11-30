@@ -10,7 +10,7 @@ test('聊天卡片直接打开设置的专家编辑页；非本人或无写入�
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const el = document.createElement('div'), root = createRoot(el)
-  t.after(async () => { await React.act(() => root.unmount()); dom.close() })
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   let owner = 'me', relay = false, writes = false
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(), '@monkeyai/ui/components/button': { Button: 'button' },
@@ -22,7 +22,7 @@ test('聊天卡片直接打开设置的专家编辑页；非本人或无写入�
     '@/pages/settings/sections/ServerExpertDialog': { ServerExpertDialog: ({id, onClose}: {id: string; onClose(): void}) => React.createElement('button', { role: 'dialog', onClick: onClose }, '编辑 ' + id) },
     '@/pages/settings/ResourceItems': { ExpertDetails: ({expert, onClose}: {expert: {id: string}; onClose(): void}) => React.createElement('button', { role: 'dialog', onClick: onClose }, '只读 ' + expert.id) },
   })
-  const { CreatedExpertActions } = loader.load(loader.source('features/sessions/CreatedExpertActions.tsx'))
+  const { CreatedExpertActions } = loader.load(loader.source('app/shell/CreatedExpertActions.tsx'))
   async function check(expected: string) {
     await React.act(async () => root.render(React.createElement(CreatedExpertActions, { id: 'reviewer', name: '评审', description: '', builtin: false })))
     await React.act(async () => el.querySelector('button')!.click())
@@ -67,6 +67,8 @@ test('创建回执挂在真实消息行；折叠、重开、重复分片与失�
   }})
   const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts')) as typeof import('../src/features/sessions/transcript.ts')
   const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx')) as typeof import('../src/features/sessions/TranscriptView')
+  const { CreationReceiptRenderer } = loader.load(loader.source('features/sessions/CreatedResourceCard.tsx')) as typeof import('../src/features/sessions/CreatedResourceCard')
+  const { CreatedResourceCard } = loader.load(loader.source('app/shell/CreatedResourceCard.tsx')) as typeof import('../src/app/shell/CreatedResourceCard')
   const el = document.createElement('div'), root = createRoot(el)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   const expert = {id:'expert', name:'mcp__desktop_skills__ExpertCreate', title:'创建专家', status:'completed' as const, output:JSON.stringify({status:'created',id:'ab66f96d-235b-4118-a1ef-47e01b66bfc0',name:'需求评审'})}
@@ -74,7 +76,7 @@ test('创建回执挂在真实消息行；折叠、重开、重复分片与失�
   const msg = (id:string, calls:string[], folded:boolean) => ({id,role:'assistant' as const,at:3, endedAt:4, ...(folded ? {deferredSteps:1} : {}), parts:[...calls.map(toolCallId => ({type:'tool_call' as const, toolCallId})),{type:'text' as const,text:'已创建'}]})
   const render = async (toolCalls:SessionView['toolCalls'], folded = false) => {
     const view = {...emptyView('s','/w'), messages:[msg('a',['expert'],folded),msg('b',['batch','skill','skill'],folded)],toolCalls}
-    await React.act(async () => { useSessions.setState({views:{s:view}}); root.render(React.createElement(TranscriptView,{view,onOpenFile() {}})) })
+    await React.act(async () => { useSessions.setState({views:{s:view}}); root.render(React.createElement(CreationReceiptRenderer.Provider,{value:CreatedResourceCard},React.createElement(TranscriptView,{view,onOpenFile() {}}))) })
   }
   const cards = () => [...el.querySelectorAll<HTMLElement>('[data-creation-receipt]')]
   const batch = {id:'batch', title:'批量执行',name:'ExecuteCode',status:'completed' as const}

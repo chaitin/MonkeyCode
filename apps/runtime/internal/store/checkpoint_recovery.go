@@ -26,7 +26,7 @@ func (p *loadPlan) canRecoverCheckpoint(files loadFiles) bool {
 	m := p.saved
 	// 本次迁移可从已提交的工具结果补齐版本 12 的定时任务短标题。
 	// 更早版本的迁移可能需要从原始事件补全消息字段。
-	if p.valid || p.rebased || SchemaVersion != 12 || ReplayVersion != 11 || m.SchemaVersion == nil ||
+	if p.valid || p.rebased || SchemaVersion != 13 || ReplayVersion != 11 || m.SchemaVersion == nil ||
 		(*m.SchemaVersion != 10 && *m.SchemaVersion != 11) || m.ReplayVersion == nil || *m.ReplayVersion != ReplayVersion ||
 		m.ReplayGeneration == nil || uuid.Validate(*m.ReplayGeneration) != nil {
 		return false
@@ -231,6 +231,10 @@ func (p *loadPlan) readCommittedReplay(prefix *json.Decoder) (map[string]string,
 				return fmt.Errorf("invalid replay tool reference at %d", line.Start)
 			}
 			delete(r.ToolCalls, tool.ID)
+			// 旧回放没有 v13 的轮末搜索来源，不能原样发布为新版记录。
+			if len(SearchSourcePreview(tool)) != 0 {
+				return errors.New("legacy replay requires search source migration")
+			}
 			switch tool.Name {
 			case "CronCreate", "CronList", "ScheduleWakeup":
 				var result SessionInfo

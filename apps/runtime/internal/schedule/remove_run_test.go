@@ -120,7 +120,7 @@ func TestRemovedScheduledRunKeepsSlotWithoutRedispatch(t *testing.T) {
 	}
 }
 
-func TestSessionIDsFollowLastVisibleRun(t *testing.T) {
+func TestSessionPlansFollowLastVisibleRun(t *testing.T) {
 	s, err := Open(t.TempDir(), "owner")
 	mustOK(t, err)
 	defer s.Close()
@@ -137,17 +137,18 @@ func TestSessionIDsFollowLastVisibleRun(t *testing.T) {
 	}
 	plan, _ := create()
 	other, run := create()
-	check := func(want bool) {
+	check := func(want SessionPlan) {
 		t.Helper()
-		ids, err := s.SessionIDs()
+		plans, err := s.SessionPlans(map[string]bool{"shared": true})
 		mustOK(t, err)
-		if ids["shared"] != want {
-			t.Fatal(ids)
+		if got, ok := plans["shared"]; !ok || got != want {
+			t.Fatalf("shared: got %+v (present=%v), want %+v", got, ok, want)
 		}
 	}
-	check(true)
+	visible := SessionPlan{ID: other, Run: run, Latest: true}
+	check(visible)
 	mustOK(t, s.Remove(plan, 1))
-	check(true)
+	check(visible)
 	mustOK(t, s.RemoveRun(other, run))
-	check(false)
+	check(SessionPlan{})
 }

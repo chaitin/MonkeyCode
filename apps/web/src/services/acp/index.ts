@@ -106,7 +106,7 @@ function recoveredNoticeReader(agent: acp.ClientContext, signal: AbortSignal, cu
     } catch {
       // 握手可能早于设备登录就绪，不让暂时的拒绝一直等到下一次计划变更。
       if (listening()) {
-        retry = setTimeout(check, delay)
+        retry = setTimeout(() => { void check() }, delay)
         delay = Math.min(60000, delay * 2)
       }
     } finally { busy = false }
