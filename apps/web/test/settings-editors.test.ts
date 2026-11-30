@@ -119,13 +119,13 @@ const { ResourceSharingDialog } = load(resolve(source, 'pages/settings/sections/
 const { ModelsSection } = load(resolve(source, 'pages/settings/sections/ModelsSection.tsx'))
 const { SkillsSection } = load(resolve(source, 'pages/settings/sections/SkillsSection.tsx'))
 
-test('从项目设置开始技能对话时保留项目和所选目录', async t => {
+test('项目技能设置保留新建按钮，不展示对话创建卡片', async t => {
   const previous = skillLocation
   t.after(() => { skillLocation = previous })
   skillLocation = { pathname: '/projects/project-a', search: '?settings=skills', state: { cwd: '/work/a', settingsOverlay: true } }
   const view = await mount(t, SkillsSection, { config: config() })
-  await click(button('开始对话', view))
-  assert.deepEqual(navigations, [[{ pathname: '/projects/project-a', search: 'compose=skill', hash: undefined }, { replace: true, state: { cwd: '/work/a', skillScope: undefined } }]])
+  assert.ok(button('settings.skills.create', view))
+  assert.doesNotMatch(view.textContent ?? '', /用对话创建技能|查看流程示例|开始对话/)
 })
 const { SkillImportDialog } = load(resolve(source, 'pages/settings/sections/SkillImportDialog.tsx'))
 const { ExpertImportDialog } = load(resolve(source, 'pages/settings/sections/ExpertImportDialog.tsx'))

@@ -7,9 +7,8 @@
  */
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useLocation, useNavigate } from 'react-router'
+import { useNavigate } from 'react-router'
 import { readDraftLinks, reconcileDraft } from '@/features/sessions/skill-draft-links'
-import { skillChatDestination } from '@/features/sessions/skill-chat-destination'
 import { clientFileReferences } from '@/services/acp/file-references'
 import { useSessions } from '@/features/sessions/store'
 import { toast } from 'sonner'
@@ -48,7 +47,6 @@ export function SkillsSection() {
   const { canWrite } = useResourcePolicy()
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const location = useLocation()
   const draftScope = useAuth(s => s.account?.id || '')
   const [links, setLinks] = useState(() => readDraftLinks(draftScope))
   useEffect(() => {
@@ -56,10 +54,6 @@ export function SkillsSection() {
     refresh(); window.addEventListener('skill-draft-links', refresh); window.addEventListener('storage', refresh)
     return () => { window.removeEventListener('skill-draft-links', refresh); window.removeEventListener('storage', refresh) }
   }, [draftScope])
-  const createInChat = (scope?: string) => {
-    const { to, options } = skillChatDestination(location, scope)
-    void navigate(to, options)
-  }
   const remote = windowTarget()?.transport === 'relay'
   const ready = useSessions(s => s.ready)
   useEffect(() => {
@@ -166,7 +160,6 @@ export function SkillsSection() {
   const viewing = entries.find(entry => entry.server?.id === viewingId)
   return (
     <ResourcePage section="skills" actions={actions}>
-      {!catalogReadOnly && <Button size="sm" onClick={()=>createInChat()}>开始对话</Button>}
       {catalogStatus?.error && !sharedRecovery && entries.length > 0 && <div role="alert" className="flex items-center gap-3 text-sm">
         <p className="min-w-0 flex-1 text-muted-foreground">{t('settings.skills.catalogUnavailable')}</p>
         {retryCatalog}
