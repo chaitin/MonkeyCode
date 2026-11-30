@@ -107,7 +107,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
     [url, setUrl] = useState(''),
     [key, setKey] = useState('')
   const [protocol, setProtocol] = useState<ModelType>('openai_chat_completions')
-  const overrides = useSettings(s => s.config?.models.local_thinking_efforts)
+  const overrides = useSettings(s => s.config?.models.model_effort_overrides)
   const [effortEdit, setEffortEdit] = useState<ThinkingEffort[] | null>()
   const efforts = effortEdit === undefined ? (id ? overrides?.[id] : undefined) : effortEdit ?? undefined
   const [context, setContext] = useState(String(DEFAULT_CHAT_TOKEN_LIMITS.context_window_tokens)),
@@ -282,7 +282,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
         base_url: connection.base_url,
         ...(key.trim() ? { api_key: key.trim() } : {}),
         advanced_config: { context_window_tokens: Number(context), max_output_tokens: Number(output), supports_vision: vision },
-        ...(overrides && effortEdit !== undefined && { local_thinking_efforts: effortEdit }),
+        ...(overrides && effortEdit !== undefined && { thinking_efforts: effortEdit }),
       },
       id ?? undefined,
     )
@@ -295,7 +295,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
         model_id: item.id,
         ...connection,
         advanced_config: { context_window_tokens: Number(draft.context), max_output_tokens: Number(draft.output), supports_vision: draft.vision },
-        ...(overrides && draft.efforts && { local_thinking_efforts: draft.efforts }),
+        ...(overrides && draft.efforts && { thinking_efforts: draft.efforts }),
       }
     })
     const results = await createMany(inputs)

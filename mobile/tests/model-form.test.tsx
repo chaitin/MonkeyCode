@@ -102,7 +102,7 @@ async function fillRequired(
 
 describe('模型表单的单位与档位', () => {
   beforeEach(() => {
-    jest.mocked(requestSettings).mockReset().mockResolvedValue({ models: { local_thinking_efforts: {} } });
+    jest.mocked(requestSettings).mockReset().mockResolvedValue({ models: { model_effort_overrides: {} } });
     mockSaveModel.mockReset();
     mockSaveModel.mockResolvedValue({});
     return AsyncStorage.clear();
@@ -212,7 +212,7 @@ describe('模型表单的单位与档位', () => {
       await ReactTestRenderer.act(async () => { byTestID(tree, 'model-form-custom-efforts').props.onValueChange(true); });
       await ReactTestRenderer.act(async () => { byTestID(tree, 'model-form-effort-low').props.onValueChange(true); });
       await ReactTestRenderer.act(async () => { byTestID(tree, 'model-form-save').props.onPress(); await flush(); });
-      expect(requestSettings).toHaveBeenCalledWith('machine-1', '_monkeyai/config/models/save', expect.objectContaining({ input: expect.objectContaining({ local_thinking_efforts: ['low'] }) }), true);
+      expect(requestSettings).toHaveBeenCalledWith('machine-1', '_monkeyai/config/models/save', expect.objectContaining({ input: expect.objectContaining({ thinking_efforts: ['low'] }) }), true);
       expect(mockSaveModel).not.toHaveBeenCalled();
     } finally {
       await ReactTestRenderer.act(async () => { tree.unmount(); setActiveMachineId(null); });

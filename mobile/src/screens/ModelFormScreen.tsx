@@ -98,9 +98,9 @@ export function ModelFormScreen({
     let active = true;
     setLevelsState(undefined);
     if (activeMachineId) {
-      void requestSettings<{ models?: { local_thinking_efforts?: Record<string, ThinkingEffort[]> } }>(activeMachineId, '_monkeyai/config/get')
+      void requestSettings<{ models?: { model_effort_overrides?: Record<string, ThinkingEffort[]> } }>(activeMachineId, '_monkeyai/config/get')
         .then(config => {
-          const overrides = config.models?.local_thinking_efforts;
+          const overrides = config.models?.model_effort_overrides;
           if (active && overrides) setLevelsState({ device: activeMachineId, id: modelId, value: modelId ? overrides[modelId] : undefined });
         }).catch(() => { /* 设备不可用时仍可编辑账号接入信息，不改设备档位。 */ });
     }
@@ -242,7 +242,7 @@ export function ModelFormScreen({
     try {
       if (levels?.edited) {
         await requestSettings(levels.device, '_monkeyai/config/models/save', {
-          ...(modelId && { id: modelId }), input: { ...modelWriteBody(draft, creating), local_thinking_efforts: levels.value ?? null },
+          ...(modelId && { id: modelId }), input: { ...modelWriteBody(draft, creating), thinking_efforts: levels.value ?? null },
         }, true);
         invalidateModelCatalog();
         void loadModelCatalog(true);

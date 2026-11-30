@@ -25,7 +25,7 @@ func TestLocalEffortsWithoutServerDeclaration(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Error(err)
 			}
-			if _, ok := body["local_thinking_efforts"]; ok {
+			if _, ok := body["thinking_efforts"]; ok {
 				t.Error("设备偏好被上传")
 			}
 			if _, ok := body["advanced_config"].(map[string]any)["thinking_efforts"]; ok {
@@ -66,7 +66,7 @@ func TestLocalEffortsWithoutServerDeclaration(t *testing.T) {
 	}
 	dir := t.TempDir()
 	device := open(dir)
-	input := map[string]any{"protocol": "openai_chat_completions", "model_id": "private-vllm", "display_name": "private", "base_url": "https://example.test", "api_key": "fixture", "advanced_config": map[string]any{"supports_vision": false, "context_window_tokens": 4096.0, "max_output_tokens": 1024.0}, "local_thinking_efforts": []any{"low", "high"}}
+	input := map[string]any{"protocol": "openai_chat_completions", "model_id": "private-vllm", "display_name": "private", "base_url": "https://example.test", "api_key": "fixture", "advanced_config": map[string]any{"supports_vision": false, "context_window_tokens": 4096.0, "max_output_tokens": 1024.0}, "thinking_efforts": []any{"low", "high"}}
 	results, err := device.CreateModels(t.Context(), []any{input}, false)
 	if err != nil || len(results) != 1 || results[0]["id"] != id {
 		t.Fatalf("create: %v %v", results, err)
@@ -75,17 +75,17 @@ func TestLocalEffortsWithoutServerDeclaration(t *testing.T) {
 	device = open(dir)
 	check(device, []string{"low", "high"})
 	check(open(t.TempDir()), nil)
-	delete(input, "local_thinking_efforts")
+	delete(input, "thinking_efforts")
 	if _, err := device.SaveModel(t.Context(), id, input, false); err != nil {
 		t.Fatal(err)
 	}
 	check(device, []string{"low", "high"})
-	input["local_thinking_efforts"] = []any{}
+	input["thinking_efforts"] = []any{}
 	if _, err := device.SaveModel(t.Context(), id, input, false); err != nil {
 		t.Fatal(err)
 	}
 	check(open(dir), []string{})
-	input["local_thinking_efforts"] = nil
+	input["thinking_efforts"] = nil
 	if _, err := device.SaveModel(t.Context(), id, input, false); err != nil {
 		t.Fatal(err)
 	}
@@ -102,12 +102,12 @@ func TestWriteThinkingEfforts(t *testing.T) {
 	}{
 		{[]any{}, []string{}, true}, {[]any{"low", "max"}, []string{"low", "max"}, true}, {[]any{"high", "high"}, nil, false}, {[]any{"turbo"}, nil, false}, {nil, nil, true}, {"low", nil, false},
 	} {
-		input["local_thinking_efforts"] = tc.raw
+		input["thinking_efforts"] = tc.raw
 		body, err := validateModelInput(input, false)
 		if (err == nil) != tc.valid {
 			t.Fatalf("%#v: %v", tc.raw, err)
 		}
-		if tc.valid && !reflect.DeepEqual(body["local_thinking_efforts"], tc.want) {
+		if tc.valid && !reflect.DeepEqual(body["thinking_efforts"], tc.want) {
 			t.Fatalf("lost efforts: %#v", body)
 		}
 	}

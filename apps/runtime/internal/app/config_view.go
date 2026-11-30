@@ -398,7 +398,7 @@ func (a *App) configView() map[string]any {
 			"default_video_model_id": a.models.DefaultMediaID("video"),
 			"all":                    a.models.List(),
 			"thinking":               a.local.ModelThinking(),
-			"local_thinking_efforts": a.local.ModelEffortOverrides(),
+			"model_effort_overrides": a.local.ModelEffortOverrides(),
 			"status":                 status,
 		},
 		"mcp":                    mcp,

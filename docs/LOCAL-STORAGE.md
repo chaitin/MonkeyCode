@@ -14,7 +14,8 @@
 - `AgentModel.id` 是资源身份，默认选择、会话、专家配置均引用这个 ID。
 - `AgentModel.model` 是网关调用标识，新版服务端下发 `model_id@id`。运行时经 `@monkeyai/protocol/model-gateway` 统一成 `上游型号@资源id` 后送入 engine 的 `model_config.model`：服务端已拼好的原样保留，只给上游型号的补上 `@id`，只给 id 的保持裸 id。思考能力匹配只用去掉后缀的上游型号。
 - `UserModelInput.model_id` 是上游型号；`base_url`、`api_key` 是上游配置，仅在个人模型编辑接口使用。对话模型使用 `advanced_config`，图片/视频分别使用 `kind/provider/image_config` 或 `kind/provider/video_config`，不提交 Token 能力或可自设的平台价格。
-- 自配模型的思考强度由执行设备按账号和模型资源 ID 保存在 `prefs.json.model_effort_overrides`，不随模型定义上传。显式空数组表示不传强度，非空数组只开放所选档位。清除覆盖后先使用服务端已声明的能力，再回退引擎目录；目录刷新不会覆盖本机选择。手机修改档位作用于选中的执行设备；未连接设备仍可编辑账号接入信息。
+- 单个模型统一用 `thinking_efforts` 表示支持的思考等级。账号目录在模型条目顶层下发该字段；客户端在设备保存请求的 `input.thinking_efforts` 指定本地覆盖，不上传账号服务。省略表示保留已有覆盖，`null` 清除覆盖，`[]` 明确不传强度。清除后先用服务端声明，再回退引擎目录。
+- 设备按账号和模型资源 ID 将覆盖表保存在 `prefs.json.model_effort_overrides`，设置视图通过 `models.model_effort_overrides` 返回。手机修改只作用于选中的执行设备；未连接设备仍可编辑账号接入信息。
 - `display_name` 允许重复。新增永远由服务端分配新 ID，改名保留 ID，客户端不按名字去重或更新记录。
 - 归属按 `ownership_type=system|user` 与 `user.id` 判断。自己的个人模型可编辑，分享来的只展示与调用。
 - 编辑需要先获取 `UserModel`，不能把模型目录转换成上游编辑配置。创建时密钥必填，更新时省略或空字符串保留旧密钥；密钥不在响应中返回。

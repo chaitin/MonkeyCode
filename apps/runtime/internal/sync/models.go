@@ -101,8 +101,8 @@ func validateModelInput(value any, creating bool) (map[string]any, error) {
 			return nil, errors.New("Output limit must be smaller than the context window to leave room for input")
 		}
 		caps := map[string]any{"context_window_tokens": int64(contextWindow), "max_output_tokens": int64(maxOutput), "supports_vision": supportsVision}
-		if raw, exists := input["local_thinking_efforts"]; exists && raw == nil {
-			body["local_thinking_efforts"] = []string(nil)
+		if raw, exists := input["thinking_efforts"]; exists && raw == nil {
+			body["thinking_efforts"] = []string(nil)
 		} else if exists {
 			items, ok := raw.([]any)
 			if !ok || len(items) > len(models.Efforts) {
@@ -116,12 +116,12 @@ func validateModelInput(value any, creating bool) (map[string]any, error) {
 				}
 				efforts = append(efforts, effort)
 			}
-			body["local_thinking_efforts"] = efforts
+			body["thinking_efforts"] = efforts
 		}
 		body["advanced_config"] = caps
 		return body, nil
 	}
-	if _, local := input["local_thinking_efforts"]; local || input["advanced_config"] != nil {
+	if _, local := input["thinking_efforts"]; local || input["advanced_config"] != nil {
 		return nil, errors.New("Media models do not accept token capabilities")
 	}
 	if protocol == "image_generation" {
@@ -143,8 +143,8 @@ func modelPath(id string) string { return "/api/v1/models/" + url.PathEscape(id)
 
 // 账号端只接收模型定义。创建成功后用返回的资源 ID 保存本机档位，而不是按上游型号匹配。
 func (c *ConfigSync) writeModel(ctx context.Context, path, method, id string, body map[string]any) (map[string]any, error) {
-	levels, change := body["local_thinking_efforts"].([]string)
-	delete(body, "local_thinking_efforts")
+	levels, change := body["thinking_efforts"].([]string)
+	delete(body, "thinking_efforts")
 	if change && c.o.Local == nil {
 		return nil, errors.New("Local model configuration unavailable")
 	}
