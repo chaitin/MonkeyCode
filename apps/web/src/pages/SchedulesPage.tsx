@@ -41,6 +41,7 @@ import { ScheduleChevron } from './ScheduleChevron'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { ScheduleActionsMenu, useRunActions } from './ScheduleRunActions'
+import { runStatus, runStatusKey, historyStatusOptions, historyStatusGroup } from '@/features/schedules/run-status'
 import {
   blankPlan,
   useScheduleData,
@@ -49,9 +50,6 @@ import {
   dateText,
   nextRunText,
   runLink,
-  runStatus,
-  historyStatusOptions,
-  historyStatusGroup,
   type Plan,
   type Run,
 } from '@/features/schedules/data'
@@ -98,20 +96,24 @@ export function ScheduleNotifications() {
     () =>
       onScheduleFinished((n) => {
         const status = runStatus(n)
-        if (status === 'notRun') return
-        const title = status === 'completed' ? t('notifications.success')
-          : status === 'failed' ? t('notifications.error') : t('schedule.' + status)
+        if (!status && n.status !== 'unknown') return
+        // 会话可以正常结束，但自动跟进没有安排下一期，通知必须说清这件事。
+        const followupStopped = n.status === 'failed' && n.detail === 'adaptive_decision_missing'
+        const success = status === 'idle' && !followupStopped
+        const attention = status === 'error' || followupStopped
+        const title = followupStopped ? t('schedule.adaptive_decision_missing')
+          : status ? t(runStatusKey(status)) : t('schedule.runStatusUnavailable', {action:t('schedule.run')})
         const scope = n.session && useSessions.getState().notificationScope
         if (scope && n.session) {
-          void host.showSessionNotification?.({...scope, id:n.id, sessionId:n.session, kind:status === 'completed' ? 'success' : 'error', title, body:n.name}).catch(() => {})
+          void host.showSessionNotification?.({...scope, id:n.id, sessionId:n.session, kind:success ? 'success' : 'error', title, body:n.name}).catch(() => {})
         }
-        const show = status === 'completed' ? toast.success : status === 'failed' ? toast.error : toast
+        const show = success ? toast.success : attention ? toast.error : toast
         show(
           title,
           {
             className: 'session-toast',
-            description: status === 'failed' ? <span className="session-toast-session" title={n.name}>{n.name}</span> : n.name,
-            duration: status === 'failed' ? 8000 : 4000,
+            description: attention ? <span className="session-toast-session" title={n.name}>{n.name}</span> : n.name,
+            duration: attention ? 8000 : 4000,
             closeButton: true,
             action: n.session && scope ? {
               label: t('schedule.open'),
@@ -151,21 +153,30 @@ function RecordList({
   open,
   onRemove,
   onReview,
+  refresh,
 }: {
   runs: Run[]
   zone?: string
   open: (r: Run) => void
   onRemove: (r: Run) => void
   onReview: (r: Run) => void
+  refresh: () => Promise<void>
 }) {
   const { t, i18n } = useTranslation()
+  const [reading, setReading] = useState(false)
+  async function retryRead() {
+    if (reading) return
+    setReading(true)
+    try { await refresh() } finally { setReading(false) }
+  }
   return (
     <div className="schedule-records">
       {runs.map((r) => {
         const status = runStatus(r)
         const time = dateText(r.due, i18n.language, zone, 'short')
         const subject = '\u2068' + r.name + '\u2069 · ' + time
-        const badge = <b data-status={status}>{t('schedule.' + status)}</b>
+        const badge = status && <b data-status={status}>{t(runStatusKey(status))}</b>
+        const canReview = r.status === 'unknown' && !status
         return (
         <div className="schedule-record-row" key={r.id}>
         <button
@@ -177,12 +188,11 @@ function RecordList({
             <small>
               <time dateTime={new Date(r.due).toISOString()}>{time}</time> ·{' '}
               {t('schedule.' + (r.manual ? 'manual' : 'scheduled'))}
-              {status === 'failed' && r.detail && ' · ' + t(['schedule.' + r.detail, 'errors.codes.' + r.detail, 'schedule.engine_reported_failure'])}
+              {r.status === 'failed' && r.detail && ' · ' + t(['schedule.' + r.detail, 'errors.codes.' + r.detail, 'schedule.engine_reported_failure'])}
             </small>
           </span>
           {badge}
         </button>
-        {r.status === 'unknown' && <button type="button" className="schedule-create" aria-label={t('schedule.reviewRun') + ' · ' + subject} onClick={() => onReview(r)}>{t('schedule.reviewRun')}</button>}
         {r.removable && <button
           type="button"
           className="schedule-more"
@@ -190,6 +200,13 @@ function RecordList({
           aria-label={t('schedule.removeRun') + ' · ' + subject}
           onClick={() => onRemove(r)}
         ><HugeiconsIcon icon={Delete02Icon} size={16} aria-hidden="true"/></button>}
+        {(r.sessionStatusUnavailable || canReview) && <div className="schedule-record-recovery">
+          {r.sessionStatusUnavailable && <>
+            <small>{t('schedule.unreadableTurn')}</small>
+            <button type="button" className="schedule-create" disabled={reading} aria-label={t('schedule.refresh') + ' · ' + subject} onClick={() => void retryRead()}>{t('schedule.refresh')}</button>
+          </>}
+          {canReview && <button type="button" className="schedule-create" aria-label={t('schedule.reviewRun') + ' · ' + subject} onClick={() => onReview(r)}>{t('schedule.reviewRun')}</button>}
+        </div>}
         </div>
         )
       })}
@@ -232,7 +249,7 @@ function useOpenRun(back: string) {
       void navigate(runLink(r), {state:{from:back}})
       return
     }
-    toast(t('schedule.noSession'), r.detail ? {description:t('schedule.' + r.detail, {defaultValue:t('schedule.' + runStatus(r))})} : undefined)
+    toast(t('schedule.noSession'), r.detail ? {description:t('schedule.' + r.detail, {defaultValue:t('schedule.noSession')})} : undefined)
   }
 }
 function planStatus(p: Plan) {
@@ -391,7 +408,7 @@ export function SchedulesPage() {
         if (run.session) { forgetReceipt(key,requestId); openRun(run); return }
         if (!['queued','starting','running'].includes(run.status)) {
           forgetReceipt(key,requestId)
-          toast(<RunNotice message={run.detail || runStatus(run)} fallback={runStatus(run)}/>)
+          toast(<RunNotice message={run.detail || 'noSession'} fallback="noSession"/>)
           break
         }
         const nextPhase = run.status === 'queued' ? 'queued' : 'starting'
@@ -461,18 +478,8 @@ export function SchedulesPage() {
     </ScheduleActionsMenu>
   )
   const matchingPlans=plans.filter(p=>(filter==='all'||filter===planStatus(p))&&(p.name+' '+p.prompt).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
-  const hasWaitingRuns = history && runs.some(r => r.status === 'waiting')
-  const statusOptions = historyStatusOptions.filter(option => option !== 'waiting' || hasWaitingRuns)
-  const requestedStatus = historyStatusGroup(q.get('status'))
-  const status = requestedStatus === 'waiting' && !hasWaitingRuns ? '' : requestedStatus
-  useEffect(() => {
-    if (!history || !data || requestedStatus !== 'waiting' || hasWaitingRuns) return
-    setQ(prev => {
-      const next = new URLSearchParams(prev)
-      next.delete('status')
-      return next
-    }, {replace:true})
-  }, [history, data, requestedStatus, hasWaitingRuns, setQ])
+  const statusOptions = historyStatusOptions
+  const status = historyStatusGroup(q.get('status'))
   const runQuery = q.get('keyword') ?? '', trigger = q.get('trigger') ?? ''
   const needle = runQuery.trim().toLocaleLowerCase()
   const filtered = Boolean(runPlan || status || trigger || needle)
@@ -597,7 +604,8 @@ export function SchedulesPage() {
               ['plan','allTasks',runPlan ?? '',Array.from(taskNames.keys())],
             ] as const).map(([key,label,value,options]) => {
               const all = t('schedule.' + label)
-              const optionText = (opt: string) => !opt ? all : key === 'plan' ? taskNames.get(opt) ?? opt : t('schedule.' + opt)
+              const optionText = (opt: string) => !opt ? all : key === 'plan' ? taskNames.get(opt) ?? opt
+                : key === 'status' && (opt === 'running' || opt === 'created' || opt === 'completed') ? t(runStatusKey(opt === 'completed' ? 'idle' : opt)) : t('schedule.' + opt)
               return <Select key={key} value={value} onValueChange={next => changeQuery({[key]:next ?? ''})}>
                 {key === 'plan' ? <HistoryTaskName name={optionText(value)} label={all}/> : <SelectTrigger size="sm" className="history-select" data-filter={key} aria-label={all} indicator={<ScheduleChevron/>}>
                   <SelectValue><span className="truncate">{optionText(value)}</span></SelectValue>
@@ -611,7 +619,7 @@ export function SchedulesPage() {
           <div className="history-summary"><small role="status">{filtered ? t('schedule.matchingRunCount',{count:visibleRuns.length}) : t('schedule.runTab')}</small>
             {filtered && <button onClick={() => changeQuery({keyword:'',status:'',trigger:'',plan:''})}>{t('schedule.resetFilters')}</button>}
           </div>
-          <RecordList runs={visibleRuns} zone={historyZone} open={openRun} onRemove={runActions.ask} onReview={runActions.review} />
+          <RecordList runs={visibleRuns} zone={historyZone} open={openRun} onRemove={runActions.ask} onReview={runActions.review} refresh={refresh} />
           {!visibleRuns.length && <p className="schedule-empty">{t(filtered ? 'schedule.noMatchingRuns' : 'schedule.noRuns')}</p>}
         </section>
       ) : (

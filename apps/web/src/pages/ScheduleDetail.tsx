@@ -9,7 +9,8 @@ import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { File01Icon } from '@hugeicons/core-free-icons'
 import { Dialog, DialogContent, DialogTitle } from '@monkeyai/ui/components/dialog'
-import { dateText, nextRunText, runStatus, type Plan, type Run } from '@/features/schedules/data'
+import { dateText, nextRunText, type Plan, type Run } from '@/features/schedules/data'
+import { runStatus, runStatusKey } from '@/features/schedules/run-status'
 import { wallTimeText } from '@/features/schedules/time-text'
 import { labelColorStyle } from '@/features/schedules/label-color'
 import { instructionSteps } from '@/features/schedules/instruction-steps'
@@ -42,8 +43,7 @@ export function ScheduleDetail({ plan, name, repeat, status, controls, toggle, l
   const zone = plan?.displayZone || plan?.zone || ''
   const steps = plan && instructionSteps(plan.prompt, Boolean(plan.originSession))
   const stamp = next ? stampParts(next, zone, i18n.language) : null
-  const lastStatus = lastRun?.notStarted && lastRun.status === 'running' ? 'starting'
-    : lastRun?.notStarted && lastRun.status === 'failed' ? 'notRun' : lastRun ? runStatus(lastRun) : 'none'
+  const lastStatus = lastRun && runStatus(lastRun)
   let timing = ''
   if (plan?.rule?.startsWith('interval:') && plan.startDate) {
     timing = t('schedule.intervalFrom', { start: wallTimeText(plan.clock, i18n.language, plan.startDate) })
@@ -84,11 +84,11 @@ export function ScheduleDetail({ plan, name, repeat, status, controls, toggle, l
                 <span>{t('schedule.' + (status === 'active' ? 'enabledStatus' : status))}</span>{toggle}
               </div>
             </div>
-            <p className="sd-last-run" data-status={lastStatus}>
+            <p className="sd-last-run" data-status={lastStatus ?? undefined}>
               <i aria-hidden="true"/>
               {lastRun
-                ? <>{t(lastRun.notStarted ? 'schedule.recent' : 'schedule.lastRun')} <b>{t('schedule.' + lastStatus)}</b> <em>· {dateText(lastRun.due, i18n.language, zone || undefined, 'short')}</em>
-                  {lastStatus === 'notRun' && <> · {t(['schedule.' + (lastRun.detail || lastRun.status), 'schedule.' + lastRun.status])}</>}</>
+                ? <>{t(lastRun.notStarted ? 'schedule.recent' : 'schedule.lastRun')} {lastStatus && <b>{t(runStatusKey(lastStatus))}</b>} <em>· {dateText(lastRun.due, i18n.language, zone || undefined, 'short')}</em>
+                  {!lastStatus && lastRun.notStarted && <> · {t(['schedule.' + (lastRun.detail || lastRun.status), 'schedule.notRun'])}</>}</>
                 : t('schedule.noRunRecord')}
             </p>
           </section>

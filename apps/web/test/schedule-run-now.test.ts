@@ -159,8 +159,8 @@ test('运行通知直接打开已有聊天，没有聊天的通知不提供打�
   const root = createRoot(document.body.appendChild(document.createElement('div')))
   t.after(async()=>{await act(async ()=>root.unmount()); dom.close()})
   const routes:string[] = [], actions:(()=>void)[] = []
-  type Notice = {id:string;plan?:string;name:string;status:string;session?:string;body?:string}
-  const native: {id:string;sessionId:string;body:string}[] = [], bodies:(string|undefined)[] = []
+  type Notice = {id:string;plan?:string;name:string;status:string;detail?:string;session?:string;body?:string}
+  const native: {id:string;sessionId:string;body:string;kind:string;title:string}[] = [], bodies:(string|undefined)[] = [], alerts:string[] = []
   let emit!: (n:Notice)=>void
   let account: {id:string; server:{url:string}} | null = {id:'a', server:{url:'s'}}
   const abnormal = (_title:string, opts:{action?:{onClick:()=>void}}) => { if (opts.action) actions.push(opts.action.onClick) }
@@ -170,8 +170,8 @@ test('运行通知直接打开已有聊天，没有聊天的通知不提供打�
   const loader = createSourceLoader({
     'react-router':{useNavigate:()=> (url:string)=>routes.push(url)}, 'react-i18next':fakeTranslation(),
     '@/entities/account/store':{useAuth:{getState:()=>({account})}},
-    'sonner':{toast:Object.assign(abnormal,{error:abnormal,success:(title:string, opts:{description?:string;className:string;action?:{onClick:()=>void}})=>{
-      assert.equal(title,'notifications.success'); assert.equal(opts.className,'session-toast')
+    'sonner':{toast:Object.assign(abnormal,{error:(title:string, opts:Parameters<typeof abnormal>[1])=>{alerts.push(title); abnormal(title,opts)},success:(title:string, opts:{description?:string;className:string;action?:{onClick:()=>void}})=>{
+      assert.equal(title,'status.success'); assert.equal(opts.className,'session-toast')
       bodies.push(opts.description); if (opts.action) actions.push(opts.action.onClick)
     }})},
     '@/services/host':{host:{showSessionNotification:async (n:typeof native[number])=>{native.push(n);return true}}},
@@ -200,6 +200,10 @@ test('运行通知直接打开已有聊天，没有聊天的通知不提供打�
   assert.equal(actions.length,3)
   for (const open of actions.slice(1)) open()
   assert.deepEqual(routes.slice(1),['/sessions/failed-chat','/sessions/stopped-chat'])
+  emit({...common,id:'no-next-run',status:'failed',detail:'adaptive_decision_missing',session:'adaptive-chat'})
+  assert.equal(alerts.at(-1),'schedule.adaptive_decision_missing')
+  assert.equal(native.at(-1)?.kind,'error'); assert.equal(native.at(-1)?.title,'schedule.adaptive_decision_missing')
+  assert.equal(bodies.length,4,'续排停止不能发成功提醒')
   for (const changed of [{id:'b',server:{url:'s'}}, {id:'a',server:{url:'other'}}, null]) {
     account = changed
     actions[0]!()

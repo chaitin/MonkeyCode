@@ -46,6 +46,8 @@ export interface Plan extends Spec {
   next: number
 }
 export interface Run {
+  sessionStatusUnavailable?: boolean
+  sessionStatus?: import('@monkeyai/protocol').SessionStatus
   notStarted?: boolean
   missedCount?: number
   removable?: boolean
@@ -61,24 +63,7 @@ export interface Run {
   detail: string
   manual: boolean
 }
-export function runStatus(r: Pick<Run, 'status'>) {
-  switch (r.status) {
-    case 'completed': return 'completed'
-    case 'unknown': case 'reviewed': case 'queued': case 'waiting': return r.status
-    case 'interrupted': return 'runInterrupted'
-    case 'running': case 'starting': return 'running'
-    case 'missed': case 'cancelled': case 'skipped': return 'notRun'
-    default: return 'failed' // 未确认或已人工核查不等于成功。
-  }
-}
-export const historyStatusOptions = ['running', 'waiting', 'completed', 'exception'] as const
-export function historyStatusGroup(status: string | null) {
-  switch (status) {
-    case 'running': case 'waiting': case 'completed': return status
-    case 'failed': case 'unknown': case 'reviewed': case 'runInterrupted': case 'exception': return 'exception'
-    default: return ''
-  }
-}
+export { runStatus, historyStatusOptions, historyStatusGroup } from './run-status'
 export function useScheduleSupport() {
   return useSyncExternalStore(onConnection, supportsSchedules, supportsPlanAttachments)
 }
