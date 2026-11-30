@@ -6,6 +6,36 @@ import type { SessionView } from '../src/features/sessions/types.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 
+test('聊天卡片直接打开设置的专家编辑页；非本人或无写入权限时只读', async t => {
+  const dom = createMarkdownDom()
+  const { createRoot } = await import('react-dom/client')
+  const el = document.createElement('div'), root = createRoot(el)
+  t.after(async () => { await React.act(() => root.unmount()); dom.close() })
+  let owner = 'me', relay = false, writes = false
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(), '@monkeyai/ui/components/button': { Button: 'button' },
+    '@/app/shell/useNewSession': { useNewSession: () => () => {} },
+    '@/entities/account/store': { useAuth: (select: Function) => select({ account: { user: { id: 'me' } } }) },
+    '@/services/host': { windowTarget: () => relay ? { transport: 'relay' } : undefined },
+    '@/features/settings/store': { useSettings: (select: Function) => select({ config: { accountResourceWrites: writes,
+      server: { experts: [{ id: 'reviewer', ownership_type: 'user', user: { id: owner } }] } } }) },
+    '@/pages/settings/sections/ServerExpertDialog': { ServerExpertDialog: ({id, onClose}: {id: string; onClose(): void}) => React.createElement('button', { role: 'dialog', onClick: onClose }, '编辑 ' + id) },
+    '@/pages/settings/ResourceItems': { ExpertDetails: ({expert, onClose}: {expert: {id: string}; onClose(): void}) => React.createElement('button', { role: 'dialog', onClick: onClose }, '只读 ' + expert.id) },
+  })
+  const { CreatedExpertActions } = loader.load(loader.source('features/sessions/CreatedExpertActions.tsx'))
+  async function check(expected: string) {
+    await React.act(async () => root.render(React.createElement(CreatedExpertActions, { id: 'reviewer', name: '评审', description: '', builtin: false })))
+    await React.act(async () => el.querySelector('button')!.click())
+    const dialog = el.querySelector<HTMLElement>('[role="dialog"]')!
+    assert.equal(dialog.textContent, expected + ' reviewer')
+    await React.act(async () => dialog.click())
+  }
+  await check('编辑')
+  relay = true; await check('只读')
+  writes = true; await check('编辑')
+  owner = 'other'; await check('只读')
+})
+
 test('创建回执挂在真实消息行；折叠、重开、重复分片与失败不会丢卡或误报', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')

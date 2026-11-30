@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库的专家详情、资源头像、共享 ExpertPreview 与只读资源弹窗。
- * [OUTPUT]: 导出 ExpertDetails：从目录或回执按身份读取角色与资源，加载失败可重试；允许管理时可进入编辑器。
+ * [OUTPUT]: 导出 ExpertDetails：从目录或回执按身份只读展示角色与资源，加载失败可重试。
  * [POS]: 设置与聊天共用的只读预览；按来源读取设备内置包或账号清单，不下载技能或写入配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -24,7 +24,7 @@ const KNOWN_ISSUES = ['rule_missing', 'skill_disabled', 'missing_connector', 'au
 
 type PreviewExpert = Pick<ServerExpert, 'id' | 'name' | 'description'> & Partial<Pick<ServerExpert, 'version' | 'user' | 'avatar_path'>>
 
-export function ExpertDetails({ expert, onClose, onEdit, builtin = false }: { expert: PreviewExpert; onClose: () => void; onEdit?: () => void; builtin?: boolean }) {
+export function ExpertDetails({ expert, onClose, builtin = false }: { expert: PreviewExpert; onClose: () => void; builtin?: boolean }) {
   const { t, i18n } = useTranslation()
   const models = useSettings(s => s.config?.models.all) ?? []
   // 连接器图标只在目录里；详情里的依赖只有 id 与名称，按 id 回查一次
@@ -79,7 +79,6 @@ export function ExpertDetails({ expert, onClose, onEdit, builtin = false }: { ex
         {issues.map(issue => <p key={issue}>{issue}</p>)}
       </div>}
       <ExpertContent key={details.expert_id} details={details} icons={new Map(connectorIcons.map(item => [item.id, item.icon_path]))} />
-      {onEdit && <div className="flex justify-end"><Button size="sm" variant="outline" onClick={onEdit}>{t('settings.common.edit')}</Button></div>}
     </>}
   </ResourceDetailsDialog>
 }
