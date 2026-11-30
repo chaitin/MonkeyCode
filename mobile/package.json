@@ -1,6 +1,6 @@
 {
   "name": "com.chaitin.monkeyai",
-  "version": "26.1127.2",
+  "version": "26.1130.1",
   "private": true,
   "packageManager": "pnpm@10.32.1",
   "scripts": {
