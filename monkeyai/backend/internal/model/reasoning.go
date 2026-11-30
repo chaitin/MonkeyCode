@@ -10,6 +10,10 @@ type ReasoningConfig struct {
 	DefaultEffort    string   `json:"default_effort"`
 }
 
+func defaultReasoning() *ReasoningConfig {
+	return &ReasoningConfig{SupportedEfforts: []string{"minimal", "low", "medium", "high", "xhigh", "max"}, DefaultEffort: "medium"}
+}
+
 func (c *AdvancedConfig) normalizeReasoning() error {
 	if !c.SupportsReasoning {
 		if c.Reasoning != nil {
@@ -17,9 +21,9 @@ func (c *AdvancedConfig) normalizeReasoning() error {
 		}
 		return nil
 	}
-	levels := []string{"minimal", "low", "medium", "high", "xhigh", "max"}
+	defaults := defaultReasoning()
 	if c.Reasoning == nil {
-		c.Reasoning = &ReasoningConfig{SupportedEfforts: levels, DefaultEffort: "medium"}
+		c.Reasoning = defaults
 		return nil
 	}
 	r := c.Reasoning
@@ -27,7 +31,7 @@ func (c *AdvancedConfig) normalizeReasoning() error {
 		return errors.New("supported_efforts 必须为数组")
 	}
 	for i, level := range r.SupportedEfforts {
-		if !slices.Contains(levels, level) || slices.Contains(r.SupportedEfforts[:i], level) {
+		if !slices.Contains(defaults.SupportedEfforts, level) || slices.Contains(r.SupportedEfforts[:i], level) {
 			return errors.New("支持的思考深度无效或重复")
 		}
 	}

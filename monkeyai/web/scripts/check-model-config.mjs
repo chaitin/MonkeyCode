@@ -35,6 +35,8 @@ const scenarios = [
   { name: "add-clear-and-follow", clearFollow: true },
   { name: "add-empty-name-fallback", emptyName: true },
   { name: "edit-preserve", edit: true },
+  { name: "edit-reasoning-legacy", edit: true, reasoningFlag: "missing" },
+  { name: "edit-reasoning-disabled", edit: true, reasoningFlag: false },
   { name: "edit-id-preserve-custom", edit: true, customName: true },
   {
     name: "edit-empty-name-follows",
@@ -303,6 +305,10 @@ try {
       ? Object.keys(videoDefaultPrices)
       : ["720p", "480p", "1080p"]
     const fixture = structuredClone(original)
+    // These edit-and-save cases need a token limit representable in whole K.
+    if (scenario.reasoningFlag !== undefined) fixture.advanced_config.max_output_tokens = 8000
+    if (scenario.reasoningFlag === "missing") delete fixture.advanced_config.supports_reasoning
+    if (scenario.reasoningFlag === false) fixture.advanced_config.supports_reasoning = false
     if (scenario.emptyStoredName) fixture.display_name = ""
     if (kind === "image")
       Object.assign(fixture, {
@@ -560,6 +566,21 @@ try {
         document.getElementById("model-advanced-trigger")
       )
       await closed(page)
+      if (scenario.reasoningFlag !== undefined) {
+        const enabled = scenario.reasoningFlag !== false
+        assert.equal(await page.locator("#model-reasoning").isChecked(), enabled)
+        await click(page, "#model-advanced-trigger")
+        await opened(page)
+        const depth = page.locator("#model-default-reasoning-depth")
+        assert.equal(await depth.isVisible(), true)
+        assert.equal(await depth.isDisabled(), !enabled)
+        const levels = page.getByRole("group", { name: "支持的思考深度" }).getByRole("checkbox")
+        assert.equal(await levels.count(), 6)
+        for (const level of await levels.all()) assert.equal(await level.isDisabled(), !enabled)
+        if (enabled) assert.match(await depth.innerText(), /中等/)
+        await click(page, "#model-advanced-trigger")
+        await closed(page)
+      }
       if (scenario.drafts) {
         const tab = (name) => page.getByRole("tab", { name, exact: true }).click()
         await page.locator("#model-id").fill("draft-text")
@@ -1100,7 +1121,7 @@ try {
         await closed(page)
       }
       let expectedContext = scenario.edit ? 128000 : 256000,
-        expectedOutput = scenario.edit ? 8192 : 16384,
+        expectedOutput = scenario.edit ? fixture.advanced_config.max_output_tokens : 16384,
         expectedMultiplier = scenario.edit ? 2.5 : 1,
         expectedProxy = scenario.edit ? "test-proxy" : ""
       if (scenario.customAdvanced) {
@@ -1378,6 +1399,11 @@ try {
       assert.equal(writes.length, 1)
       assert.equal(writes[0].method, scenario.edit ? "PUT" : "POST")
       const body = writes[0].body
+      if (scenario.reasoningFlag !== undefined) {
+        const enabled = scenario.reasoningFlag !== false
+        assert.equal(body.advanced_config.supports_reasoning, enabled)
+        assert.equal(body.advanced_config.reasoning?.default_effort, enabled ? "medium" : undefined)
+      }
       assert.equal(body.model_id, expectedId)
       assert.equal(body.display_name, expectedName)
       assert.equal(body.proxy_id, expectedProxy)

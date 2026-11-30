@@ -3,7 +3,31 @@ package model
 import (
 	"reflect"
 	"testing"
+
+	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/model/sqlc"
 )
+
+func TestReadModelReasoningDefaults(t *testing.T) {
+	defaults := &ReasoningConfig{[]string{"minimal", "low", "medium", "high", "xhigh", "max"}, "medium"}
+	for _, tc := range []struct {
+		name, kind, config string
+		enabled            bool
+		depth              *ReasoningConfig
+	}{
+		{"旧文本模型", "text", "{}", true, defaults},
+		{"显式关闭", "text", `{"supports_reasoning":false}`, false, nil},
+		{"显式开启", "text", `{"supports_reasoning":true}`, true, defaults},
+		{"保留自定义档位", "text", `{"reasoning":{"supported_efforts":["low"],"default_effort":"low"}}`, true, &ReasoningConfig{[]string{"low"}, "low"}},
+		{"生图", "image", "{}", false, nil}, {"视频", "video", "{}", false, nil}, {"向量", "embedding", "{}", false, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, err := readModel(sqlc.Model{Kind: tc.kind, AdvancedConfig: []byte(tc.config)}, nil)
+			if err != nil || m.AdvancedConfig.SupportsReasoning != tc.enabled || !reflect.DeepEqual(m.AdvancedConfig.Reasoning, tc.depth) {
+				t.Fatalf("读取结果：%+v，错误：%v", m.AdvancedConfig, err)
+			}
+		})
+	}
+}
 
 func TestReasoningDepthLifecycle(t *testing.T) {
 	repo := &repositoryStub{}

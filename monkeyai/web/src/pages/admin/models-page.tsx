@@ -293,6 +293,7 @@ type AuthorizationSubject = {
 }
 
 function fromApiModel(model: ApiModel): Model {
+  const kind = model.kind ?? "text"
   return {
     id: model.id,
     modelId: model.model_id,
@@ -301,12 +302,12 @@ function fromApiModel(model: ApiModel): Model {
     contextSizeK: (model.advanced_config?.context_window_tokens ?? 0) / 1000,
     maxOutputTokensK: (model.advanced_config?.max_output_tokens ?? 0) / 1000,
     supportsVision: model.advanced_config?.supports_vision ?? false,
-    supportsReasoning: model.advanced_config?.supports_reasoning ?? false,
+    supportsReasoning: model.advanced_config?.supports_reasoning ?? (kind === "text"),
     reasoningDepth: fromApiReasoning(model.advanced_config?.reasoning),
     baseUrl: model.base_url,
     proxyId: model.proxy_id ?? "",
     protocol: model.protocol,
-    kind: model.kind ?? "text",
+    kind,
     provider: model.provider ?? "passthrough",
     imageConfig: model.image_config,
     imagePricing: model.image_pricing,
@@ -2024,8 +2025,8 @@ export function ModelsPage() {
                                     </Field>
                                   </>
                                 )}
-                                {kind === "text" && supportsReasoning && (
-                                  <ReasoningDepthFields value={reasoningDepth} onChange={setReasoningDepth} />
+                                {kind === "text" && (
+                                  <ReasoningDepthFields value={reasoningDepth} onChange={setReasoningDepth} disabled={!supportsReasoning} />
                                 )}
                                 {(kind === "text" || kind === "embedding") && (
                                   <Field>

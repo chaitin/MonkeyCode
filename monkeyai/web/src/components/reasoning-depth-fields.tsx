@@ -14,9 +14,11 @@ import { reasoningLevels, type Level, type ReasoningDepth } from "@/lib/reasonin
 export function ReasoningDepthFields({
   value,
   onChange,
+  disabled,
 }: {
   value: ReasoningDepth
   onChange: (next: ReasoningDepth) => void
+  disabled: boolean
 }) {
   const { t } = useTranslation()
   const label = (level: Level) => t("pages.models.reasoningDepth." + level)
@@ -35,7 +37,7 @@ export function ReasoningDepthFields({
   }))
   return (
     <>
-      <fieldset className="min-w-0 space-y-2 sm:col-span-2">
+      <fieldset disabled={disabled} className="group/depth min-w-0 space-y-2 disabled:text-muted-foreground sm:col-span-2">
         <legend className="text-sm font-medium">
           {t("pages.models.reasoningDepth.supported")}
         </legend>
@@ -45,9 +47,10 @@ export function ReasoningDepthFields({
             return (
               <label
                 key={level}
-                className="flex min-h-8 flex-auto shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-sm px-1.5 py-1 text-sm hover:bg-muted/50"
+                className="flex min-h-8 flex-auto shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-sm px-1.5 py-1 text-sm hover:bg-muted/50 group-disabled/depth:cursor-not-allowed group-disabled/depth:hover:bg-transparent"
               >
                 <Checkbox
+                    disabled={disabled}
                   checked={selected}
                   onCheckedChange={(checked) => toggle(level, checked)}
                 />
@@ -57,11 +60,12 @@ export function ReasoningDepthFields({
           })}
         </div>
       </fieldset>
-      <Field>
+      <Field data-disabled={disabled}>
         <FieldLabel htmlFor="model-default-reasoning-depth">
           {t("pages.models.reasoningDepth.defaultLabel")}
         </FieldLabel>
         <Select<Level>
+          disabled={disabled}
           items={items}
           value={value.defaultLevel}
           onValueChange={(level) => {

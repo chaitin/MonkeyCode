@@ -374,8 +374,13 @@ func readModel(row sqlc.Model, err error) (Model, error) {
 		Kind: Kind(row.Kind), Provider: Provider(row.Provider), ProviderOptions: row.ProviderOptions,
 		BaseURL: row.BaseUrl, ProxyID: row.ProxyID, APIKey: row.ApiKey, APIKeyConfigured: row.ApiKey != "",
 		CreditMultiplier: row.CreditMultiplier, Enabled: row.Enabled, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}
+	// Seed the legacy text-model default before decoding so an explicit false still wins.
+	item.AdvancedConfig.SupportsReasoning = item.Kind == KindText
 	if err := json.Unmarshal(row.AdvancedConfig, &item.AdvancedConfig); err != nil {
 		return Model{}, fmt.Errorf("解析模型高级配置: %w", err)
+	}
+	if item.Kind == KindText && item.AdvancedConfig.SupportsReasoning && item.AdvancedConfig.Reasoning == nil {
+		item.AdvancedConfig.Reasoning = defaultReasoning()
 	}
 	if len(row.ImageConfig) != 0 {
 		if err := json.Unmarshal(row.ImageConfig, &item.ImageConfig); err != nil {
