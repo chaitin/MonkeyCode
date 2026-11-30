@@ -18,6 +18,10 @@ type Postgres struct {
 	pool *pgxpool.Pool
 }
 
+func (p *Postgres) PatchClientAccess(ctx context.Context, id string, enabled bool, actor string) (json.RawMessage, error) {
+	return sqlc.New(p.pool).PatchClientAccess(ctx, sqlc.PatchClientAccessParams{ClientID: id, Enabled: enabled, Actor: actor})
+}
+
 func NewPostgres(pool *pgxpool.Pool) *Postgres {
 	return &Postgres{pool: pool}
 }

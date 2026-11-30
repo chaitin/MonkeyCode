@@ -107,9 +107,12 @@ func (s *Service) Put(ctx context.Context, key string, value json.RawMessage, sc
 		return Record{}, errors.New("value 必须是 JSON 对象")
 	}
 	if key == "authentication" {
-		// Old clients PUT the full auth form. Only the domain PATCH owns this field.
-		if _, present := object[emaildomain.Key]; present {
+		// Preserve fields with dedicated PATCH routes when older clients PUT the full form.
+		_, hasDomains := object[emaildomain.Key]
+		_, hasPolicy := object[clientAccessKey]
+		if hasDomains || hasPolicy {
 			delete(object, emaildomain.Key)
+			delete(object, clientAccessKey)
 			b, err := json.Marshal(object)
 			if err != nil {
 				return Record{}, err
@@ -305,6 +308,7 @@ func redact(key string, value json.RawMessage, forAgent bool) (json.RawMessage, 
 	case "authentication":
 		if forAgent {
 			delete(object, emaildomain.Key)
+			delete(object, clientAccessKey)
 		}
 		connections, _ := object["oauth_connections"].([]any)
 		for _, item := range connections {

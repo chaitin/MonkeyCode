@@ -2904,6 +2904,16 @@ export const koKR = {
       description: "리소스 승인을 관리합니다.",
     },
     security: {
+      clientRestrictions: {
+        title: "클라이언트 제한",
+        description: "구성원이 로그인하거나 승인할 수 있는 클라이언트를 선택하세요. 관리 콘솔 로그인에는 영향을 주지 않습니다.",
+        runtime: "독립 런타임",
+        unavailable: "이 인스턴스에서는 기기 인증을 사용할 수 없습니다.",
+        confirmTitle: "클라이언트 접근 권한을 변경할까요?",
+        enable: "구성원의 {{client}} 사용을 허용할까요?",
+        disable: "{{client}} 로그인을 차단할까요? 새 로그인과 갱신은 차단되지만 로그인 중인 기기는 즉시 연결이 끊기지 않습니다.",
+        lastClient: "현재 허용된 마지막 클라이언트입니다.",
+      },
       title: "보안",
       description: "시스템 보안 설정을 관리합니다.",
       userCreation: {

@@ -91,6 +91,28 @@ func (q *Queries) ListSettings(ctx context.Context) ([]ListSettingsRow, error) {
 	return items, nil
 }
 
+const patchClientAccess = `-- name: PatchClientAccess :one
+INSERT INTO settings (key,value,schema_version,updated_by_user_id)
+VALUES ('authentication',jsonb_build_object('client_access_policy', jsonb_build_object($1::text, $2::boolean)),1,$3::uuid)
+ON CONFLICT (key) DO UPDATE SET value=jsonb_set(settings.value,'{client_access_policy}',
+    COALESCE(settings.value->'client_access_policy','{}'::jsonb) || (EXCLUDED.value->'client_access_policy')),
+    updated_by_user_id=EXCLUDED.updated_by_user_id, updated_at=now()
+RETURNING value
+`
+
+type PatchClientAccessParams struct {
+	ClientID string
+	Enabled  bool
+	Actor    string
+}
+
+func (q *Queries) PatchClientAccess(ctx context.Context, arg PatchClientAccessParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, patchClientAccess, arg.ClientID, arg.Enabled, arg.Actor)
+	var value []byte
+	err := row.Scan(&value)
+	return value, err
+}
+
 const patchMemberPolicy = `-- name: PatchMemberPolicy :one
 INSERT INTO settings (key,value,schema_version,updated_by_user_id)
 VALUES ('member_resource_policy', jsonb_set($1::jsonb,
@@ -174,9 +196,10 @@ INSERT INTO settings (KEY, value, schema_version, updated_by_user_id)
     VALUES ($1, $2, $3, $4)
 ON CONFLICT (KEY)
     DO UPDATE SET
-        -- A full authentication save must not clear or revert a concurrent domain patch.
-        value = CASE WHEN settings.key = 'authentication' AND settings.value ? 'email_code_auto_registration_domains'
-            THEN jsonb_set(EXCLUDED.value, '{email_code_auto_registration_domains}', settings.value->'email_code_auto_registration_domains')
+        -- These fields are owned by their PATCH endpoints, not by a stale authentication form.
+        value = CASE WHEN settings.key = 'authentication'
+            THEN EXCLUDED.value || COALESCE((SELECT jsonb_object_agg(f.key,f.value)
+                FROM jsonb_each(settings.value) AS f WHERE f.key IN ('email_code_auto_registration_domains','client_access_policy')), '{}'::jsonb)
             ELSE EXCLUDED.value END,
         schema_version = EXCLUDED.schema_version,
         updated_by_user_id = EXCLUDED.updated_by_user_id,

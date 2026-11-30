@@ -66,6 +66,30 @@ func (q *Queries) CleanEmailDeliveries(ctx context.Context) error {
 	return err
 }
 
+const clientMayIssueToken = `-- name: ClientMayIssueToken :one
+WITH policy AS (SELECT value->'client_access_policy' AS rules FROM settings WHERE key='authentication' FOR SHARE)
+SELECT COALESCE((SELECT jsonb_typeof(rules)='object' AND COALESCE(rules->($1::text)='true'::jsonb,true) FROM policy),true)
+    OR ($1::text='monkeyai-runtime' AND EXISTS (
+        SELECT 1 FROM oauth_grants g JOIN environment_runtimes r ON r.machine_id=g.requested_machine_id
+        JOIN environments e ON e.id=r.environment_id AND e.user_id=g.user_id
+        WHERE g.id=$2::uuid AND g.client_id='monkeyai-runtime' AND g.purpose='runtime'
+            AND g.requested_key_id=translate(encode(sha256(r.public_key),'base64'),'+/=','-_')
+    )) AS allowed
+`
+
+type ClientMayIssueTokenParams struct {
+	ClientID string
+	GrantID  string
+}
+
+// Applies to issuance/rotation only, never to an already issued access token.
+func (q *Queries) ClientMayIssueToken(ctx context.Context, arg ClientMayIssueTokenParams) (*bool, error) {
+	row := q.db.QueryRow(ctx, clientMayIssueToken, arg.ClientID, arg.GrantID)
+	var allowed *bool
+	err := row.Scan(&allowed)
+	return allowed, err
+}
+
 const completeAuthorizationRequest = `-- name: CompleteAuthorizationRequest :execresult
 UPDATE
     oauth_authorization_requests

@@ -110,6 +110,17 @@ WHERE
     AND redeemed_at IS NULL
     AND expires_at > now();
 
+-- name: ClientMayIssueToken :one
+-- Applies to issuance/rotation only, never to an already issued access token.
+WITH policy AS (SELECT value->'client_access_policy' AS rules FROM settings WHERE key='authentication' FOR SHARE)
+SELECT COALESCE((SELECT jsonb_typeof(rules)='object' AND COALESCE(rules->(sqlc.arg(client_id)::text)='true'::jsonb,true) FROM policy),true)
+    OR (sqlc.arg(client_id)::text='monkeyai-runtime' AND EXISTS (
+        SELECT 1 FROM oauth_grants g JOIN environment_runtimes r ON r.machine_id=g.requested_machine_id
+        JOIN environments e ON e.id=r.environment_id AND e.user_id=g.user_id
+        WHERE g.id=sqlc.arg(grant_id)::uuid AND g.client_id='monkeyai-runtime' AND g.purpose='runtime'
+            AND g.requested_key_id=translate(encode(sha256(r.public_key),'base64'),'+/=','-_')
+    )) AS allowed;
+
 -- name: CreateToken :execresult
 INSERT INTO oauth_tokens (user_id, client_id, access_token_hash, refresh_token_hash, access_expires_at, refresh_expires_at, grant_id, parent_id)
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8);

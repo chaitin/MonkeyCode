@@ -2921,6 +2921,16 @@ export const jaJP = {
       description: "リソースの承認を管理します。",
     },
     security: {
+      clientRestrictions: {
+        title: "クライアント制限",
+        description: "メンバーがログインまたは認可できるクライアントを選択します。管理画面へのログインには影響しません。",
+        runtime: "独立 Runtime",
+        unavailable: "このインスタンスではデバイス認可を利用できません。",
+        confirmTitle: "クライアントの利用権限を変更しますか？",
+        enable: "メンバーによる「{{client}}」の利用を許可しますか？",
+        disable: "「{{client}}」のログインを無効にしますか？新規ログインと更新はできなくなりますが、ログイン中の端末はすぐには切断されません。",
+        lastClient: "これは利用を許可している最後のクライアントです。",
+      },
       title: "セキュリティ",
       description: "システムのセキュリティ設定を管理します。",
       userCreation: {

@@ -424,7 +424,7 @@ func (s *Service) ExchangePairingCode(ctx context.Context, clientID, deviceCode,
 		return Token{}, err
 	}
 	token := Token{AccessToken: access, RefreshToken: refresh, TokenType: "Bearer", ExpiresIn: int64(s.accessTTL.Seconds()), ExpiresAt: now.Add(s.accessTTL), GrantID: grant.ID, Scope: strings.Join(grant.Scopes, " ")}
-	if _, err = q.CreateToken(ctx, sqlc.CreateTokenParams{UserID: request.CreatorUserID, ClientID: clientID, GrantID: grant.ID, AccessTokenHash: tokenHash(access), RefreshTokenHash: tokenHash(refresh), AccessExpiresAt: token.ExpiresAt, RefreshExpiresAt: grant.ExpiresAt}); err != nil {
+	if err = issueClientToken(ctx, q, sqlc.CreateTokenParams{UserID: request.CreatorUserID, ClientID: clientID, GrantID: grant.ID, AccessTokenHash: tokenHash(access), RefreshTokenHash: tokenHash(refresh), AccessExpiresAt: token.ExpiresAt, RefreshExpiresAt: grant.ExpiresAt}); err != nil {
 		return Token{}, err
 	}
 	if err = tx.Commit(ctx); err != nil {

@@ -877,7 +877,7 @@ paths:
                   server_id: {type: string, format: uuid, description: 独立授权的控制面标识}
                   scope: {type: string, description: 用户批准的规范化权限；兼容授权为空字符串}
         '400':
-          description: OAuth invalid_grant、invalid_client、invalid_request、authorization_pending、slow_down、access_denied、expired_token 或 unsupported_grant_type
+          description: OAuth invalid_grant、invalid_client、invalid_request、authorization_pending、slow_down、access_denied、expired_token 或 unsupported_grant_type。管理员关闭此客户端登录时，签发和续期返回 unauthorized_client；已签发的访问令牌仍按原有效期使用，不主动断开连接。
           content:
             application/json:
               schema: {$ref: '#/components/schemas/OAuthError'}

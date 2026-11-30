@@ -2860,6 +2860,16 @@ export const zhTW = {
       description: "管理資源審核。",
     },
     security: {
+      clientRestrictions: {
+        title: "用戶端限制",
+        description: "選擇允許成員登入或授權使用的用戶端。不影響管理後台登入。",
+        runtime: "獨立 Runtime",
+        unavailable: "此執行個體未啟用該用戶端所需的裝置授權。",
+        confirmTitle: "確認變更用戶端權限？",
+        enable: "允許成員使用「{{client}}」登入或授權？",
+        disable: "關閉「{{client}}」登入？關閉後無法再登入或續期，已登入的裝置不會立即離線。",
+        lastClient: "這是最後一個允許使用的用戶端。",
+      },
       title: "安全",
       description: "管理系統安全設定。",
       userCreation: {

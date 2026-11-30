@@ -2962,6 +2962,16 @@ export const deDE = {
       description: "Ressourcenfreigaben verwalten.",
     },
     security: {
+      clientRestrictions: {
+        title: "Clientbeschränkungen",
+        description: "Wählen Sie, welche Clients Mitglieder anmelden oder autorisieren dürfen. Die Verwaltungskonsole ist davon ausgenommen.",
+        runtime: "Eigenständige Runtime",
+        unavailable: "Die Geräteautorisierung ist auf dieser Instanz nicht verfügbar.",
+        confirmTitle: "Clientzugriff ändern?",
+        enable: "Mitgliedern den Zugriff auf {{client}} erlauben?",
+        disable: "Anmeldung für {{client}} sperren? Neue Anmeldungen und Verlängerungen werden blockiert. Angemeldete Geräte bleiben zunächst verbunden.",
+        lastClient: "Dies ist der letzte zugelassene Client.",
+      },
       title: "Sicherheit",
       description: "Sicherheitseinstellungen des Systems verwalten.",
       userCreation: {

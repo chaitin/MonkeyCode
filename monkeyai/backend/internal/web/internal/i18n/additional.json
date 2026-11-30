@@ -1,4 +1,5 @@
 {
+  "unauthorized_client": {"zh-CN":"管理员已关闭此客户端登录，不能获取或续期令牌。","en-US":"Sign-in for this client is disabled. Tokens cannot be issued or refreshed."},
   "invalid_registration_domain": {"zh-CN":"邮箱域名格式无效，请检查对应的域名条目。","en-US":"Invalid email domain. Check the indicated entry."},
   "email_registration_disabled": {"zh-CN":"邮箱自动注册已关闭，请刷新页面。","en-US":"Email auto-registration is disabled. Refresh the page."},
   "import_unavailable": {"zh-CN":"文件导入签名密钥未配置。","en-US":"The file import signing key is not configured."},

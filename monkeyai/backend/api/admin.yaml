@@ -7,6 +7,40 @@ servers:
 security:
   - AdminSession: []
 paths:
+  /api/admin/v1/settings/client_access_policy:
+    get:
+      summary: 查询客户端登录与令牌续期策略（仅超级管理员）
+      description: 默认四类均允许。客户端是否受实例支持仍以客户端发现接口为准。关闭不会注销已签发令牌或断开连接，不影响后台登录、托管云电脑。
+      responses:
+        '200': &clientAccessResponse
+          description: 四类客户端各自的允许状态
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [clients]
+                properties:
+                  clients: {type: object, required: [monkeyai-desktop, monkeyai-mobile, monkeyai-web, monkeyai-runtime], additionalProperties: {type: boolean}}
+        '401': {description: 未登录}
+        '403': {description: 非超级管理员}
+    patch:
+      summary: 原子更新一个客户端登录开关（仅超级管理员）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [client_id, enabled]
+              properties:
+                client_id: {type: string, enum: [monkeyai-desktop, monkeyai-mobile, monkeyai-web, monkeyai-runtime]}
+                enabled: {type: boolean}
+      responses:
+        '200': *clientAccessResponse
+        '400': {description: 请求格式或客户端 ID 无效}
+        '401': {description: 未登录}
+        '403': {description: 非超级管理员}
   /api/admin/v1/settings/member_resource_policy:
     get:
       summary: 获取六类成员资源的添加修改与分享策略，未配置时全部允许

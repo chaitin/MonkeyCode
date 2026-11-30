@@ -17,7 +17,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
+import { Switch } from "@/components/ui/switch"
 import { Item, ItemActions, ItemContent, ItemTitle } from "@/components/ui/item"
 import {
   Select,
@@ -157,6 +164,196 @@ function MemberPolicyOption({
   )
 }
 
+const clientOptions = [
+  ["monkeyai-desktop", "landing.downloads.desktopClients"],
+  ["monkeyai-mobile", "landing.downloads.mobileClients"],
+  ["monkeyai-web", "app.webClient"],
+  ["monkeyai-runtime", "pages.security.clientRestrictions.runtime"],
+] as const
+type LoginClient = (typeof clientOptions)[number][0]
+type ClientPolicy = { clients: Record<LoginClient, boolean> }
+const clientPolicyEndpoint = "/api/admin/v1/settings/client_access_policy"
+
+function ClientRestrictionsCard() {
+  const { t } = useTranslation()
+  const labels = "pages.security.clientRestrictions"
+  const { showToast } = useAppToast()
+  const [policy, setPolicy] = useState<ClientPolicy>()
+  const [available, setAvailable] = useState<string[]>([])
+  const [failed, setFailed] = useState(false)
+  const [refresh, setRefresh] = useState(0)
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    const c = new AbortController()
+    const options = { signal: c.signal }
+    Promise.all([
+      api<ClientPolicy>(clientPolicyEndpoint, options),
+      api<{ clients: { client_id: string }[] }>(
+        "/api/auth/v1/clients",
+        options
+      ),
+    ])
+      .then(([p, cap]) => {
+        if (!c.signal.aborted) {
+          setAvailable(cap.clients.map((x) => x.client_id))
+          setPolicy(p)
+          setFailed(false)
+        }
+      })
+      .catch((e) => {
+        if (!c.signal.aborted) {
+          setFailed(true)
+          showToast({
+            status: "error",
+            title: (
+              <LocalizedMessage message={uiError(e, "webUi.requestFailed")} />
+            ),
+          })
+        }
+      })
+    return () => c.abort()
+  }, [refresh, showToast])
+  const selected = clientOptions.filter(
+    ([id]) => available.includes(id) && policy?.clients[id]
+  ).length
+  async function save(id: LoginClient, enabled: boolean) {
+    setSaving(true)
+    try {
+      setPolicy(
+        await api<ClientPolicy>(clientPolicyEndpoint, {
+          method: "PATCH",
+          body: JSON.stringify({ client_id: id, enabled }),
+        })
+      )
+    } catch (e) {
+      showToast({
+        status: "error",
+        title: <LocalizedMessage message={uiError(e, "webUi.requestFailed")} />,
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t(labels + ".title")}</CardTitle>
+        <CardDescription>{t(labels + ".description")}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {!policy &&
+          (failed ? (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setFailed(false)
+                setRefresh((n) => n + 1)
+              }}
+            >
+              {t("statistics.retry")}
+            </Button>
+          ) : (
+            <TableLoading />
+          ))}
+        {policy &&
+          clientOptions.map(([id, label]) => (
+            <ClientAccessOption
+              key={id}
+              id={id}
+              label={t(label)}
+              checked={policy.clients[id]}
+              available={available.includes(id)}
+              saving={saving}
+              lastAllowed={selected === 1 && policy.clients[id]}
+              onConfirm={(checked) => void save(id, checked)}
+            />
+          ))}
+      </CardContent>
+    </Card>
+  )
+}
+
+function ClientAccessOption({
+  id,
+  label,
+  checked,
+  available,
+  saving,
+  lastAllowed,
+  onConfirm,
+}: {
+  id: string
+  label: string
+  checked: boolean
+  available: boolean
+  saving: boolean
+  lastAllowed: boolean
+  onConfirm: (checked: boolean) => void
+}) {
+  const { t } = useTranslation()
+  const [pending, setPending] = useState<boolean | null>(null)
+  const switchRef = useRef<HTMLButtonElement>(null)
+  return (
+    <AlertDialog
+      open={pending !== null}
+      onOpenChange={(open) => {
+        if (!open) setPending(null)
+      }}
+    >
+      <Item variant="outline">
+        <ItemContent>
+          <ItemTitle id={"security-client-" + id}>{label}</ItemTitle>
+          {!available && (
+            <span className="text-sm text-muted-foreground">
+              {t("pages.security.clientRestrictions.unavailable")}
+            </span>
+          )}
+        </ItemContent>
+        <ItemActions>
+          <Switch
+            ref={switchRef}
+            aria-labelledby={"security-client-" + id}
+            checked={checked}
+            disabled={!available || saving}
+            onCheckedChange={setPending}
+          />
+        </ItemActions>
+      </Item>
+      <AlertDialogContent finalFocus={switchRef}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {t("pages.security.clientRestrictions.confirmTitle")}
+          </AlertDialogTitle>
+        </AlertDialogHeader>
+        <AlertDialogDescription>
+          {t(
+            pending
+              ? "pages.security.clientRestrictions.enable"
+              : "pages.security.clientRestrictions.disable",
+            { client: label }
+          )}
+          {lastAllowed && pending === false && (
+            <> {t("pages.security.clientRestrictions.lastClient")}</>
+          )}
+        </AlertDialogDescription>
+        <AlertDialogFooter>
+          <AlertDialogCancel>
+            {t("pages.security.additionPolicy.cancel")}
+          </AlertDialogCancel>
+          <AlertDialogAction
+            onClick={() => {
+              if (pending !== null) onConfirm(pending)
+              setPending(null)
+            }}
+          >
+            {t("pages.security.additionPolicy.confirm")}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
 export function SecurityPage() {
   const { user } = useAuth()
   if (user?.role !== "admin")
@@ -243,6 +440,7 @@ function SecuritySettings() {
   return (
     <PolicyContext.Provider value={value ? { value, busy, save } : null}>
       <section className="flex flex-1 flex-col gap-4 p-4 pt-0">
+        <ClientRestrictionsCard />
         <NetworkSettingsCard settingKey="model_network">
           {policyOptions("models")}
         </NetworkSettingsCard>

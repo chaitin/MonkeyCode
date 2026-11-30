@@ -505,7 +505,7 @@ func (s *Service) ExchangeDeviceCode(ctx context.Context, clientID, code string)
 	}
 	serverID, _ := s.DeviceServerID()
 	token := Token{AccessToken: access, RefreshToken: refresh, TokenType: "Bearer", ExpiresIn: int64(s.accessTTL.Seconds()), ExpiresAt: now.Add(s.accessTTL), GrantID: grant.ID, Scope: runtimeTokenScope, ServerID: serverID, MachineID: request.MachineID}
-	if _, err = q.CreateToken(ctx, sqlc.CreateTokenParams{UserID: grant.UserID, ClientID: RuntimeClientID, GrantID: grant.ID, AccessTokenHash: tokenHash(access), RefreshTokenHash: tokenHash(refresh), AccessExpiresAt: token.ExpiresAt, RefreshExpiresAt: grant.ExpiresAt}); err != nil {
+	if err = issueClientToken(ctx, q, sqlc.CreateTokenParams{UserID: grant.UserID, ClientID: RuntimeClientID, GrantID: grant.ID, AccessTokenHash: tokenHash(access), RefreshTokenHash: tokenHash(refresh), AccessExpiresAt: token.ExpiresAt, RefreshExpiresAt: grant.ExpiresAt}); err != nil {
 		return Token{}, err
 	}
 	if err = q.ResolveDeviceRequest(ctx, sqlc.ResolveDeviceRequestParams{ID: request.ID, Status: "consumed"}); err != nil {

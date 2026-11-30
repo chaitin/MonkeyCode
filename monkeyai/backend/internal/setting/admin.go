@@ -44,6 +44,8 @@ func (s *Service) RegisterAdmin(router chi.Router) {
 	router.Put("/settings/{key}", s.putSetting)
 	router.Patch("/settings/"+memberpolicy.Key, s.patchMemberPolicy)
 	router.Patch("/settings/authentication", s.patchRegistrationDomains)
+	router.Get("/settings/"+clientAccessKey, s.clientAccessPolicy)
+	router.Patch("/settings/"+clientAccessKey, s.clientAccessPolicy)
 	router.Post("/settings/email/test", s.testEmail)
 }
 

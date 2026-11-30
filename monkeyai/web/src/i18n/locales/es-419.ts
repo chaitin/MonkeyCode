@@ -2946,6 +2946,16 @@ export const es419 = {
       description: "Administra las aprobaciones de recursos.",
     },
     security: {
+      clientRestrictions: {
+        title: "Restricciones de clientes",
+        description: "Elige qué clientes pueden usar o autorizar los miembros. No afecta el acceso a la consola de administración.",
+        runtime: "Runtime independiente",
+        unavailable: "La autorización de dispositivos no está disponible en esta instancia.",
+        confirmTitle: "¿Cambiar el acceso al cliente?",
+        enable: "¿Permitir que los miembros usen {{client}}?",
+        disable: "¿Bloquear el acceso de {{client}}? Se impedirán nuevos inicios de sesión y renovaciones. Los dispositivos conectados no se desconectarán de inmediato.",
+        lastClient: "Este es el último cliente permitido.",
+      },
       title: "Seguridad",
       description: "Administra la configuración de seguridad del sistema.",
       userCreation: {

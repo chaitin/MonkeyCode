@@ -2920,6 +2920,16 @@ export const zhCN = {
       description: "管理资源审核。",
     },
     security: {
+      clientRestrictions: {
+        title: "客户端限制",
+        description: "选择允许成员登录或授权使用的客户端。不影响管理后台登录。",
+        runtime: "独立 Runtime",
+        unavailable: "当前实例未启用此客户端所需的设备授权。",
+        confirmTitle: "确认修改客户端权限？",
+        enable: "允许成员使用「{{client}}」登录或授权？",
+        disable: "关闭「{{client}}」登录？关闭后不能新登录或续期，已登录的设备不会立即下线。",
+        lastClient: "这是最后一个允许使用的客户端。",
+      },
       title: "安全",
       description: "管理系统安全设置。",
       userCreation: {

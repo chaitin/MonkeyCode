@@ -14,6 +14,20 @@ import (
 var errAuthorizationCodeUsed = errors.New("授权码已被使用")
 var errInvalidGrant = errors.New("授权族或刷新凭据不可用")
 
+// Every OAuth grant type, including refresh, goes through this gate inside its
+// transaction. A refusal rolls back code redemption and token rotation alike.
+func issueClientToken(ctx context.Context, q *sqlc.Queries, token sqlc.CreateTokenParams) error {
+	allowed, err := q.ClientMayIssueToken(ctx, sqlc.ClientMayIssueTokenParams{ClientID: token.ClientID, GrantID: token.GrantID})
+	if err != nil {
+		return err
+	}
+	if allowed == nil || !*allowed {
+		return oauthError("unauthorized_client", "管理员已关闭此客户端登录，不能获取或续期令牌")
+	}
+	_, err = q.CreateToken(ctx, token)
+	return err
+}
+
 func (s *Service) redeemCodeAndStoreToken(ctx context.Context, code AuthorizationCode, accessHash, refreshHash string, accessExpiry, refreshExpiry time.Time) (sqlc.OauthGrant, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -44,7 +58,7 @@ func (s *Service) redeemCodeAndStoreToken(ctx context.Context, code Authorizatio
 	if err != nil {
 		return sqlc.OauthGrant{}, err
 	}
-	_, err = q.CreateToken(ctx, sqlc.CreateTokenParams{UserID: code.UserID, ClientID: code.ClientID, GrantID: grant.ID,
+	err = issueClientToken(ctx, q, sqlc.CreateTokenParams{UserID: code.UserID, ClientID: code.ClientID, GrantID: grant.ID,
 		AccessTokenHash: accessHash, RefreshTokenHash: refreshHash, AccessExpiresAt: accessExpiry, RefreshExpiresAt: refreshExpiry})
 	if err != nil {
 		return sqlc.OauthGrant{}, err
@@ -105,7 +119,7 @@ func (s *Service) rotateToken(ctx context.Context, oldRefreshHash, clientID, acc
 	if changed != 1 {
 		return sqlc.OauthGrant{}, errInvalidGrant
 	}
-	_, err = q.CreateToken(ctx, sqlc.CreateTokenParams{UserID: old.UserID, ClientID: clientID, GrantID: old.GrantID, ParentID: new(old.ID),
+	err = issueClientToken(ctx, q, sqlc.CreateTokenParams{UserID: old.UserID, ClientID: clientID, GrantID: old.GrantID, ParentID: new(old.ID),
 		AccessTokenHash: accessHash, RefreshTokenHash: refreshHash, AccessExpiresAt: accessExpiry, RefreshExpiresAt: refreshExpiry})
 	if err != nil {
 		return sqlc.OauthGrant{}, err

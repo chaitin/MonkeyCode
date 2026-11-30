@@ -2961,6 +2961,16 @@ export const frFR = {
       description: "Gérez les approbations des ressources.",
     },
     security: {
+      clientRestrictions: {
+        title: "Restrictions des clients",
+        description: "Choisissez les clients auxquels les membres peuvent se connecter ou qu’ils peuvent autoriser. La console d’administration n’est pas concernée.",
+        runtime: "Runtime autonome",
+        unavailable: "L’autorisation des appareils est indisponible sur cette instance.",
+        confirmTitle: "Modifier l’accès au client ?",
+        enable: "Autoriser les membres à utiliser {{client}} ?",
+        disable: "Bloquer la connexion de {{client}} ? Les nouvelles connexions et les renouvellements seront refusés. Les appareils déjà connectés ne seront pas immédiatement déconnectés.",
+        lastClient: "Il s’agit du dernier client autorisé.",
+      },
       title: "Sécurité",
       description: "Gérez les paramètres de sécurité du système.",
       userCreation: {

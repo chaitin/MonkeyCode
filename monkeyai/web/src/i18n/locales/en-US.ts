@@ -3061,6 +3061,16 @@ export const enUS = {
       description: "Manage resource approvals.",
     },
     security: {
+      clientRestrictions: {
+        title: "Client restrictions",
+        description: "Choose which clients members may sign in to or authorize. Admin console sign-in is separate.",
+        runtime: "Standalone runtime",
+        unavailable: "Device authorization is unavailable on this instance.",
+        confirmTitle: "Change client access?",
+        enable: "Allow members to sign in to or authorize {{client}}?",
+        disable: "Disable sign-in for {{client}}? New sign-ins and renewals will be blocked. Signed-in devices will not be disconnected immediately.",
+        lastClient: "This is the last allowed client.",
+      },
       title: "Security",
       description: "Manage system security settings.",
       userCreation: {
