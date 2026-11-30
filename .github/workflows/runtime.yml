@@ -1,12 +1,18 @@
 # [INPUT]: 依赖版本 tag、apps/runtime/go.mod 锁定的编译器、打包测试依赖、npm 镜像、单对 runtime 发行密钥和下载/上传配置（MONKEYAI_RUNTIME_UPLOAD_URL 或 ARTIFACTS_WEBDAV）；pnpm 自安装目录取自 runner.temp，不落共享的 HOME。
 # [OUTPUT]: 按架构校验、构建和验收内嵌设计组件的 Linux 单文件。共享 WebDAV 按触发来源分目录暂存，专用上传根校验公开下载。
-# [POS]: 独立执行端的发布工作流；Desktop 仍沿用自己的安装包流程。
+# [POS]: build 调用的双架构 runtime 工作流；保留独立手动入口，不再重复监听 tag。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 name: Runtime
 
 on:
-  push:
-    tags: ['v*']
+  workflow_call:
+    inputs:
+      signed:
+        type: boolean
+        required: true
+      publish:
+        type: boolean
+        required: true
   workflow_dispatch:
     inputs:
       publish:
@@ -18,7 +24,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: runtime-release
+  group: runtime-${{ inputs.publish && 'release' || github.run_id }}
   cancel-in-progress: false
 
 # 国内 runner 到 registry.npmjs.org 经常断流，pnpm install 会卡在下载阶段。
@@ -85,9 +91,9 @@ jobs:
       - name: Build single-file runtime
         env:
           MONKEYAI_UPDATE_BASE_URL: ${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}
-          MONKEYAI_RUNTIME_SIGNING_KEY: ${{ secrets.MONKEYAI_RUNTIME_SIGNING_KEY }}
+          MONKEYAI_RUNTIME_SIGNING_KEY: ${{ github.ref_type == 'tag' && (inputs.signed || inputs.publish) && secrets.MONKEYAI_RUNTIME_SIGNING_KEY || '' }}
           MONKEYAI_RUNTIME_PUBLIC_KEY: ${{ vars.MONKEYAI_RUNTIME_PUBLIC_KEY }}
-          RUNTIME_RELEASE: ${{ github.ref_type == 'tag' && (github.event_name == 'push' || inputs.publish) }}
+          RUNTIME_RELEASE: ${{ github.ref_type == 'tag' && (inputs.signed || inputs.publish) }}
         run: |
           if [ "$RUNTIME_RELEASE" = true ]; then
             node scripts/package-runtime.mjs --arch "$RUNTIME_ARCH"
@@ -109,7 +115,7 @@ jobs:
       # 下一步不再重复传 GitHub artifact；脚本输出 configured，避免在 if 里直接引用 Secret。
       - name: Publish and verify public downloads
         id: publish
-        if: github.ref_type == 'tag' && (github.event_name == 'push' || inputs.publish)
+        if: github.ref_type == 'tag' && inputs.publish
         env:
           MONKEYAI_UPDATE_BASE_URL: ${{ secrets.MONKEYAI_UPDATE_BASE_URL || vars.MONKEYAI_UPDATE_BASE_URL }}
           MONKEYAI_RUNTIME_PUBLIC_KEY: ${{ vars.MONKEYAI_RUNTIME_PUBLIC_KEY }}
@@ -128,9 +134,10 @@ jobs:
         run: node scripts/publish-runtime.mjs --archive-build --arch "$RUNTIME_ARCH"
       # 归档放在发布之后，按发布步骤输出的 configured 判定。
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: steps.publish.outputs.configured != 'true' && steps.archive.outputs.configured != 'true'
+        if: inputs.signed || (steps.publish.outputs.configured != 'true' && steps.archive.outputs.configured != 'true')
         with:
           name: monkeyai-runtime-linux-${{ matrix.arch }}
           path: dist/runtime/
+          overwrite: true
           compression-level: 0
           if-no-files-found: error

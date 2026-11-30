@@ -54,7 +54,7 @@ function tool(name, environment) {
   return name
 }
 
-export function inspectApk(file, { environment = process.env, run = execFileSync } = {}) {
+export function apkMetadata(file, { environment = process.env, run = execFileSync } = {}) {
   let badging, signing
   try {
     badging = run(tool('aapt', environment), ['dump', 'badging', file], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
@@ -64,10 +64,16 @@ export function inspectApk(file, { environment = process.env, run = execFileSync
   const minSdk = /sdkVersion:'(\d+)'/.exec(badging)
   const abi = /native-code:\s*(.+)/.exec(badging)?.[1].match(/'([^']+)'/g)?.map(value => value.slice(1, -1)) ?? []
   const certificates = [...signing.matchAll(/Signer #\d+ certificate SHA-256 digest:\s*([a-f\d:]+)/gi)].map(match => match[1].replaceAll(':', '').toLowerCase())
-  if (!pkg || !minSdk || !abi.length || certificates.length !== 1 || !/^[a-f\d]{64}$/.test(certificates[0]) || /application-debuggable|CN=Android(?: CI)? Debug/i.test(badging + signing)) {
+  if (!pkg || !minSdk || !abi.length || certificates.length !== 1 || !/^[a-f\d]{64}$/.test(certificates[0])) {
     throw new Error('APK 包信息或正式签名无效，拒绝将调试包加入 OTA')
   }
-  return { applicationId: pkg[1], versionCode: Number(pkg[2]), version: pkg[3], minSdk: Number(minSdk[1]), abis: abi, certificateSha256: certificates[0] }
+  return { debug: /application-debuggable|CN=Android(?: CI)? Debug/i.test(badging + signing), applicationId: pkg[1], versionCode: Number(pkg[2]), version: pkg[3], minSdk: Number(minSdk[1]), abis: abi, certificateSha256: certificates[0] }
+}
+
+export function inspectApk(file, options) {
+  const { debug, ...metadata } = apkMetadata(file, options)
+  if (debug) throw new Error('APK 包信息或正式签名无效，拒绝将调试包加入 OTA')
+  return metadata
 }
 
 export function stageMobileReleaseInfo(project, tag, { environment = process.env, run = execFileSync, inspect = inspectApk } = {}) {

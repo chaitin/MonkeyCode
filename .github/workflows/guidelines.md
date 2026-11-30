@@ -9,11 +9,15 @@ desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI �
 
 成员清单：
 
+完整 build 调用 runtime.yml 的双架构矩阵，不再由 tag 触发第二次 runtime 构建。tag 构建并验收签名 runtime；仅通用版发布到原 runtime 上传根。分支仍构建与验收 development runtime，但没有签名 latest.json，不作为可分发 target。手动仅鸿蒙模式不触发 runtime 或资源包。
+
+末尾 resource-package 等待本次所有 job（允许有意跳过，不放行失败或取消），只下载本次运行的 Actions artifacts。六个桌面目标和 Android 为必需，tag 还要求两个 runtime。Android 清单用于离线导入，不改变正式 OTA 的签名门禁；通用 tag 另读取该 tag 的 WebDAV 商店发布标记，有真实发布记录才收录对应的 iOS、鸿蒙清单，不含 IPA/HAP，不向 OEM 混入通用版的链接。ZIP 解压上限 5 GiB，顶层只有 manifest.json、client-dist-objects/。WebDAV 写 releases/__packages__/<tag>.zip 或 <ProfileID>-<tag>.zip；无 tag 时用 v<客户端版本>-build-<run_id> 避免覆盖发行包。
+
 移动端 APP_RELEASE_URL Variable 使用公开 HTTPS 目录地址（如 `https://download.example.com/mobile/`），不带 release.json 或 release-<platform>.json 文件名；Babel 补末尾斜杠。Android/iOS 分别读取 release-android.json/release-ios.json，单文件内嵌版本详情；更改地址或协议需重编安装包。
 
 - `build.yml`：main 推送、`v*` tag 与手动 `workflow_dispatch` 的 self-hosted 测试包构建；PR 不再自动触发。`RUSTUP_DIST_SERVER`/`RUSTUP_UPDATE_ROOT` 配在 workflow 级 env：桌面端的 office 预览服务、Win7 的 ripgrep 与 xwin、鸿蒙的 vectorizer 都要装 Rust，只配 desktop job 会让其余 job 直连 static.rust-lang.org。`scripts/prepare-win7-rust.mjs` 里手写的那次 nightly 清单下载不经过 rustup，因此单独按 `RUSTUP_DIST_SERVER` 推导镜像地址（保留镜像前缀并拼接官方路径，摘要仍按锁校验），并在独立 CARGO_HOME 里写南阳理工的稀疏索引。Android 在 Linux x64 CI 容器中使用内置 Temurin JDK 17，生成 ARM64 prod/release APK，SDK 与 Gradle 缓存通过宿主机挂载复用；iOS 在自托管 macOS ARM64 runner 上构建 Release archive（有签名材料才导出 IPA），鸿蒙镜像构建桌面/手机 HAP 与双端 unsigned .app（默认跳过，需手动 `workflow_dispatch` 勾选 `build-ohos`），desktop job 在现代五目标（mac-arm64、mac-x64、win-x64、linux-x64、linux-arm64）与 win7-x64 上出桌面安装包；linux-arm64 与 linux-x64 共用同一批 `[self-hosted, linux, x64]` runner，靠交叉编译出包。WebDAV 必须配置，凭据只给上传步骤；tag 发行统一落在 `release/<tag>/<平台>/<架构>/`，main 落在 `builds/main/<包版本>/<平台>/<架构>/`，手动指定其他分支（含在 Actions 页面选某个 PR 的来源分支手动 Run workflow）落在 `builds/manual/<分支 slug>/<包版本>/<平台>/<架构>/`，同一分支 / tag 只留最新一份，重跑直接覆盖（不再按 run 分目录）。前缀在 workflow 里只对 tag 写死 `release`，其余留空由 `artifact-webdav.mjs` 的 `defaultArtifactPrefix` 按 `GITHUB_REF_NAME` 推导，绝不写死 `builds/main`——否则手动跑 PR 分支会覆盖 main 的产物。
 
-`workflow_dispatch` 不能直接指定 PR 号，但可以选 PR 的来源分支（fork PR 分支不在仓库内，需先推到同仓分支）。鸿蒙 job 在 tag 构建与「手动触发且 `inputs.build-ohos` 为真」时执行，main 推送跳过（`workflow_dispatch` 只跑默认分支或指定 ref 的代码）。手动触发会让整条 workflow 重跑，因此 Android/iOS 也会跟着出包；只想看鸿蒙构建时可接受这一浪费。ohos 依赖 desktop 与两个 macOS job：等桌面端全部任务结束再开始，桌面端失败不阻塞鸿蒙出包（仅取消时跳过）；手动只跑鸿蒙时三个桌面 job 都被跳过，`if` 用 `!cancelled()` 加 `needs.*.result` 的取消判断放行，不会被依赖连坐。build.yml 内没有 job 依赖 ohos，跳过不会连带阻塞其他 job。手动触发时可用 npm-registry / rustup-mirror / cargo-registry 覆盖本次运行的 npm、rustup 与 crates 索引源；push/tag 没有 inputs，仍用 workflow 级 env 的默认值。
+手动触发可选本仓库的 PR 来源分支，不能直接指定 PR 号。鸿蒙在非平台快照的 tag 构建或手动勾选 `build-ohos` 时运行。它只等待 Windows/Linux 桌面矩阵（`desktop`）和 Android 结束，不等待 macOS 或 iOS。上游失败不阻塞鸿蒙；取消时跳过。手动仅鸿蒙时，两个依赖都会跳过，鸿蒙仍可运行。最终资源包仍等待所有平台。手动触发时可用 npm-registry / rustup-mirror / cargo-registry 覆盖本次镜像源；push/tag 使用 workflow 级默认值。
 
 build.yml 也接受 `v*` tag：只有 tag 构建才把签名凭据交给脚本，main 一律出未签名包（Android 用临时调试签名，产物名带 `-ci`；tag 上用正式密钥库时去掉该后缀）。Android 的正式签名走 `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD` 四个 Secret，解码到 `$RUNNER_TEMP` 后经 `-Pandroid.injected.signing.*` 交给 AGP；缺任一项时 tag 构建退回临时调试签名并打 warning。判定写在步骤内（`github.ref_type == 'tag'`）而不是 job 级 `if`，因为同一套 job 两种构建都要跑；非 tag 时凭据表达式取空串，等同于未配置。WebDAV 目录相应分成 `release/<tag>/`（tag 发行，与 desktop.yml 同目录）与 `builds/main/`。
 

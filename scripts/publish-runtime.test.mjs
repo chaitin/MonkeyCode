@@ -250,7 +250,7 @@ test('runtime 工作流按架构构建、验收和上传，设计与 runtime 共
   const archive = job.steps.find(step => step.id === 'archive')
   assert.equal(archive.if, "github.ref_type == 'branch'")
   assert.ok(job.steps.indexOf(archive) < job.steps.indexOf(upload))
-  assert.equal(upload.if, "steps.publish.outputs.configured != 'true' && steps.archive.outputs.configured != 'true'")
+  assert.equal(upload.if, "inputs.signed || (steps.publish.outputs.configured != 'true' && steps.archive.outputs.configured != 'true')")
 })
 
 test('CI 未配置 WebDAV 时，发布入口成功返回 configured=false 供后续归档', t => {

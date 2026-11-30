@@ -1,6 +1,6 @@
 # [INPUT]: main/tag 源码与手动触发（可覆盖 npm/rustup/cargo 镜像）、self-hosted Linux/macOS/Windows runner、Android SDK、鸿蒙构建镜像与 WebDAV 配置。
 # [OUTPUT]: ARM64 prod/release APK、桌面和手机 release HAP（鸿蒙 tag 自动构建；手动勾选 build-ohos 时只出鸿蒙包）、双端未签名 .app、macOS arm64/x64、Windows x64、Linux x64/arm64 与 Win7 桌面安装包及 SHA256 清单；平台派发时另把 OEM profile 原件归档到 builds/oem/<profile>/<任务号>/.oem-profile/。
-# [POS]: 日常测试包与 tag 发行入口；v tag 启用正式签名并上传 release 目录，其他构建上传 builds 目录。鸿蒙 job 只在 tag 自动跑，手动触发时勾选即只跑鸿蒙；oem-profile job 仅平台派发时留档定制方案。
+# [POS]: 日常测试包与 tag 发行入口；完整构建在各端与 runtime 结束后汇总本次产物到 releases/__packages__/。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 name: build
 run-name: ${{ inputs.build-job-id && format('OEM {0}', inputs.build-job-id) || github.event.head_commit.message || github.ref_name }}
@@ -85,6 +85,14 @@ env:
   CI_CARGO_REGISTRY: ${{ inputs.cargo-registry || 'sparse+https://mirror.nyist.edu.cn/crates.io-index/' }}
 
 jobs:
+
+  runtime:
+    if: ${{ !inputs.build-ohos }}
+    uses: ./.github/workflows/runtime.yml
+    with:
+      signed: ${{ github.ref_type == 'tag' }}
+      publish: ${{ github.ref_type == 'tag' && !inputs.oem-profile }}
+    secrets: inherit
 
   android:
     # 手动触发时勾了 build-ohos 就只跑鸿蒙，其余三个 job 一起跳过。
@@ -289,6 +297,27 @@ jobs:
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
           node scripts/artifact-webdav.mjs --os android --arch arm64 ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && steps.signing.outputs.mode == 'release' && '--mobile-release-info' || '' }}
+
+      - name: 准备资源包 Android 更新目录
+        run: node scripts/resource-android.mjs
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: resource-android
+          path: mobile/dist/resource-android/
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: inputs.oem-profile != ''
+        with:
+          name: resource-profile
+          path: |
+            oem/${{ inputs.oem-profile }}/brand.json
+            oem/${{ inputs.oem-profile }}/icon-1024.png
+          if-no-files-found: error
+          overwrite: true
 
       - name: 清理临时签名
         if: ${{ always() }}
@@ -559,9 +588,8 @@ jobs:
 
   ohos:
     # tag 构建自动跑；手动触发时勾 build-ohos 就是「只跑鸿蒙」，其余 job（Android / iOS / 三个桌面 job）都会跳过。
-    # 等桌面端全部任务结束再开始（macOS 两个目标本身用 needs 串行）；desktop 系列被跳过或失败时
-    # 不能连带跳过本 job，所以用 !cancelled() + 汇总 result 显式放行；只有取消才不继续出鸿蒙包。
-    needs: [desktop, desktop-mac-arm64, desktop-mac-x64]
+    # 等 Windows/Linux 桌面矩阵和 Android 结束，不等 macOS 或 iOS；上游失败或按条件跳过不阻塞鸿蒙。
+    needs: [desktop, android]
     if: ${{ !cancelled() && !contains(needs.*.result, 'cancelled') && ((github.ref_type == 'tag' && !inputs.oem-profile-url) || (github.event_name == 'workflow_dispatch' && inputs.build-ohos)) }}
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 90
@@ -927,6 +955,14 @@ jobs:
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
           node scripts/artifact-webdav.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }} ${{ matrix.flavor == 'win7' && '--win7' || '' }}
 
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: resource-${{ matrix.artifact }}
+          path: apps/${{ matrix.flavor == 'win7' && 'desktop-win7' || 'desktop' }}/dist/updates/${{ matrix.flavor == 'win7' && 'win7' || matrix.platform }}/${{ matrix.arch }}/
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
   # macOS 两个目标各自只有一个矩阵项，步骤/环境/容器全部复用 desktop job 上的锚点。
   # 拆成两个 job 才能用 needs 严格保证顺序：arm64 先出包，x64 等它结束再开始。
   desktop-mac-arm64:
@@ -1009,3 +1045,53 @@ jobs:
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
           node scripts/artifact-webdav.mjs --oem-profile "$MONKEYAI_OEM_PROFILE"
+
+  resource-package:
+    needs: [android, ios, ohos, desktop, desktop-mac-arm64, desktop-mac-x64, runtime, oem-profile]
+    if: ${{ !cancelled() && !inputs.build-ohos && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 90
+    container:
+      image: chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest
+      options: --init
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: resource-*
+          path: dist/resource-input
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: github.ref_type == 'tag'
+        with:
+          pattern: monkeyai-runtime-linux-*
+          path: dist/resource-input
+      - name: 读取本 tag 已发布的商店渠道
+        if: github.ref_type == 'tag' && !inputs.oem-profile
+        env:
+          ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
+          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { writeFileSync } from 'node:fs'
+          import { publishedStore } from './scripts/publish-mobile-release.mjs'
+          const marker = await publishedStore().read(process.env.GITHUB_REF_NAME)
+          writeFileSync('dist/resource-input/store-channels.json', JSON.stringify(marker))
+          NODE
+      - name: 校验并组装客户端资源包
+        run: |
+          python3 -B -m unittest discover -s .github/scripts -p test_resource_package.py
+          python3 .github/scripts/resource_package.py
+      - name: 上传完整 ZIP 到 WebDAV
+        env:
+          ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
+          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { basename } from 'node:path'
+          import { webdavConfiguration, uploadWebdavFiles } from './scripts/artifact-webdav.mjs'
+          const config = webdavConfiguration(), path = process.env.RESOURCE_ZIP
+          await uploadWebdavFiles(config, new URL('releases/__packages__/', config.base).href,
+            [{path, relative: [basename(path)]}])
+          NODE
