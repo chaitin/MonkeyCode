@@ -27,7 +27,8 @@
     "./capabilities": "./src/capabilities.ts",
     "./html-artifact": "./src/html-artifact.ts",
     "./design": "./src/design.ts",
-    "./text": "./src/text.ts"
+    "./text": "./src/text.ts",
+    "./client-updates": "./src/client-updates.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

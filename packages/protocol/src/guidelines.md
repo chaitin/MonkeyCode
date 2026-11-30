@@ -11,6 +11,7 @@
 - `member-resource-policy.ts`：校验六类资源的 write 和 share 枚举，Web 与移动设置共用。
 - `desktop-locale.ts`：普通桌面构建开放十种语言。设备偏好、宿主菜单和扩展共用语言标签、自称、系统匹配与书写方向。中文按文种及地区匹配，忽略扩展及私用段。
 - `client-theme.ts`：服务端皮肤 v1 的明暗色板类型和 JSON Schema；不读取偏好、不应用颜色。
+- `client-updates.ts`：公开 branding 的 `client_updates` 解析与组件目录解析；只接受 HTTPS（本机回环保留 http），显式非法地址返回错误，offline 缺组件时生成 `<服务器>/client-dl/<组件>/` 回退，online 缺组件返回 null 交给内置源。
 
 - `browser-annotations.ts`：截图批注版本、稳定编号、归一化选区及消息预算的共享校验；可选目标只接收元素标签/角色、短名称、定位路径和附近文字，区域不能带元素字段；模型投影将 JSON 转义的不可信网页证据与用户意见分区，地址去掉登录信息、查询和片段，旧无目标记录保持原投影。
 

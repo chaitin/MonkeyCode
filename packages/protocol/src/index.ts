@@ -8,6 +8,7 @@
 // 客户端 ↔ 运行时（ACP 扩展）、main ↔ renderer（IPC contracts）的类型与 schema 放这里。
 export type { SessionDeliverable, SessionDelivery, SessionDeliveryNotification, DeliveryPresentation } from './deliverables'
 export * from './client-theme.ts'
+export * from './client-updates.ts'
 export * from './capability-policy.ts'
 export * from './capability-writes.ts'
 export * from './design-remote.ts'

@@ -43,6 +43,8 @@ Electron 由主进程请求，渲染进程只经 HostApi 查询。
 该接口不依赖账号、OAuth 或运行时。
 
 SlideDeckExportRequest 的可选 language 标记生成报告的窗口语言。SlideDeckValidationIssue 可携带 imageFailure；排版校验不可用与 PPTX 已生成分别表达。
+`readServerClientUpdates` 复用同一公开品牌端点，只读 `client_updates`，不取 Logo、不要求名称字段合法；网络或旧服务端返回 unavailable/absent，证书错误原样透传。
+
 
 uploads.cancel 只终止指定来源的在途发送；release 仍只关闭空闲句柄。
 
