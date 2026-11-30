@@ -9,7 +9,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
-import { DEFAULT_CHAT_TOKEN_LIMITS, parseModelBaseUrl } from '@monkeyai/protocol/models';
+import { DEFAULT_CHAT_TOKEN_LIMITS, parseModelBaseUrl, THINKING_EFFORTS, type ThinkingEffort } from '@monkeyai/protocol/models';
 import {
   MODEL_SOURCE_ORDER,
   MODEL_SOURCE_TITLE,
@@ -70,6 +70,7 @@ export interface RemoteModel {
   maxOutputTokens: number;
   supportsVision: boolean;
   supportsReasoning: boolean;
+  thinkingEfforts?: ThinkingEffort[];
   ownership: 'system' | 'user';
   /** 归属者；目录里用于判断是否「我的」 */
   ownerUserId: string | null;
@@ -87,6 +88,7 @@ export interface ModelCatalog {
 
 /** 新增/修改个人模型的入参（只做对话模型）。 */
 export interface ModelDraft {
+  thinkingEfforts?: ThinkingEffort[];
   modelId: string;
   displayName: string;
   protocol: ChatProtocol;
@@ -101,6 +103,10 @@ export interface ModelDraft {
 function record(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   return value as Record<string, unknown>;
+}
+
+function readEfforts(value: unknown): ThinkingEffort[] | undefined {
+  return Array.isArray(value) ? THINKING_EFFORTS.filter(effort => value.includes(effort)) : undefined;
 }
 
 function str(value: unknown): string | undefined {
@@ -157,6 +163,7 @@ export function normalizeRemoteModel(
     contextWindow,
     maxOutputTokens: num(item.max_output_tokens),
     supportsVision: item.supports_vision === true,
+    thinkingEfforts: readEfforts(item.thinking_efforts),
     supportsReasoning: item.supports_reasoning === true,
     ownership,
     ownerUserId,
@@ -222,6 +229,7 @@ export function normalizeUserModel(
     contextWindow: num(advanced?.context_window_tokens),
     maxOutputTokens: num(advanced?.max_output_tokens),
     supportsVision: advanced?.supports_vision === true,
+    thinkingEfforts: readEfforts(advanced?.thinking_efforts),
     supportsReasoning: advanced?.supports_reasoning === true,
     ownership: 'user',
     ownerUserId,
@@ -305,6 +313,7 @@ function bodyOf(draft: ModelDraft, creating: boolean): Record<string, unknown> {
       context_window_tokens: draft.contextWindow,
       max_output_tokens: draft.maxOutputTokens,
       supports_vision: draft.supportsVision,
+      ...(draft.thinkingEfforts && { thinking_efforts: draft.thinkingEfforts }),
     },
   };
 }

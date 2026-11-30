@@ -7,9 +7,55 @@
 package models
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 )
+
+type effortCatalog struct {
+	tlsCatalog
+	model AgentModel
+}
+
+func (c effortCatalog) Models() []AgentModel { return []AgentModel{c.model} }
+
+func TestDeploymentThinkingEfforts(t *testing.T) {
+	for _, tc := range []struct {
+		name, declaration, efforts, control string
+		want                                engine.Thinking
+	}{
+		{"legacy", "", "", "", engine.Thinking{Enabled: true, Effort: "high"}},
+		{"subset", `,"thinking_efforts":["low","max"]`, `["low","max"]`, "", engine.Thinking{Enabled: true, Effort: "low"}},
+		{"omit", `,"thinking_efforts":[]`, "[]", "standard", engine.Thinking{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var model AgentModel
+			if err := json.Unmarshal([]byte(`{"id":"deployment","model":"private-vllm@deployment","protocol":"openai_chat_completions"`+tc.declaration+"}"), &model); err != nil {
+				t.Fatal(err)
+			}
+			r := NewRegistry(nil, effortCatalog{tlsCatalog{"https://example.test"}, model})
+			config, err := r.RuntimeConfig(model.ID, &engine.Thinking{Enabled: true, Effort: "high"})
+			if err != nil || config == nil || *config.Thinking != tc.want || config.ThinkingControl != tc.control {
+				t.Fatalf("config = %+v, error = %v", config, err)
+			}
+			for _, value := range []any{model, config} {
+				wire, err := json.Marshal(value)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var fields map[string]json.RawMessage
+				if err := json.Unmarshal(wire, &fields); err != nil {
+					t.Fatal(err)
+				}
+				if got := string(fields["thinking_efforts"]); got != tc.efforts {
+					t.Fatalf("wire efforts = %q, want %q", got, tc.efforts)
+				}
+			}
+		})
+	}
+}
 
 func TestThinkingCapabilitiesPreferAgentDeclaration(t *testing.T) {
 	five := []string{"minimal", "low", "medium", "high", "xhigh"}

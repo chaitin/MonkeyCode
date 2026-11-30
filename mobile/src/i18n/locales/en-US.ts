@@ -690,6 +690,9 @@ export const enUS = {
     project: 'Project',
   },
   modelForm: {
+    customEfforts: 'Set supported thinking levels manually',
+    customEffortsHint: 'Select only levels your deployment accepts. Leave all unchecked to omit the effort parameter.',
+    autoEffortsHint: 'Use the default levels for the model and protocol.',
     needDevice: 'Select an online device first',
     needUrlKey: 'Enter the upstream URL and key',
     connectOk: 'Connected',

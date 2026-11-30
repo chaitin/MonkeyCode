@@ -65,6 +65,7 @@ type AgentModel struct {
 	ContextWindowTokens int64           `json:"context_window_tokens"`
 	MaxOutputTokens     int64           `json:"max_output_tokens"`
 	SupportsVision      bool            `json:"supports_vision"`
+	ThinkingEfforts     *[]string       `json:"thinking_efforts,omitempty"`
 	CreditMultiplier    float64         `json:"credit_multiplier"`
 }
 
@@ -259,7 +260,14 @@ func (r *Registry) ModelThinkingCapabilities(id string) (Capabilities, bool) {
 	if gateway := r.catalog.Gateway(); gateway != nil {
 		baseURL = gateway.BaseURL
 	}
-	return ThinkingCapabilities(m.Protocol, UpstreamModel(m.ID, m.Model), baseURL), true
+	return m.thinkingCapabilities(baseURL), true
+}
+
+func (m *AgentModel) thinkingCapabilities(baseURL string) Capabilities {
+	if m.ThinkingEfforts != nil {
+		return Capabilities{Efforts: *m.ThinkingEfforts, OmitEffort: len(*m.ThinkingEfforts) == 0}
+	}
+	return ThinkingCapabilities(m.Protocol, UpstreamModel(m.ID, m.Model), baseURL)
 }
 
 // RuntimeConfig 是给引擎的内联模型配置；没有这个模型、网关或密钥时为 nil。
@@ -272,12 +280,22 @@ func (r *Registry) RuntimeConfig(id string, thinking *engine.Thinking) (*engine.
 	if gateway == nil || key == nil {
 		return nil, nil
 	}
-	preference, err := ValidateThinking(m.Protocol, thinking, UpstreamModel(m.ID, m.Model), gateway.BaseURL)
+	caps := m.thinkingCapabilities(gateway.BaseURL)
+	// A saved session may predate a change to this deployment's supported levels.
+	if m.ThinkingEfforts != nil && thinking != nil && contains(Efforts, thinking.Effort) && !contains(caps.Efforts, thinking.Effort) {
+		thinking = nil
+	}
+	preference, err := ValidateThinking(thinking, caps)
 	if err != nil {
 		return nil, err
 	}
 	supports := m.SupportsVision
-	return &engine.ModelConfig{Name: m.ID, Model: GatewayModel(m.ID, m.Model), Type: engineProtocol[m.Protocol], BaseURL: gateway.BaseURL, TLSInsecureSkipVerify: serverhttp.UsesProductCA(gateway.BaseURL), APIKey: key.APIKey, ContextWindow: m.ContextWindowTokens, MaxOutput: m.MaxOutputTokens, SupportsImages: &supports, Thinking: &preference}, nil
+	config := &engine.ModelConfig{Name: m.ID, Model: GatewayModel(m.ID, m.Model), Type: engineProtocol[m.Protocol], BaseURL: gateway.BaseURL, TLSInsecureSkipVerify: serverhttp.UsesProductCA(gateway.BaseURL), APIKey: key.APIKey, ContextWindow: m.ContextWindowTokens, MaxOutput: m.MaxOutputTokens, SupportsImages: &supports, Thinking: &preference, ThinkingEfforts: m.ThinkingEfforts}
+	if caps.OmitEffort {
+		// Some catalog profiles send an explicit "none" effort when disabled.
+		config.ThinkingControl = "standard"
+	}
+	return config, nil
 }
 
 // GatewayTarget 是试调用已保存模型的目标。
@@ -368,6 +386,7 @@ func EngineModelEntry(model, baseURL string) *engineEntry {
 
 // Capabilities 是某模型的思考能力：能否关闭、可选深度。
 type Capabilities struct {
+	OmitEffort bool
 	CanDisable bool
 	Efforts    []string
 }
@@ -407,6 +426,9 @@ func contains(list []string, value string) bool {
 
 // ThinkingPreference：默认与记住的选择都必须对这个模型有效。
 func ThinkingPreference(value *engine.Thinking, capabilities Capabilities) engine.Thinking {
+	if capabilities.OmitEffort {
+		return engine.Thinking{Enabled: false}
+	}
 	if value != nil && !value.Enabled && capabilities.CanDisable {
 		return engine.Thinking{Enabled: false}
 	}
@@ -432,8 +454,7 @@ func ThinkingPreference(value *engine.Thinking, capabilities Capabilities) engin
 }
 
 // ValidateThinking 校验客户端给的思考设置并归一化；nil 表示用模型默认。
-func ValidateThinking(protocol string, value *engine.Thinking, model, baseURL string) (engine.Thinking, error) {
-	capabilities := ThinkingCapabilities(protocol, model, baseURL)
+func ValidateThinking(value *engine.Thinking, capabilities Capabilities) (engine.Thinking, error) {
 	if value == nil {
 		return ThinkingPreference(nil, capabilities), nil
 	}

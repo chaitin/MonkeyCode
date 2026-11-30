@@ -58,6 +58,8 @@ type ModelConfig struct {
 	MaxOutput             int64             `json:"max_output,omitempty"`
 	SupportsImages        *bool             `json:"supports_images,omitempty"`
 	Thinking              *Thinking         `json:"thinking,omitempty"`
+	ThinkingEfforts       *[]string         `json:"thinking_efforts,omitempty"`
+	ThinkingControl       string            `json:"thinking_control,omitempty"`
 }
 
 // ToolFilter 是内置或 MCP 工具的白名单与黑名单。

@@ -8,7 +8,7 @@
  */
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_CHAT_TOKEN_LIMITS } from '@monkeyai/protocol/models';
+import { DEFAULT_CHAT_TOKEN_LIMITS, THINKING_EFFORTS, type ThinkingEffort } from '@monkeyai/protocol/models';
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import {
   SettingsInput,
@@ -83,6 +83,7 @@ export function ModelFormScreen({
   const [contextWindow, setContextWindow] = useState<number>(DEFAULT_CHAT_TOKEN_LIMITS.context_window_tokens);
   const [maxOutput, setMaxOutput] = useState<number>(DEFAULT_CHAT_TOKEN_LIMITS.max_output_tokens);
   const [supportsVision, setSupportsVision] = useState(false);
+  const [thinkingEfforts, setThinkingEfforts] = useState<ThinkingEffort[]>();
   const outputSteps = OUTPUT_PRESETS.map(k => k * 1000);
 
   const [loading, setLoading] = useState(Boolean(modelId));
@@ -170,6 +171,7 @@ export function ModelFormScreen({
         setContextWindow(model.contextWindow);
         setMaxOutput(model.maxOutputTokens);
         setSupportsVision(model.supportsVision);
+        setThinkingEfforts(model.thinkingEfforts);
       })
       .catch(error => {
         if (cancelled) return;
@@ -195,6 +197,7 @@ export function ModelFormScreen({
       contextWindow,
       maxOutputTokens: maxOutput,
       supportsVision,
+      thinkingEfforts,
     }),
     [
       displayName,
@@ -205,6 +208,7 @@ export function ModelFormScreen({
       contextWindow,
       maxOutput,
       supportsVision,
+      thinkingEfforts,
     ],
   );
   const issue = validationAttempted
@@ -502,6 +506,13 @@ export function ModelFormScreen({
                 onValueChange={setSupportsVision}
                 style={styles.switchRow}
               />
+              <SettingsControlField testID="model-form-custom-efforts" label={t('modelForm.customEfforts')}
+                description={t(thinkingEfforts ? 'modelForm.customEffortsHint' : 'modelForm.autoEffortsHint')}
+                value={thinkingEfforts !== undefined} onValueChange={on => setThinkingEfforts(on ? [] : undefined)} />
+              {thinkingEfforts && THINKING_EFFORTS.map(effort => (
+                <SettingsControlField key={effort} testID={'model-form-effort-' + effort} label={effort} description="" value={thinkingEfforts.includes(effort)}
+                  onValueChange={on => setThinkingEfforts(THINKING_EFFORTS.filter(e => e === effort ? on : thinkingEfforts.includes(e)))} />
+              ))}
             </View>
           </SettingsSection>
         </>

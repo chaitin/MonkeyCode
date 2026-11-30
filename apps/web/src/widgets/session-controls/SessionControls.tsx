@@ -92,9 +92,9 @@ export function SessionControls({
   const groups = groupResources(visible, userId)
   const current = chatModels.find((model) => model.id === modelId)
   const selectedId = mediaGroup?.current.id ?? modelId
-  const value = thinkingValue(thinking)
+  const value = thinkingValue(current?.thinking_efforts ? thinkingForModel(thinking, current, gatewayBaseUrl) : thinking)
   const choices = current ? thinkingChoices(current, gatewayBaseUrl) : []
-  const depth = (choice: ThinkingChoice) => t('session.thinkingShort.' + choice)
+  const depth = (choice: ThinkingChoice) => current?.thinking_efforts?.length === 0 ? t('settings.models.omitEffort') : t('session.thinkingShort.' + choice)
   // -- 上下文：属于当前对话模型。没有用量（首页、新会话、刚压缩完）时不显示这一块。 --
   const used = context?.used !== undefined && Number.isFinite(context.used) && context.used > 0 ? context.used : undefined
   const size = [context?.size, current?.context_window_tokens].find(item => item !== undefined && Number.isFinite(item) && item > 0)

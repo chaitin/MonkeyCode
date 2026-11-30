@@ -11,7 +11,7 @@ import { createRequire } from 'node:module'
 import type { i18n } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { DESKTOP_LOCALES } from '../../../packages/protocol/src/desktop-locale.ts'
-import type { ModelListing, ModelThinking } from '@monkeyai/protocol'
+import type { ModelListing, ModelThinking, ThinkingEffort } from '@monkeyai/protocol'
 import * as protocol from '@monkeyai/protocol'
 import * as resources from '../src/features/settings/resources.ts'
 import * as modelBrand from '../src/shared/model-brand.ts'
@@ -213,6 +213,14 @@ test('reselecting a model restores its remembered level or off choice by resourc
     assert.deepEqual(f.saved.mine, { enabled: true, effort: 'high' })
   }
   assert.deepEqual(thinking.thinkingChoices({ id: 'gpt-id', protocol: 'openai_responses', model: 'gpt@gpt-id' }), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
+})
+
+test('自部署模型只展示声明档位，空声明不继承五档或历史强度', () => {
+  const model = { id: 'vllm', protocol: 'openai_chat_completions' as const, model: 'private', thinking_efforts: ['low', 'high'] as ThinkingEffort[] }
+  assert.deepEqual(thinking.thinkingChoices(model), ['low', 'high'])
+  assert.deepEqual(thinking.thinkingForModel({ enabled: true, effort: 'medium' }, model), { enabled: true, effort: 'low' })
+  assert.deepEqual(thinking.thinkingChoices({ ...model, thinking_efforts: [] }), [])
+  assert.deepEqual(thinking.thinkingForModel({ enabled: true, effort: 'high' }, { ...model, thinking_efforts: [] }), { enabled: false })
 })
 
 test('failed changes and account switches cannot save a choice for the new account', async () => {

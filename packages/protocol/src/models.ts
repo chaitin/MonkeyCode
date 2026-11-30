@@ -59,7 +59,8 @@ export interface VideoModelPricing {
   rates: Array<{ resolution: string; credits_per_second: string }>
 }
 
-export type ThinkingEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+export const THINKING_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+export type ThinkingEffort = typeof THINKING_EFFORTS[number]
 export interface ModelThinking {
   enabled: boolean
   effort?: ThinkingEffort
@@ -76,6 +77,8 @@ export interface SearchUsersResponse {
 }
 
 export interface ModelCapabilities {
+  /** Omitted: inherit the catalog; []: let the endpoint decide without an effort parameter. */
+  thinking_efforts?: ThinkingEffort[]
   context_window_tokens: number
   max_output_tokens: number
   supports_vision: boolean

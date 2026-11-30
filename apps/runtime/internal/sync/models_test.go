@@ -4,7 +4,31 @@
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package sync
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
+
+func TestWriteThinkingEfforts(t *testing.T) {
+	caps := map[string]any{"context_window_tokens": 4096.0, "max_output_tokens": 1024.0, "supports_vision": false}
+	input := map[string]any{"protocol": "openai_chat_completions", "model_id": "private", "display_name": "Private", "base_url": "https://example.test", "advanced_config": caps}
+	for _, tc := range []struct {
+		raw   any
+		want  []string
+		valid bool
+	}{
+		{[]any{}, []string{}, true}, {[]any{"low", "max"}, []string{"low", "max"}, true}, {[]any{"high", "high"}, nil, false}, {[]any{"turbo"}, nil, false}, {nil, nil, false}, {"low", nil, false},
+	} {
+		caps["thinking_efforts"] = tc.raw
+		body, err := validateModelInput(input, false)
+		if (err == nil) != tc.valid {
+			t.Fatalf("%#v: %v", tc.raw, err)
+		}
+		if tc.valid && !reflect.DeepEqual(body["advanced_config"].(map[string]any)["thinking_efforts"], tc.want) {
+			t.Fatalf("lost efforts: %#v", body)
+		}
+	}
+}
 
 func TestChatModelOutputLimit(t *testing.T) {
 	limits := map[string]any{"context_window_tokens": 4096.0, "max_output_tokens": 4096.0, "supports_vision": false}

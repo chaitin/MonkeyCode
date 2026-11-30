@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
@@ -99,7 +100,23 @@ func validateModelInput(value any, creating bool) (map[string]any, error) {
 		if maxOutput >= contextWindow {
 			return nil, errors.New("Output limit must be smaller than the context window to leave room for input")
 		}
-		body["advanced_config"] = map[string]any{"context_window_tokens": int64(contextWindow), "max_output_tokens": int64(maxOutput), "supports_vision": supportsVision}
+		caps := map[string]any{"context_window_tokens": int64(contextWindow), "max_output_tokens": int64(maxOutput), "supports_vision": supportsVision}
+		if raw, exists := advanced["thinking_efforts"]; exists {
+			items, ok := raw.([]any)
+			if !ok || len(items) > len(models.Efforts) {
+				return nil, errors.New("Invalid thinking efforts")
+			}
+			efforts := make([]string, 0, len(items))
+			for _, item := range items {
+				effort, ok := item.(string)
+				if !ok || !slices.Contains(models.Efforts, effort) || slices.Contains(efforts, effort) {
+					return nil, errors.New("Invalid thinking efforts")
+				}
+				efforts = append(efforts, effort)
+			}
+			caps["thinking_efforts"] = efforts
+		}
+		body["advanced_config"] = caps
 		return body, nil
 	}
 	if input["advanced_config"] != nil {

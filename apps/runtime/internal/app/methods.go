@@ -17,7 +17,6 @@ import (
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/access"
 	"github.com/chaitin/MonkeyAI/runtime/internal/capability"
-	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/httpserver"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
@@ -688,22 +687,15 @@ func (a *App) registerConfig() {
 		if err != nil {
 			return nil, err
 		}
-		for _, m := range a.models.ChatModels() {
-			if m.ID != model {
-				continue
-			}
-			base := ""
-			if a.configSync != nil && a.configSync.Gateway() != nil {
-				base = a.configSync.Gateway().BaseURL
-			}
-			normalized, err := modelsValidateThinking(m.Protocol, thinking, m.Model, base)
+		if caps, ok := a.models.ModelThinkingCapabilities(model); ok {
+			normalized, err := models.ValidateThinking(thinking, caps)
 			if err != nil {
 				return nil, err
 			}
-			if err := a.local.RememberThinking(m.ID, normalized); err != nil {
+			if err := a.local.RememberThinking(model, normalized); err != nil {
 				return nil, err
 			}
-			return map[string]any{"model": m.ID, "thinking": normalized}, nil
+			return map[string]any{"model": model, "thinking": normalized}, nil
 		}
 		return nil, jsonrpc.ResourceNotFound(model)
 	})
@@ -740,10 +732,6 @@ func (a *App) registerConfig() {
 	a.withParams("_monkeyai/capabilities/list", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		return a.capabilitiesSnapshot(), nil
 	})
-}
-
-func modelsValidateThinking(protocol string, thinking *engine.Thinking, model, baseURL string) (engine.Thinking, error) {
-	return models.ValidateThinking(protocol, thinking, model, baseURL)
 }
 
 // CapabilityTarget 给 /cap/<server>/mcp 找转发目标；没有注册这个服务或注册它的连接已断开时为空。

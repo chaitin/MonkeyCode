@@ -9,14 +9,15 @@ import { upstreamModel } from '@monkeyai/protocol/model-gateway'
 import { thinkingCapabilities, thinkingPreference } from '@monkeyai/protocol/thinking'
 
 export type ThinkingChoice = 'off' | 'on' | ThinkingEffort
-type Model = Pick<ChatModelListing, 'id' | 'protocol' | 'model'>
+type Model = Pick<ChatModelListing, 'id' | 'protocol' | 'model' | 'thinking_efforts'>
 
 export function thinkingForModel(thinking: ModelThinking | null | undefined, model: Model, baseUrl?: string): ModelThinking {
-  return thinkingPreference(thinking, thinkingCapabilities(model.protocol, upstreamModel(model), baseUrl))
+  return thinkingPreference(thinking, thinkingCapabilities(model.protocol, upstreamModel(model), baseUrl, model.thinking_efforts))
 }
 
 export function thinkingChoices(model: Model, baseUrl?: string): ThinkingChoice[] {
-  const capabilities = thinkingCapabilities(model.protocol, upstreamModel(model), baseUrl)
+  const capabilities = thinkingCapabilities(model.protocol, upstreamModel(model), baseUrl, model.thinking_efforts)
+  if (capabilities.omitEffort) return []
   return [...(capabilities.canDisable ? ['off' as const] : []), ...(capabilities.efforts.length ? capabilities.efforts : ['on' as const])]
 }
 

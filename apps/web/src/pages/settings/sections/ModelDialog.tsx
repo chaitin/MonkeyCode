@@ -10,7 +10,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { Cancel01Icon } from '@hugeicons/core-free-icons'
 import { toast } from 'sonner'
 import { MAX_MODELS_CREATE, UPSTREAM_REASONS, type CreateUserModelInput, type DiscoveredModel, type ModelCapabilities, type ModelTestResult } from '@monkeyai/protocol'
-import { DEFAULT_CHAT_TOKEN_LIMITS, parseModelBaseUrl } from '@monkeyai/protocol/models'
+import { DEFAULT_CHAT_TOKEN_LIMITS, parseModelBaseUrl, THINKING_EFFORTS, type ThinkingEffort } from '@monkeyai/protocol/models'
 import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/field'
@@ -40,6 +40,7 @@ interface Draft {
   context: string
   output: string
   vision: boolean
+  efforts?: ThinkingEffort[]
   error?: string
 }
 
@@ -76,6 +77,18 @@ function discoveryErrorText(t: ReturnType<typeof useTranslation>['t'], error: un
   return reasonText(t, data?.reason, errorMessage(error), data?.status)
 }
 
+function EffortField({ value, onChange }: { value?: ThinkingEffort[]; onChange: (efforts?: ThinkingEffort[]) => void }) {
+  const { t } = useTranslation()
+  return <fieldset className="space-y-2">
+    <legend className="text-sm font-medium">{t('settings.models.supportedEfforts')}</legend>
+    <label className="flex items-center gap-2 text-sm"><Checkbox checked={value !== undefined} onCheckedChange={on => onChange(on ? [] : undefined)} />{t('settings.models.customEfforts')}</label>
+    {value !== undefined && <div className="flex flex-wrap gap-x-3 gap-y-2">
+      {THINKING_EFFORTS.map(effort => <label key={effort} className="flex items-center gap-1 text-xs"><Checkbox checked={value.includes(effort)} onCheckedChange={on => onChange(THINKING_EFFORTS.filter(e => e === effort ? on : value.includes(e)))} />{effort}</label>)}
+    </div>}
+    <FieldDescription>{t(value === undefined ? 'settings.models.autoEffortsHint' : 'settings.models.customEffortsHint')}</FieldDescription>
+  </fieldset>
+}
+
 export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onCreated?: () => void; onClose: () => void }) {
   const { t } = useTranslation()
   const get = useSettings((s) => s.getModel),
@@ -94,6 +107,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
     [url, setUrl] = useState(''),
     [key, setKey] = useState('')
   const [protocol, setProtocol] = useState<ModelType>('openai_chat_completions')
+  const [efforts, setEfforts] = useState<ThinkingEffort[]>()
   const [context, setContext] = useState(String(DEFAULT_CHAT_TOKEN_LIMITS.context_window_tokens)),
     [output, setOutput] = useState(String(DEFAULT_CHAT_TOKEN_LIMITS.max_output_tokens)),
     [vision, setVision] = useState(false)
@@ -131,6 +145,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
           setContext(String(value.advanced_config?.context_window_tokens ?? ''))
           setOutput(String(value.advanced_config?.max_output_tokens ?? ''))
           setVision(value.advanced_config?.supports_vision ?? false)
+          setEfforts(value.advanced_config?.thinking_efforts)
         })
         .catch((err) => {
           if (active) setError(err)
@@ -265,7 +280,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
         protocol,
         base_url: connection.base_url,
         ...(key.trim() ? { api_key: key.trim() } : {}),
-        advanced_config: { context_window_tokens: Number(context), max_output_tokens: Number(output), supports_vision: vision },
+        advanced_config: { context_window_tokens: Number(context), max_output_tokens: Number(output), supports_vision: vision, ...(efforts && { thinking_efforts: efforts }) },
       },
       id ?? undefined,
     )
@@ -277,7 +292,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
         display_name: draft.name.trim(),
         model_id: item.id,
         ...connection,
-        advanced_config: { context_window_tokens: Number(draft.context), max_output_tokens: Number(draft.output), supports_vision: draft.vision },
+        advanced_config: { context_window_tokens: Number(draft.context), max_output_tokens: Number(draft.output), supports_vision: draft.vision, ...(draft.efforts && { thinking_efforts: draft.efforts }) },
       }
     })
     const results = await createMany(inputs)
@@ -426,6 +441,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
                         <div className="truncate font-mono" title={item.id}>{item.id}</div>
                         <div className="mt-1 space-y-1">
                           {testStatus(item.id)}
+                          <details><summary className="cursor-pointer">{t('settings.models.supportedEfforts')}</summary><EffortField value={draft.efforts} onChange={efforts => editDraft(item.id, { efforts })} /></details>
                           {draft.error && <p className="break-words text-destructive select-text">{draft.error}</p>}
                         </div>
                       </TableCell>
@@ -482,6 +498,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
             <FieldLabel htmlFor="model-vision">{t('settings.models.supportsImages')}</FieldLabel>
             <Switch id="model-vision" checked={vision} onCheckedChange={setVision} />
           </Field>
+          <EffortField value={efforts} onChange={setEfforts} />
         </>
       )}
       </>}
