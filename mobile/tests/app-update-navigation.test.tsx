@@ -10,11 +10,13 @@ import App from '../App';
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest'));
 jest.mock('../src/update/service', () => ({
+  setUpdateServer: jest.fn(),
   startAutomaticUpdates: jest.fn(() => jest.fn()),
   checkForUpdates: jest.fn(async () => null),
   useAppUpdate: () => ({ enabled: false }),
 }));
 jest.mock('../src/auth/session', () => ({ auth: {
+  current: jest.fn(() => null),
   restore: jest.fn(async () => null),
   onChange: jest.fn(() => jest.fn()),
   listAccounts: jest.fn(async () => []),

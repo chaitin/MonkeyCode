@@ -124,7 +124,7 @@ release:prepare 自动提交全部版本文件；不得要求先构建鸿蒙再�
 
 Android 元数据请求失败时由 `UpdateDiagnostics` 生成阶段、HTTP 状态与异常类型诊断码，并通过 `MonkeyAppUpdate` 日志输出有限代码位置；不记录异常消息、地址、ETag、头部或正文，不改变系统根证书 TLS 策略。定位 `bridge`/HTTP=200 错误时不能直接归因网络；诊断功能需重编原生包。
 
-APP_RELEASE_URL 表示 HTTPS 公开目录，不带任何更新文件名；Babel 补末尾斜杠并拒绝 release.json/release-<platform>.json 文件地址。客户端只从此 base 读取自己平台的 release-android.json 或 release-ios.json，一份快照包含全部日志与安装元数据。APK 继续追加白名单路径，不使用不兼容的 RN 相对 URL 解析。测试覆盖 Node 和 RN 的真实实现。
+APP_RELEASE_URL 是未登录或服务端未下发时的内置 HTTPS 公开目录，不带任何更新文件名；Babel 补末尾斜杠并拒绝 release.json/release-<platform>.json 文件地址。登录后以当前服务器的 branding `client_updates` 为准：online 使用 `feed_urls.mobile`，offline 缺 mobile 地址时回退 `<服务器>/client-dl/mobile/`；显式非法地址报错，不回退内置源；离线实例的 iOS/鸿蒙只有商店信息，不推荐更新。客户端只从此 base 读取自己平台的 release-android.json 或 release-ios.json，一份快照包含全部日志与安装元数据。APK 继续追加白名单路径，不使用不兼容的 RN 相对 URL 解析。测试覆盖 Node 和 RN 的真实实现。
 
 自动更新提示同一版本每 12 小时最多一次，本机记录跨重启保留；通过 store/sheets 的 app-update 请求与 AppUpdateSheet 复用统一原生 sheet，不使用 Alert，也没有「稍后」。提示不接受点空白或下滑关闭（Android 自建宿主不接遮罩关闭，iOS `gestureEnabled: false`），只保留右上角关闭。变更区域独立限高、超出后内部滚动，不截断条目；Android 下载中「取消下载」在进度按钮左侧同一行（不占两行），主按钮先「下载新版本安装包」并实时显示进度，下载完成后变「安装新版本」再次点击才拉起安装器；iOS 按渠道显示「前往 App Store 更新」或「前往 TestFlight 更新」，鸿蒙显示「前往应用市场更新」，跳 JSON 提供的链接，成功后关闭。已有其他弹层或正在显示提示时不抢占、不消耗提示额度。
 
@@ -132,7 +132,7 @@ APP_RELEASE_URL 表示 HTTPS 公开目录，不带任何更新文件名；Babel 
 
 各平台跳版 changelog 均由发布器合并：当前平台上次发布版之后至本次发布版的原始日志，按版本升序串接到本次详情；首次发布汇总此前归档。先按完整历史划定区间再截取五版，原归档不改，重复生成不叠加。未在本平台发布的版本只贡献条目，不单独出现在 versions；没有后续发布的日志暂不公开。客户端直接消费合并后的 items，无需重打 APK。
 
-更新实现见 [OTA.md](docs/OTA.md)：构建时通过 Babel 内联 APP_RELEASE_URL，Babel/Metro/Android bundle 缓存包含 URL；Android/iOS/鸿蒙手机构建仅 tag 注入 APP_RELEASE_URL 和 APP_OTA_REQUIRED，PR/main 为空。鸿蒙内嵌并校验配置，只跳应用市场，不做应用内下载安装。`src/update/` 独立于账号管理检查和发布状态校验；更新只出现在提示 sheet 中，不再有更新页或历史日志列表。无手机变更允许空日志文件及 changelog.items=[]，仅影响文案，不影响按平台 latest/已安装版本判断更新。Android `MonkeyAppUpdate` 使用仅系统根 TLS、私有窄路径 FileProvider、APK 大小/SHA256/身份/ABI 校验和系统确认安装，不复用业务证书豁免或聊天上传模块。签名兼容校验当前由 `VERIFY_SIGNATURE_COMPATIBILITY=false` 临时关闭（部分 ROM 读不到归档包 signers），恢复前不承诺拦截不同证书覆盖安装。latest.android/ios 均提供 YYMMDDNN 整数 versionCode，鸿蒙详情需带 `harmonyos.downloadUrl`；iOS 通过 MonkeyDeviceInfo 读取实际 CFBundleVersion，缺失或无效时停止推荐，不从营销版本推测，此原生变更需重编安装包。iOS 只有 `latest` 指向的版本内嵌了 ios 下载信息时才提示：channel=testflight 跳 `testFlightUrl`，否则跳 `appStoreUrl`，旧快照缺 channel 按 app-store 处理。临时调试签名包不能作为正式 OTA 候选。
+更新实现见 [OTA.md](docs/OTA.md)：构建时通过 Babel 内联 APP_RELEASE_URL，Babel/Metro/Android bundle 缓存包含 URL；Android/iOS/鸿蒙手机构建仅 tag 注入 APP_RELEASE_URL 和 APP_OTA_REQUIRED，PR/main 为空。鸿蒙内嵌并校验配置，只跳应用市场，不做应用内下载安装。`src/update/` 不依赖账号模块，App 在 restore/onChange 时把当前登录服务器地址写入更新源；切换账号后迟到的 branding 响应被丢弃，缓存按服务器隔离；更新只出现在提示 sheet 中，不再有更新页或历史日志列表。无手机变更允许空日志文件及 changelog.items=[]，仅影响文案，不影响按平台 latest/已安装版本判断更新。Android `MonkeyAppUpdate` 使用仅系统根 TLS、私有窄路径 FileProvider、APK 大小/SHA256/身份/ABI 校验和系统确认安装，不复用业务证书豁免或聊天上传模块。签名兼容校验当前由 `VERIFY_SIGNATURE_COMPATIBILITY=false` 临时关闭（部分 ROM 读不到归档包 signers），恢复前不承诺拦截不同证书覆盖安装。latest.android/ios 均提供 YYMMDDNN 整数 versionCode，鸿蒙详情需带 `harmonyos.downloadUrl`；iOS 通过 MonkeyDeviceInfo 读取实际 CFBundleVersion，缺失或无效时停止推荐，不从营销版本推测，此原生变更需重编安装包。iOS 只有 `latest` 指向的版本内嵌了 ios 下载信息时才提示：channel=testflight 跳 `testFlightUrl`，否则跳 `appStoreUrl`，旧快照缺 channel 按 app-store 处理。临时调试签名包不能作为正式 OTA 候选。
 
 iOS 静态二维码使用 Core Image 软件解码，不依赖 Vision 的设备推理计划（模拟器会失败）；相机扫码仍沿用 Vision。原生无识别结果时桥接可能给 null 或 undefined，JS 均按无结果处理。问题反馈页直接放 HeroUI 文字输入，不再套分组卡片。
 

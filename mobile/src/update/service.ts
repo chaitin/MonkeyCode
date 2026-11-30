@@ -1,4 +1,4 @@
-/** 更新检查独立于账号/业务服务器；网络结果必须通过 protocol 的运行时校验。 */
+/** 更新检查跟随当前登录服务器的 client_updates，未登录时使用构建内嵌目录；网络结果必须通过 protocol 的运行时校验。 */
 import { useSyncExternalStore } from 'react';
 import { AppState, DeviceEventEmitter, Linking, NativeModules, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -12,6 +12,7 @@ import {
   decodeRelease, iosDownloadUrl, releaseFileUrl, selectArtifact, versionCode,
   type ApkArtifact, type VersionInfo, type UpdatePlatform,
 } from './protocol';
+import { canDiscoverOfflineFeed, resolveUpdateSource, setUpdateServer as setSourceServer } from './source';
 
 interface AndroidUpdater {
   version: string;
@@ -58,9 +59,18 @@ let lastPrompt: Record<string, number> = {};
 let loaded = false;
 let installedVersion = APP_VERSION;
 let updateOperation: Promise<void> | null = null;
+let releaseBase = APP_RELEASE_URL;
 function set(patch: Partial<UpdateState>) { state = { ...state, ...patch }; listeners.forEach(listener => listener()); }
 export function useAppUpdate(): UpdateState {
   return useSyncExternalStore(callback => { listeners.add(callback); return () => { listeners.delete(callback); }; }, () => state);
+}
+/** App 在 restore 和登录态变化时写入；设置页据此决定是否显示可用的检查入口。 */
+export function setUpdateServer(url: string | null) {
+  setSourceServer(url);
+  set({
+    enabled: Boolean(platform && (url || APP_RELEASE_URL)),
+    ...(url ? {} : { available: null, upgradeNotes: [], artifact: null, downloadedId: null, permissionPending: false }),
+  });
 }
 async function load() {
   if (loaded) return;
@@ -97,13 +107,26 @@ async function json(url: string): Promise<unknown> {
   cache.set(url, { etag: result.etag, body: result.body });
   return value;
 }
-async function release() {
+async function release(base: string) {
   if (!platform) throw new Error(t('upd.unsupported'));
-  return decodeRelease(await json(releaseFileUrl(APP_RELEASE_URL, `release-${platform}.json`)), platform);
+  return decodeRelease(await json(releaseFileUrl(base, `release-${platform}.json`)), platform);
 }
 
 async function check(): Promise<VersionInfo | null> {
-  const index = await release();
+  if (!platform) throw new Error(t('upd.unsupported'));
+  const source = await resolveUpdateSource();
+  if (!source.base) {
+    set({ enabled: canDiscoverOfflineFeed(), available: null, upgradeNotes: [], artifact: null, downloadedId: null, permissionPending: false, notice: t('upd.unsupported') });
+    return null;
+  }
+  set({ enabled: true });
+  // 离线实例里 iOS/鸿蒙只有商店信息，没有本地包；不把公网商店当成离线更新。
+  if (source.mode === 'offline' && platform !== 'android') {
+    set({ available: null, upgradeNotes: [], artifact: null, downloadedId: null, permissionPending: false, notice: t('upd.unsupported') });
+    return null;
+  }
+  releaseBase = source.base;
+  const index = await release(source.base);
   const latest = index.latest;
   const current = Platform.OS === 'android' && native ? native.versionCode : Platform.OS === 'ios' ? readIOSAppVersionCode() : versionCode(installedVersion);
   if (current === null) throw new Error(t('upd.noBundleVersion'));
@@ -212,7 +235,7 @@ async function performUpdate(): Promise<void> {
   });
   const downloadStartedAt = Date.now();
   try {
-    const id = await native.download({ requestId, url: releaseFileUrl(APP_RELEASE_URL, artifact.path), size: artifact.size, sha256: artifact.sha256, version: info.version, versionCode: info.android.versionCode });
+    const id = await native.download({ requestId, url: releaseFileUrl(releaseBase, artifact.path), size: artifact.size, sha256: artifact.sha256, version: info.version, versionCode: info.android.versionCode });
     logEvent('update.download.result', 'info', {
       scope: 'update',
       ok: true,

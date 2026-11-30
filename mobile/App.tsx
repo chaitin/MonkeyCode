@@ -32,7 +32,7 @@ import {
 
 import { auth } from './src/auth/session';
 import { IS_PROD_BUILD } from './src/build';
-import { startAutomaticUpdates } from './src/update/service';
+import { setUpdateServer, startAutomaticUpdates } from './src/update/service';
 import { createLogger, describeError } from './src/lib/log';
 import { autoReduceMotion } from './src/lib/motion-auto';
 import { logEvent } from './src/log';
@@ -655,6 +655,7 @@ function AppShell({
 
   useEffect(() => {
     if (splash !== 'off') return;
+    setUpdateServer(auth.current()?.serverUrl ?? null);
     return startAutomaticUpdates(info => {
       const current = routeRef.current;
       // 不覆盖登录授权、设备选择等已有 sheet，也不打断正在下载或安装的更新弹层。
@@ -844,6 +845,7 @@ function AppShell({
     return auth.onChange(next => {
       log.info('登录态变化', { signedIn: Boolean(next), userId: next?.userId });
       setSession(next);
+      setUpdateServer(next?.serverUrl ?? null);
       wireSources(next);
       /*
         启动阶段不跳路由。

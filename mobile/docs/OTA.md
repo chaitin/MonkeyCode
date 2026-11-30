@@ -14,6 +14,12 @@ CI 构建并暂存 WebDAV；人工脚本校验后同步到阿里云 OSS。客户
 
 当前公开目录为 `https://release.monkeycode-ai.com/public/monkeyai/mobile/`，发布机 `OTA_PUBLIC_BASE_URL` 使用同一目录。OSS 默认域名可能返回 JSON 正常而 APK 返回 HTTP 400 / `ApkDownloadForbidden`，因此使用已绑定的自定义域名分发，并单独验证 APK 的匿名 GET；此错误不是签名或摘要校验失败。
 
+### 登录后以服务端 client_updates 为准
+
+**定制客户端（品牌 ID 非 default）只接受 offline。** 未登录、branding 读取失败、缺少 client_updates 或 mode=online 时均不获取更新清单，也不回退到下文的内置目录；下次查版重新读取 branding。以下在线与内置源规则仅适用于通用版。
+
+客户端登录后读取当前服务器 `GET /api/auth/v1/branding` 的 `client_updates`：`mode=online` 使用 `feed_urls.mobile`；`mode=offline` 且未下发 mobile 地址时回退到当前服务器的 `/client-dl/mobile/`。显式下发但非法的地址按配置错误处理，不回退内置 `APP_RELEASE_URL`；接口不可用或旧服务端没有该字段时才使用内置目录。切换账号后按服务器隔离缓存并丢弃迟到响应。离线实例里 iOS/鸿蒙只有商店信息，不推荐依赖公网商店的更新。
+
 ## 日志准备
 
 `pnpm release:prepare` 同时准备：

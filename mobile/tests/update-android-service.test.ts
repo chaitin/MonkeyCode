@@ -179,3 +179,19 @@ it('后台或已注销的检查不显示更新提示', async () => {
   await settleAutomaticUpdate();
   expect(prompt).not.toHaveBeenCalled();
 });
+
+it('按当前登录服务器的 offline 配置从实例 /client-dl/ 读取 APK 快照', async () => {
+  const { native, service } = setup();
+  global.fetch = jest.fn(async (url: string) => {
+    expect(url).toBe('https://server.test/api/auth/v1/branding');
+    return {
+      url, status: 200, ok: true, headers: { get: () => '' },
+      text: async () => JSON.stringify({ client_updates: { mode: 'offline', feed_urls: {} } }),
+    };
+  }) as unknown as typeof fetch;
+  service.setUpdateServer('https://server.test');
+  await service.checkForUpdates(true, true);
+  expect(native.fetchMetadata.mock.calls.map(([url]: [string]) => url)).toContain(
+    'https://server.test/client-dl/mobile/release-android.json',
+  );
+});

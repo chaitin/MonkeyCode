@@ -141,3 +141,18 @@ it('完整平台快照支持 ETag/304，直接复用包含日志与下载信息�
   expect((await service.checkForUpdates(true, true))?.changelog.items).toEqual(info.changelog.items);
   expect(revalidate).toHaveBeenCalledWith('https://download.example.invalid/mobile/release-ios.json', expect.objectContaining({ headers: expect.objectContaining({ 'If-None-Match': '"snapshot-v1"' }) }));
 });
+
+it('offline 实例不为 iOS 商店链接推荐更新，也不读取公网快照', async () => {
+  const fetchMock = jest.fn(async (url: string) => {
+    expect(url).toBe('https://server.test/api/auth/v1/branding');
+    return {
+      url, status: 200, ok: true, headers: { get: () => '' },
+      text: async () => JSON.stringify({ client_updates: { mode: 'offline', feed_urls: {} } }),
+    };
+  });
+  global.fetch = fetchMock as unknown as typeof fetch;
+  const service = require('../src/update/service') as typeof import('../src/update/service');
+  service.setUpdateServer('https://server.test');
+  expect(await service.checkForUpdates(true, true)).toBeNull();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
