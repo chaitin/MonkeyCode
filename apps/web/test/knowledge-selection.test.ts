@@ -33,6 +33,7 @@ test('knowledge choices are independent from connector defaults and snapshots', 
   inherited.knowledge_base_ids?.push('draft-only')
   assert.deepEqual(config.resourcePreferences.knowledge_base_ids, ['default-kb'], 'draft changes cannot mutate defaults')
   assert.deepEqual(draftPreferences(config, [{ kind: 'knowledge_selection', ids: [] }]).knowledge_base_ids, [], 'explicit clearing overrides defaults')
+  assert.deepEqual(draftPreferences(config, [{ kind: 'knowledge_selection' }]).knowledge_base_ids, [], 'legacy chat plans omitted ids when explicitly cleared')
   const changes = replaceDraftChange([{ kind: 'resource', id: 'rule/a', enabled: true }, { kind: 'knowledge_selection', ids: ['a'] }], { kind: 'knowledge_selection', ids: ['a', 'b'] })
   assert.equal(changes.length, 2)
   assert.deepEqual(draftPreferences(config, changes).knowledge_base_ids, ['a', 'b'])

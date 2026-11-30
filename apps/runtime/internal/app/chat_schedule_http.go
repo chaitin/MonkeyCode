@@ -137,7 +137,7 @@ func (a *App) ScheduleHTTP(w http.ResponseWriter, r *http.Request) {
 				err = validateToolArgs(adaptive, req.Params.Name, raw)
 			}
 			if err == nil {
-				value, err = a.chatSchedule(sid, mode, run, req.Params.Name, input)
+				value, err = a.chatSchedule(r.Context(), sid, mode, run, req.Params.Name, input)
 			}
 		}
 		data, _ := json.Marshal(value)

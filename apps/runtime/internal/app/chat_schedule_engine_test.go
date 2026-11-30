@@ -277,10 +277,10 @@ func checkChatScheduleEngine(t *testing.T, bin, mode string) {
 	if err != nil || updated.Next <= loop.Next || updated.Revision != loop.Revision+1 {
 		t.Fatal("没有续约原跟进任务", updated, err)
 	}
-	if _, err = a.chatSchedule("other", "auto", "", "CronDelete", chatScheduleInput{ID: loop.ID, Revision: updated.Revision}); err == nil {
+	if _, err = a.chatSchedule(ctx, "other", "auto", "", "CronDelete", chatScheduleInput{ID: loop.ID, Revision: updated.Revision}); err == nil {
 		t.Fatal("其他对话可以删除本对话的任务")
 	}
-	if _, err = a.chatSchedule(sid, "auto", "", "CronDelete", chatScheduleInput{ID: loop.ID, Revision: updated.Revision}); err != nil {
+	if _, err = a.chatSchedule(ctx, sid, "auto", "", "CronDelete", chatScheduleInput{ID: loop.ID, Revision: updated.Revision}); err != nil {
 		t.Fatal(err)
 	}
 	plans, err = a.schedules.Plans()

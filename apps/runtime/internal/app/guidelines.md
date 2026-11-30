@@ -10,6 +10,8 @@
 - `cloud_schedules_test.go`：验证签名连接下桌面与云电脑的计划读写、复制、设备隔离，覆盖目录和凭据就绪前的到期轮次。
 - `chat_schedule_engine_test.go`：用真实引擎验证删除最后一条旧提醒后同一聊天切换工具，以及两种部署的计划执行与结果回看。
 - `chat_schedule.go`：在来源会话的范围内读写计划并向授权工作台推送变更。
+- `chat_schedule_options.go` 接收 CronCreate 和 CronUpdate 的执行选项。新聊天计划在保存前校验显式选库的账号访问权限。回原聊天时沿用原会话的选库。
+- `chat_schedule_options_test.go` 验证失效选库、旧计划回执和投递前的实际知识库范围，并测量大批资源的匹配开销。
 - `chat_schedule_http.go`：签发会话范围的设备计划工具。云电脑仍有旧提醒的聊天继续使用原工具，最后一条旧提醒清空后，下一轮输入切换到设备工具。计划库打开失败时独立运行时保留原生工具。
 - `session_reminders_test.go`：验证独立设备握手、两个存储版本、账号会话索引边界和损坏文件的部分结果。
 

@@ -1,10 +1,11 @@
 // [INPUT]: 依赖来源会话、计划修订与工作区附件读取器。
-// [OUTPUT]: 按聊天工具请求查询或修改当前聊天的计划，通知具备权限的工作台。
+// [OUTPUT]: 按聊天工具请求读写当前聊天的计划，回执还原旧计划最后一次选库，保留显式清空。
 // [POS]: 会话工具与设备计划库之间的写入边界。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -63,6 +64,23 @@ func jobReceipt(p schedule.Plan) map[string]any {
 	choices := []store.PreferenceChange{}
 	if p.Resources != "" {
 		_ = json.Unmarshal([]byte(p.Resources), &choices)
+		normalized := choices[:0]
+		knowledgeIndex := -1
+		for _, choice := range choices {
+			if (choice.Kind == "knowledge_selection" || choice.Kind == "skill_selection") && choice.IDs == nil {
+				choice.IDs = []string{}
+			}
+			if choice.Kind == "knowledge_selection" {
+				// 旧任务可重复替换选库，执行时只采用最后一项。
+				if knowledgeIndex >= 0 {
+					normalized[knowledgeIndex] = choice
+					continue
+				}
+				knowledgeIndex = len(normalized)
+			}
+			normalized = append(normalized, choice)
+		}
+		choices = normalized
 	}
 	result["resources"] = choices
 	files := []map[string]string{}
@@ -177,7 +195,7 @@ func setChatTiming(spec *schedule.Spec, in chatScheduleInput, now time.Time) err
 	}
 	return nil
 }
-func (a *App) chatSchedule(sid, mode, runID, tool string, in chatScheduleInput) (any, error) {
+func (a *App) chatSchedule(ctx context.Context, sid, mode, runID, tool string, in chatScheduleInput) (any, error) {
 	if in.Steps != nil {
 		if in.Prompt != nil || len(in.Steps) < 2 {
 			return nil, fmt.Errorf("单步请用 prompt；多步请只用 steps 并至少填写两项")
@@ -209,12 +227,19 @@ func (a *App) chatSchedule(sid, mode, runID, tool string, in chatScheduleInput) 
 		return out, nil
 	}
 	var p schedule.Plan
+	var info *store.SessionInfo
+	var err error
+	if tool != "CronDelete" {
+		info, err = a.store.Get(sid)
+		if err != nil || info == nil {
+			return nil, denied()
+		}
+	}
 	if runID != "" {
 		if tool != "ScheduleWakeup" {
 			return nil, denied()
 		}
 		var run schedule.Run
-		var err error
 		run, err = db.AdaptiveRun(runID, sid)
 		if err != nil {
 			return nil, err
@@ -237,10 +262,6 @@ func (a *App) chatSchedule(sid, mode, runID, tool string, in chatScheduleInput) 
 			return nil, fmt.Errorf("间隔必须为 60 到 3600 秒")
 		}
 	} else if tool == "CronCreate" || tool == "ScheduleWakeup" {
-		info, err := a.store.Live(sid)
-		if err != nil || info == nil {
-			return nil, denied()
-		}
 		if (in.Prompt == nil || strings.TrimSpace(*in.Prompt) == "") && (in.Attachments == nil || len(*in.Attachments) == 0) {
 			return nil, fmt.Errorf("请提供任务指令")
 		}
@@ -271,7 +292,6 @@ func (a *App) chatSchedule(sid, mode, runID, tool string, in chatScheduleInput) 
 			return nil, fmt.Errorf("请提供任务时刻 clock")
 		}
 	} else {
-		var err error
 		p, err = db.Plan(in.ID)
 		if errors.Is(err, sql.ErrNoRows) || err == nil && p.OriginSession != sid {
 			return nil, fmt.Errorf("当前会话没有这条任务")
@@ -308,11 +328,7 @@ func (a *App) chatSchedule(sid, mode, runID, tool string, in chatScheduleInput) 
 	if err := setChatTiming(&p.Spec, in, now); err != nil {
 		return nil, err
 	}
-	info, err := a.store.Live(sid)
-	if err != nil || info == nil {
-		return nil, denied()
-	}
-	if err := a.applyChatOptions(&p, in, info); err != nil {
+	if err := a.applyChatOptions(ctx, &p, in, info); err != nil {
 		return nil, err
 	}
 	if p.Name == "" {
