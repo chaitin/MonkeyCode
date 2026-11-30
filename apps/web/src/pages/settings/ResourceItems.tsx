@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库的专家详情、资源头像、共享 ExpertPreview 与只读资源弹窗。
  * [OUTPUT]: 导出 ExpertDetails：从目录或回执按身份读取角色与资源，加载失败可重试；允许管理时可进入编辑器。
- * [POS]: 设置专家的只读预览；与编辑器共用 expert-dialog.css，数据仍来自可见资源接口，不下载技能或写入配置。
+ * [POS]: 设置与聊天共用的只读预览；按来源读取设备内置包或账号清单，不下载技能或写入配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useState } from 'react'
@@ -24,7 +24,7 @@ const KNOWN_ISSUES = ['rule_missing', 'skill_disabled', 'missing_connector', 'au
 
 type PreviewExpert = Pick<ServerExpert, 'id' | 'name' | 'description'> & Partial<Pick<ServerExpert, 'version' | 'user' | 'avatar_path'>>
 
-export function ExpertDetails({ expert, onClose, onEdit }: { expert: PreviewExpert; onClose: () => void; onEdit?: () => void }) {
+export function ExpertDetails({ expert, onClose, onEdit, builtin = false }: { expert: PreviewExpert; onClose: () => void; onEdit?: () => void; builtin?: boolean }) {
   const { t, i18n } = useTranslation()
   const models = useSettings(s => s.config?.models.all) ?? []
   // 连接器图标只在目录里；详情里的依赖只有 id 与名称，按 id 回查一次
@@ -41,7 +41,7 @@ export function ExpertDetails({ expert, onClose, onEdit }: { expert: PreviewExpe
     setLoaded(null)
     setLoading(true)
     setFailure(null)
-    void getDetails(expert.id).then(value => {
+    void getDetails(expert.id, builtin).then(value => {
       if (active) setLoaded(value)
     }).catch(error => {
       if (active) setFailure(error && typeof error === 'object' && error.code === -32601 ? 'runtime' : 'load')
@@ -49,7 +49,7 @@ export function ExpertDetails({ expert, onClose, onEdit }: { expert: PreviewExpe
       if (active) setLoading(false)
     })
     return () => { active = false }
-  }, [expert.id, expert.version, accountKey, getDetails, retry])
+  }, [expert.id, expert.version, accountKey, getDetails, retry, builtin])
   const issues = [...new Set((details?.issues ?? []).map(issue => KNOWN_ISSUES.includes(issue.code)
     ? t('settings.experts.detailIssues.' + issue.code, { name: details?.connectors.find(connector => connector.id === issue.connector_id)?.name ?? t('settings.sections.tools') })
     : t('settings.experts.dependenciesUnavailable')))]

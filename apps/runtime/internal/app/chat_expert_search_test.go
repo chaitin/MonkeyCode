@@ -16,7 +16,7 @@ import (
 )
 
 func TestChatExpertSearchBundledDesign(t *testing.T) {
-	a, _ := configApp(t, access.SessionRead)
+	a, auth := configApp(t, access.SessionRead, access.ResourcesManage)
 	dir, err := filepath.Abs(filepath.Join("..", "..", "..", "..", "packages", "design-expert"))
 	if err != nil {
 		t.Fatal(err)
@@ -73,6 +73,32 @@ func TestChatExpertSearchBundledDesign(t *testing.T) {
 	b, _ := json.Marshal(row["skills"])
 	if row["name"] != "设计专家" || row["read_only"] != true || !strings.Contains(string(b), "poster-design") {
 		t.Fatal(row)
+	}
+	// 从回执里的编号走「查看」的真实入口，不用账号服务或历史卡片正文。
+	w := configHTTP(t, a, auth, "_monkeyai/resources/experts/details", map[string]any{"id": row["id"]})
+	var reply struct {
+		Result struct {
+			Prompt string
+			Rules  []session.BundleRule
+			Skills []session.ExpertSkill
+		}
+	}
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &reply) != nil {
+		t.Fatalf("读取内置专家失败：%d", w.Code)
+	}
+	hasRule, hasSkill := false, false
+	for _, rule := range reply.Result.Rules {
+		if rule.Name == "canvas-contract" && strings.Contains(rule.Content, "# Canvas Contract") {
+			hasRule = true
+		}
+	}
+	for _, skill := range reply.Result.Skills {
+		if skill.Name == "poster-design" && skill.Description != "" {
+			hasSkill = true
+		}
+	}
+	if !strings.Contains(reply.Result.Prompt, "本地无限画布") || !hasRule || !hasSkill {
+		t.Fatal("预览未返回包内角色说明、画布规则或海报技能")
 	}
 	if _, err := a.getChatExpert(t.Context(), json.RawMessage(`{"id":"not-listed"}`), "zh-CN", current); err == nil {
 		t.Fatal("未知编号不能绕过可见目录")

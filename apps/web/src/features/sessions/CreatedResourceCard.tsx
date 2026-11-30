@@ -21,13 +21,13 @@ export function isCreationCall(call?: ToolCallView): call is ToolCallView {
 
 function receipt(call: ToolCallView, output?: string) {
   if (!isCreationCall(call) || !output) return
-  let r: { id?: unknown; name?: unknown; description?: unknown; status?: unknown;revision?:unknown;read_only?:unknown }
+  let r: { id?: unknown; name?: unknown; description?: unknown; status?: unknown;revision?:unknown;read_only?:unknown;builtin?:unknown }
   try { r = JSON.parse(output) } catch { return }
   if (!r || typeof r.id !== 'string' || !r.id.trim() || typeof r.name !== 'string' || !r.name.trim()) return
   if (call.name === expert && r.status !== 'created') return
   if (call.name === update && r.status !== 'updated' || isSearch(call.name) && r.read_only !== true && typeof r.revision !== 'string') return
   if (call.name === skill && (!slug.test(r.name) || r.id !== 'draft:' + r.name)) return
-  return { id:r.id,revision:typeof r.revision==='string'?r.revision:undefined, name: r.name, description: typeof r.description === 'string' ? r.description.slice(0, 240) : '', isSkill: call.name === skill }
+  return { id:r.id,builtin:isSearch(call.name) && r.builtin === true,revision:typeof r.revision==='string'?r.revision:undefined, name: r.name, description: typeof r.description === 'string' ? r.description.slice(0, 240) : '', isSkill: call.name === skill }
 }
 
 function ExpertIdentity({ id, name }: { id: string; name: string }) {
@@ -71,6 +71,6 @@ export function CreatedResourceCard({call, sessionId}: {call: ToolCallView; sess
       {!isSearch(call.name) && <span className="text-xs text-muted-foreground">{label}</span>}
     </>}
     {(description || call.name === expert) && <p className="line-clamp-2 text-sm text-muted-foreground">{description || t('session.noExpertDescription')}</p>}
-    {result.isSkill ? files && <FileReference candidate={{path:'skill-drafts/' + result.name + '/SKILL.md'}} inferred>{ref => ref?.status === 'resolved' ? t('session.openSkillDraft') : null}</FileReference> : call.name === expert || isSearch(call.name) ? <CreatedExpertActions key={result.id} id={result.id} name={name} description={description} /> : <ExpertLibraryLink />}
+    {result.isSkill ? files && <FileReference candidate={{path:'skill-drafts/' + result.name + '/SKILL.md'}} inferred>{ref => ref?.status === 'resolved' ? t('session.openSkillDraft') : null}</FileReference> : call.name === expert || isSearch(call.name) ? <CreatedExpertActions key={result.id} id={result.id} name={name} description={description} builtin={result.builtin} /> : <ExpertLibraryLink />}
   </section>
 }

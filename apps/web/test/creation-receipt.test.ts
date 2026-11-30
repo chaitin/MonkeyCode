@@ -11,7 +11,7 @@ test('创建回执挂在真实消息行；折叠、重开、重复分片与失�
   const { createRoot } = await import('react-dom/client')
   const useSessions = create(() => ({views: {} as Record<string, SessionView>}))
   const Pass = ({children}: {children?: React.ReactNode}) => React.createElement(React.Fragment, null, children)
-  const destinations: string[] = [], seen: string[] = []
+  const destinations: string[] = [], seen: {id: string; builtin: boolean}[] = []
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(), '@hugeicons/react': {HugeiconsIcon: () => null}, '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/button': {Button:'button'}, '@monkeyai/ui/components/spinner': {Spinner: () => null},
@@ -24,10 +24,17 @@ test('创建回执挂在真实消息行；折叠、重开、重复分片与失�
     '@/features/settings/useSettingsDialog': {useSettingsDialog: () => ({show:(section:string) => destinations.push(section)})},
     '@/features/sessions/store': {useSessions: Object.assign((selector: Parameters<typeof useSessions>[0]) => useSessions(selector), { getState: () => ({views:{s:{projectId:'alpha'}},sessions:[]}) })},
     '@/features/projects/store': {useProjects: {getState: () => ({loaded:true,projects:[{id:'alpha'}]})}},
-    '@/pages/settings/ResourceItems': {ExpertDetails: ({expert,onClose}: {expert:{id:string};onClose:()=>void}) => { seen.push(expert.id); return React.createElement('button',{onClick:onClose},'关闭资料') }},
+    './ResourceEditor': {ResourceDetailsDialog: ({children,onClose}: {children:React.ReactNode;onClose:()=>void}) => React.createElement('div', {role:'dialog'}, children, React.createElement('button',{onClick:onClose},'关闭资料'))},
     '@/pages/settings/sections/ServerExpertDialog': {ServerExpertDialog: () => null},
     '@/entities/image-preview/AttachmentImage': {AttachmentImage: () => null}, './SubagentStep': {SubagentStep: () => null},
   })
+  const { useSettings } = loader.load(loader.source('features/settings/store.ts')) as typeof import('../src/features/settings/store')
+  useSettings.setState({getExpertDetails: async (id, builtin = false) => {
+    seen.push({id, builtin})
+    return {expert_id:id, version:'1', available:true, prompt:'角色说明：' + id, connectors:[], issues:[],
+      rules:[{id:'canvas-contract', name:'画布规则', content:'保留原图', required:true}],
+      skills:[{id:'poster-design', name:'分层海报设计', description:'创建分层海报'}]}
+  }})
   const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts')) as typeof import('../src/features/sessions/transcript.ts')
   const { TranscriptView } = loader.load(loader.source('features/sessions/TranscriptView.tsx')) as typeof import('../src/features/sessions/TranscriptView')
   const el = document.createElement('div'), root = createRoot(el)
@@ -47,20 +54,27 @@ test('创建回执挂在真实消息行；折叠、重开、重复分片与失�
   assert.deepEqual(cards().map(c=>[c.dataset.creationReceipt,c.closest('[data-message-id]')?.getAttribute('data-message-id')]),[['expert','a'],['skill','b']])
   assert.match(cards()[0]!.textContent!,/需求评审/); assert.match(cards()[1]!.textContent!,/核对会议待办/)
   assert.ok(cards().every(c=>!c.closest('.completed-reply-history')))
-  const checkExpertActions = async (id: string) => {
+  const checkExpertActions = async (id: string, builtin = false) => {
     const before = destinations.length
     const buttons = [...cards()[0]!.querySelectorAll('button')]
     assert.deepEqual(buttons.map(b => b.textContent), ['session.viewCreatedExpert', 'session.useCreatedExpert'])
     await React.act(async () => buttons[0]!.click())
-    assert.equal(seen.at(-1), id); assert.equal(destinations.length, before)
+    assert.deepEqual(seen.at(-1), {id, builtin}); assert.equal(destinations.length, before)
+    const dialog = cards()[0]!.querySelector('[role="dialog"]')!
+    assert.equal(dialog.querySelector('[data-expert-prompt]')?.textContent, '角色说明：' + id)
+    for (const [label, selector, content] of [['settings.sections.skills', '[data-expert-skills]', '分层海报设计'], ['settings.sections.rules', '[data-expert-rules]', '保留原图']] as const) {
+      const tab = [...dialog.querySelectorAll<HTMLElement>('[role="tab"]')].find(node => node.textContent?.startsWith(label))!
+      await React.act(async () => tab.click())
+      assert.equal(tab.getAttribute('aria-selected'), 'true'); assert.ok(dialog.querySelector(selector)?.textContent?.includes(content))
+    }
     await React.act(async () => [...cards()[0]!.querySelectorAll('button')].find(b => b.textContent === '关闭资料')!.click())
     await React.act(async () => buttons[1]!.click()); assert.equal(destinations.length, before + 1)
     const [path, search] = destinations[before]!.split('?'); const params = new URLSearchParams(search)
     assert.equal(path, '/projects/alpha'); assert.equal(params.get('expert'), id); assert.ok(params.get('draft'))
   }
   await checkExpertActions('ab66f96d-235b-4118-a1ef-47e01b66bfc0')
-  await render({expert:{...expert,name:'mcp__desktop_skills__ExpertGet',output:JSON.stringify({id:'design-expert',name:'设计专家',read_only:true})}}, true)
-  await checkExpertActions('design-expert')
+  await render({expert:{...expert,name:'mcp__desktop_skills__ExpertGet',output:JSON.stringify({id:'monkeyai-design',name:'设计专家',read_only:true,builtin:true})}}, true)
+  await checkExpertActions('monkeyai-design', true)
   await React.act(async () => root.render(null))
   await render({batch,expert:{...expert,deferredDetail:true},skill:{...skill,deferredDetail:true}},true)
   assert.equal(cards().length,2,'历史首屏无需展开工具详情')

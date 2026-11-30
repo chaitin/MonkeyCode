@@ -113,6 +113,7 @@ type CompiledExpert struct {
 	SharedGroups  any
 	Definition    ExpertDefinition
 	Skills        []ExpertSkill
+	BundleRules   []BundleRule `json:"-"`
 	Server        bool
 	Capability    string
 	Error         string

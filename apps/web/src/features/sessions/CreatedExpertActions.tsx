@@ -9,7 +9,7 @@ import { windowTarget } from '@/services/host'
 const ExpertDetails = lazy(() => import('@/pages/settings/ResourceItems').then(m => ({ default: m.ExpertDetails })))
 const ServerExpertDialog = lazy(() => import('@/pages/settings/sections/ServerExpertDialog').then(m => ({ default: m.ServerExpertDialog })))
 
-export function CreatedExpertActions({ id, name, description }: { id: string; name: string; description: string }) {
+export function CreatedExpertActions({ id, name, description, builtin }: { id: string; name: string; description: string; builtin: boolean }) {
   const { t } = useTranslation()
   const openNew = useNewSession(id)
   const listed = useSettings(s => s.config?.server.experts.find(item => item.id === id))
@@ -24,6 +24,6 @@ export function CreatedExpertActions({ id, name, description }: { id: string; na
     <Button size="sm" type="button" onClick={openNew}>{t('session.useCreatedExpert')}</Button>
     {panel && <Suspense fallback={<span role="status">{t('settings.common.loading')}</span>}>{panel === 'edit' && canEdit
       ? <ServerExpertDialog id={id} onClose={close} />
-      : <ExpertDetails expert={listed ?? { id, name, description }} onClose={close} onEdit={canEdit ? () => setPanel('edit') : undefined} />}</Suspense>}
+      : <ExpertDetails expert={listed ?? { id, name, description }} builtin={!listed && builtin} onClose={close} onEdit={canEdit ? () => setPanel('edit') : undefined} />}</Suspense>}
   </div>
 }
