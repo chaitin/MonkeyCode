@@ -2,10 +2,10 @@
  * [INPUT]: 依赖模型目录、账号品牌、设置状态、媒体选择 hook、思考能力规则与共享菜单、页签和 PickerSearchInput；会话页注入上下文用量、压缩动作与只看状态。
  * [OUTPUT]: 提供统一模型入口，按对话、图片、视频分类选择，切换分类时列表回到顶部。入口只显示模型名，上下文到 80% 亮警示色小点；分类页签和思考深度共用同一块选中滑板。弹窗底部依次是思考深度分段按钮（点一下生效、弹窗留着）、上下文细进度条与压缩、管理模型，媒体分类独立保存选择。执行中可打开只看，不能修改；菜单内保存期间不插入只看提示，保留可用模型与深度按钮的明度，选中底板按按钮实际位置滑动，档位与语言变化后重新对齐，保持布局和列表视觉稳定。
  * [POS]: 首页与会话页共用模型菜单；页签只包分类按钮，模型项与深度项共用菜单导航索引，避免跨列表高亮串用。各用途内按归属分组，仅共享模型展示所有者，仅团队模型展示积分倍率；思考深度与上下文用量都属于当前对话模型。
- * 模型和分享人的自定义名称按自身书写方向显示。聊天直接选中生效档位，只有点选深度才记入个人偏好。
+ * 模型和分享人的自定义名称按自身书写方向显示。思考档位按实际宽度使用单行分段或子菜单。聊天直接选中生效档位，只有点选深度才记入个人偏好。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { notifyError } from '@/shared/notify-error'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -16,10 +16,11 @@ import type { ModelListing, ModelThinking } from '@monkeyai/protocol'
 import { isChatModel } from '@monkeyai/protocol/models'
 import { slidingIndicatorVars, useSlidingIndicator } from '@monkeyai/ui/components/sliding-indicator'
 import { Tabs, TabsList, TabsTrigger } from '@monkeyai/ui/components/tabs'
+import { useIsMobile } from '@monkeyai/ui/hooks/use-mobile'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel,
   DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator,
-  DropdownMenuRadioGroup, DropdownMenuRadioItem,
+  DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger,
 } from '@monkeyai/ui/components/dropdown-menu'
 import { useAuth } from '@/entities/account/store'
 import { useBranding } from '@/entities/branding/useBranding'
@@ -156,9 +157,33 @@ export function SessionControls({
 
   const contextSection = activeKind === 'text' && current && used !== undefined
   const thinkingSection = activeKind === 'text' && current && choices.length > 1
+  const narrowScreen = useIsMobile()
+  const [depthMeasure, setDepthMeasure] = useState<HTMLDivElement | null>(null)
+  const [depthSubmenu, setDepthSubmenu] = useState(false)
+  useLayoutEffect(() => {
+    const available = depthMeasure?.parentElement
+    if (!depthMeasure || !available) return
+    const measure = () => setDepthSubmenu(depthMeasure.offsetWidth > available.offsetWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(available)
+    observer.observe(depthMeasure)
+    return () => observer.disconnect()
+  }, [depthMeasure])
   const [thinkingElement, setThinkingElement] = useState<HTMLDivElement | null>(null)
   // 关掉弹窗就卸掉滑板，再次打开时直接落在当前档，不从旧位置滑过来。
   const indicator = useSlidingIndicator(open ? thinkingElement : null, '[aria-checked="true"]')
+  const depthOptions = thinkingSection && (
+    <DropdownMenuRadioGroup value={selectedDepth} aria-label={t('session.thinkingDepth')}
+      onValueChange={choice => select(current, choice === 'default' ? null : thinkingFromValue(choice as ThinkingChoice), 'depth')}
+      className={depthSubmenu ? undefined : 'composer-thinking-options'} ref={depthSubmenu ? undefined : setThinkingElement}>
+      {!depthSubmenu && indicator && <span className="sliding-indicator composer-thinking-indicator" data-sliding-indicator="" aria-hidden="true" style={slidingIndicatorVars(indicator)} />}
+      {choices.map(choice => (
+        <DropdownMenuRadioItem key={choice} value={choice} closeOnClick={false} disabled={locked || selecting || !current.ready}
+          className={depthSubmenu ? undefined : 'composer-thinking-option'} data-off={choice === 'off' || undefined}>{depth(choice)}</DropdownMenuRadioItem>
+      ))}
+    </DropdownMenuRadioGroup>
+  )
 
   return (
     <DropdownMenu open={open} onOpenChange={next => {
@@ -196,7 +221,7 @@ export function SessionControls({
                   // 先进模型列表；没有匹配的模型时落到当前思考深度，再没有才是管理模型。
                   const popup = event.currentTarget.closest('[role="menu"]')
                   const next = popup?.querySelector<HTMLElement>('.composer-model-list [role="menuitemradio"]:not([aria-disabled="true"])')
-                    ?? popup?.querySelector<HTMLElement>('.composer-thinking-options [aria-checked="true"]:not([aria-disabled="true"])')
+                    ?? popup?.querySelector<HTMLElement>('.composer-thinking-options [aria-checked="true"]:not([aria-disabled="true"]), .composer-thinking-trigger:not([data-disabled])')
                     ?? popup?.querySelector<HTMLElement>('.composer-model-manage')
                   next?.focus()
                 }
@@ -240,17 +265,25 @@ export function SessionControls({
         {thinkingSection && <>
           <DropdownMenuSeparator className="composer-model-divider" />
           <DropdownMenuGroup className="composer-model-section composer-model-thinking">
-            <div className="composer-model-section-head">
-              <DropdownMenuLabel>{t('session.thinkingDepth')}</DropdownMenuLabel>
-              <span>{t('session.thinkingHint')}</span>
+            <div className="composer-thinking-bounds" aria-hidden="true">
+              <div className="composer-thinking-measure" ref={setDepthMeasure}>
+                {choices.map(choice => <span key={choice} data-off={choice === 'off' || undefined}>{depth(choice)}</span>)}
+              </div>
             </div>
-            <DropdownMenuRadioGroup value={selectedDepth} onValueChange={choice => select(current, choice === 'default' ? null : thinkingFromValue(choice as ThinkingChoice), 'depth')} className="composer-thinking-options" data-wrap={!!planEfforts || choices.length > 6 || undefined} ref={setThinkingElement}>
-              {indicator && <span className="sliding-indicator composer-thinking-indicator" data-sliding-indicator="" aria-hidden="true" style={slidingIndicatorVars(indicator)} />}
-              {choices.map(choice => (
-                <DropdownMenuRadioItem key={choice} value={choice} closeOnClick={false} disabled={locked || selecting || !current.ready}
-                  className="composer-thinking-option" data-default={choice === 'default' || undefined} data-off={choice === 'off' || undefined}>{depth(choice)}</DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
+            {depthSubmenu ? <DropdownMenuSub>
+              <DropdownMenuSubTrigger className="composer-thinking-trigger" openOnHover={false} disabled={locked || selecting || !current.ready}>
+                <span>{t('session.thinkingDepth')}</span><span className="ms-auto truncate text-muted-foreground">{depth(selectedDepth)}</span>
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent side={narrowScreen ? 'top' : 'inline-end'} sideOffset={4} className="composer-menu composer-thinking-menu" aria-label={t('session.thinkingDepth')} aria-busy={selecting}>
+                {depthOptions}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub> : <>
+              <div className="composer-model-section-head">
+                <DropdownMenuLabel>{t('session.thinkingDepth')}</DropdownMenuLabel>
+                <span>{t('session.thinkingHint')}</span>
+              </div>
+              {depthOptions}
+            </>}
           </DropdownMenuGroup>
         </>}
         {contextSection && <>

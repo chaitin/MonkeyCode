@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 真实首页、会话页和统一模型菜单，生产 CSS 与本机 Chromium。
  * [OUTPUT]: 验证四主题与窄窗中的分类、搜索聚焦无内框、独立选择、键盘操作、弹层边界与跨分类滚动重置；命名主题不压缩菜单高度或抹掉深度选中底色；深度与模型高亮互不串用，保存深度期间列表节点、明度和弹层位置稳定且仍禁用；帧采样验证选中底板滑动和落点，同一模型刷新档位后重新对齐；真实滚轮可滚到底，矮窗中底部设置不重叠且可达。
- * [POS]: node apps/web/test/session-controls.browser.mjs；复用隔离预览，截图写临时目录。
+ * [POS]: node apps/web/test/session-controls.browser.mjs。复用隔离预览，验证七档单行及窄窗、长译文下的子菜单，截图写临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
@@ -115,7 +115,7 @@ try {
     const tabs = await menu.getByRole('tab', { name: '对话', exact: true }).boundingBox()
     await menu.getByRole('tab', { name: '对话', exact: true }).click()
     assert.deepEqual(await menu.getByRole('tab', { name: '对话', exact: true }).boundingBox(), tabs, '切换分类时页签不跳')
-    // 思考深度在弹窗底部一排分段里，点一下就生效，弹窗留着；没有二级菜单。
+    // 思考深度在弹窗底部一排分段里，点一下就生效，弹窗留着。
     assert.equal(await page.locator('.composer-thinking-menu').count(), 0)
     const depth = menu.locator('.composer-thinking-options')
     await depth.getByRole('menuitemradio', { name: '较高', exact: true }).hover()
@@ -289,6 +289,7 @@ async function checkThinkingCatalogRefresh(page) {
     await options.nth(6).waitFor()
     assert.equal(await options.count(), 7)
     assert.equal(await options.evaluateAll(items => items.every(item => item.scrollWidth <= item.clientWidth + 1)), true, '七个档位都应完整可读')
+    assert.equal(await options.evaluateAll(items => new Set(items.map(item => item.offsetTop)).size), 1, '七档在同一行')
     const selected = page.locator('.composer-thinking-option[aria-checked="true"]')
     assert.equal(await selected.textContent(), '较低')
     const menu = page.locator('.composer-model-menu[data-open]')
@@ -301,6 +302,37 @@ async function checkThinkingCatalogRefresh(page) {
     await switchTo('team', 'deepseek-v4-flash')
     assert.equal(await selected.textContent(), '较高', '无偏好时直接选中模型默认值')
     assert.equal(await menu.getByText(/默认思考强度/).count(), 0)
+    await menu.screenshot({ path: join(output, 'seven-depths-inline.png') })
+    const viewport = page.viewportSize()
+    await page.setViewportSize({ ...viewport, width: 240 })
+    const compact = menu.locator('.composer-thinking-trigger')
+    await compact.waitFor()
+    assert.match(await compact.textContent(), /思考深度.*较高/)
+    await compact.focus()
+    await page.keyboard.press('ArrowRight')
+    const sub = page.locator('.composer-thinking-menu')
+    await sub.waitFor()
+    const subBox = await sub.boundingBox()
+    assert.ok(subBox && subBox.x >= -1 && subBox.x + subBox.width <= 241, '窄窗子菜单完整可见')
+    assert.equal(await sub.getByRole('menuitemradio').count(), 7)
+    await sub.getByRole('menuitemradio', { name: '中等', exact: true }).click()
+    await sub.getByRole('menuitemradio', { name: '中等', checked: true }).waitFor()
+    await page.keyboard.press('Escape')
+    await sub.waitFor({ state: 'hidden' })
+    assert.equal(await menu.isVisible(), true)
+    assert.match(await compact.textContent(), /思考深度.*中等/)
+    await page.setViewportSize(viewport)
+    await selected.waitFor()
+    assert.equal(await selected.textContent(), '中等')
+    const setLocale = locale => page.evaluate(async code => (await import('/src/shared/i18n/index.ts')).setLocale(code), locale)
+    await setLocale('ru-RU')
+    await compact.waitFor()
+    await compact.click()
+    await page.locator('.composer-thinking-menu').getByRole('menuitemradio', { checked: true }).waitFor()
+    await page.keyboard.press('Escape')
+    await setLocale('zh-CN')
+    await selected.waitFor()
+    assert.equal(await selected.textContent(), '中等')
     await switchTo('mine', 'deepseek-flash')
     assert.equal(await selected.textContent(), '关闭')
     await menu.getByRole('menuitemradio', { name: '中等', exact: true }).click()

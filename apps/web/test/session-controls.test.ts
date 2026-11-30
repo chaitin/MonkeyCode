@@ -44,6 +44,7 @@ function fixture(modelId = 'team', preference: ModelThinking | null = { enabled:
     '@hugeicons/react': { HugeiconsIcon: 'Icon' },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/button': { Button: 'Button' },
+    '@monkeyai/ui/hooks/use-mobile': { useIsMobile: () => false },
     '@/shared/ui/PickerSearchInput': { PickerSearchInput: 'PickerSearchInput' },
     '@monkeyai/ui/components/tabs': new Proxy({}, { get: (_, name) => String(name) }),
     '@monkeyai/ui/components/sliding-indicator': { useSlidingIndicator: () => null, slidingIndicatorVars: () => ({}) },
@@ -486,7 +487,7 @@ test('thinking depth is a row of segments in the popup that applies in place; di
   assert.deepEqual(segments().map(item => item.textContent), ['session.thinkingShort.off', 'session.thinkingShort.minimal', 'session.thinkingShort.low', 'session.thinkingShort.medium', 'session.thinkingShort.high', 'session.thinkingShort.xhigh'])
   assert.equal(segments()[0].getAttribute('data-off'), 'true', '「关闭」和各档之间隔开')
   assert.equal(menu.querySelector('.composer-thinking-options [aria-checked="true"]')!.textContent, 'session.thinkingShort.high')
-  assert.equal(document.querySelector('.composer-thinking-menu'), null, '不再有二级菜单')
+  assert.equal(document.querySelector('.composer-thinking-menu'), null, '分段放得下时直接选档')
   const low = segments().find(item => item.textContent === 'session.thinkingShort.low')!
   await React.act(async () => low.focus())
   await f.dom.settle()

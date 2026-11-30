@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 依赖全局设计变量、命名主题的 emboss 表面与阴影变量、composer 菜单基础样式、共享搜索外壳与 SessionControls 的状态属性。
  * [OUTPUT]: 提供模型入口的 32px 基础样式，高度由共享 composer 布局按卡片宽度覆盖；提供用途页签、归属列表、共享所有者列与团队倍率；工具栏只显示模型名，上下文到 80% 亮警示色小点、用满变红。弹窗 340px：列表在上独立滚动，空间不足时整窗滚动，底部设置不与列表重叠；依次提供思考深度、上下文与压缩、管理模型；只看态顶部说明原因；保存期间可用项不随禁用状态闪烁；深度选中底板复用共享滑板，只保留浮起外观。
- * 冰川蓝模型菜单以浅底区分搜索和分段，常态不描边，焦点提示独立保留。
+ * 思考分段和宽度测量共用文字间距，放不下时以子菜单替换。冰川蓝模型菜单以浅底区分搜索和分段，焦点提示独立保留。
  * [POS]: widgets/session-controls 的专属样式，由 SessionControls 导入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -226,34 +226,41 @@
 }
 
 /* 思考深度：一排分段按钮，选中的那段浮起；「关闭」和各档之间隔一条细线。 */
-.composer-thinking-options {
-  position: relative;
-  isolation: isolate;
+.composer-thinking-options,
+.composer-thinking-measure {
   display: flex;
   gap: 2px;
   padding: 2px;
+}
+.composer-thinking-options {
+  position: relative;
+  isolation: isolate;
   border-radius: 9px;
   background: var(--emboss-well, var(--muted));
   box-shadow: var(--emboss-inset-sm, none);
 }
-/* 超过一行容量时按菜单宽度换行。计划的跟随默认项占一行。 */
-.composer-thinking-options[data-wrap] {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(65px, 1fr));
+/* 测量层保留真实字体和间距，收起后仍能响应语言、字体和宽度变化。 */
+.composer-thinking-bounds {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
 }
-.composer-thinking-options [data-default] {
-  grid-column: 1 / -1;
+.composer-thinking-measure {
+  width: max-content;
+  font-weight: var(--weight-medium);
 }
-.composer-menu .composer-thinking-options [data-slot='dropdown-menu-radio-item'].composer-thinking-option {
-  flex: 1 1 0;
-  justify-content: center;
-  min-width: 0;
-  min-height: 28px;
+.composer-menu .composer-thinking-options .composer-thinking-option,
+.composer-thinking-measure > span {
+  flex: 1 0 auto;
   padding: 0 4px;
-  border-radius: 7px;
-  color: var(--muted-foreground);
   font-size: var(--text-xs);
   white-space: nowrap;
+}
+.composer-menu .composer-thinking-options .composer-thinking-option {
+  justify-content: center;
+  min-height: 28px;
+  border-radius: 7px;
+  color: var(--muted-foreground);
   transition: background-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
 }
 .composer-menu .composer-thinking-options [data-slot='dropdown-menu-radio-item'].composer-thinking-option:is(:hover, :focus-visible, [data-highlighted]) {
@@ -273,21 +280,32 @@
 .composer-thinking-option [data-slot='dropdown-menu-radio-item-indicator'] {
   display: none;
 }
-.composer-thinking-option[data-off] {
-  flex: 0 0 auto;
-  padding-inline: 10px;
-}
-.composer-thinking-option[data-off] + .composer-thinking-option {
-  margin-left: 5px;
+.composer-thinking-option[data-off] + .composer-thinking-option,
+.composer-thinking-measure > [data-off] + span {
+  margin-inline-start: 5px;
 }
 .composer-thinking-option[data-off] + .composer-thinking-option::before {
   content: '';
   position: absolute;
-  left: -4px;
+  inset-inline-start: -4px;
   top: 7px;
   bottom: 7px;
   width: 1px;
   background: color-mix(in oklab, var(--foreground) 12%, transparent);
+}
+.composer-model-menu .composer-thinking-trigger[data-slot] {
+  width: 100%;
+  padding-inline: 0;
+  gap: 6px;
+}
+.composer-thinking-trigger > svg:last-child {
+  margin-inline: 0;
+}
+[dir='rtl'] .composer-thinking-trigger > svg:last-child {
+  transform: scaleX(-1);
+}
+.composer-menu.composer-thinking-menu {
+  width: max-content;
 }
 
 /* 上下文：数值在标题右侧，下面一条 4px 细进度条，再下面一句说明和「压缩」。到 80% 变警示色，用满变红。 */
@@ -376,6 +394,8 @@
 /* -- 保存只锁交互：不让整个模型列表和深度分段短暂变灰；不可用模型仍保留禁用明度。 -- */
 .composer-menu.composer-model-menu[data-selecting] .composer-menu-model-row:not([data-unavailable])[data-disabled],
 .composer-menu.composer-model-menu[data-selecting] .composer-thinking-option[data-disabled],
+.composer-menu.composer-model-menu[data-selecting] .composer-thinking-trigger[data-disabled],
+.composer-menu.composer-thinking-menu[aria-busy='true'] [data-slot='dropdown-menu-radio-item'][data-disabled],
 .composer-menu.composer-model-menu[data-selecting] .composer-model-compact[data-disabled] {
   opacity: 1;
 }
