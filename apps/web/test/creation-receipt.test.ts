@@ -47,13 +47,20 @@ test('创建回执挂在真实消息行；折叠、重开、重复分片与失�
   assert.deepEqual(cards().map(c=>[c.dataset.creationReceipt,c.closest('[data-message-id]')?.getAttribute('data-message-id')]),[['expert','a'],['skill','b']])
   assert.match(cards()[0]!.textContent!,/需求评审/); assert.match(cards()[1]!.textContent!,/核对会议待办/)
   assert.ok(cards().every(c=>!c.closest('.completed-reply-history')))
-  const [viewExpert, useExpert] = cards()[0]!.querySelectorAll('button')
-  await React.act(async () => viewExpert!.click())
-  assert.equal(seen.at(-1),'ab66f96d-235b-4118-a1ef-47e01b66bfc0'); assert.equal(destinations.length,0)
-  await React.act(async () => [...cards()[0]!.querySelectorAll('button')].find(b=>b.textContent==='关闭资料')!.click())
-  await React.act(async () => useExpert!.click()); assert.equal(destinations.length,1)
-  const [path,search] = destinations[0]!.split('?'); const params=new URLSearchParams(search)
-  assert.equal(path,'/projects/alpha'); assert.equal(params.get('expert'),seen.at(-1));assert.ok(params.get('draft'))
+  const checkExpertActions = async (id: string) => {
+    const before = destinations.length
+    const buttons = [...cards()[0]!.querySelectorAll('button')]
+    assert.deepEqual(buttons.map(b => b.textContent), ['session.viewCreatedExpert', 'session.useCreatedExpert'])
+    await React.act(async () => buttons[0]!.click())
+    assert.equal(seen.at(-1), id); assert.equal(destinations.length, before)
+    await React.act(async () => [...cards()[0]!.querySelectorAll('button')].find(b => b.textContent === '关闭资料')!.click())
+    await React.act(async () => buttons[1]!.click()); assert.equal(destinations.length, before + 1)
+    const [path, search] = destinations[before]!.split('?'); const params = new URLSearchParams(search)
+    assert.equal(path, '/projects/alpha'); assert.equal(params.get('expert'), id); assert.ok(params.get('draft'))
+  }
+  await checkExpertActions('ab66f96d-235b-4118-a1ef-47e01b66bfc0')
+  await render({expert:{...expert,name:'mcp__desktop_skills__ExpertGet',output:JSON.stringify({id:'design-expert',name:'设计专家',read_only:true})}}, true)
+  await checkExpertActions('design-expert')
   await React.act(async () => root.render(null))
   await render({batch,expert:{...expert,deferredDetail:true},skill:{...skill,deferredDetail:true}},true)
   assert.equal(cards().length,2,'历史首屏无需展开工具详情')

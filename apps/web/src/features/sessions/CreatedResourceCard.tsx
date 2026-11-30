@@ -71,6 +71,6 @@ export function CreatedResourceCard({call, sessionId}: {call: ToolCallView; sess
       {!isSearch(call.name) && <span className="text-xs text-muted-foreground">{label}</span>}
     </>}
     {(description || call.name === expert) && <p className="line-clamp-2 text-sm text-muted-foreground">{description || t('session.noExpertDescription')}</p>}
-    {result.isSkill ? files && <FileReference candidate={{path:'skill-drafts/' + result.name + '/SKILL.md'}} inferred>{ref => ref?.status === 'resolved' ? t('session.openSkillDraft') : null}</FileReference> : call.name === expert ? <CreatedExpertActions key={result.id} id={result.id} name={name} description={description} /> : <ExpertLibraryLink />}
+    {result.isSkill ? files && <FileReference candidate={{path:'skill-drafts/' + result.name + '/SKILL.md'}} inferred>{ref => ref?.status === 'resolved' ? t('session.openSkillDraft') : null}</FileReference> : call.name === expert || isSearch(call.name) ? <CreatedExpertActions key={result.id} id={result.id} name={name} description={description} /> : <ExpertLibraryLink />}
   </section>
 }
