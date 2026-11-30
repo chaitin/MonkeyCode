@@ -2,7 +2,7 @@
  * [INPUT]: 依赖 ACP SDK、宿主端点、WebSocket 流和操作恢复协调器。
  * [OUTPUT]: 分发目标能力快照、执行设备随包计划样例的文件名与独立交付通知；会话连接、当前界面语言透传、请求预算与远程数据能力；超时经可选宿主记录方法、会话、传输类型与耗时；绑定和清理资源支持与文件引用验证，建连前核验票据与文件域名，握手失败最多再核验一次。 保留 Goal 模式的握手结果。 专家导入收到本次步骤通知后重新计时。
  * [POS]: 消息引用仅在当前连接声明版本 1 时启用，多段另需 multiple=true；当前设备工作台到固定执行目标的 ACP 接缝；显示容器变化不改变连接。
- * 远程计划管理和旧会话提醒按目标端点分别协商。附件复制需执行端声明能力。会话就绪和列表归属变化通知只在当前连接分发。
+ * 远程计划管理和恢复提醒按目标端点分别协商。当前连接和通知监听都就绪后才领取恢复提醒。附件复制需执行端声明能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import * as acp from '@agentclientprotocol/sdk'
@@ -59,6 +59,7 @@ export const supportsScheduleCalendar = () => supportsSchedules() && calendarSup
 export const supportsSchedules = () => schedulesSupported && Boolean(connection && !connection.signal.aborted)
 export type ScheduleNotice = {id:string; plan?:string; name:string; status:string; detail?:string; session?:string; body?:string}
 const scheduleListeners = new Set<(notice:ScheduleNotice)=>void>()
+let checkRecoveredNotices: (() => void) | undefined
 const changedListeners = new Set<(sessionListChanged: boolean, fromWriter: boolean)=>void>()
 export function onSchedulesChanged(listener:(sessionListChanged: boolean, fromWriter: boolean)=>void){changedListeners.add(listener);return ()=>{changedListeners.delete(listener)}}
 type ScheduleSessionReady = {id:string; plan:string; session:string}
@@ -67,7 +68,51 @@ export function onScheduleSessionReady(listener:(notice:ScheduleSessionReady)=>v
   readyListeners.add(listener)
   return () => { readyListeners.delete(listener) }
 }
-export function onScheduleFinished(listener:(notice:ScheduleNotice)=>void){scheduleListeners.add(listener);return ()=>{scheduleListeners.delete(listener)}}
+export function onScheduleFinished(listener:(notice:ScheduleNotice)=>void) {
+  scheduleListeners.add(listener)
+  checkRecoveredNotices?.()
+  return () => { scheduleListeners.delete(listener) }
+}
+
+function recoveredNoticeReader(agent: acp.ClientContext, signal: AbortSignal, current: () => boolean) {
+  const listening = () => current() && !signal.aborted && scheduleListeners.size > 0
+  const buffered: ScheduleNotice[] = []
+  let busy = false, again = false, delay = 1000
+  let retry: ReturnType<typeof setTimeout> | undefined
+  signal.addEventListener('abort', () => clearTimeout(retry), {once:true})
+  function publish() {
+    while (buffered.length && listening()) {
+      const notice = buffered.shift()!
+      for (const listener of scheduleListeners) listener(notice)
+    }
+  }
+  async function check() {
+    if (!listening()) return
+    if (busy) { again = true; return }
+    busy = true
+    clearTimeout(retry)
+    try {
+      publish() // 请求发出后监听可能已卸载；只向同一连接的下一次订阅补发。
+      do {
+        if (!listening()) break
+        again = false
+        const batch = await agent.request<{items: ScheduleNotice[]; more: boolean}>('_monkeyai/schedules/takeRecoveredNotices', {})
+        if (!current() || signal.aborted) return
+        delay = 1000
+        buffered.push(...batch.items)
+        publish()
+        again ||= batch.more
+      } while (again)
+    } catch {
+      // 握手可能早于设备登录就绪，不让暂时的拒绝一直等到下一次计划变更。
+      if (listening()) {
+        retry = setTimeout(check, delay)
+        delay = Math.min(60000, delay * 2)
+      }
+    } finally { busy = false }
+  }
+  return () => { void check() }
+}
 export const supportsGoalMode = () => goalModeSupported
 let messageQuotesSupported = false
 let multipleMessageQuotesSupported = false
@@ -340,7 +385,7 @@ export function connect(): Promise<acp.ClientContext> {
         })
         .onNotification('_monkeyai/capabilities/changed', p => p as CapabilitiesSnapshot,
           ({ params }) => { if (active()) clientCapabilityWrites.update(params) })
-        .onNotification('_monkeyai/schedules/changed', p=>p as {sessionListChanged?: boolean; fromWriter?: boolean}, ({params})=>{if(active() && supportsSchedules())for(const listener of changedListeners)listener(params?.sessionListChanged === true, params?.fromWriter === true)})
+        .onNotification('_monkeyai/schedules/changed', p=>p as {sessionListChanged?: boolean; fromWriter?: boolean}, ({params})=>{if(active() && supportsSchedules()){checkRecoveredNotices?.();for(const listener of changedListeners)listener(params?.sessionListChanged === true, params?.fromWriter === true)}})
         .onNotification('_monkeyai/schedules/sessionReady', p=>p as ScheduleSessionReady, ({params})=>{if(active() && supportsSchedules())for(const listener of readyListeners)listener(params)})
         .onNotification('_monkeyai/schedules/finished', p=>p as ScheduleNotice, ({params})=>{if(active() && supportsSchedules())for(const listener of scheduleListeners)listener(params)})
         .onNotification('_monkeyai/session/delivery', p => p as import('@monkeyai/protocol').SessionDeliveryNotification,
@@ -456,6 +501,9 @@ export function connect(): Promise<acp.ClientContext> {
       clientResourceSupport.attach(agentContext, initialized.agentCapabilities?._meta?.resourceSupport)
       clientTerminals.attach(agentContext, opened.endpoint, initialized.agentCapabilities?._meta?.terminal)
       schedulesSupported = plans?.version === 1 && (!remote || (plans.httpReads === true && clientSessionReads.connectedTo(agentContext)))
+      checkRecoveredNotices = schedulesSupported && plans?.recoveredNotices === true
+        ? recoveredNoticeReader(connectedAgent, conn.signal, active) : undefined
+      checkRecoveredNotices?.()
       announce(true)
       return agentContext
     } catch (error) {
@@ -475,6 +523,7 @@ export function connect(): Promise<acp.ClientContext> {
 
 /** 账号切换后运行时会重启，旧通道作废 */
 export function disconnect(): void {
+  checkRecoveredNotices = undefined
   onboardingSampleFiles = undefined
   schedulesSupported = false
   browserAnnotationsSupported = false

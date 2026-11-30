@@ -82,7 +82,7 @@ var remoteScopes = func() map[string]string {
 		access.SessionRead: `initialize authenticate session/list session/load
 _monkeyai/capabilities/list _monkeyai/projects/list _monkeyai/session/messages
 _monkeyai/session/outline _monkeyai/session/tool_output _monkeyai/session/state/get _monkeyai/session/resources _monkeyai/drafts _monkeyai/operations/get`,
-		access.SessionControl: `_monkeyai/schedules/save _monkeyai/schedules/remove _monkeyai/schedules/run _monkeyai/schedules/review _monkeyai/schedules/removeRun
+		access.SessionControl: `_monkeyai/schedules/save _monkeyai/schedules/remove _monkeyai/schedules/run _monkeyai/schedules/review _monkeyai/schedules/removeRun _monkeyai/schedules/takeRecoveredNotices
 session/new session/prompt session/cancel session/set_mode session/close session/delete _monkeyai/directories/list
 _monkeyai/terminal/get _monkeyai/terminal/list _monkeyai/terminal/open _monkeyai/terminal/close
 _monkeyai/projects/create _monkeyai/projects/update _monkeyai/projects/remove _monkeyai/projects/move

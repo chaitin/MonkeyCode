@@ -1,6 +1,6 @@
 // [INPUT]: 依赖提交占位、资源准备、能力输入选区、引擎与统计。
 // [OUTPUT]: 准备和发送含独立单段/多段引用材料的输入；发送前检查尝试取消，能力恢复遵循准备 context；后台子代理手动停止同步用户停止时间，归档停止不唤醒模型。 按引擎轮次回执保存目标快照，不从轮次结束猜测目标完成。
-// [POS]: 一轮执行的调度边界，队列调度复用这些步骤；引擎输入前向设计能力冻结本轮选区。
+// [POS]: 一轮执行的调度边界；等待被撤回时仍接受同一轮已确认的终态，不从取消等待推断结果。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
@@ -385,10 +385,6 @@ func (m *Manager) ScheduledPromptForRun(ctx context.Context, id, text string, fi
 		return nil, errors.Join(ErrScheduledNotSent, err)
 	}
 	if sub.turn != nil {
-		// 调度者已撤回等待时，清理阶段的停止回执不能证明撤回之前的执行结果。
-		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
-			return nil, err
-		}
 		// 本地断连也会关闭 done 以唤醒聊天窗口，但不能充当计划的执行回执。
 		select {
 		case <-sub.turn.done:
@@ -527,14 +523,22 @@ func (m *Manager) prompt(ctx context.Context, id string, blocks []map[string]any
 		case <-ctx.Done():
 			m.mu.Lock()
 			execution := ""
+			generation := s.turnGeneration
 			if s.turn == turn {
 				execution = s.stored.ExecutionID
 			}
 			m.mu.Unlock()
 			if execution != "" {
 				cleanup, stop := context.WithTimeout(context.Background(), 2*time.Second)
-				_, _ = m.CancelExecution(cleanup, id, execution)
+				confirmation, err := m.CancelExecution(cleanup, id, execution)
 				stop()
+				if err == nil && confirmation.Matched && confirmation.Stopped {
+					m.mu.Lock()
+					if s.turn == turn {
+						m.finishStoppedTurn(s, generation, "interrupted")
+					}
+					m.mu.Unlock()
+				}
 			}
 			return nil, ctx.Err()
 		}

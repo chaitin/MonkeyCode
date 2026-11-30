@@ -969,6 +969,15 @@
       }
     },
     {
+      "name": "_monkeyai/schedules/takeRecoveredNotices",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "由已订阅的工作台领取恢复时确认的自动跟进停止提醒",
+      "params": {
+        "fields": {}
+      }
+    },
+    {
       "name": "_monkeyai/schedules/save",
       "direction": "client→runtime",
       "kind": "request",

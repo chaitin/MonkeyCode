@@ -155,7 +155,11 @@ func finishProjection(p *projection, seq int64, at string) []*ReplayRecord {
 				}
 			}
 		}
-		records = append(records, &ReplayRecord{Version: ReplayVersion, FromSeq: turn.from, ToSeq: seq, Message: message, ToolCalls: tools})
+		r := &ReplayRecord{Version: ReplayVersion, FromSeq: turn.from, ToSeq: seq, Message: message, ToolCalls: tools}
+		if message.ID == "u-"+turn.id {
+			r.TurnStatus = p.info.Status
+		}
+		records = append(records, r)
 	}
 	// 插话可以把一轮拆成多个分页记录；最终回答自己携带完整来源，不依赖之前的页。
 	if final := turn.last(); final != nil && final.Role == "assistant" {

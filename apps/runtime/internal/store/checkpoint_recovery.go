@@ -283,6 +283,10 @@ func windowsReplayPath(name, projectedCwd string) string {
 }
 
 func sameRebuiltRecord(record, generated *ReplayRecord, cwd string) bool {
+	// 旧版回放不含轮次状态；不能因此拒绝原本可验证的检查点。
+	if record.TurnStatus == "" {
+		generated.TurnStatus = ""
+	}
 	if !filepath.IsAbs(cwd) {
 		root := strings.ReplaceAll(cwd, `\`, "/")
 		if windowsReplayVolume.MatchString(root) {

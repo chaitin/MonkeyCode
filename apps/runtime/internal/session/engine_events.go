@@ -92,7 +92,8 @@ func (m *Manager) bindEngine() {
 				m.writeState(s, store.StatePatch{"tasks": tasksOf(s.stored)}, false)
 			}
 			if s.turn != nil || m.deps.Store.HasPending(s.stored.ID) || s.stored.Status == "running" {
-				m.finishTurn(s, &engine.TurnStopped{SessionID: s.stored.ID, StopReason: "interrupted"})
+				// 引擎进程已经退出；跟普通聊天一样，这是明确中断，不是等待方断连。
+				m.finishStoppedTurn(s, s.turnGeneration, "interrupted")
 			}
 		}
 	})

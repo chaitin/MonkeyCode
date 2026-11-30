@@ -64,6 +64,8 @@ type Plan struct {
 	DisplayZone string `json:"displayZone,omitempty"` // 只读；不改变已排好的绝对时刻或固定间隔的起算点。
 }
 type Run struct {
+	SessionStatusUnavailable bool   `json:"sessionStatusUnavailable,omitempty"` // 只读：单条会话历史读取失败，不改调度占用。
+	SessionStatus            string `json:"sessionStatus,omitempty"`            // 本轮可核实的会话状态，与数据库里的调度回执分开。
 	// 仅用于本轮完成通知，不持久化或混入历史列表。
 	NoticeText  string `json:"-"`
 	MissedCount int    `json:"missedCount,omitempty"`
@@ -310,6 +312,17 @@ func OpenWithDeviceZone(dir, owner string, deviceZone func() string) (*Store, er
 	}
 	if err == nil {
 		_, err = tx.Exec("CREATE INDEX IF NOT EXISTS run_sessions ON runs(session) WHERE session<>''")
+	}
+	if err == nil {
+		_, err = tx.Exec("CREATE INDEX IF NOT EXISTS unresolved_runs ON runs(id) WHERE status='unknown'")
+	}
+	if err == nil {
+		// 状态纠正和待发提醒同时提交。工作台可能比运行时晚启动。
+		_, err = tx.Exec(`CREATE TABLE IF NOT EXISTS recovered_notices(run TEXT PRIMARY KEY REFERENCES runs(id));
+CREATE TRIGGER IF NOT EXISTS queue_recovered_notice AFTER UPDATE OF status ON runs
+WHEN OLD.status='unknown' AND NEW.status='failed' AND NEW.detail='adaptive_decision_missing'
+ AND json_extract(NEW.spec,'$.notice') IN ('all','important')
+BEGIN INSERT OR IGNORE INTO recovered_notices(run) VALUES (NEW.id); END`)
 	}
 	if err == nil {
 		_, err = tx.Exec("UPDATE runs SET status='unknown',detail='interrupted' WHERE status='running'")
@@ -591,7 +604,7 @@ func (s *Store) Manual(id, key string, now time.Time) error {
 }
 
 // Each short transaction advances the cursor together with its durable occurrence.
-func (s *Store) Register(now time.Time) error { return s.RegisterWithResults(now, nil) }
+func (s *Store) Register(now time.Time) error { return s.RegisterWithResults(now, nil, nil) }
 
 // 收集本次真正改变的行，忽略重复登记；只在事务已经提交后交给在线页面。
 func terminalChanges(tx *sql.Tx, out *[]Run, query string, args ...any) error {
@@ -610,7 +623,7 @@ func terminalChanges(tx *sql.Tx, out *[]Run, query string, args ...any) error {
 	return rows.Err()
 }
 
-func (s *Store) RegisterWithResults(now time.Time, publish func(Run)) error {
+func (s *Store) RegisterWithResults(now time.Time, recheck func(plan string), publish func(Run)) error {
 	emit := func(rows []Run) {
 		if publish != nil {
 			for _, r := range rows {
@@ -632,6 +645,7 @@ func (s *Store) RegisterWithResults(now time.Time, publish func(Run)) error {
 		return err
 	}
 	emit(expired)
+	checked := map[string]bool{}
 	for i := 0; i < 32; i++ {
 		tx, err := s.db.Begin()
 		if err != nil {
@@ -684,17 +698,27 @@ func (s *Store) RegisterWithResults(now time.Time, publish func(Run)) error {
 		if missed > 0 {
 			err = terminalChanges(tx, &terminal, "INSERT OR IGNORE INTO runs(id,plan,spec,due,status,detail,manual) VALUES(?,?,json_set(?,'$.missedCount',?),?,'missed','offline',0)", uuid.NewString(), p.ID, string(raw), missed, p.Next)
 		}
-		var active int
+		var blocker string
 		// 新一轮已到点，未领取的旧定时登记由最新一轮替代。手动、已领取和待核查的记录不动。
 		if err == nil && eligible {
 			err = terminalChanges(tx, &terminal, "UPDATE runs SET status='missed',detail='offline',spec=json_set(spec,'$.missedCount',1) WHERE plan=? AND manual=0 AND status='queued' AND due<?", p.ID, due.UnixMilli())
 		}
 		if err == nil && eligible {
-			err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM runs WHERE plan=? AND status IN ('queued','running','unknown'))`, p.ID).Scan(&active)
+			err = tx.QueryRow(`SELECT COALESCE((SELECT status FROM runs WHERE plan=? AND status IN ('queued','running','unknown') ORDER BY (status='unknown') LIMIT 1),'')`, p.ID).Scan(&blocker)
+		}
+		if err == nil && blocker == "unknown" && recheck != nil && !checked[p.ID] {
+			// 读取会话历史时不占计划库写锁。重进事务后重新核对排期与并发占用。
+			if err = tx.Rollback(); err != nil {
+				return err
+			}
+			checked[p.ID] = true
+			recheck(p.ID)
+			i-- // 本次没有提交，不占 32 个计划的登记额度。
+			continue
 		}
 		if err == nil && eligible {
 			const insert = "INSERT OR IGNORE INTO runs(id,plan,spec,due,status,manual) VALUES(?,?,?,?,?,0)"
-			if active == 0 {
+			if blocker == "" {
 				_, err = tx.Exec(insert, uuid.NewString(), p.ID, string(runRaw), due.UnixMilli(), "queued")
 			} else {
 				err = terminalChanges(tx, &terminal, insert, uuid.NewString(), p.ID, string(runRaw), due.UnixMilli(), "skipped")

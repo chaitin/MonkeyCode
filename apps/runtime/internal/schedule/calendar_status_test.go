@@ -32,6 +32,8 @@ func TestCalendarShowsOnlyVisibleScheduledRunState(t *testing.T) {
 	read(id, "starting")
 	_, err = s.db.Exec("UPDATE runs SET session='chat' WHERE id=?", id)
 	mustOK(t, err)
+	read(id, "starting")
+	mustOK(t, s.BindMessage(id, "chat", "u-turn-1"))
 	read(id, "running")
 	mustOK(t, s.Finish(id, "completed", ""))
 	read(id, "completed")

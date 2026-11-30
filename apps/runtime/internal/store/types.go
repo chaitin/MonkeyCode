@@ -322,11 +322,12 @@ type ToolCall struct {
 
 // ReplayRecord 是 replay.jsonl 的一行：一条完整消息及其工具数据，带来源事件区间。
 type ReplayRecord struct {
-	Version   int                  `json:"version"`
-	FromSeq   int64                `json:"from_seq"`
-	ToSeq     int64                `json:"to_seq"`
-	Message   *Message             `json:"message"`
-	ToolCalls map[string]*ToolCall `json:"toolCalls"`
+	TurnStatus string               `json:"turnStatus,omitempty"` // 仅轮首用户消息保存收尾时的状态；旧回放可能没有。
+	Version    int                  `json:"version"`
+	FromSeq    int64                `json:"from_seq"`
+	ToSeq      int64                `json:"to_seq"`
+	Message    *Message             `json:"message"`
+	ToolCalls  map[string]*ToolCall `json:"toolCalls"`
 }
 
 // RPCError 是引擎消息里的错误对象。
