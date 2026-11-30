@@ -23,7 +23,7 @@ func (a *App) registerKnowledge() {
 			if a.api == nil {
 				return nil, jsonrpc.InvalidRequest("auth_required")
 			}
-			if p["userId"] != a.opts.UserID || strings.TrimRight(p["serverUrl"].(string), "/") != strings.TrimRight(a.api.ServerURL, "/") {
+			if !a.accountMatches(p) {
 				return nil, jsonrpc.InvalidRequest("account_changed")
 			}
 			if action == "image" {

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 store/models 的读写、src/api/models 的校验与共享对话容量和思考预设。
+ * [INPUT]: 按成员写入策略校验保存，删除独立。 依赖 store/models 的读写、src/api/models 的校验与共享对话容量和思考预设。
  * [OUTPUT]: 新增/编辑个人模型表单：名称、上游型号、协议、地址、密钥、Token 能力与账号模型的思考档位。
  * [POS]: 模型页的下钻页。切换思考开关保留档位草稿，关闭时省略档位。普通编辑省略未改的思考配置；连接测试绑定发起请求时的设备、凭据和型号。
  * 新建 POST /api/v1/models，修改 PUT /api/v1/models/{id}，
@@ -35,6 +35,7 @@ import { ApiError } from '../api/http';
 import { errorTextOf } from '../lib/error-text';
 import { formatContextWindow } from '../lib/model-text';
 import { loadUserModel, removeModel, saveModel } from '../store/models';
+import { useMemberResourceWritePolicy } from '../store/settings';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { showToast } from '../ui/toast';
@@ -96,7 +97,8 @@ export function ModelFormScreen({
   const [probeResult, setProbeResult] = useState<string | null>(null);
   const probeRevision = useRef(0);
   const [savedModel, setSavedModel] = useState<Awaited<ReturnType<typeof loadUserModel>> | null>(null);
-  const canSave = !saving && !deleting && !loading && (creating || savedModel?.id === modelId);
+  const policy = useMemberResourceWritePolicy('model');
+  const canSave = policy.canWrite && !saving && !deleting && !loading && (creating || savedModel?.id === modelId);
   useLayoutEffect(() => {
     setProbing(false);
     setProbeResult(null);
@@ -285,7 +287,9 @@ export function ModelFormScreen({
       title={creating ? t('modelForm.addTitle') : t('modelForm.editTitle')}
       onBack={onBack}
       backTestID="model-form-back"
-      description={t('modelForm.intro')}
+      onRefresh={policy.refresh}
+      refreshing={policy.loading}
+      description={policy.hint || t('modelForm.intro')}
       footer={
         !loading ? (
           <View style={styles.footerActions}>

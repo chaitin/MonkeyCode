@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实知识库分区与共享弹窗、隔离 DOM，以及账号和请求替身。
- * [OUTPUT]: 验证创建者授权、撤销与失败重试，专家部分共享后十语切换时保留原始知识库名和授权范围，摘要刷新、账号隔离及执行设备离线时的账号路由。覆盖混合授权结果和旧 runtime 的回读确认。
+ * [OUTPUT]: 验证共享禁用后的接收者查看与撤销。 验证创建者授权、撤销与失败重试，专家部分共享后十语切换时保留原始知识库名和授权范围，摘要刷新、账号隔离及执行设备离线时的账号路由。覆盖混合授权结果和旧 runtime 的回读确认。
  * [POS]: 知识库复用资源共享的交互回归；不向真实账号写入授权。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -105,6 +105,8 @@ test('knowledge owners share with users and groups; recipients remain read-only 
     sonner: { toast: { success() {}, error() {} } },
   })
   const { KnowledgeBasesSection } = loader.load(loader.source('pages/settings/sections/KnowledgeBasesSection.tsx'))
+  const { ResourcePolicyContext } = loader.load(loader.source('pages/settings/ResourcePolicy.tsx'))
+  const page = (share: string) => React.createElement(ResourcePolicyContext.Provider, { value: { kind: 'kb', policy: { kb: { write: 'allow', share } } } }, React.createElement(KnowledgeBasesSection))
   const container = document.body.appendChild(document.createElement('div'))
   const root = createRoot(container)
   async function click(label: string) {
@@ -115,7 +117,7 @@ test('knowledge owners share with users and groups; recipients remain read-only 
   }
   const shareLabel = 'settings.resources.sharing.title name=个人资料'
   try {
-    await React.act(async () => { root.render(React.createElement(KnowledgeBasesSection)) })
+    await React.act(async () => { root.render(page('allow')) })
     assert.equal(container.querySelector('.knowledge-card-menu'), null, 'system resources cannot be shared even when their creator is the current user')
     await click('settings.resources.categories.shared')
     assert.equal(container.querySelector('.knowledge-card-menu'), null, 'received knowledge cannot be shared or edited')
@@ -150,6 +152,9 @@ test('knowledge owners share with users and groups; recipients remain read-only 
     assert.deepEqual(writes, [grant, grant], 'retry uses exactly the retained selection')
     assert.equal(dialog.querySelector('[role="alert"]'), null)
     assert.equal(dialog.querySelector('[aria-label="settings.resources.sharing.recipients"]')!.children.length, 2, 'retry does not duplicate recipients')
+    await React.act(async () => root.render(page('deny')))
+    assert.equal(dialog.querySelector('#resource-share-search'), null)
+    assert.match(dialog.textContent!, /shareDenied/)
     failShare = true
     await click('settings.resources.sharing.revokeUser name=Alice (alice@example.test)')
     assert.equal(dialog.querySelector('[aria-label="settings.resources.sharing.recipients"]')!.children.length, 2, 'failed revocation retains the current grant')

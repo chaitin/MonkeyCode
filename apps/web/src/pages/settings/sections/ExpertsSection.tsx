@@ -1,10 +1,11 @@
 /**
- * [INPUT]: 依赖设置仓库的专家目录、账号身份、必填字段、新建向导与宿主文件选择。
+ * [INPUT]: 依赖当前资源的成员写入策略。 依赖设置仓库的专家目录、账号身份、必填字段、新建向导与宿主文件选择。
  * [OUTPUT]: 导出 ExpertsSection；共享目录展示服务端与本机专家，描述和标签连续阅读，管理操作位于标题旁；可编辑账号目录时，各分类提供个人专家创建入口。
  * [POS]: 设备身份缺少账号目录写权限时，目录编辑交给主窗口。设置页的专家分区；排除应用内置专家，向导分流 AI 会话、本机 ZIP 导入与手动创建，后两者成功后显示未筛选的个人目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { isChatModel } from '@monkeyai/protocol/models'
+import { useResourcePolicy } from '../ResourcePolicy'
 import { ConnectorDependencies } from './ConnectorDependencies'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -42,6 +43,7 @@ const FOLLOW = '__default__'
 type ExpertEntry = { kind: 'server'; expert: ServerExpert } | { kind: 'local'; expert: Expert }
 
 export function ExpertsSection() {
+  const { canWrite } = useResourcePolicy()
   const { t } = useTranslation()
   const userId = useAuth((s) => s.account?.user.id)
   const accountKey = useAuth((s) => [s.account?.user.id, s.account?.server?.url].join('\n'))
@@ -101,7 +103,7 @@ export function ExpertsSection() {
     <RefreshResources kind="expert" />
     {catalogReadOnly
       ? <ManageInMain section="experts" />
-      : <ResourceCreateButton label={t('settings.experts.create')} disabled={!config} onClick={() => setWizard(true)} />}
+      : <ResourceCreateButton label={t('settings.experts.create')} disabled={!canWrite || !config} onClick={() => setWizard(true)} />}
   </>
   if (loading && !config) return <ResourcePage section="experts" actions={actions}><SectionLoading /></ResourcePage>
   if (!config) return <ResourcePage section="experts" actions={actions}><SectionHint>{error ?? t('settings.common.loadError')}</SectionHint></ResourcePage>
@@ -125,8 +127,8 @@ export function ExpertsSection() {
                 {category === 'team' && <TagBadges tags={value.expert.tags ?? []} onSelect={id => library.changeTags([id])} />}
               </>}
               metadata={resourceSharingSummary(expert, t)}
-              onOpen={() => !catalogReadOnly && category === 'mine' ? setServerEditing({ id: expert.id }) : setViewingId(expert.id)}
-              actions={category === 'mine' && <ResourceActions name={expert.name} onEdit={catalogReadOnly ? undefined : () => setServerEditing({ id: expert.id })} onShare={() => setSharingId(expert.id)} onDelete={catalogReadOnly ? undefined : () => setServerDeleting(value.expert)} />}
+              onOpen={() => canWrite && !catalogReadOnly && category === 'mine' ? setServerEditing({ id: expert.id }) : setViewingId(expert.id)}
+              actions={category === 'mine' && <ResourceActions name={expert.name} onEdit={!canWrite || catalogReadOnly ? undefined : () => setServerEditing({ id: expert.id })} onShare={() => setSharingId(expert.id)} onDelete={catalogReadOnly ? undefined : () => setServerDeleting(value.expert)} />}
             />
             const local = value.expert
             const editable = category === 'mine' && local.source === 'user'

@@ -38,7 +38,7 @@ export function KnowledgeBaseDialog({ client, id, initial, remove = false, onClo
     if (state.data) { setName(state.data.resource.name); setDescription(state.data.resource.description) }
     setAvatar(undefined); setPreparingAvatar(false)
   }, [state.data])
-  return <ResourceDialog title={remove ? t('settings.resources.deleteTitle', { name }) : t(id ? 'settings.knowledgeBases.edit' : 'settings.knowledgeBases.create')}
+  return <ResourceDialog memberWrite={!remove} title={remove ? t('settings.resources.deleteTitle', { name }) : t(id ? 'settings.knowledgeBases.edit' : 'settings.knowledgeBases.create')}
     description={remove ? t('settings.knowledgeBases.deleteHint') : undefined} destructive={remove}
     onClose={onClose} onSaved={onSaved} loading={state.loading} error={state.error} reload={() => readDetail ? state.refresh() : setReadDetail(true)}
     validateFields={!remove} valid={allowed && !preparingAvatar && (!id || Boolean(state.data)) && (!remove || Boolean(name.trim()))}

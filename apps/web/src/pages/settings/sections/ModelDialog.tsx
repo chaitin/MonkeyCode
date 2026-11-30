@@ -336,7 +336,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
   }
 
   return (
-    <ResourceDialog
+    <ResourceDialog memberWrite
       title={t(id ? 'settings.models.editTitle' : 'settings.models.addTitle')}
       onClose={onClose}
       onSaved={() => { if (!id && published.current) onCreated?.() }}

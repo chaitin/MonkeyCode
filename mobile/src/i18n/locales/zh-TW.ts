@@ -278,6 +278,9 @@ export const zhTW = {
     daysAgoClock: '{count} 天前 {clock}',
   },
   resources: {
+    writeDenied: "管理員已禁止建立或修改這類個人資源。",
+    writeApproval: "建立或修改這類個人資源需要管理員審核。",
+    policyUnavailable: "暫時無法讀取操作政策，送出時由伺服器確認。",
     loading: '正在讀取資源', refresh: '重新整理資源', refreshFailed: '重新整理失敗，請重試',
     selectLabel: '選擇{label}', numericValue: '數值',
     skillContentOnDesktop: '本機技能正文請在電腦端檢視。', none: '無',

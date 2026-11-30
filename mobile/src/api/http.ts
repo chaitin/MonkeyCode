@@ -1,8 +1,8 @@
 /**
  * [INPUT]: 依赖全局 fetch 与统一错误类型。
- * [OUTPUT]: 提供带超时、JSON 解析、错误归一与 Bearer 注入的 HTTP 请求。
- * [POS]: 所有控制面请求的传输层；上层不直接调用 fetch。
- * [PROTOCOL]: 错误形状见 docs/IMPLEMENTATION-NOTES.md 第 5 节。
+ * [OUTPUT]: 发送带超时和 Bearer 令牌的 JSON 请求。调用方已取消时直接返回 AbortError。
+ * [POS]: 控制面 HTTP 传输层。错误形状见 docs/IMPLEMENTATION-NOTES.md 第 5 节。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
 import { createLogger, describeError } from '../lib/log';
@@ -149,7 +149,7 @@ async function failure(
 
 /**
  * 发一次请求并返回解析后的 JSON。
- * 超时与取消都归一成 ApiError，上层只需按 code 分支。
+ * 超时返回 ApiError，调用方取消返回 AbortError。
  */
 export async function requestJson<T>(
   url: string,
@@ -169,6 +169,11 @@ export async function requestJson<T>(
     quietFailure = false,
   } = options;
 
+  if (signal?.aborted) {
+    const error = new Error('Aborted');
+    error.name = 'AbortError';
+    throw error;
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const onAbort = () => controller.abort();

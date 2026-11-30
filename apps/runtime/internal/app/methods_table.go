@@ -650,6 +650,7 @@ var methodFields = map[string][]fieldRule{
 	},
 	"_monkeyai/resources/experts/discover": {
 		{Key: "path", Type: "string"},
+		{Key: "reuseOnly", Type: "string[]", Optional: true},
 	},
 	"_monkeyai/resources/experts/import": {
 		{Key: "path", Type: "string"},
@@ -657,6 +658,7 @@ var methodFields = map[string][]fieldRule{
 		{Key: "connectors", Type: "object"},
 		{Key: "knowledgeBases", Type: "object", Optional: true},
 		{Key: "progressId", Type: "string", Optional: true},
+		{Key: "reuseOnly", Type: "string[]", Optional: true},
 	},
 	"_monkeyai/resources/save": {
 		{Key: "kind", Enum: []string{"rule", "skill", "connector", "expert"}},
@@ -670,6 +672,10 @@ var methodFields = map[string][]fieldRule{
 		{Key: "id", Type: "string"},
 		{Key: "etag", Type: "string"},
 		{Key: "_meta", Type: "object", Optional: true},
+	},
+	"_monkeyai/resources/member-policy": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
 	},
 	"_monkeyai/resources/recipients": {
 		{Key: "kind", Type: "string"},

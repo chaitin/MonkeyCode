@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库的资源详情与写入、共享资源表单及当前窗口的错误译文。调用方可提供业务写入失败的译法。
- * [OUTPUT]: 资源详情、操作及通用弹窗；只读详情支持局部样式与头部元信息；共享文字提供窄栏样式标记；resetKey 清除旧错误，reloadOnFailure 指定提交失败的重读条件，错误按原因本地化。 成功通知使用回执到达时的界面语言。删除有独立等待文案，其他操作可提供 busyLabel。待审核的提交显示审核单号，跳过已生效回调。
+ * [OUTPUT]: memberWrite 将个人定义表单的提交绑定到成员写入策略。 资源详情、操作及通用弹窗；只读详情支持局部样式与头部元信息；共享文字提供窄栏样式标记；resetKey 清除旧错误，reloadOnFailure 指定提交失败的重读条件，错误按原因本地化。 成功通知使用回执到达时的界面语言。删除有独立等待文案，其他操作可提供 busyLabel。待审核的提交显示审核单号，跳过已生效回调。
  * [POS]: 设置资源的通用表单边界。支持调用方在提交时校验并定位无效字段，校验通过后才锁定写入；写入期间阻止关闭，失败时保留输入。账号技能删除说明共享接收者会失去访问权限。删除固定用户看到的版本；旧目录缺少版本或用户选择重新加载时读取详情。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,6 +15,7 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { Spinner } from '@monkeyai/ui/components/spinner'
+import { ResourcePolicyNotice, useResourcePolicy } from './ResourcePolicy'
 import { ResourceForm } from './ResourceForm'
 import { useSettings } from '@/features/settings/store'
 import { errorMessage, friendlyError } from '@/shared/errors'
@@ -105,7 +106,8 @@ export function ResourceDialog({
   onSave,
   onSaved,
   onClose,
-  valid = true,
+  valid: fieldsValid = true,
+  memberWrite = false,
   validateFields,
   loading = false,
   error,
@@ -126,6 +128,7 @@ export function ResourceDialog({
   onSave: () => Promise<unknown>
   onSaved?: () => void
   onClose: () => void
+  memberWrite?: boolean
   valid?: boolean
   /** 提交时显示字段错误并聚焦首错。 */
   validateFields?: boolean
@@ -147,6 +150,8 @@ export function ResourceDialog({
   resetKey?: string
 }) {
   const { t } = useTranslation()
+  const { canWrite } = useResourcePolicy()
+  const valid = fieldsValid && (!memberWrite || canWrite)
   const [busy, setBusy] = useState(false)
   const successMessage = successText ?? t(destructive ? 'settings.resources.deleted' : 'settings.resources.saved')
   const latestSuccess = useRef(successMessage)
@@ -189,6 +194,7 @@ export function ResourceDialog({
         <DialogHeader className="shrink-0 px-6 pt-6 pb-4 pr-12">
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
+          {memberWrite && <ResourcePolicyNotice action="write" />}
         </DialogHeader>
         <ResourceForm
           className="flex min-h-0 min-w-0 flex-col"

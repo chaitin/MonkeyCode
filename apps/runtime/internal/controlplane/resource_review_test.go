@@ -14,7 +14,7 @@ import (
 
 func TestMemberResourceContentApproval(t *testing.T) {
 	var writes int
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(legacyExpertImportHTTP(func(w http.ResponseWriter, r *http.Request) {
 		writes++
 		w.WriteHeader(http.StatusAccepted)
 		_ = json.NewEncoder(w).Encode(map[string]any{"id": sharingResourceID, "resource_id": sharingResourceID, "review_status": "pending", "approval_id": sharingGroup, "has_effective_content": false})

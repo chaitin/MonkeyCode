@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前账号、设置仓库的接收者查询与共享写入、共用分组树及共享弹窗控件。
- * [OUTPUT]: 提供资源向用户或分组共享、查看接收者和撤销授权的弹窗。按窗口语言列出未随专家共享的知识库。只有生效对象进入接收者列表，其他结果按对象显示。
+ * [OUTPUT]: 扩大共享受限时仍展示接收者与撤销入口。 提供资源向用户或分组共享、查看接收者和撤销授权的弹窗。按窗口语言列出未随专家共享的知识库。只有生效对象进入接收者列表，其他结果按对象显示。
  * [POS]: 各资源分区共用的共享入口；区分用户与分组授权，写入时阻止重复提交和关闭，失败保留选择并折叠原始报错。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -21,6 +21,7 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useAuth } from '@/entities/account/store'
 import { useSettings } from '@/features/settings/store'
 import { groupListUnsupported, groupTree, type GroupNode } from '@/features/settings/resource-groups'
+import { ResourcePolicyNotice, useResourcePolicy } from '../ResourcePolicy'
 import { ShareOutcomeList, type NamedShareOutcome } from './ShareOutcomeList'
 import { errorMessage } from '@/shared/errors'
 
@@ -59,6 +60,7 @@ function SharingError({ title, detail, onRetry, busy }: { title: string; detail:
 }
 
 export function ResourceSharingDialog({ resource, onClose }: { resource: { kind: ShareableResourceType; id: string; name: string }; onClose: () => void }) {
+  const { canExpand } = useResourcePolicy()
   const { t, i18n } = useTranslation()
   const userId = useAuth((s) => s.account?.user.id)
   const searchGroups = useSettings((s) => s.searchGroups)
@@ -176,7 +178,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
 
   function addRecipients() {
     const users = selected.filter((user) => !recipientIds.has(recipientKey(user)))
-    if (!users.length || users.length > MAX_RECIPIENTS) return
+    if (!canExpand || !users.length || users.length > MAX_RECIPIENTS) return
     void performMutation(
       'share',
       () =>
@@ -279,7 +281,8 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
           <HugeiconsIcon icon={Cancel01Icon} size={16} />
         </DialogClose>
         <div className="min-h-0 min-w-0 space-y-5 overflow-y-auto overscroll-contain px-6 pt-1 pb-5">
-          <section className="space-y-3">
+          <ResourcePolicyNotice action="share" />
+          {canExpand && <section className="space-y-3">
             <Tabs value={targetType} onValueChange={(value) => {
               if (value !== 'user' && value !== 'group') return
               setTargetType(value)
@@ -376,7 +379,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
               ))}
             {selected.length >= MAX_RECIPIENTS && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.selectionLimit')}</p>}
             {!listing && results.length === SEARCH_LIMIT && !searchPending && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.searchLimit')}</p>}
-          </section>
+          </section>}
           <section className="space-y-3">
             <h3 className="text-sm font-medium">
               {t('settings.resources.sharing.recipients')}
@@ -437,7 +440,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
         </div>
         <DialogFooter className="border-t px-6 py-4">
           <DialogClose render={<Button variant="outline" disabled={busy} />}>{t('settings.resources.sharing.close')}</DialogClose>
-          <Button disabled={!ready || busy || selected.length === 0} onClick={addRecipients}>
+          <Button disabled={!canExpand || !ready || busy || selected.length === 0} onClick={addRecipients}>
             {busy && mutation === 'share' ? (
               <>
                 <Spinner />

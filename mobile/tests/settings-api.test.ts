@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖合成账号、设备票据、ACP 与 HTTP 请求替身。
- * [OUTPUT]: 验证设置读写归属、默认资源单项提交与用量展示。
+ * [OUTPUT]: 验证策略查询的账号归属、等待令牌时取消和旧接口回退，以及默认资源单项提交与用量展示。
  * [POS]: 手机端设置接口的契约回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -33,11 +33,13 @@ jest.mock('../src/api/http', () => ({
   ...jest.requireActual('../src/api/http'),
   requestJson: jest.fn(),
 }));
-import { requestJson } from '../src/api/http';
+import { ApiError, requestJson } from '../src/api/http';
+import { auth } from '../src/auth/session';
 import {
   fetchCreditAccount,
   fetchTodayConsumption,
   requestSettings,
+  accountIdentity, readMemberResourcePolicy,
   setResourceDefault,
   formatCredit,
 } from '../src/api/settings';
@@ -179,4 +181,41 @@ test('rule text uses the resource data channel and validates the confirmed recei
   ).resolves.toMatchObject({ resourceId });
   expect(mockRequest.mock.calls[0][0]).toContain('/write/resource');
   expect(mockClient.request).not.toHaveBeenCalled();
+});
+
+test('按当前令牌查询操作策略，兼容缺少接口的服务端并丢弃换账号后的响应', async () => {
+  const value = Object.fromEntries(['model', 'kb', 'skill', 'expert', 'connector', 'rule'].map(kind => [kind, { write: 'approval', share: 'deny' }]));
+  const key = accountIdentity();
+  mockRequest.mockResolvedValueOnce({ value });
+  await expect(readMemberResourcePolicy(key)).resolves.toEqual(value);
+  expect(mockRequest).toHaveBeenCalledWith('https://server.example/api/v1/settings/member_resource_policy',
+    { token: 'account-token', signal: undefined, noRedirect: true }, 'settings/member-policy');
+  for (const status of [404, 405]) {
+    mockRequest.mockRejectedValueOnce(new ApiError('missing', status));
+    await expect(readMemberResourcePolicy(key)).resolves.toBeNull();
+  }
+  mockRequest.mockRejectedValueOnce(new ApiError('forbidden', 403));
+  await expect(readMemberResourcePolicy(key)).rejects.toThrow('forbidden');
+  mockRequest.mockImplementationOnce(async () => { mockSession = { ...mockSession, userId: 'other' }; return { value }; });
+  await expect(readMemberResourcePolicy(key)).rejects.toThrow();
+});
+
+test('等待令牌时退出设置页，取消的策略查询不发起 HTTP 请求', async () => {
+  let resolveToken!: (value: string) => void;
+  const token = jest.spyOn(auth, 'accessToken').mockImplementationOnce(
+    () => new Promise<string>(resolve => { resolveToken = resolve; }),
+  );
+  const fetch = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected fetch'));
+  try {
+    mockRequest.mockImplementationOnce(jest.requireActual('../src/api/http').requestJson);
+    const controller = new AbortController();
+    const query = readMemberResourcePolicy(accountIdentity(), controller.signal);
+    controller.abort();
+    resolveToken('account-token');
+    await expect(query).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    fetch.mockRestore();
+    token.mockRestore();
+  }
 });

@@ -59,7 +59,7 @@ export function ConnectorDialog({ id, onCreated, onClose }: { id: string | null;
   const inlineCredential = !id && form.auth === 'http_header'
   const secretInDescription = looksLikeSecret(form.description)
   return (
-    <ResourceDialog
+    <ResourceDialog memberWrite
       title={t(id ? 'settings.tools.editTitle' : 'settings.tools.addTitle')}
       description={id ? t('settings.tools.connectionEditHint') : undefined}
       onClose={onClose}

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实权限规则、账号客户端、文档/授权表单与隔离 DOM。缺省图标客户端保持隔离且不读取图片。
- * [OUTPUT]: 验证权限与管理隔离、原版本提交、根分组继承、搜索边界，以及十语切换后冲突、批量失败与授权草稿的状态。验证未改授权不提交，部分生效时显示逐项结果。
+ * [OUTPUT]: 禁止扩大共享时只提交原授权的撤销与降权。 验证权限与管理隔离、原版本提交、根分组继承、搜索边界，以及十语切换后冲突、批量失败与授权草稿的状态。验证未改授权不提交，部分生效时显示逐项结果。
  * [POS]: 知识库协作权限回归；选择操作限定当前展开的菜单，所有账号与 HTTP 写入均由替身承接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -518,5 +518,40 @@ test('mixed KB permission receipt displays each recipient and never reports a pe
     assert.equal(saved, 1)
     assert.equal(closed, 0)
     assert.equal(document.querySelector('form'), null)
+  } finally { await React.act(async () => root.unmount()); container.remove() }
+})
+
+test('禁止扩大共享时可降低已授予的权限，刷新策略后不能提交先前草拟的升级', async () => {
+  const { KnowledgePermissionsDialog } = loader.load(loader.source('pages/settings/sections/KnowledgePermissionsDialog.tsx'))
+  const { ResourcePolicyContext } = loader.load(loader.source('pages/settings/ResourcePolicy.tsx'))
+  const writes: unknown[][] = []
+  const b = { id: 'bob', name: 'Bob' }
+  const client = {
+    permissions: async () => ({ grants: [
+      { id: 'a', user_id: user.id, user, access_level: 'read_only' },
+      { id: 'b', user_id: b.id, user: b, access_level: 'read_write' },
+    ], etag: '"9"' }),
+    savePermissions: async (...args: unknown[]) => { writes.push(args) },
+  }
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
+  const render = (share: string) => React.act(async () => root.render(React.createElement(ResourcePolicyContext.Provider, { value: { kind: 'kb', policy: { kb: { write: 'deny', share } } } },
+    React.createElement(KnowledgePermissionsDialog, { client, id: 'kb', name: 'KB', userId: 'me', onClose() {}, onSaved() {} }))))
+  const field = (name: string) => [...document.querySelectorAll<HTMLElement>('[data-slot=select-trigger]')].find(node => node.getAttribute('aria-label')?.includes(name))!
+  const openField = async (name: string) => { await click(field(name).getAttribute('aria-label')!) }
+  try {
+    await render('allow')
+    await openField(user.name)
+    await click('settings.knowledgeBases.access.read_write')
+    await render('deny')
+    await submit()
+    assert.equal(writes.length, 0)
+    await openField(user.name)
+    const upgrade = [...document.querySelectorAll<HTMLElement>('[data-slot="select-content"][data-open] [role="option"]')].find(node => node.textContent === 'settings.knowledgeBases.access.read_write')
+    assert.equal(upgrade?.getAttribute('aria-disabled'), 'true')
+    await click('settings.knowledgeBases.access.read_only')
+    await openField(b.name)
+    await click('settings.knowledgeBases.access.read_only')
+    await submit()
+    assert.deepEqual(writes, [['kb', [{ user_id: user.id, access_level: 'read_only' }, { user_id: b.id, access_level: 'read_only' }], '"9"']])
   } finally { await React.act(async () => root.unmount()); container.remove() }
 })

@@ -307,6 +307,9 @@ export const ruRU = {
     daysAgoClock: { one: '{count} день назад {clock}', few: '{count} дня назад {clock}', many: '{count} дней назад {clock}', other: '{count} дня назад {clock}' },
   },
   resources: {
+    writeDenied: "Администратор запретил создавать и изменять личные ресурсы этого типа.",
+    writeApproval: "Создание и изменение личных ресурсов этого типа требует одобрения администратора.",
+    policyUnavailable: "Не удалось загрузить правила. Сервер проверит запрос при отправке.",
     loading: 'Загрузка ресурсов', refresh: 'Обновить ресурсы',
     refreshFailed: 'Не удалось обновить. Повторите попытку.',
     selectLabel: 'Выбрать {label}', numericValue: 'Значение',

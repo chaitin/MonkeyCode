@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享页头、布局状态、Empty 空态、资源头像与归属摘要和国际化文案。
- * [OUTPUT]: 导出资源页面、语义列表、资源卡片、独立空态、创建者与创建按钮；名称、描述、标签依次展示，管理菜单与默认开关分区。
+ * [OUTPUT]: 资源页头下展示该类资源的操作限制。 导出资源页面、语义列表、资源卡片、独立空态、创建者与创建按钮；名称、描述、标签依次展示，管理菜单与默认开关分区。
  * [POS]: 设置资源列表的展示层；操作由分区组件注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,6 +17,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components
 import { resourceOwnerSummary } from '@/features/settings/resources'
 import { ResourceAvatar } from '@/features/settings/ResourceAvatar'
 import { ExpertAvatarFallback } from '@/features/settings/ExpertAvatarFallback'
+import { ResourcePolicyNotice } from './ResourcePolicy'
 import { ResourceHeader } from './ResourceHeader'
 import { ResourceLayout } from './ResourceLayout'
 
@@ -24,6 +25,7 @@ export function ResourcePage({ section, actions, children }: { section: 'models'
   const { t } = useTranslation()
   return <ResourceLayout className="resource-page">
     <ResourceHeader title={t(`settings.sections.${section}`)} hint={t(`settings.${section}.hint`)} actions={actions} />
+    <ResourcePolicyNotice />
     {children}
   </ResourceLayout>
 }

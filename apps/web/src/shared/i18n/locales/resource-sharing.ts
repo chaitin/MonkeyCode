@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号资源的分享回执、接收对象和所有者语义。
- * [OUTPUT]: 提供中英文分享弹窗、审核与逐项授权结果文案。
+ * [OUTPUT]: 覆盖提交前的写入与共享限制。 提供中英文分享弹窗、审核与逐项授权结果文案。
  * [POS]: 由两种基础语言的设置词表挂载到 resources.sharing。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -61,6 +61,11 @@ export const resourceSharingZh = {
   revokeHint: '取消共享仅撤销这条授权；用户仍可能通过其他分组或单独授权访问。',
   skippedBooks: "以下知识库未随专家分享：{{names}}",
   replaceGrants: "这里显示已生效的授权。保存时，本次选择会替换该知识库此前的待审分享申请。",
+  writeDenied: "管理员已禁止创建或修改此类个人资源。",
+  writeApproval: "创建或修改此类个人资源需要管理员审核。",
+  shareDenied: "管理员已禁止新增共享或提高权限。你仍可撤销共享或降低权限。",
+  shareApproval: "新增共享或提高权限需要管理员审核。",
+  policyUnavailable: "暂时无法读取操作策略，提交时由服务器确认。",
   policyDenied: "管理员已禁止此操作。",
   credentialDeferred: "连接器审核通过后，请再添加凭证。",
   outcome: { effective: "已生效", pending: "已提交审核", denied: "已禁止", waiting_for_content: "等待资源首次发布", revoked: "已撤销", unconfirmed: "尚未确认生效" },
@@ -125,6 +130,11 @@ export const resourceSharingEn = {
   revokeHint: 'Revoking removes only this grant. Users may still have access through other groups or individual grants.',
   skippedBooks: "Knowledge bases excluded from sharing: {{names}}",
   replaceGrants: "This list shows active permissions. Saving replaces earlier pending sharing requests for this knowledge base with your selection.",
+  writeDenied: "Your administrator has disabled creating or editing this type of personal resource.",
+  writeApproval: "Creating or editing this type of personal resource requires administrator approval.",
+  shareDenied: "Your administrator has disabled new shares and access upgrades. You can still revoke or reduce existing access.",
+  shareApproval: "New shares and access upgrades require administrator approval.",
+  policyUnavailable: "The policy is unavailable. The server will check your request when you submit it.",
   policyDenied: "Your administrator has disabled this action.",
   credentialDeferred: "Add the credential after the connector is approved.",
   outcome: { effective: "Active", pending: "Submitted for review", denied: "Denied", waiting_for_content: "Waiting for first publication", revoked: "Revoked", unconfirmed: "Not confirmed" },

@@ -1,9 +1,10 @@
 /**
  * [INPUT]: 依赖设置仓库、会话连接状态、宿主路径入口与统一错误提示。
- * [OUTPUT]: 导出账号目录管理入口、配置加载 hook（按界面语言本地化）、加载提示、单类目录刷新入口、重启提示，以及从左到右显示原文的可复制路径行。
+ * [OUTPUT]: 刷新目录时同步重读账号策略。 导出账号目录管理入口、配置加载 hook（按界面语言本地化）、加载提示、单类目录刷新入口、重启提示，以及从左到右显示原文的可复制路径行。
  * [POS]: 设置分区的共享交互；区分正在连接与连接失败，运行时就绪后读取配置；手动刷新失败交给共享通知。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { useResourcePolicy } from './ResourcePolicy'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ManagedResourceType } from '@monkeyai/protocol'
 import { useTranslation } from 'react-i18next'
@@ -93,6 +94,7 @@ export function SectionLoading() {
 
 export function RefreshResources({ kind }: { kind: ManagedResourceType | 'model' }) {
   const { t } = useTranslation()
+  const { refresh: refreshPolicy } = useResourcePolicy()
   const refresh = useSettings((s) => s.syncNow)
   const ready = useSessions((s) => s.ready)
   const [busy, setBusy] = useState(false)
@@ -116,6 +118,7 @@ export function RefreshResources({ kind }: { kind: ManagedResourceType | 'model'
         if (inFlight.current) return
         inFlight.current = true
         setBusy(true)
+        refreshPolicy?.()
         void refresh(kind)
           .catch((error) => {
             if (active.current) notifyError(error)

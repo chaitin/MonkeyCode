@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 ACP 连接、账号身份和知识库 HTTP 替身。
-// [OUTPUT]: 验证账号查询、读写授权与协作错误、旧账号零请求、远程禁用和旧服务器能力错误。
+// [OUTPUT]: 验证资源策略账号归属、拒绝重定向、直接 404/405 兼容，以及知识库授权与协作错误。
 // [POS]: 知识库账号代理的权限回归。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -218,5 +218,70 @@ func TestKnowledgeCollaborationThroughACP(t *testing.T) {
 	}
 	if requests != before {
 		t.Fatal("cross-account reached server")
+	}
+}
+
+func TestMemberResourcePolicyAccountRoute(t *testing.T) {
+	const method = "_monkeyai/resources/member-policy"
+	if _, allowed := remoteScope(method, nil); allowed {
+		t.Fatal("account policy exposed on execution-device channel")
+	}
+	for _, status := range []int{200, 206, 302, 404, 405, 401, 403, 500} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			calls := 0
+			rules := map[string]any{}
+			for _, kind := range []string{"model", "kb", "skill", "expert", "connector", "rule"} {
+				rules[kind] = map[string]string{"write": "approval", "share": "deny"}
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if r.URL.Path == "/login" {
+					http.NotFound(w, r)
+					return
+				}
+				if r.Method != "GET" || r.URL.RequestURI() != "/api/v1/settings/member_resource_policy" || r.ContentLength != 0 || r.Header.Get("Authorization") != "Bearer oauth" {
+					t.Errorf("unexpected policy request: %s %s", r.Method, r.URL)
+				}
+				if status == http.StatusFound {
+					w.Header().Set("Location", "/login")
+				}
+				w.WriteHeader(status)
+				if status == 200 || status == 206 {
+					_ = json.NewEncoder(w).Encode(map[string]any{"value": rules})
+				}
+			}))
+			defer server.Close()
+			api := controlplane.New(server.URL, func(context.Context) (string, error) { return "oauth", nil })
+			defer api.Stop()
+			a := &App{opts: Options{UserID: "me"}, api: api, router: jsonrpc.NewRouter(), clients: session.NewRegistry(nil)}
+			a.registerResources()
+			wire := newRemoteTestTransport()
+			conn := a.Connect(t.Context(), wire, false)
+			defer conn.Close()
+			for _, scope := range []params{{"serverUrl": "other", "userId": "me"}, {"serverUrl": server.URL, "userId": "other"}} {
+				if reply := wire.call(t, method, scope); reply.Error == nil || calls != 0 {
+					t.Fatal("stale account reached policy endpoint")
+				}
+			}
+			reply := wire.call(t, method, params{"serverUrl": server.URL + "/", "userId": "me"})
+			if calls != 1 {
+				t.Fatalf("expected one policy check, got %d", calls)
+			}
+			switch status {
+			case 200:
+				var result struct{ Value map[string]map[string]string }
+				if reply.Error != nil || json.Unmarshal(reply.Result, &result) != nil || len(result.Value) != 6 || result.Value["rule"]["write"] != "approval" || result.Value["model"]["share"] != "deny" {
+					t.Fatalf("lost policy: %s %v", reply.Result, reply.Error)
+				}
+			case 404, 405:
+				if reply.Error != nil || string(reply.Result) != `{"unsupported":true}` {
+					t.Fatalf("expected compatibility signal, got %s %v", reply.Result, reply.Error)
+				}
+			default:
+				if reply.Error == nil {
+					t.Fatalf("HTTP %d must remain an error", status)
+				}
+			}
+		})
 	}
 }

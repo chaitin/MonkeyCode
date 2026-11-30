@@ -2749,11 +2749,15 @@
       "name": "_monkeyai/resources/experts/discover",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "只读预检本机专家发布 ZIP，返回依赖与内容摘要",
+      "summary": "只读预检专家 ZIP，核对指定类型的个人依赖能否复用",
       "params": {
         "fields": {
           "path": {
             "type": "string"
+          },
+          "reuseOnly": {
+            "type": "string[]",
+            "optional": true
           }
         }
       }
@@ -2762,7 +2766,7 @@
       "name": "_monkeyai/resources/experts/import",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "核对 ZIP 摘要后导入个人技能和规则，并以返回 ID 创建个人专家；携带 progressId 时上报步骤并复用内容相同的个人依赖",
+      "summary": "核对 ZIP 摘要，首次写入前核对只能复用的依赖，再按顺序导入；携带 progressId 时上报步骤",
       "params": {
         "fields": {
           "path": {
@@ -2780,6 +2784,10 @@
           },
           "progressId": {
             "type": "string",
+            "optional": true
+          },
+          "reuseOnly": {
+            "type": "string[]",
             "optional": true
           }
         }
@@ -2842,6 +2850,22 @@
           "_meta": {
             "type": "object",
             "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/member-policy",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "查询当前账号六类资源的写入与分享策略",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
           }
         }
       }

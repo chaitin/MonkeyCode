@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ModelFormScreen、store/models 的读写与 store/role 无关的纯表单状态。
- * [OUTPUT]: 覆盖协议下拉、新建默认值、Token 档位、旧模型精确数值保留，以及切换接入后的连接测试。
+ * [OUTPUT]: 验证禁止修改时仍可删除个人模型。 覆盖协议下拉、新建默认值、Token 档位、旧模型精确数值保留，以及切换接入后的连接测试。
  * [POS]: 模型表单的回归；单位换算错会把 200K 存成 200 token，模型直接不可用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,6 +18,8 @@ jest.mock(
 );
 
 const mockSaveModel = jest.fn();
+const mockWritePolicy = { canWrite: true, hint: '', refresh: jest.fn() };
+jest.mock('../src/store/settings', () => ({ useMemberResourceWritePolicy: () => mockWritePolicy }));
 jest.mock('../src/store/models', () => ({
   saveModel: (...args: unknown[]) => mockSaveModel(...args),
   loadUserModel: jest.fn(),
@@ -250,6 +252,21 @@ describe('模型表单的单位与档位', () => {
       expect(texts(tree)).not.toContain('旧连接失败');
     } finally {
       await ReactTestRenderer.act(async () => { tree.unmount(); setActiveMachineId(null); });
+    }
+  });
+
+  it('策略禁止修改时保留删除入口，提交不会写入模型', async () => {
+    (loadUserModel as jest.Mock).mockResolvedValueOnce({ id: 'model-1', modelId: 'one', displayName: '模型', protocol: 'anthropic', baseUrl: 'https://model.example', contextWindow: 200_000, maxOutputTokens: 8192 });
+    mockWritePolicy.canWrite = false;
+    const tree = await render('model-1');
+    try {
+      expect(byTestID(tree, 'model-form-delete').props.disabled).toBe(false);
+      expect(byTestID(tree, 'model-form-save').props.disabled).toBe(true);
+      await ReactTestRenderer.act(async () => byTestID(tree, 'model-form-save').props.onPress());
+      expect(mockSaveModel).not.toHaveBeenCalled();
+    } finally {
+      mockWritePolicy.canWrite = true;
+      await ReactTestRenderer.act(async () => tree.unmount());
     }
   });
 

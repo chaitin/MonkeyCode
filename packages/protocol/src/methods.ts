@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
- * [OUTPUT]: 登记计划写入来源与会话列表变更通知、本机引擎请求日志查询与开关、图片版本核对参数、交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑镜像等目录查询与幂等变更、设备改名与移除、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区；登记默认凭证与设备资源默认值的逐项写入入口。 登记仅向发起连接推送的专家导入进度。 配置同步可指定单类目录。设置写入可指定后台核对目录或等首份凭证提交。
+ * [OUTPUT]: 按服务器和用户登记成员资源策略查询。 登记计划写入来源与会话列表变更通知、本机引擎请求日志查询与开关、图片版本核对参数、交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑镜像等目录查询与幂等变更、设备改名与移除、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区；登记默认凭证与设备资源默认值的逐项写入入口。 登记专家 ZIP 预检和导入的受限依赖参数，进度仅推送给发起连接。 配置同步可指定单类目录。设置写入可指定后台核对目录或等首份凭证提交。
  * [POS]: 客户端和 runtime 方法契约的唯一来源；单段/多段引用互斥且限定同会话，历史支持稳定消息编号定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,7 +13,7 @@ import { CHAT_PROTOCOLS } from './models.ts'
 import { BILLING_CATEGORIES, BILLING_MODES, CREDIT_ENTRY_TYPES, isBillingTimestamp, type CreditEntriesQuery } from './billing.ts'
 import { FEEDBACK_CATEGORIES, FEEDBACK_CONTENT_MAX, FEEDBACK_IDEMPOTENCY_KEY, FEEDBACK_IMAGE_BYTES_MAX, FEEDBACK_IMAGES_MAX, FEEDBACK_IMAGES_TOTAL_BYTES_MAX, FEEDBACK_RATING_MAX, FEEDBACK_RATING_MIN, parseFeedbackImage, type FeedbackSubmitRequest } from './feedback.ts'
 import type { ProjectInput, ProjectMove, ProjectUpdate } from './projects'
-import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceImageKind, ResourceInputs, ShareableResourceType, ExpertImportProgress, SkillPackagesChanged } from './resources'
+import type { CredentialInput, CredentialPatch, ManagedResourceType, ResourceImageKind, ResourceInputs, ShareableResourceType, ExpertDependencyKind, ExpertImportProgress, SkillPackagesChanged } from './resources'
 import type { LocalMcpServer } from './mcp'
 import type { DefaultResourceChange, ResourcePreferenceChange, ResourcePreferences, SessionResourceState } from './runtime-resources'
 import { isManifestError, parseCapabilityManifest, type CapabilitiesSnapshot, type CapabilityManifest, type CapabilityResetRequest, type CapabilitySessionRequest } from './capabilities.ts'
@@ -483,11 +483,12 @@ export const MONKEYAI_METHODS = {
   // ---------- 服务端资源 ----------
   resourcesGet: request<{ kind: ManagedResourceType; id: string }>('_monkeyai/resources/get', '读取资源详情', shape({ kind: MANAGED_RESOURCE_TYPES, ...byId })),
   resourcesExpertsDetails: request<{ id: string }>('_monkeyai/resources/experts/details', '按需读取专家指令与依赖，不准备技能包', shape(byId)),
-  resourcesExpertsDiscover: request<{ path: string }>('_monkeyai/resources/experts/discover', '只读预检本机专家发布 ZIP，返回依赖与内容摘要', shape({ path: 'string' })),
-  resourcesExpertsImport: request<{ path: string; sha256: string; connectors: Record<string, string>; knowledgeBases?: Record<string,string>; progressId?: string }>('_monkeyai/resources/experts/import', '核对 ZIP 摘要后导入个人技能和规则，并以返回 ID 创建个人专家；携带 progressId 时上报步骤并复用内容相同的个人依赖', shape({ path: 'string', sha256: 'string', connectors: 'object', knowledgeBases: 'object?', progressId: 'string?' })),
+  resourcesExpertsDiscover: request<{ path: string; reuseOnly?: ExpertDependencyKind[] }>('_monkeyai/resources/experts/discover', '只读预检专家 ZIP，核对指定类型的个人依赖能否复用', shape({ path: 'string', reuseOnly: 'string[]?' })),
+  resourcesExpertsImport: request<{ path: string; sha256: string; connectors: Record<string, string>; knowledgeBases?: Record<string,string>; progressId?: string; reuseOnly?: ExpertDependencyKind[] }>('_monkeyai/resources/experts/import', '核对 ZIP 摘要，首次写入前核对只能复用的依赖，再按顺序导入；携带 progressId 时上报步骤', shape({ path: 'string', sha256: 'string', connectors: 'object', knowledgeBases: 'object?', progressId: 'string?', reuseOnly: 'string[]?' })),
   resourcesSave: request<CatalogWriteMeta & { kind: ManagedResourceType; id?: string; etag?: string; input: ResourceInputs[ManagedResourceType] }>('_monkeyai/resources/save', '新建或修改资源', shape({ kind: MANAGED_RESOURCE_TYPES, id: 'string?', etag: 'string?', input: 'object', _meta: 'object?' })),
   resourcesDelete: request<CatalogWriteMeta & { kind: ManagedResourceType; id: string; etag: string }>('_monkeyai/resources/delete', '删除资源', shape({ kind: MANAGED_RESOURCE_TYPES, ...byId, etag: 'string', _meta: 'object?' })),
   // 不可共享的类型由资源客户端给出明确原因，这里只要求是字符串
+  resourcesMemberPolicy: request<EnvironmentScope>('_monkeyai/resources/member-policy', '查询当前账号六类资源的写入与分享策略', shape({ serverUrl: 'string', userId: 'string' })),
   resourcesRecipients: request<{ kind: ShareableResourceType; id: string }>('_monkeyai/resources/recipients', '资源的直接共享对象 { users, groups }', shape({ kind: 'string', ...byId })),
   resourcesShare: request<{ kind: ShareableResourceType; id: string; user_ids?: string[]; group_ids?: string[]; remove?: boolean }>('_monkeyai/resources/share', '共享或撤销共享资源', shape({ kind: 'string', ...byId, user_ids: 'string[]?', group_ids: 'string[]?', remove: 'boolean?' })),
   resourcesSkillsContent: request<{ id: string }>('_monkeyai/resources/skills/content', '读取技能包的 SKILL.md', shape(byId)),

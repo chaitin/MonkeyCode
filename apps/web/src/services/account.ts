@@ -1,9 +1,10 @@
 /**
  * [INPUT]: 依赖控制端账号代理、共享方法白名单及 ACP 错误类型。
- * [OUTPUT]: 提供 requestAccount，访问当前控制端的账号业务。
+ * [OUTPUT]: readMemberResourcePolicy 返回生效策略，旧协议返回 null。 提供 requestAccount，访问当前控制端的账号业务。
  * [POS]: 账号请求接缝；Desktop 不依赖目标设备连接，浏览器沿用原认证接入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { parseMemberResourcePolicy } from '@monkeyai/protocol/member-resource-policy'
 import { RequestError } from '@agentclientprotocol/sdk'
 import { isAccountRequestMethod } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
@@ -15,4 +16,15 @@ export async function requestAccount<T>(method: string, params: unknown): Promis
   const response = await host.accountRequest<T>(method, params)
   if (response.error) throw new RequestError(response.error.code, response.error.message, response.error.data)
   return response.result
+}
+
+export async function readMemberResourcePolicy(scope: { serverUrl: string; userId: string }) {
+  try {
+    const result = await requestAccount<unknown>('_monkeyai/resources/member-policy', scope)
+    if (result && typeof result === 'object' && 'unsupported' in result && result.unsupported === true) return null
+    return parseMemberResourcePolicy(result)
+  } catch (error) {
+    if (error instanceof RequestError && error.code === -32601) return null
+    throw error
+  }
 }

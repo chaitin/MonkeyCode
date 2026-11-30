@@ -315,6 +315,9 @@ export const frFR = {
     daysAgoClock: { one: 'il y a {count} jour {clock}', other: 'il y a {count} jours {clock}' },
   },
   resources: {
+    writeDenied: "Votre administrateur a désactivé la création et la modification de ce type de ressource personnelle.",
+    writeApproval: "La création ou la modification de ce type de ressource personnelle nécessite une approbation.",
+    policyUnavailable: "La politique est indisponible. Le serveur vérifiera votre demande lors de son envoi.",
     loading: 'Chargement des ressources', refresh: 'Actualiser les ressources',
     refreshFailed: 'Actualisation impossible. Réessayez.',
     selectLabel: 'Sélectionner {label}', numericValue: 'Valeur',

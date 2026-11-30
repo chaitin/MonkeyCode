@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖知识库授权快照、账号接收者搜索、共用分组树、共享表单与紧凑授权样式。
- * [OUTPUT]: 用户列表与可折叠分组树编辑完整授权草稿；逐行展示已知继承权限，并向权限选择器提供对应的读屏说明，按 UTF-8 字节校验搜索，按原 ETag 保存。只在直接授权有改动时提交。混合回执按接收者展示授权结果。
+ * [OUTPUT]: 共享受限时按已保存的直接授权判定降权或撤销。 用户列表与可折叠分组树编辑完整授权草稿；逐行展示已知继承权限，并向权限选择器提供对应的读屏说明，按 UTF-8 字节校验搜索，按原 ETag 保存。只在直接授权有改动时提交。混合回执按接收者展示授权结果。
  * [POS]: 个人知识库创建者的授权入口；根分组与普通分组均可授权，服务端拒绝时保留草稿。共享冲突按当前窗口语言显示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,6 +20,7 @@ import { knowledgeGrantInput, knowledgeGrantKey, knowledgeWriteError } from '@/f
 import { groupListUnsupported, groupTree, type GroupNode } from '@/features/settings/resource-groups'
 import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
+import { ResourcePolicyNotice, useResourcePolicy } from '../ResourcePolicy'
 import { KEEP_RESOURCE_DIALOG_OPEN, ResourceDialog } from '../ResourceEditor'
 import { ShareOutcomeList, type NamedShareOutcome } from './ShareOutcomeList'
 import './knowledge-permissions.css'
@@ -30,6 +31,7 @@ type PermissionGroup = GroupSummary & { grant: KnowledgeGrant }
 export function KnowledgePermissionsDialog({ client, id, name, userId, onClose, onSaved }: {
   client: KnowledgeClient; id: string; name: string; userId: string; onClose(): void; onSaved(): void
 }) {
+  const { canExpand } = useResourcePolicy()
   const { t } = useTranslation()
   const load = useCallback(() => client.permissions(id), [client, id])
   const state = useKnowledgeQuery(load)
@@ -70,6 +72,11 @@ export function KnowledgePermissionsDialog({ client, id, name, userId, onClose, 
     return () => { active = false; clearTimeout(timer) }
   }, [kind, q, queryTooLong, userId, searchUsers, searchGroups, retry])
   const grants = new Map(draft.map(grant => [knowledgeGrantKey(grant), grant]))
+  const original = new Map(state.data?.grants.map(grant => [knowledgeGrantKey(grant), grant.access_level]))
+  function canChoose(grant: KnowledgeGrant, level: string) {
+    const saved = original.get(knowledgeGrantKey(grant))
+    return canExpand || level === 'none' || level === saved || (level === 'read_only' && saved === 'read_write')
+  }
   const changed = Boolean(edited && state.data && (grants.size !== state.data.grants.length ||
     state.data.grants.some(grant => grants.get(knowledgeGrantKey(grant))?.access_level !== grant.access_level)))
   // 已授权主体保留在所属分类，搜索、折叠或切换分类不能删改完整授权草稿。
@@ -98,7 +105,7 @@ export function KnowledgePermissionsDialog({ client, id, name, userId, onClose, 
     return access
   }
   function change(grant: KnowledgeGrant, value: string | null) {
-    if (!value) return
+    if (!value || !canChoose(grant, value)) return
     const key = knowledgeGrantKey(grant)
     setEdited(previous => {
       const current = previous ?? state.data?.grants ?? []
@@ -131,7 +138,7 @@ export function KnowledgePermissionsDialog({ client, id, name, userId, onClose, 
         <SelectTrigger className="knowledge-permissions-access" data-unshared={level === 'none' || undefined} title={inheritedHint} aria-describedby={hintId} aria-label={t('settings.knowledgeBases.subjectPermission', { name })}>
           <SelectValue>{t(level === 'none' ? inherited ? 'settings.knowledgeBases.' + inheritKey : 'settings.knowledgeBases.unshared' : 'settings.knowledgeBases.access.' + level)}</SelectValue>
         </SelectTrigger>
-        <SelectContent align="end">{['read_only', 'read_write', 'none'].map(value => <SelectItem key={value} value={value}>{t(value === 'none' ? inherited ? 'settings.knowledgeBases.' + inheritKey : 'settings.knowledgeBases.stopSharing' : 'settings.knowledgeBases.access.' + value)}</SelectItem>)}</SelectContent>
+        <SelectContent align="end">{['read_only', 'read_write', 'none'].map(value => <SelectItem key={value} value={value} disabled={!canChoose(grant, value)}>{t(value === 'none' ? inherited ? 'settings.knowledgeBases.' + inheritKey : 'settings.knowledgeBases.stopSharing' : 'settings.knowledgeBases.access.' + value)}</SelectItem>)}</SelectContent>
       </Select>
     </div>
   }
@@ -153,7 +160,7 @@ export function KnowledgePermissionsDialog({ client, id, name, userId, onClose, 
     </DialogContent></Dialog>
   return <ResourceDialog title={t('settings.knowledgeBases.permissionsTitle', { name })}
     className="knowledge-permissions-dialog" onClose={onClose} onSaved={onSaved}
-    loading={state.loading} error={state.error} reload={state.refresh} reloadOnFailure={() => false} valid={changed}
+    loading={state.loading} error={state.error} reload={state.refresh} reloadOnFailure={() => false} valid={changed && draft.every(grant => canChoose(grant, grant.access_level))}
     formatFailure={knowledgeWriteError}
     onSave={async () => {
       const result = await client.savePermissions(id, draft.map(knowledgeGrantInput), state.data!.etag)
@@ -168,6 +175,7 @@ export function KnowledgePermissionsDialog({ client, id, name, userId, onClose, 
       return KEEP_RESOURCE_DIALOG_OPEN
     }}>
     <div className="knowledge-permissions-content">
+      <ResourcePolicyNotice action="share" />
       <p className="text-sm text-muted-foreground">{t('settings.resources.sharing.replaceGrants')}</p>
       <div className="knowledge-permissions-toolbar">
         <InputGroup className="knowledge-permissions-search" data-search-field>

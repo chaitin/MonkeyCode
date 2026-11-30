@@ -1921,6 +1921,20 @@
       }
     }
   },
+  "_monkeyai/resources/member-policy": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_serverUrl"
+      }
+    }
+  },
   "_monkeyai/resources/recipients": {
     "notObject": {
       "code": -32602,

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖控制面资源客户端、本机配置、资源目录与会话热更新。
-// [OUTPUT]: 注册账号知识库及资源读写、按目录版本核对图片、专家包导入与热更新；明确选择的凭证仅校验本机目录并落盘，不等待上游，回执附配置修订以隔离旧读取；配置视图按连接返回正文或修订，技能拒绝保留有界原因摘要。 规则保存与资源删除先生成配置回执再广播。已发布的规则回执直接更新本机目录。待审回执只返回提交者。设置页可要求后台核对其他资源目录。规则删除就地撤下，其他资源删除后在后台核对目录。
+// [OUTPUT]: 读取当前账号资源策略，区分旧接口与上游故障。 注册账号知识库及资源读写、按目录版本核对图片、专家包导入与热更新；明确选择的凭证仅校验本机目录并落盘，不等待上游，回执附配置修订以隔离旧读取；配置视图按连接返回正文或修订，技能拒绝保留有界原因摘要。 规则保存与资源删除先生成配置回执再广播。已发布的规则回执直接更新本机目录。待审回执只返回提交者。设置页可要求后台核对其他资源目录。规则删除就地撤下，其他资源删除后在后台核对目录。
 // [POS]: App 的资源入口；本机资源与服务端资源分别交给各自写入方，知识库共享不刷新配置目录。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -492,6 +492,23 @@ func (a *App) registerResources() {
 		a.afterResourceWrite(ctx, "skill", "", detail, catalogRefreshMode(p))
 		return map[string]any{"result": detail, "config": a.catalogWriteReply(ctx, conn, p)}, nil
 	})
+	a.withParams("_monkeyai/resources/member-policy", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		if a.api == nil {
+			return nil, jsonrpc.InvalidRequest("auth_required")
+		}
+		if !a.accountMatches(p) {
+			return nil, jsonrpc.InvalidRequest("account_changed")
+		}
+		policy, err := a.api.MemberPolicy(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if policy == nil {
+			return map[string]bool{"unsupported": true}, nil
+		}
+		return map[string]any{"value": policy}, nil
+	})
+
 	a.withParams("_monkeyai/resources/recipients", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		catalog, err := a.requireCatalog()
 		if err != nil {

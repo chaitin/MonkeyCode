@@ -1,5 +1,5 @@
 // [INPUT]: 当前账号的完整分页目录、专家包内技能 ZIP 和规则正文。
-// [OUTPUT]: 按个人所有权、名称和包摘要或规则正文核对可复用的依赖 ID。
+// [OUTPUT]: 预览和提交共用受限依赖检查。按名称、个人所有权和内容核对可复用 ID，返回首个受阻资源。
 // [POS]: 专家导入的只读核对步骤；每次提交每类读取一次，同名不同内容保留原件。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -9,12 +9,52 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
 type importDependencyIndex map[string]map[string]Document
+
+type ExpertDependencyCheck struct {
+	FailedResource string `json:"failedResource,omitempty"`
+	Error          string `json:"error,omitempty"`
+	reused         map[string]string
+}
+
+// CheckExpertDependencies 只读核对禁止新建的依赖。提交时重新核对，并绑定这次读到的 ID。
+func (c *ResourceClient) CheckExpertDependencies(ctx context.Context, pkg *store.ExpertPackage, reuseOnly []string) ExpertDependencyCheck {
+	result := ExpertDependencyCheck{reused: make(map[string]string)}
+	index := importDependencyIndex{}
+	check := func(kind, name string, data []byte, input map[string]any) bool {
+		key := kind + ":" + name
+		id, err := index.match(ctx, c, kind, name, data, input)
+		if err != nil {
+			result.FailedResource, result.Error = key, err.Error()
+		} else if id == "" {
+			result.FailedResource, result.Error = key, "member_resource_denied"
+		} else {
+			result.reused[key] = id
+		}
+		return result.Error == ""
+	}
+	if slices.Contains(reuseOnly, "skill") {
+		for _, skill := range pkg.Skills {
+			if !check("skill", skill.Name, skill.Package, nil) {
+				return result
+			}
+		}
+	}
+	if slices.Contains(reuseOnly, "rule") {
+		for _, rule := range pkg.Rules {
+			if !check("rule", rule.Name, nil, map[string]any{"content": rule.Content}) {
+				return result
+			}
+		}
+	}
+	return result
+}
 
 func (index importDependencyIndex) match(ctx context.Context, c *ResourceClient, kind, name string, data []byte, input map[string]any) (string, error) {
 	rows := index[kind]

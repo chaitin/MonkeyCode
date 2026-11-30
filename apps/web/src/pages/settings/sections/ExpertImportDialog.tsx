@@ -1,36 +1,46 @@
 /**
- * [INPUT]: 本机 ZIP 路径、专家预检/导入仓库、当前连接器目录、共享 ExpertPreview 与错误文案。
+ * [INPUT]: 依赖专家、技能、规则的成员写入策略，本机 ZIP 预检和导入仓库，以及连接器目录与知识库选择。
  * [OUTPUT]: 预览依赖，在弹窗边界内滚动选择连接器，展示运行时进度和本地化的部分结果。先引导选择包内引用的知识库，再选择连接器。支持核对已保存依赖后继续。待审依赖显示审核单与专家导入停止的位置。
  * [POS]: 专家库导入弹窗；仅在请求进行时锁定提交，运行时确认可继续后才提供恢复入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { BookOpen01Icon, Cancel01Icon, FileZipIcon, GraduationCapIcon, McpServerIcon, Shield01Icon } from '@hugeicons/core-free-icons'
-import type { ExpertImportPreview, ExpertImportProgress, ExpertImportResult } from '@monkeyai/protocol'
+import type { ExpertDependencyKind, ExpertImportProgress, ExpertImportResult } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { Field, FieldLabel } from '@monkeyai/ui/components/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { useSettings } from '@/features/settings/store'
+import { useKnowledgeQuery } from '@/features/settings/useKnowledgeQuery'
 import { errorMessage, friendlyError } from '@/shared/errors'
+import { ResourcePolicyNotice, useResourcePolicy } from '../ResourcePolicy'
 import { ExpertPreview, ExpertResourceRow } from '../ExpertPreview'
 import { ExpertKnowledgePicker } from './ExpertKnowledgePicker'
 
 export function ExpertImportDialog({ path, onCreated, onClose }: { path: string; onCreated?: () => void; onClose: () => void }) {
+  const { canWrite, policy } = useResourcePolicy()
   const { t } = useTranslation()
   const discover = useSettings(s => s.discoverExpert)
   const importExpert = useSettings(s => s.importExpert)
   const connectors = useSettings(s => s.config?.server.connectors) ?? []
-  const [phase, setPhase] = useState<'parsing' | 'preview' | 'importing' | 'done'>('parsing')
-  const [preview, setPreview] = useState<ExpertImportPreview | null>(null)
+  const restrictSkills = policy?.skill.write === 'deny', restrictRules = policy?.rule.write === 'deny'
+  const reuseOnly = useMemo(() => {
+    const kinds: ExpertDependencyKind[] = []
+    if (restrictSkills) kinds.push('skill')
+    if (restrictRules) kinds.push('rule')
+    return kinds
+  }, [restrictSkills, restrictRules])
+  const load = useCallback(() => discover(path, reuseOnly), [discover, path, reuseOnly])
+  const { data: preview, error: readError, loading, refresh } = useKnowledgeQuery(load)
+  const [phase, setPhase] = useState<'preview' | 'importing' | 'done'>('preview')
   const [mapping, setMapping] = useState<Record<string, string>>({})
   const [books, setBooks] = useState<Record<string,string>>({})
   const [result, setResult] = useState<ExpertImportResult | null>(null)
   const [progress, setProgress] = useState<ExpertImportProgress | null>(null)
-  const [error, setError] = useState<string | null>(null)
   const [tab, setTab] = useState('instructions')
   const [dialogElement, setDialogElement] = useState<HTMLDivElement | null>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -43,31 +53,25 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
   const bookIds = refs.map(ref => Object.hasOwn(books, ref) ? books[ref] : undefined)
   const missingBook = bookIds.findIndex((id, index) => !id || bookIds.indexOf(id) !== index)
   const booksValid = missingBook === -1
+  const needsCheck = preview && ((restrictSkills && preview.skills.length > 0) || (restrictRules && preview.rules.length > 0))
+  const check = preview?.dependencyCheck
+  const error = readError ? errorMessage(readError) : check?.error || (needsCheck && !check ? 'expert_import_catalog_unavailable' : '')
+  const blocked = check?.failedResource?.match(/^(skill|rule):(.+)$/s)
   const valid = booksValid && slugs.every(slug => connectors.some(item => item.id === mapping[slug])) && new Set(ids).size === ids.length
   const needsMapping = Boolean(phase === 'preview' && preview && !error && !valid)
   useEffect(() => {
     active.current = true
     return () => { active.current = false }
   }, [])
-  useEffect(() => {
-    let live = true
-    void discover(path).then(value => {
-      if (live) { setPreview(value); setPhase('preview') }
-    }).catch(err => {
-      if (live) { setError(errorMessage(err)); setPhase('preview') }
-    })
-    return () => { live = false }
-  }, [path, discover])
-
   async function confirmImport() {
-    if (sending.current || (phase !== 'preview' && !(phase === 'done' && result?.canResume)) || !preview || error || !valid) return
+    if (!canWrite || loading || sending.current || (phase !== 'preview' && !(phase === 'done' && result?.canResume)) || !preview || error || !valid) return
     setResult(null)
     setProgress(null)
     sending.current = true
     setPhase('importing')
     try {
       const hasAvatar = Boolean(preview.avatar) || preview.ignoredFields.includes('avatar')
-      const value = await importExpert(path, preview.sha256, Object.fromEntries(slugs.map(slug => [slug, mapping[slug]!])), hasAvatar, update => { if (active.current) setProgress(update) }, Object.fromEntries(refs.map(ref => [ref,books[ref]!])))
+      const value = await importExpert(path, preview.sha256, Object.fromEntries(slugs.map(slug => [slug, mapping[slug]!])), hasAvatar, update => { if (active.current) setProgress(update) }, Object.fromEntries(refs.map(ref => [ref,books[ref]!])), reuseOnly)
       if (active.current) {
         setResult(value)
         if (value.expert) onCreated?.()
@@ -100,6 +104,7 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
   let reason = ''
   if (result?.cause === 'timeout' || status === '408') reason = t('settings.experts.importTimeout')
   else if (result?.cause === 'connection') reason = t('settings.experts.importConnection')
+  else if (rawError === 'expert_import_policy_unavailable') reason = t('settings.common.loadError')
   else if (rawError === 'expert_import_catalog_unavailable') reason = t('settings.experts.importCatalogUnavailable')
   else if (rawError === 'expert_import_dependency_conflict') reason = t('settings.experts.importDependencyConflict')
   else if (result?.cause === 'conflict' || status === '409') reason = t('settings.experts.importConflict')
@@ -126,13 +131,20 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
             {(!preview || preview.description) && <DialogDescription className="whitespace-pre-wrap">{preview ? preview.description : t('settings.experts.importHint')}</DialogDescription>}
           </div>
         </div>
+        {(phase !== 'done' || result?.canResume) && <ResourcePolicyNotice action="write" />}
       </DialogHeader>
       <DialogClose render={<Button variant="ghost" size="icon-sm" className="absolute top-4 end-4" disabled={busy} aria-label={t('settings.common.close')} />}>
         <HugeiconsIcon icon={Cancel01Icon} size={16} />
       </DialogClose>
       <div ref={bodyRef} data-slot="resource-details-body" className="min-h-0 overflow-y-auto overscroll-contain">
-        {phase === 'parsing' && <p role="status" className="expert-details-state flex items-center justify-center gap-3 text-muted-foreground"><Spinner />{t('settings.skills.parsingImport')}</p>}
-        {error && <p role="alert" className="expert-details-state break-words text-sm text-destructive">{error === 'expert_import_local_only' ? t('settings.experts.importLocalOnly') : friendlyError(error, t)}</p>}
+        {loading && phase === 'preview' && <p role="status" className="expert-details-state flex items-center justify-center gap-3 text-muted-foreground"><Spinner />{t('settings.skills.parsingImport')}</p>}
+        {error && (phase === 'preview' || result?.canResume) && <div role="alert" className="expert-details-state break-words text-sm text-destructive">
+          {blocked && <p>{t('settings.experts.importItem.' + blocked[1], { name: blocked[2] })}</p>}
+          {error === 'expert_import_local_only' ? t('settings.experts.importLocalOnly')
+            : error === 'expert_import_catalog_unavailable' ? t('settings.experts.importCatalogUnavailable')
+            : error === 'expert_import_dependency_conflict' ? t('settings.experts.importDependencyConflict') : friendlyError(error, t)}
+          {needsCheck && <Button variant="ghost" size="sm" disabled={loading} onClick={refresh}>{t('settings.resources.sharing.retry')}</Button>}
+        </div>}
         {busy && <div role="status" aria-live="polite" className="expert-details-state space-y-3">
           <p className="flex items-center gap-2 font-medium"><Spinner />{progress
             ? t('settings.experts.importStage.' + progress.stage, { name: progress.name })
@@ -192,10 +204,10 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
       <DialogFooter className="border-t px-6 py-4">
         {phase === 'done' ? <>
           <Button variant={result?.canResume ? 'outline' : 'default'} onClick={onClose}>{t('settings.common.close')}</Button>
-          {result?.canResume && <Button onClick={() => void confirmImport()} disabled={!valid}>{t('settings.experts.importResume')}</Button>}
+          {result?.canResume && <Button onClick={() => void confirmImport()} disabled={!canWrite || !preview || loading || Boolean(error) || !valid}>{t('settings.experts.importResume')}</Button>}
         </> : <>
           <DialogClose render={<Button variant="outline" disabled={busy} />}>{t('settings.common.cancel')}</DialogClose>
-          <Button disabled={phase !== 'preview' || !preview || Boolean(error)} onClick={needsMapping ? chooseDependencies : () => void confirmImport()}>
+          <Button disabled={!canWrite || loading || phase !== 'preview' || !preview || Boolean(error)} onClick={needsMapping ? chooseDependencies : () => void confirmImport()}>
             {busy && <Spinner />}<span role={busy ? 'status' : undefined}>{t(busy ? 'settings.experts.importing' : needsMapping ? !booksValid ? 'settings.experts.reviewImportKnowledge' : 'settings.experts.reviewImportConnections' : 'settings.experts.confirmImport')}</span>
           </Button>
         </>}

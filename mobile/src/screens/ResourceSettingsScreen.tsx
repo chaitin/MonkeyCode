@@ -1,4 +1,10 @@
-/** Resource catalogs and defaults, built entirely from shared HeroUI settings controls. */
+/**
+ * [INPUT]: 依赖设备资源目录、当前账号规则写入策略与保存回执。
+ * [OUTPUT]: 展示资源列表与默认开关，创建和修改个人规则前检查策略并区分审核单。
+ * [POS]: 移动设置的资源分区，规则正文与设备启用偏好分别提交。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import type { ResourceWriteReceipt } from '@monkeyai/protocol/resource-writes';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { auth } from '../auth/session';
@@ -12,7 +18,7 @@ import {
   type ExpertDetailsView,
   type SkillContent,
 } from '../api/settings';
-import { useSettingsConfig, invalidateSettingsConfig } from '../store/settings';
+import { useSettingsConfig, invalidateSettingsConfig, useMemberResourceWritePolicy } from '../store/settings';
 import { SettingsPage } from '../ui/settings/SettingsPage';
 import { SettingsSection } from '../ui/settings/SettingsSection';
 import { SettingsRow } from '../ui/settings/SettingsRow';
@@ -98,6 +104,7 @@ export function ResourceSettingsScreen({
   onSelect(id: string): void;
 }) {
   const styles = useStyles(makeStyles);
+  const policy = useMemberResourceWritePolicy(page === 'rules' ? 'rule' : undefined);
   const accountKey = accountIdentity();
   const query = useSettingsConfig(machineId, accountKey);
   // 列表页可能一次挂几十上百行 HeroUI 列表项；先出页头与指示器，下一帧再挂列表。
@@ -233,7 +240,7 @@ export function ResourceSettingsScreen({
         selected.user?.id === userId,
     );
   const saveRule = async () => {
-    if (saving || !canEdit || !name.trim() || !body.trim()) return;
+    if (saving || !policy.canWrite || !canEdit || !name.trim() || !body.trim()) return;
     setSaving(true);
     setSaveError(null);
     try {
@@ -241,7 +248,7 @@ export function ResourceSettingsScreen({
         detail.value && 'resource' in detail.value ? detail.value : null;
       if (resourceId !== 'new' && !existing)
         throw new Error(t('resources.needLatestRule'));
-      await requestSettings(
+      const receipt = await requestSettings<ResourceWriteReceipt>(
         machineId,
         '_monkeyai/resources/save',
         {
@@ -251,8 +258,12 @@ export function ResourceSettingsScreen({
         },
         true,
       );
-      showToast(t('resources.ruleSaved'));
-      invalidateSettingsConfig();
+      if (receipt.approval_id) {
+        showToast(t('modelForm.reviewPending') + ' (' + receipt.approval_id + ')');
+      } else {
+        showToast(t('resources.ruleSaved'));
+        invalidateSettingsConfig();
+      }
       onBack();
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : t('resources.saveFailed'));
@@ -262,6 +273,10 @@ export function ResourceSettingsScreen({
   };
   const prefKey = (x: SettingsResource) =>
     page === 'rules' ? `rule/server/${x.id}` : x.resourceId || x.id;
+  const refreshRules = async () => {
+    if (resourceId) await policy.refresh();
+    else await Promise.all([policy.refresh(), query.refresh()]);
+  };
   const scopeHint =
     page === 'rules'
       ? t('resources.ruleScopeHint', { device: deviceName })
@@ -362,19 +377,18 @@ export function ResourceSettingsScreen({
             )
       }
       onRefresh={
-        !resourceId ? query.refresh : editRule ? undefined : detail.refresh
+        page === 'rules' ? refreshRules
+          : resourceId ? detail.refresh : query.refresh
       }
-      refreshing={resourceId ? detail.loading : query.loading}
+      refreshing={(resourceId ? detail.loading : query.loading) || (page === 'rules' && policy.loading)}
       description={
-        !resourceId && (page === 'skills' || page === 'rules')
-          ? scopeHint
-          : undefined
+        [!resourceId && (page === 'skills' || page === 'rules') && scopeHint, page === 'rules' && policy.hint].filter(Boolean).join(' ')
       }
       footer={
         editRule && canEdit ? (
           <SettingsButton
             disabled={
-              saving ||
+              !policy.canWrite || saving ||
               !name.trim() ||
               !body.trim() ||
               (resourceId !== 'new' && !detail.value)
@@ -386,7 +400,7 @@ export function ResourceSettingsScreen({
             </SettingsButton.Label>
           </SettingsButton>
         ) : !resourceId && page === 'rules' ? (
-          <SettingsButton onPress={() => onSelect('new')}>
+          <SettingsButton disabled={!policy.canWrite} onPress={() => onSelect('new')}>
             <SettingsButton.Label>
               {t('resources.createPersonalRule')}
             </SettingsButton.Label>
@@ -411,7 +425,7 @@ export function ResourceSettingsScreen({
             <SettingsInput
               value={name}
               onChangeText={setName}
-              editable={!saving}
+              editable={policy.canWrite && !saving}
             />
           </SettingsField>
           <SettingsField label={t('resources.contentField')}>
@@ -419,7 +433,7 @@ export function ResourceSettingsScreen({
               multiline
               value={body}
               onChangeText={setBody}
-              editable={!saving}
+              editable={policy.canWrite && !saving}
               style={styles.editor}
             />
           </SettingsField>

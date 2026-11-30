@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 React 生命周期和绑定账号的查询函数。
  * [OUTPUT]: 提供知识库查询、刷新、学习中的三秒轮询和查询失效的中止信号。
- * [POS]: 知识库视图读取状态；同一查询刷新保留内容，切换查询与卸载丢弃旧响应，失败停止轮询。
+ * [POS]: 成员资源策略也复用账号切换隔离和手动刷新。 知识库视图读取状态；同一查询刷新保留内容，切换查询与卸载丢弃旧响应，失败停止轮询。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect, useRef, useState } from 'react'

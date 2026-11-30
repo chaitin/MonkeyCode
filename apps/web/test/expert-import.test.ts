@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实设置仓库、源码加载器与可控 ACP/宿主替身。
- * [OUTPUT]: 验证专家只读预检、SHA/连接器透传、部分失败保留、账号隔离与刷新失败不重放。
+ * [OUTPUT]: 验证只读预检与提交都透传受限依赖类型，保留 SHA、连接器映射、部分结果与账号隔离。
  * [POS]: 专家 ZIP 导入 store 回归；不连接实际服务器或写入资源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,6 +32,12 @@ test('专家预检只读，确认导入精确透传路径、预检 SHA 和显式
   assert.deepEqual(await store.getState().importExpert('file:///expert.zip?q=1', preview.sha256, { docs: 'real-id' }), result)
   assert.deepEqual(calls[1], ['_monkeyai/resources/experts/import', { path: 'file:///expert.zip?q=1', sha256: 'digest', connectors: { docs: 'real-id' } }])
   assert.equal(store.getState().config.imported, true)
+  await store.getState().discoverExpert('/restricted.zip', ['skill'])
+  await store.getState().importExpert('/restricted.zip', preview.sha256, {}, false, undefined, undefined, ['skill'])
+  assert.deepEqual(calls.slice(2), [
+    ['_monkeyai/resources/experts/discover', { path: '/restricted.zip', reuseOnly: ['skill'] }],
+    ['_monkeyai/resources/experts/import', { path: '/restricted.zip', sha256: 'digest', connectors: {}, reuseOnly: ['skill'] }],
+  ])
 })
 
 test('部分失败与未知结果正常返回，保留技能规则且只提交一次', async () => {

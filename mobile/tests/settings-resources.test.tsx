@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖资源设置页、隔离的账号策略与写入回执。
+ * [OUTPUT]: 验证资源分组、默认开关、禁止创建和待审核规则回执。
+ * [POS]: 移动资源设置分区的交互回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 jest.mock('../src/lib/endpoint-id', () => ({
   loadOrCreateMachineId: async () => 'test-client-id',
 }));
@@ -46,7 +52,9 @@ const mockConfig: {
     connectors: [],
   },
 };
+const mockWritePolicy = { canWrite: true, hint: '', refresh: jest.fn() };
 jest.mock('../src/store/settings', () => ({
+  useMemberResourceWritePolicy: () => mockWritePolicy,
   useSettingsConfig: () => ({
     value: mockConfig,
     loading: false,
@@ -61,6 +69,7 @@ jest.mock('../src/store/settings', () => ({
     reload: jest.fn(),
   }),
 }));
+jest.mock('../src/ui/toast', () => ({ showToast: jest.fn() }));
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { Clipboard, NativeModules, Text } from 'react-native';
@@ -69,6 +78,9 @@ import { DevicePlatformIcon } from '../src/components/DevicePlatformIcon';
 import { ResourceSettingsScreen } from '../src/screens/ResourceSettingsScreen';
 import { SettingsDetailScreen } from '../src/screens/SettingsDetailScreen';
 import { SettingsSection } from '../src/ui/settings/SettingsSection';
+import { SettingsButton, SettingsInput } from '../src/ui/settings/controls';
+import { requestSettings } from '../src/api/settings';
+import { showToast } from '../src/ui/toast';
 import { SettingsRow } from '../src/ui/settings/SettingsRow';
 import { installLocales } from '../src/i18n/locales';
 import { setLocale } from '../src/i18n';
@@ -335,4 +347,30 @@ test('connection details show OS branding and actual device name, and copy Clien
     NativeModules.MonkeyDeviceInfo = previous;
     copied.mockRestore();
   }
+});
+
+test('禁止创建规则时保留设备默认开关', async () => {
+  mockWritePolicy.canWrite = false;
+  const tree = await mountScreen(<ResourceSettingsScreen page="rules" machineId="machine" deviceName="电脑" onBack={() => {}} onSelect={() => {}} />);
+  try {
+    const create = tree.root.findAllByType(SettingsButton).find(button => button.findAllByType(Text).some(node => node.props.children === '创建个人规则'));
+    expect(create?.props.disabled).toBe(true);
+    expect(tree.root.findAll(node => node.props.testID === 'resource-default-mine')[0]?.props.disabled).toBe(false);
+  } finally {
+    mockWritePolicy.canWrite = true;
+    await act(async () => tree.unmount());
+  }
+});
+
+test('规则返回审核单时显示回执单号', async () => {
+  jest.mocked(requestSettings).mockResolvedValueOnce({ kind: 'rule', resourceId: 'rule', approval_id: 'review-123' });
+  const tree = await mountScreen(<ResourceSettingsScreen page="rules" resourceId="new" machineId="machine" deviceName="电脑" onBack={() => {}} onSelect={() => {}} />);
+  try {
+    const fields = tree.root.findAllByType(SettingsInput);
+    await act(async () => { fields[0].props.onChangeText('个人规则'); fields[1].props.onChangeText('内容'); });
+    const save = tree.root.findAllByType(SettingsButton).find(button => button.findAllByType(Text).some(node => node.props.children === '保存'));
+    expect(save).toBeDefined();
+    await act(async () => save!.props.onPress());
+    expect(showToast).toHaveBeenCalledWith('已提交审核 (review-123)');
+  } finally { await act(async () => tree.unmount()); }
 });

@@ -1,5 +1,13 @@
-/** Page-scoped queries discard responses when the account, device or page changes. */
-import { useCallback, useEffect, useRef, useState } from 'react';
+/**
+ * [INPUT]: 依赖账号身份、策略查询、设备目录与页面生命周期。
+ * [OUTPUT]: 提供按账号读取成员写入策略、刷新和丢弃过期响应的设置查询。
+ * [POS]: 设置页的查询边界，成员策略仅在页面内存中保留。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
+import { auth } from '../auth/session';
+import { accountIdentity, readMemberResourcePolicy } from '../api/settings';
 import { t } from '../i18n';
 import {
   useSettingsCatalog,
@@ -72,4 +80,26 @@ export function useSettingsConfig(
   accountKey: string,
 ) {
   return useSettingsCatalog(machineId, accountKey);
+}
+
+function subscribeAccount(listener: () => void) { return auth.onChange(listener); }
+
+/** 只在有个人资源写入口的页面查询，页面卸载时丢弃策略。 */
+export function useMemberResourceWritePolicy(kind?: 'model' | 'rule') {
+  const account = useSyncExternalStore(subscribeAccount, accountIdentity);
+  const load = useCallback((signal?: AbortSignal) => kind && account
+    ? readMemberResourcePolicy(account, signal) : Promise.resolve(null), [account, kind]);
+  const { value, loading, error, reload } = useSettingsQuery(account, load);
+  useEffect(() => {
+    if (!kind) return;
+    const listener = AppState.addEventListener('change', status => { if (status === 'active') void reload(); });
+    return () => listener.remove();
+  }, [kind, reload]);
+  const mode = kind && value?.[kind].write;
+  const hint = mode === 'deny' ? t('resources.writeDenied') : mode === 'approval' ? t('resources.writeApproval') : '';
+  return {
+    canWrite: Boolean(account) && !(loading && !value) && mode !== 'deny',
+    hint: [hint, error && t('resources.policyUnavailable')].filter(Boolean).join(' '),
+    loading, refresh: reload,
+  };
 }

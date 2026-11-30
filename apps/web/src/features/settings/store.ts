@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP 及连接能力、控制端账号代理、持久操作、资源数据通道和执行设备返回的配置视图。
- * [OUTPUT]: 封装本机模型请求日志开关与按会话定位，诊断读取保留期间已确认的开关；提供独立的摘要展示和生成偏好；投影当前运行时的账号恢复动作；导出 useSettings 与含各用途默认模型的配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，账号图片读取保留实际版本；封装设置查询、默认知识库、默认目标预算与凭证记忆写入。 专家导入进度按请求和账号分发。资源增删改确认后在后台读取执行设备快照，首份连接器凭证完成后核对目录。账号代理变更仅同步受影响的资源目录。旧 runtime 缺少逐项分享回执时回读有效授权。
+ * [OUTPUT]: 封装本机模型请求日志开关与按会话定位，诊断读取保留期间已确认的开关；提供独立的摘要展示和生成偏好；投影当前运行时的账号恢复动作；导出 useSettings 与含各用途默认模型的配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，账号图片读取保留实际版本；封装设置查询、默认知识库、默认目标预算与凭证记忆写入。 专家 ZIP 预检与提交传递同一组受限依赖类型，进度按请求和账号分发。资源增删改确认后在后台读取执行设备快照，首份连接器凭证完成后核对目录。账号代理变更仅同步受影响的资源目录。旧 runtime 缺少逐项分享回执时回读有效授权。
  * [POS]: 设置数据入口；知识库共享与接收者搜索走账号代理，不依赖执行设备；账号授权与执行配置分别路由，配置读取与本机诊断独立。首次读取后接收变更通知，回执与通知共用满足修订的配置读取，按单项写入设备默认值，与凭证记忆在当前窗口按序提交，按回执修订拒绝旧配置，丢弃跨账号响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,6 +25,7 @@ import type {
   ConnectorTestResult,
   ManagedResources,
   ManagedResourceType,
+  ExpertDependencyKind,
   MCPGateway,
   MCPTool,
   ResourceDetail,
@@ -246,8 +247,8 @@ interface SettingsState {
   retrySkill(id: string): Promise<void>
   uploadSkill(path: string, id?: string, etag?: string): Promise<ResourceDetail<UserSkill> | ResourceApprovalReceipt>
   discoverSkills(paths: string[]): Promise<SkillImportSource[]>
-  discoverExpert(path: string): Promise<ExpertImportPreview>
-  importExpert(path: string, sha256: string, connectors: Record<string, string>, hasAvatar?: boolean, onProgress?: (value: ExpertImportProgress) => void, knowledgeBases?: Record<string,string>): Promise<ExpertImportResult>
+  discoverExpert(path: string, reuseOnly?: ExpertDependencyKind[]): Promise<ExpertImportPreview>
+  importExpert(path: string, sha256: string, connectors: Record<string, string>, hasAvatar?: boolean, onProgress?: (value: ExpertImportProgress) => void, knowledgeBases?: Record<string,string>, reuseOnly?: ExpertDependencyKind[]): Promise<ExpertImportResult>
   importSkills(sources: SkillImportSource[], onProgress?: (progress: SkillImportProgress) => void): Promise<SkillImportResult[]>
   createSkill(input: { name: string; description: string; content: string }): Promise<ResourceDetail<UserSkill> | ResourceApprovalReceipt | ResourceWriteReceipt>
   getRecipients(kind: ShareableResourceType, id: string): Promise<ResourceRecipients>
@@ -541,17 +542,17 @@ export const useSettings = create<SettingsState>((set, get) => {
     retrySkill: id => query('skills/retry', { id }),
     uploadSkill: (path, id, etag) => mutate('skills/import', { path, id, etag }, false, undefined, 'background'),
     discoverSkills: (paths) => query('skills/discover', { paths }),
-    discoverExpert: async (path) => {
+    discoverExpert: async (path, reuseOnly) => {
       if (windowTarget?.()?.transport === 'relay') throw new Error('expert_import_local_only')
-      return query('experts/discover', { path })
+      return query('experts/discover', { path, ...(reuseOnly?.length && { reuseOnly }) })
     },
-    importExpert: async (path, sha256, connectors, hasAvatar = false, onProgress, knowledgeBases) => {
+    importExpert: async (path, sha256, connectors, hasAvatar = false, onProgress, knowledgeBases, reuseOnly) => {
       if (windowTarget?.()?.transport === 'relay') throw new Error('expert_import_local_only')
       const epoch = generation
       const progressId = onProgress ? crypto.randomUUID() : undefined
       let unwatch: (() => void) | undefined
       try {
-        return await mutate('experts/import', { path, sha256, connectors, ...(knowledgeBases && Object.keys(knowledgeBases).length ? {knowledgeBases} : {}), ...(progressId && { progressId }) }, false, agent => {
+        return await mutate('experts/import', { path, sha256, connectors, ...(reuseOnly?.length && { reuseOnly }), ...(knowledgeBases && Object.keys(knowledgeBases).length ? {knowledgeBases} : {}), ...(progressId && { progressId }) }, false, agent => {
           if (hasAvatar) clientResourceSupport.assertExpertImportAvatar(agent)
           if (progressId && onProgress) unwatch = clientResourceSupport.watchImport(progressId, value => {
             if (epoch === generation) onProgress(value)

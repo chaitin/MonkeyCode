@@ -1,5 +1,5 @@
 // [INPUT]: 本机专家 ZIP 路径、预检摘要、连接器映射及个人资源客户端。
-// [OUTPUT]: 注册专家包预检和导入 RPC；向发起连接报告已完成数量与当前资源，进度模式在后台刷新相关目录。
+// [OUTPUT]: 预检与提交均核对只能复用的个人依赖。向发起连接报告进度，进度模式在后台刷新相关目录。
 // [POS]: 仅本机路径入口，不开放远程 ACP，不自动重放跨资源写入。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -15,17 +15,35 @@ import (
 
 func (a *App) registerExpertImports() {
 	a.withParams("_monkeyai/resources/experts/discover", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+		kinds, err := expertReuseOnly(p)
+		if err != nil {
+			return nil, err
+		}
 		pkg, err := store.ReadExpertPackage(p["path"].(string))
 		if err != nil {
 			return nil, err
 		}
-		return pkg.Preview(), nil
+		preview := pkg.Preview()
+		if len(kinds) == 0 {
+			return preview, nil
+		}
+		if _, err := a.requireCatalog(); err != nil {
+			return nil, err
+		}
+		return struct {
+			store.ExpertImportPreview
+			DependencyCheck controlplane.ExpertDependencyCheck `json:"dependencyCheck"`
+		}{preview, a.resourceClient.CheckExpertDependencies(ctx, pkg, kinds)}, nil
 	})
 	a.withParams("_monkeyai/resources/experts/import", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		if _, err := a.requireCatalog(); err != nil {
 			return nil, err
 		}
 		progressID, tracksProgress := p["progressId"].(string)
+		kinds, err := expertReuseOnly(p)
+		if err != nil {
+			return nil, err
+		}
 		if tracksProgress {
 			if _, err := store.ResourceID(progressID); err != nil {
 				return nil, jsonrpc.InvalidParams("invalid_progress_id")
@@ -59,14 +77,13 @@ func (a *App) registerExpertImports() {
 			pkg.BoundKnowledgeIDs = append(pkg.BoundKnowledgeIDs, id)
 		}
 		// 所有资源都从同一份内存快照创建，不在上传途中重新读取来源 ZIP。
-		var result *controlplane.ExpertImportResult
+		var progress controlplane.ExpertImportObserver
 		if progressID != "" {
-			result, err = a.resourceClient.ImportExpertWithProgress(ctx, pkg, mapping, func(progress controlplane.ExpertImportProgress) {
-				conn.Notify("_monkeyai/resources/experts/import_progress", map[string]any{"progressId": progressID, "progress": progress})
-			})
-		} else {
-			result, err = a.resourceClient.ImportExpert(ctx, pkg, mapping)
+			progress = func(step controlplane.ExpertImportProgress) {
+				conn.Notify("_monkeyai/resources/experts/import_progress", map[string]any{"progressId": progressID, "progress": step})
+			}
 		}
+		result, err := a.resourceClient.ImportExpertWithProgress(ctx, pkg, mapping, progress, kinds...)
 		if err != nil {
 			return nil, err
 		}
@@ -90,4 +107,14 @@ func (a *App) registerExpertImports() {
 		}
 		return map[string]any{"result": result, "config": a.configReply(ctx, conn)}, nil
 	})
+}
+
+func expertReuseOnly(p params) ([]string, error) {
+	kinds := stringList(p["reuseOnly"])
+	for _, kind := range kinds {
+		if kind != "skill" && kind != "rule" {
+			return nil, jsonrpc.InvalidParams("invalid_reuse_only")
+		}
+	}
+	return kinds, nil
 }

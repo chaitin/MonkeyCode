@@ -24,7 +24,7 @@ func TestExpertImportResumeLostReceipt(t *testing.T) {
 	row := func(name, id string) map[string]any {
 		return map[string]any{"name": name, "id": id, "ownership_type": "user", "user": map[string]any{"id": user}}
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(legacyExpertImportHTTP(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/v1/skills", "GET /api/v1/rules":
 			if r.URL.Query().Get("owner") != "mine" {
@@ -106,7 +106,7 @@ func TestExpertImportDifferentContentStopsBeforeUpload(t *testing.T) {
 			if kind == "rule" {
 				pkg.Skills = nil
 			}
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewServer(legacyExpertImportHTTP(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != "GET" {
 					t.Errorf("同名冲突后仍写入 %s", r.URL)
 					w.WriteHeader(500)

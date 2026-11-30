@@ -1,5 +1,5 @@
 // [INPUT]: 真实本机与远程 ACP、专家 ZIP 夹具及个人资源 HTTP mock。
-// [OUTPUT]: 验证只读预览、完整导入、预写拒绝、未知写入后目录刷新与远程路径隔离。 检查进度仅发送到发起连接。
+// [OUTPUT]: 验证受限依赖在预览与提交时分别核对、可复用 ID 的绑定、部分写入回执、进度通知与远程路径隔离。
 // [POS]: 专家导入 RPC 接线回归，不直接调用导入处理函数。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -107,6 +107,14 @@ func expertImportLocalRPC(t *testing.T, a *App) *remoteTestTransport {
 	return wire
 }
 
+func legacyExpertImportRPCBackend(t *testing.T, a *App, resources http.HandlerFunc) *controlplane.API {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/settings/member_resource_policy", http.NotFound)
+	mux.Handle("/", resources)
+	return expertImportRPCBackend(t, a, mux.ServeHTTP)
+}
+
 func TestExpertImportDiscoverReadOnly(t *testing.T) {
 	a, _ := configApp(t, access.SessionRead, access.ResourcesManage)
 	var requests atomic.Int32
@@ -140,6 +148,112 @@ func TestExpertImportDiscoverReadOnly(t *testing.T) {
 	}
 }
 
+func TestExpertImportRestrictedDependencies(t *testing.T) {
+	a, _ := configApp(t, access.SessionRead, access.ResourcesManage)
+	path, _ := expertImportRPCFixture(t, true)
+	ruleID, skillID, expertID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	var ruleExists bool
+	denied := "rule"
+	var writes []string
+	expertImportRPCBackend(t, a, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/settings/member_resource_policy":
+			if denied == "offline" {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			if denied == "incomplete" {
+				_, _ = io.WriteString(w, `{"value":{"expert":{"write":"allow","share":"allow"}}}`)
+				return
+			}
+			policy := map[string]map[string]string{}
+			for _, kind := range []string{"model", "kb", "skill", "expert", "connector", "rule"} {
+				mode := "allow"
+				if kind == denied {
+					mode = "deny"
+				}
+				policy[kind] = map[string]string{"write": mode, "share": "allow"}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"value": policy})
+		case "GET /api/v1/rules", "GET /api/v1/skills":
+			kind := strings.TrimPrefix(r.URL.Path, "/api/v1/")
+			rows := []any{}
+			if kind == "rules" && ruleExists {
+				rows = append(rows, map[string]any{"id": ruleID, "name": "careful", "content": "Check all evidence\r\n", "ownership_type": "user", "user": map[string]string{"id": a.opts.UserID}})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"version": "v1", kind: rows})
+		case "POST /api/v1/skills", "POST /api/v1/experts":
+			writes = append(writes, r.URL.Path)
+			id := skillID
+			if r.URL.Path == "/api/v1/experts" {
+				var input struct {
+					Rules []string `json:"rule_ids"`
+				}
+				if json.NewDecoder(r.Body).Decode(&input) != nil || !reflect.DeepEqual(input.Rules, []string{ruleID}) {
+					t.Errorf("专家没有绑定已核对的规则 ID: %v", input.Rules)
+				}
+				id = expertID
+			}
+			w.Header().Set("ETag", `"1"`)
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "revision": 1, "ownership_type": "user", "user": map[string]string{"id": a.opts.UserID}})
+		default:
+			t.Errorf("意外的请求 %s %s", r.Method, r.URL)
+			w.WriteHeader(500)
+		}
+	})
+	wire := expertImportLocalRPC(t, a)
+	discover := func() (string, controlplane.ExpertDependencyCheck) {
+		t.Helper()
+		reply := wire.call(t, "_monkeyai/resources/experts/discover", params{"path": path, "reuseOnly": []string{"rule"}})
+		var preview struct {
+			SHA256          string
+			DependencyCheck *controlplane.ExpertDependencyCheck
+		}
+		if reply.Error != nil || json.Unmarshal(reply.Result, &preview) != nil || preview.DependencyCheck == nil {
+			t.Fatalf("预检失败 %s %v", reply.Result, reply.Error)
+		}
+		return preview.SHA256, *preview.DependencyCheck
+	}
+	sha, check := discover()
+	if check.FailedResource != "rule:careful" || check.Error != "member_resource_denied" {
+		t.Fatalf("未识别缺少的受限规则 %+v", check)
+	}
+	ruleExists = true
+	if _, check = discover(); check.Error != "" {
+		t.Fatalf("相同规则应可复用 %+v", check)
+	}
+	input := params{"path": path, "sha256": sha, "connectors": map[string]string{"published-search": uuid.NewString()}}
+	submit := func() controlplane.ExpertImportResult {
+		t.Helper()
+		reply := wire.call(t, "_monkeyai/resources/experts/import", input)
+		var out struct {
+			Result controlplane.ExpertImportResult
+		}
+		if reply.Error != nil || json.Unmarshal(reply.Result, &out) != nil {
+			t.Fatalf("导入失败 %s %v", reply.Result, reply.Error)
+		}
+		return out.Result
+	}
+	ruleExists = false
+	for _, test := range []struct{ mode, resource, reason string }{
+		{"rule", "rule:careful", "member_resource_denied"}, {"skill", "skill:analyzer", "member_resource_denied"},
+		{"expert", "expert:Analyst", "member_resource_denied"}, {"offline", "", "expert_import_policy_unavailable"},
+		{"incomplete", "", "expert_import_policy_unavailable"},
+	} {
+		denied = test.mode
+		result := submit()
+		if result.FailedResource != test.resource || result.Error != test.reason || len(writes) != 0 || result.OutcomeUnknown {
+			t.Fatalf("预检应在写入前停止 %+v，实际写入 %v", result, writes)
+		}
+	}
+	denied, ruleExists = "rule", true
+	input["reuseOnly"] = []string{"rule"}
+	result := submit()
+	if result.Expert == nil || len(result.Rules) != 1 || !result.Rules[0].Reused || !reflect.DeepEqual(writes, []string{"/api/v1/skills", "/api/v1/experts"}) {
+		t.Fatalf("未复用限制新建的规则 %+v，实际写入 %v", result, writes)
+	}
+}
+
 func TestExpertImportCreatesPersonalResources(t *testing.T) {
 	for _, name := range []string{"完整导入", "无规则", "规则失败"} {
 		t.Run(name, func(t *testing.T) {
@@ -148,7 +262,7 @@ func TestExpertImportCreatesPersonalResources(t *testing.T) {
 			path, _ := expertImportRPCFixture(t, withRules)
 			skillID, ruleID, expertID, connectorID := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 			var paths []string
-			expertImportRPCBackend(t, a, func(w http.ResponseWriter, r *http.Request) {
+			legacyExpertImportRPCBackend(t, a, func(w http.ResponseWriter, r *http.Request) {
 				paths = append(paths, r.URL.Path)
 				if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer resource-token" || r.Header.Get("If-Match") != "" {
 					t.Errorf("必须新建个人资源：%s %s %v", r.Method, r.URL.Path, r.Header)
@@ -294,7 +408,7 @@ func TestExpertImportUnknownWriteRefreshesResourceSync(t *testing.T) {
 				skillID, ruleID := uuid.NewString(), uuid.NewString()
 				var skillPosts, rulePosts, expertPosts atomic.Int32
 				var skillGets, ruleGets, expertGets atomic.Int32
-				api := expertImportRPCBackend(t, a, func(w http.ResponseWriter, r *http.Request) {
+				api := legacyExpertImportRPCBackend(t, a, func(w http.ResponseWriter, r *http.Request) {
 					if r.Method == http.MethodGet {
 						rows := []any{}
 						directory := strings.TrimPrefix(r.URL.Path, "/api/v1/")
@@ -536,7 +650,7 @@ func TestExpertImportRemoteRejectsLocalPaths(t *testing.T) {
 func TestExpertImportProgressOnlyOnCallingConnection(t *testing.T) {
 	a, _ := configApp(t, access.ResourcesManage, access.SessionRead)
 	path, original := expertImportRPCFixture(t, false)
-	expertImportRPCBackend(t, a, func(w http.ResponseWriter, r *http.Request) {
+	legacyExpertImportRPCBackend(t, a, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" && r.URL.Path == "/api/v1/skills" {
 			_ = json.NewEncoder(w).Encode(map[string]any{"version": "v1", "skills": []any{}})
 			return

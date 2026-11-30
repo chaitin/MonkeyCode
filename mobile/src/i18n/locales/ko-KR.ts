@@ -291,6 +291,9 @@ export const koKR = {
     daysAgoClock: '{count}일 전 {clock}',
   },
   resources: {
+    writeDenied: "관리자가 이 유형의 개인 리소스 생성 및 수정을 금지했습니다.",
+    writeApproval: "이 유형의 개인 리소스를 생성하거나 수정하려면 관리자 승인이 필요합니다.",
+    policyUnavailable: "정책을 불러올 수 없습니다. 제출 시 서버가 확인합니다.",
     loading: '리소스를 불러오는 중', refresh: '리소스 새로고침',
     refreshFailed: '새로고침에 실패했습니다. 다시 시도하세요.',
     selectLabel: '{label} 선택', numericValue: '값',

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖设置仓库的模型目录、账号身份、资源分组、模型专用条目与模型表单。
+ * [INPUT]: 依赖当前资源的成员写入策略。 依赖设置仓库的模型目录、账号身份、资源分组、模型专用条目与模型表单。
  * [OUTPUT]: 通过共享页头展示说明与操作；导出 ModelsSection，按身份、能力、归属与倍率展示模型目录；设备窗口只读目录，账号级编辑交给主窗口。
  * [POS]: 设置页的模型分区；首次同步失败展示目录未加载，账号恢复由工作台承接；新建成功后显示未筛选的个人目录，团队与收到的模型仅展示详情。支持的思考强度与默认档按目录分别展示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -13,6 +13,7 @@ import { windowTarget } from '@/services/host'
 import { useAuth } from '@/entities/account/store'
 import { groupResources, modelKindUsage, modelProtocolLabel, modelUpstreamLabel, resourceCategory } from '@/features/settings/resources'
 import { useResourceLibrary } from '@/features/settings/resource-library'
+import { useResourcePolicy } from '../ResourcePolicy'
 import { ResourceGroup } from '../ResourceGroup'
 import { ResourceActions, ResourceDetailsDialog, ResourceDialog } from '../ResourceEditor'
 import { ResourceCreateButton, ResourceList, ResourcePage } from '../ResourceList'
@@ -22,6 +23,7 @@ import { ModelCatalogItem } from './ModelCatalogItem'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 
 export function ModelsSection() {
+  const { canWrite } = useResourcePolicy()
   const { t } = useTranslation()
   const remote = windowTarget()?.transport === 'relay'
   const userId = useAuth((s) => s.account?.user.id)
@@ -44,7 +46,7 @@ export function ModelsSection() {
     <RefreshResources kind="model" />
     {remote
       ? <ManageInMain section="models" />
-      : <ResourceCreateButton label={t('settings.models.addTitle')} disabled={!config?.models.status} onClick={() => setEditing({ id: null })} />}
+      : <ResourceCreateButton label={t('settings.models.addTitle')} disabled={!canWrite || !config?.models.status} onClick={() => setEditing({ id: null })} />}
   </>
   if (loading && !config) return <ResourcePage section="models" actions={actions}><SectionLoading /></ResourcePage>
   if (!config) return <ResourcePage section="models" actions={actions}><SectionHint>{error ?? t('settings.common.loadError')}</SectionHint></ResourcePage>
@@ -71,7 +73,7 @@ export function ModelsSection() {
                 // 已支持的个人媒体模型使用独立表单；未知类型仍只读，不能当对话模型选用。
                 const chat = isChatModel(model)
                 const supported = chat || model.kind === 'image' && model.protocol === 'image_generation' || model.kind === 'video' && model.protocol === 'video_generation'
-                const editable = !remote && category === 'mine' && model.source === 'mine' && supported
+                const editable = canWrite && !remote && category === 'mine' && model.source === 'mine' && supported
                 return <ModelCatalogItem key={model.id} model={model} category={category}
                   onOpen={() => editable ? setEditing({ id: model.id }) : setViewingId(model.id)}
                   actions={!remote && category === 'mine' && model.source === 'mine' && <ResourceActions name={model.display_name} onEdit={editable ? () => setEditing({ id: model.id }) : undefined} onShare={() => setSharingId(model.id)} onDelete={() => setDeleting(model)} />}

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖设置仓库的服务端规则目录和账号身份，复用资源表单校验必填名称与规则内容。
+ * [INPUT]: 依赖当前资源的成员写入策略。 依赖设置仓库的服务端规则目录和账号身份，复用资源表单校验必填名称与规则内容。
  * [OUTPUT]: 导出 RulesSection；规则内容使用共享目录条目，管理菜单与默认开关分区；必选规则保留状态，不提供关闭入口。
  * [POS]: 设备身份缺少账号目录写权限时，目录编辑交给主窗口。设置页的规则分区；新建成功后显示未筛选的个人目录，写入交给设置仓库；普通规则的默认开关初始关闭，必选规则不可关闭。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { Shield01Icon } from '@hugeicons/core-free-icons'
 import { useSettings, type ServerRule } from '@/features/settings/store'
 import { ResourceToggle } from '@/features/settings/ResourceToggle'
+import { useResourcePolicy } from '../ResourcePolicy'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 import { useAuth } from '@/entities/account/store'
 import { resourceCategory, resourceSharingSummary } from '@/features/settings/resources'
@@ -21,6 +22,7 @@ import { ResourceTextField, ResourceTextareaField } from '../ResourceForm'
 import { ManageInMain, RefreshResources, SectionHint, SectionLoading, useSettingsData } from '../shared'
 
 export function RulesSection() {
+  const { canWrite } = useResourcePolicy()
   const { t } = useTranslation()
   const userId = useAuth((s) => s.account?.user.id)
   const { config, loading, error, catalogReadOnly } = useSettingsData()
@@ -38,7 +40,7 @@ export function RulesSection() {
     <RefreshResources kind="rule" />
     {catalogReadOnly
       ? <ManageInMain section="rules" />
-      : <ResourceCreateButton label={t('settings.rules.create')} disabled={!config} onClick={() => setEditing({ id: null })} />}
+      : <ResourceCreateButton label={t('settings.rules.create')} disabled={!canWrite || !config} onClick={() => setEditing({ id: null })} />}
   </>
   if (loading && !config) return <ResourcePage section="rules" actions={actions}><SectionLoading /></ResourcePage>
   if (!config) return <ResourcePage section="rules" actions={actions}><SectionHint>{error ?? t('settings.common.loadError')}</SectionHint></ResourcePage>
@@ -48,8 +50,8 @@ export function RulesSection() {
         <ResourceList label={t('settings.sections.rules')} empty={!library.total} emptyText={t(library.filtered ? 'settings.resources.noMatches' : 'settings.resources.empty.' + library.category)}>
           {library.visible.map(({ value: rule }) => <ResourceRow key={rule.id} icon={Shield01Icon} name={rule.name} description={rule.content}
             user={rule.user ?? null} metadata={resourceSharingSummary(rule, t)}
-            onOpen={() => !catalogReadOnly && category === 'mine' ? setEditing({ id: rule.id }) : setViewing(rule)}
-            actions={category === 'mine' && <ResourceActions name={rule.name} onEdit={catalogReadOnly ? undefined : () => setEditing({ id: rule.id })} onShare={() => setSharing(rule)} onDelete={catalogReadOnly ? undefined : () => setDeleting(rule)} />}
+            onOpen={() => canWrite && !catalogReadOnly && category === 'mine' ? setEditing({ id: rule.id }) : setViewing(rule)}
+            actions={category === 'mine' && <ResourceActions name={rule.name} onEdit={!canWrite || catalogReadOnly ? undefined : () => setEditing({ id: rule.id })} onShare={() => setSharing(rule)} onDelete={catalogReadOnly ? undefined : () => setDeleting(rule)} />}
             toggle={rule.required ? <span className="resource-required">{t('settings.rules.required')}</span>
               : <ResourceToggle id={'rule/server/' + rule.id} name={rule.name} defaultEnabled={false} />}
           />)}
@@ -77,7 +79,7 @@ function RuleDialog({ id, onCreated, onClose }: { id: string | null; onCreated?:
     }
   }, [state.detail])
   return (
-    <ResourceDialog
+    <ResourceDialog memberWrite
       title={t(id ? 'settings.rules.edit' : 'settings.rules.create')}
       onClose={onClose}
       onSaved={id ? undefined : onCreated}

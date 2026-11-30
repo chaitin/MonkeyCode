@@ -64,6 +64,13 @@ func expertImportFixture(t *testing.T) *store.ExpertPackage {
 	}
 }
 
+func legacyExpertImportHTTP(resources http.HandlerFunc) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/settings/member_resource_policy", http.NotFound)
+	mux.Handle("/", resources)
+	return mux
+}
+
 func importReply(w http.ResponseWriter, id, owner, ownership string) {
 	w.Header().Set("ETag", `"1"`)
 	w.Header().Set("Content-Type", "application/json")
@@ -78,7 +85,7 @@ func TestImportExpertHTTPOrderAndCompletePackage(t *testing.T) {
 				pkg.Rules = nil
 			}
 			var paths []string
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewServer(legacyExpertImportHTTP(func(w http.ResponseWriter, r *http.Request) {
 				paths = append(paths, r.URL.Path)
 				if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer account-token" || r.Header.Get("If-Match") != "" {
 					t.Errorf("unexpected request: %s %s %v", r.Method, r.URL.Path, r.Header)
@@ -227,7 +234,7 @@ func TestImportExpertPartialFailures(t *testing.T) {
 			defer cancel()
 			var api *API
 			var requests atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewServer(legacyExpertImportHTTP(func(w http.ResponseWriter, r *http.Request) {
 				n := requests.Add(1)
 				if r.Method != http.MethodPost {
 					t.Errorf("unexpected method %s", r.Method)
@@ -333,7 +340,7 @@ func TestImportExpertCancellationBetweenSteps(t *testing.T) {
 	for _, stopAPI := range []bool{false, true} {
 		t.Run(map[bool]string{false: "context", true: "api_stop"}[stopAPI], func(t *testing.T) {
 			var requests, tokens atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewServer(legacyExpertImportHTTP(func(w http.ResponseWriter, r *http.Request) {
 				requests.Add(1)
 				importReply(w, importSkillID, "owner", "user")
 			}))
@@ -344,7 +351,7 @@ func TestImportExpertCancellationBetweenSteps(t *testing.T) {
 			defer api.Stop()
 			api.client.Transport = expertImportTransport(func(r *http.Request) (*http.Response, error) {
 				response, err := http.DefaultTransport.RoundTrip(r)
-				if err == nil {
+				if err == nil && r.Method == http.MethodPost {
 					response.Body = &expertImportBody{ReadCloser: response.Body, afterClose: func() {
 						if stopAPI {
 							api.Stop()
@@ -356,7 +363,7 @@ func TestImportExpertCancellationBetweenSteps(t *testing.T) {
 				return response, err
 			})
 			result, err := NewResourceClient(api, "owner").ImportExpert(ctx, expertImportFixture(t), map[string]string{"published-search": importConnectorID})
-			if err != nil || result == nil || result.Expert != nil || len(result.Skills) != 1 || len(result.Rules) != 0 || result.OutcomeUnknown || result.Error != "Expert import canceled" || result.FailedResource != "rule:Careful" || requests.Load() != 1 || tokens.Load() != 1 {
+			if err != nil || result == nil || result.Expert != nil || len(result.Skills) != 1 || len(result.Rules) != 0 || result.OutcomeUnknown || result.Error != "Expert import canceled" || result.FailedResource != "rule:Careful" || requests.Load() != 1 || tokens.Load() != 2 {
 				t.Fatalf("cancel result %#v error %v requests %d tokens %d", result, err, requests.Load(), tokens.Load())
 			}
 		})
@@ -398,7 +405,7 @@ func TestImportExpert408OutcomeUnknownAtEachStage(t *testing.T) {
 	for stage, kind := range []string{"skill", "rule", "expert"} {
 		t.Run(kind, func(t *testing.T) {
 			var requests atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewServer(legacyExpertImportHTTP(func(w http.ResponseWriter, r *http.Request) {
 				n := int(requests.Add(1))
 				if r.Method != http.MethodPost {
 					t.Errorf("unexpected method %s", r.Method)

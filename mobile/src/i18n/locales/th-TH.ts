@@ -296,6 +296,9 @@ export const thTH = {
     daysAgoClock: '{count} วันที่แล้ว {clock}',
   },
   resources: {
+    writeDenied: "ผู้ดูแลระบบปิดการสร้างและแก้ไขทรัพยากรส่วนตัวประเภทนี้",
+    writeApproval: "การสร้างหรือแก้ไขทรัพยากรส่วนตัวประเภทนี้ต้องได้รับการอนุมัติจากผู้ดูแลระบบ",
+    policyUnavailable: "โหลดนโยบายไม่ได้ เซิร์ฟเวอร์จะตรวจสอบคำขอเมื่อส่ง",
     loading: 'กำลังโหลดทรัพยากร', refresh: 'รีเฟรชทรัพยากร',
     refreshFailed: 'รีเฟรชไม่สำเร็จ ลองใหม่',
     selectLabel: 'เลือก{label}', numericValue: 'ค่า',

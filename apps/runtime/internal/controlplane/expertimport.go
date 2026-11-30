@@ -1,5 +1,5 @@
 // [INPUT]: 依赖 store 已整体预检的专家包、头像能力、ResourceClient 和 API 生命周期。
-// [OUTPUT]: 核对头像后顺序导入技能、规则和专家。进度模式先核对个人依赖，返回复用标记、失败位置和可继续状态。依赖待审时停止后续创建并返回审核单。
+// [OUTPUT]: 首次写入前核对所有禁止新建的依赖，复用确认的个人资源 ID。按技能、规则、专家顺序写入，依赖待审时停止并返回审核单。
 // [POS]: 专家导入编排；不覆盖、回滚或重试整个包。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -44,15 +44,11 @@ type ExpertImportResult struct {
 // ImportExpert 只接收已整体预检的包。输入校验失败返回 error；能力拒绝与执行失败返回 result、nil，
 // 已确认创建的资源保留在 result 中，调用方不得把整个包自动重试。
 func (c *ResourceClient) ImportExpert(ctx context.Context, pkg *store.ExpertPackage, connectors map[string]string) (*ExpertImportResult, error) {
-	return c.importExpert(ctx, pkg, connectors, nil)
+	return c.ImportExpertWithProgress(ctx, pkg, connectors, nil)
 }
 
 // ImportExpertWithProgress 核对个人依赖，逐步上报真实进度；旧调用保留原有回执。
-func (c *ResourceClient) ImportExpertWithProgress(ctx context.Context, pkg *store.ExpertPackage, connectors map[string]string, progress ExpertImportObserver) (*ExpertImportResult, error) {
-	return c.importExpert(ctx, pkg, connectors, progress)
-}
-
-func (c *ResourceClient) importExpert(ctx context.Context, pkg *store.ExpertPackage, connectors map[string]string, progress ExpertImportObserver) (*ExpertImportResult, error) {
+func (c *ResourceClient) ImportExpertWithProgress(ctx context.Context, pkg *store.ExpertPackage, connectors map[string]string, progress ExpertImportObserver, reuseOnly ...string) (*ExpertImportResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -130,6 +126,29 @@ func (c *ResourceClient) importExpert(ctx context.Context, pkg *store.ExpertPack
 			return result, nil
 		}
 	}
+	// 一个包可能产生多次写入。确认时重新读取策略，覆盖预览之后新增的限制。
+	if len(pkg.Skills)+len(pkg.Rules) > 0 {
+		policy, err := c.api.MemberPolicy(ctx)
+		if err != nil {
+			result.Error, result.CanResume = "expert_import_policy_unavailable", true
+			return result, nil
+		}
+		if policy["expert"].Write == "deny" {
+			result.FailedResource, result.Error = "expert:"+pkg.Name, "member_resource_denied"
+			return result, nil
+		}
+		for _, kind := range []string{"skill", "rule"} {
+			if policy[kind].Write == "deny" {
+				reuseOnly = append(reuseOnly, kind)
+			}
+		}
+	}
+	check := c.CheckExpertDependencies(ctx, pkg, reuseOnly)
+	if check.Error != "" {
+		result.FailedResource, result.Error = check.FailedResource, check.Error
+		result.CanResume = check.Error == "expert_import_catalog_unavailable"
+		return result, nil
+	}
 	dependencies := importDependencyIndex{}
 	for index, s := range steps {
 		// Stop 后不可进入下一次 token 获取，避免用户切换后继续写入。
@@ -142,9 +161,9 @@ func (c *ResourceClient) importExpert(ctx context.Context, pkg *store.ExpertPack
 			return result, nil
 		}
 		// 进度的分母包括最终专家。读取目录时还没有发送本步骤的写请求。
-		id := ""
+		id := check.reused[s.kind+":"+s.name]
 		var err error
-		if progress != nil && s.kind != "expert" {
+		if id == "" && progress != nil && s.kind != "expert" {
 			progress(ExpertImportProgress{index, len(steps), "checking", s.name})
 			id, err = dependencies.match(ctx, c, s.kind, s.name, s.data, s.input)
 			if err != nil {

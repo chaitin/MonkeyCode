@@ -1,9 +1,11 @@
 /**
- * [INPUT]: 依赖设置分区组件（含账号知识库）、用户外观偏好与语言切换入口。
+ * [INPUT]: 依赖 ResourceSettings 为六类账号资源提供当前策略。 依赖设置分区组件（含账号知识库）、用户外观偏好与语言切换入口。
  * [OUTPUT]: 外观仅保留默认关闭的工具摘要生成开关；导出 SettingsSection，按分区标识渲染设置内容；外观提供主题、预设/自定义主题色、背景、界面大小和语言。切换主题时从按下的按钮圆形揭开。 持续目标分区配置新目标默认 Token 预算。
  * [POS]: 设备窗口的外观分区只读写目标运行时的显示偏好。设备和 AI 资源自带页头，外观按主题、主题色、背景、界面大小和语言排列，使用沿用主题轮廓的浅底方圆矩形分组。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { ResourceSettings } from './ResourceSettings'
+import type { ShareableResourceType } from '@monkeyai/protocol'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -121,9 +123,13 @@ function AppearanceSection() {
   )
 }
 
+const resourceKinds: Partial<Record<SettingsSectionId, ShareableResourceType>> = {
+  models: 'model', rules: 'rule', skills: 'skill', experts: 'expert', tools: 'connector', knowledgeBases: 'kb',
+}
+
 export function SettingsSection({ section, remote = false }: { section: SettingsSectionId; remote?: boolean }) {
   const { t } = useTranslation()
-  const isResourceSection = ['models', 'skills', 'tools', 'rules', 'experts'].includes(section)
+  const kind = resourceKinds[section]
 
   const SECTIONS: Record<SettingsSectionId, () => React.JSX.Element> = {
     account: AccountSection,
@@ -145,8 +151,7 @@ export function SettingsSection({ section, remote = false }: { section: Settings
   }
   const Section = SECTIONS[section]
   if (section === 'devices') return <DeviceDirectorySection />
-  if (section === 'knowledgeBases') return <KnowledgeBasesSection />
-  if (isResourceSection) return <Section />
+  if (kind) return <ResourceSettings key={section} kind={kind}><Section /></ResourceSettings>
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-6">

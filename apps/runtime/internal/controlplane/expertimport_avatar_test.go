@@ -54,7 +54,7 @@ func TestImportExpertAvatarFromZip(t *testing.T) {
 		t.Fatalf("package: %v", err)
 	}
 	var requests []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(legacyExpertImportHTTP(func(w http.ResponseWriter, r *http.Request) {
 		requests = append(requests, r.Method+" "+r.URL.Path)
 		switch r.URL.Path {
 		case "/api/v1/experts/avatar-support":
@@ -135,7 +135,7 @@ func TestImportExpertAvatarUnavailableAfterDependenciesPreservesReason(t *testin
 	pkg := expertImportFixture(t)
 	pkg.Avatar = avatarPNG(t)
 	supportChecks, expertWrites := 0, 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(legacyExpertImportHTTP(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/experts/avatar-support":
 			supportChecks++

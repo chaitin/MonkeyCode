@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号 HTTP、设备票据与目标运行时配置接口。
- * [OUTPUT]: 提供设置查询、资源写入及按单项保存的设备默认开关。
+ * [OUTPUT]: 按登录账号读取成员资源操作策略。 提供设置查询、资源写入及按单项保存的设备默认开关。
  * [POS]: 手机设置的数据入口，提交前校验必选资源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,6 +20,7 @@ import {
   isCreditAmount,
   isBillingTimestamp,
 } from '@monkeyai/protocol/billing';
+import { parseMemberResourcePolicy } from '@monkeyai/protocol/member-resource-policy';
 import { checkedResourceWriteReceipt } from '@monkeyai/protocol/resource-writes';
 import { auth } from '../auth/session';
 import { deviceService } from '../store/devices';
@@ -29,7 +30,7 @@ import {
   releaseRuntime,
 } from '../store/sessions';
 import { uiSnapshot } from '../store/ui';
-import { joinUrl, requestJson } from './http';
+import { ApiError, joinUrl, requestJson } from './http';
 import { unwrapReadResult } from '../lib/contract';
 import { uuidV4 } from '../lib/id';
 import { t } from '../i18n';
@@ -76,6 +77,26 @@ export const accountIdentity = () => {
 export function assertAccount(key: string): void {
   if (!key || key !== accountIdentity())
     throw new Error(t('settingsErr.accountChanged'));
+}
+
+/** 策略只绑定登录账号，取令牌后再核对身份，避免把新账号令牌发往旧服务器。 */
+export async function readMemberResourcePolicy(key: string, signal?: AbortSignal) {
+  assertAccount(key);
+  const serverUrl = auth.current()!.serverUrl;
+  const token = await auth.accessToken();
+  assertAccount(key);
+  try {
+    const response = await requestJson<unknown>(
+      joinUrl(serverUrl, '/api/v1/settings/member_resource_policy'),
+      { token, signal, noRedirect: true }, 'settings/member-policy',
+    );
+    assertAccount(key);
+    return parseMemberResourcePolicy(response);
+  } catch (error) {
+    assertAccount(key);
+    if (error instanceof ApiError && (error.status === 404 || error.status === 405)) return null;
+    throw error;
+  }
 }
 
 /** Keep every read and write bound to the account and device that opened the page. */

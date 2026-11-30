@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实专家导入弹窗、中英文词表、隔离 DOM 和设置仓库替身。
- * [OUTPUT]: 验证预检失败显示依赖名称及本地化原因，阻止导入且允许关闭。 覆盖技能回执超时与主动继续。
+ * [OUTPUT]: 验证受限依赖预检、重新核对后确认、依赖错误文案及技能回执超时后的主动继续。
  * [POS]: 专家包预检错误的界面回归，不发网络请求。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -31,8 +31,48 @@ async function dialogFixture(language: string, messages: typeof zhCN | typeof en
     '@/shared/markdown/Markdown': { Markdown: () => null },
   })
   const { ExpertImportDialog } = loader.load(loader.source('pages/settings/sections/ExpertImportDialog.tsx'))
-  return { ExpertImportDialog, translate }
+  const { ResourcePolicyContext } = loader.load(loader.source('pages/settings/ResourcePolicy.tsx'))
+  return { ExpertImportDialog, ResourcePolicyContext, translate }
 }
+
+test('策略收紧后等待新预检，标明受限规则，重新核对成功后才允许导入', async context => {
+  const preview = { name: 'Expert', sha256: 'sha', skills: [], rules: [{ slug: 'style', name: 'Style' }], connectors: [], ignoredFields: [] }
+  let checked: ((value: unknown) => void) | undefined
+  const writes: unknown[] = []
+  const queries: unknown[] = []
+  const settings = create(() => ({
+    config: { server: { connectors: [] } },
+    discoverExpert: async (_path: string, kinds: string[]) => {
+      queries.push(kinds)
+      return kinds.length ? new Promise(resolve => { checked = resolve }) : preview
+    },
+    importExpert: async (...args: unknown[]) => { writes.push(args[6]); return { skills: [], rules: [] } },
+  }))
+  const { ExpertImportDialog, ResourcePolicyContext, translate } = await dialogFixture('zh-CN', zhCN, settings)
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
+  context.after(async () => { await React.act(async () => root.unmount()); container.remove() })
+  const render = (write: string) => React.act(async () => root.render(React.createElement(ResourcePolicyContext.Provider, {
+    value: { kind: 'expert', policy: { expert: { write: 'allow' }, skill: { write: 'allow' }, rule: { write } } },
+  }, React.createElement(ExpertImportDialog, { path: '/expert.zip', onClose() {} }))))
+  const button = (key: string) => [...document.querySelectorAll('button')].find(item => item.textContent === translate(key))!
+  const submit = () => button('settings.experts.confirmImport')
+  await render('allow')
+  assert.equal(submit().disabled, false)
+  await render('deny')
+  assert.equal(submit().disabled, true)
+  await React.act(async () => checked!(preview)) // 旧运行时未返回受限依赖检查
+  assert.equal(submit().disabled, true)
+  await React.act(async () => button('settings.resources.sharing.retry').click())
+  await React.act(async () => checked!({ ...preview, dependencyCheck: { failedResource: 'rule:Style', error: 'member_resource_denied' } }))
+  assert.match(document.querySelector('[role="alert"]')!.textContent!, /Style.*管理员/s)
+  assert.equal(submit().disabled, true)
+  await React.act(async () => button('settings.resources.sharing.retry').click())
+  await React.act(async () => checked!({ ...preview, dependencyCheck: {} }))
+  assert.equal(submit().disabled, false)
+  await React.act(async () => submit().click())
+  assert.deepEqual(writes, [['rule']])
+  assert.deepEqual(queries, [[], ['rule'], ['rule'], ['rule']])
+})
 
 for (const [language, messages] of [['zh-CN', zhCN], ['en-US', enUS]] as const) {
   test(`expert preflight displays the dependency and translated cause in ${language}`, async context => {

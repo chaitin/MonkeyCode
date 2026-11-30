@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖设置仓库、skill-library 检索、共享必填字段、资源卡片与筛选工具栏、默认排序快照、创建向导及宿主文件选择。
+ * [INPUT]: 依赖当前资源的成员写入策略。 依赖设置仓库、skill-library 检索、共享必填字段、资源卡片与筛选工具栏、默认排序快照、创建向导及宿主文件选择。
  * [OUTPUT]: 导出 SkillsSection；共享目录按名称、命令、描述和标签展示，卡片描述最多两行，列表一行；管理菜单与默认开关分区，完整内容在详情查看。
  * [POS]: 设备身份缺少账号目录写权限时，目录编辑交给主窗口。手动新建要求填写技能指令；编辑已有包时可保留空正文。远程设备支持手动创建，本机另提供包导入与替换。创建成功后展示个人目录。
  *        本次停留期间开关留在原位，重进分区按最新默认值排序；筛选始终读取实时状态。无缓存时区分同步、失败与空分类；账号故障由工作台提示一次。
@@ -24,6 +24,7 @@ import { emptySkillQuery, indexSkills, querySkills, SKILL_BATCH_SIZE, type Skill
 import { useResourceDefaultOrder } from '@/features/settings/useResourceDefaultOrder'
 import { host, windowTarget } from '@/services/host'
 import { Markdown } from '@/shared/markdown/Markdown'
+import { useResourcePolicy } from '../ResourcePolicy'
 import { ResourceActions, ResourceDeleteDialog, ResourceDetailsDialog, ResourceDialog, useResourceDetail } from '../ResourceEditor'
 import { ResourceTextField, ResourceTextareaField } from '../ResourceForm'
 import { ResourceCreateButton, ResourceEmpty, ResourceList, ResourceRow, ResourcePage } from '../ResourceList'
@@ -39,6 +40,7 @@ import { errorMessage } from '@/shared/errors'
 import { ErrorCode } from '@monkeyai/protocol'
 
 export function SkillsSection() {
+  const { canWrite } = useResourcePolicy()
   const { t } = useTranslation()
   const remote = windowTarget()?.transport === 'relay'
   const userId = useAuth((s) => s.account?.user.id)
@@ -124,7 +126,7 @@ export function SkillsSection() {
     <RefreshResources kind="skill" />
     {catalogReadOnly
       ? <ManageInMain section="skills" />
-      : <ResourceCreateButton label={t('settings.skills.create')} disabled={!config || picking}
+      : <ResourceCreateButton label={t('settings.skills.create')} disabled={!canWrite || !config || picking}
           onClick={() => remote ? setEditing({ id: null }) : setCreating(true)} />}
   </>
   const sharedRecovery = recoveryAction(config) && accountErrorAction(config, catalogStatus?.error)
@@ -181,8 +183,8 @@ export function SkillsSection() {
                       <span role="status" className="text-xs text-destructive">{t('settings.skills.unavailable')}</span>
                       <Button size="xs" variant="outline" onClick={() => void retrySkill(skill.id).catch(() => toast.error(t('settings.skills.unavailable')))}>{t('settings.skills.retry')}</Button>
                     </div>}
-                    actions={skill && entry.category === 'mine' && <ResourceActions name={skill.name} onEdit={catalogReadOnly ? undefined : () => setEditing({ id: skill.id })} onShare={() => setSharing(skill)} onDelete={catalogReadOnly ? undefined : () => setDeleting(skill)}>
-                        {!remote && <DropdownMenuItem onClick={() => setReplacing(skill)}>{t('settings.skills.replacePackage')}</DropdownMenuItem>}
+                    actions={skill && entry.category === 'mine' && <ResourceActions name={skill.name} onEdit={!canWrite || catalogReadOnly ? undefined : () => setEditing({ id: skill.id })} onShare={() => setSharing(skill)} onDelete={catalogReadOnly ? undefined : () => setDeleting(skill)}>
+                        {!remote && <DropdownMenuItem disabled={!canWrite} onClick={() => setReplacing(skill)}>{t('settings.skills.replacePackage')}</DropdownMenuItem>}
                       </ResourceActions>}
                     toggle={<ResourceToggle id={entry.id} name={entry.name} defaultEnabled={false} />}
                   />
@@ -311,7 +313,7 @@ function SkillDialog({ id, onCreated, onClose }: { id: string | null; onCreated?
   }, [id, state.detail, getManifest])
   const validName = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(form.name.trim())
   return (
-    <ResourceDialog
+    <ResourceDialog memberWrite
       title={t(id ? 'settings.skills.edit' : 'settings.skills.create')}
       onClose={onClose}
       onSaved={id ? undefined : onCreated}

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 store/models 的服务端模型目录、主题 token 与 toast。
+ * [INPUT]: 依赖账号写入策略决定能否新建个人模型。 依赖 store/models 的服务端模型目录、主题 token 与 toast。
  * [OUTPUT]: 模型配置页：账号可用模型列表、个人模型编辑入口、添加模型入口。
  * [POS]: 设置页「模型配置」的下钻页；读写全部走控制面 HTTP，不依赖设备在线。
  * 目录行显示账号配置的默认思考档位，新建任务与会话分别选择模型。
@@ -23,6 +23,7 @@ import { ModelIcon } from '../components/ModelIcon';
 import { SettingsSection } from '../ui/settings/SettingsSection';
 import { SettingsPage } from '../ui/settings/SettingsPage';
 import { useModelCatalog } from '../store/models';
+import { useMemberResourceWritePolicy } from '../store/settings';
 import { Icon } from '../ui/Icon';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
@@ -84,13 +85,14 @@ export function ModelScreen({
     refresh: manualRefresh,
   } = useModelCatalog();
 
-  const refresh = useCallback(() => {
-    (manualRefresh ?? reload)().catch(issue =>
+  const { canWrite, hint, loading: policyLoading, refresh: refreshPolicy } = useMemberResourceWritePolicy('model');
+  const refresh = useCallback(async () => {
+    await Promise.all([refreshPolicy(), (manualRefresh ?? reload)()]).catch(issue =>
       showToast(
         issue instanceof Error ? issue.message : t('model.refreshFailed'),
       ),
     );
-  }, [manualRefresh, reload]);
+  }, [manualRefresh, reload, refreshPolicy]);
 
   const showEmpty = ready && models.length === 0;
 
@@ -114,14 +116,15 @@ export function ModelScreen({
       title={t('model.title')}
       onBack={onBack}
       backTestID="models-back"
-      onRefresh={manualRefresh ?? reload}
-      refreshing={loading}
-      description={t('model.hint')}
+      onRefresh={refresh}
+      refreshing={loading || policyLoading}
+      description={hint || t('model.hint')}
       footer={
         <SettingsButton
           testID="models-add"
           accessibilityRole="button"
           accessibilityLabel={t('vx.addPersonalModel')}
+          disabled={!canWrite}
           onPress={onAdd}
           style={({ pressed }) => [styles.add, pressed && styles.pressed]}
         >

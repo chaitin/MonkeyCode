@@ -2,7 +2,7 @@
 
 > L2 | 父级: [mobile/guidelines.md](../../../guidelines.md)
 
-九种语言共用错误码和插值名称。资源策略拒绝使用 `errors.member_resource_denied.message`。
+九种语言共用错误码和插值名称。模型和规则共用 resources 下的写入策略提示。提交回执的策略拒绝使用 `errors.member_resource_denied.message`。
 
 - `index.ts` 将九份字典注册到移动端翻译函数，并导出简中键树。
 - `zh-CN.ts` 提供简体中文文案，作为缺键回退与键名基准。

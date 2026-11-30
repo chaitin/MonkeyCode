@@ -10,7 +10,6 @@ import (
 	"errors"
 	"math"
 	"net/http"
-	"strings"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
@@ -54,7 +53,7 @@ func (a *App) registerEnvironments() {
 			if a.api == nil {
 				return environmentResult(nil, &controlplane.Error{Status: 401}, false), nil
 			}
-			if p["userId"] != a.opts.UserID || strings.TrimRight(p["serverUrl"].(string), "/") != strings.TrimRight(a.api.ServerURL, "/") {
+			if !a.accountMatches(p) {
 				return nil, jsonrpc.InvalidRequest("account_changed")
 			}
 			var data any

@@ -2,7 +2,8 @@
  * [INPUT]: 依赖 ModelScreen、mock 的 store/models 目录与主题 provider。
  * [OUTPUT]: 覆盖模型列表渲染、归属徽标、编辑入口与添加入口。
  * [POS]: 模型配置页的界面回归；数据来自服务端目录，不再依赖设备在线。
- * [PROTOCOL]: 目录形状见 src/api/models 的 normalizeModelCatalog。
+ * 目录形状见 src/api/models 的 normalizeModelCatalog。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
 import React from 'react';
@@ -63,6 +64,8 @@ const mockModels = [
   },
 ];
 
+const mockWritePolicy = { canWrite: true, hint: '', refresh: jest.fn() };
+jest.mock('../src/store/settings', () => ({ useMemberResourceWritePolicy: () => mockWritePolicy }));
 jest.mock('../src/store/models', () => ({
   useModelCatalog: () => ({
     models: mockModels,
@@ -185,6 +188,15 @@ describe('ModelScreen', () => {
       pressable('models-add').props.onPress();
     });
     expect(handlers.onAdd).toHaveBeenCalled();
+  });
+
+  it('禁止创建模型时仍可从列表查看已有个人模型', async () => {
+    mockWritePolicy.canWrite = false;
+    try {
+      await render();
+      expect(byTestId('models-add')[0].props.disabled).toBe(true);
+      expect(byTestId('models-option-model-2')[0].props.disabled).toBe(false);
+    } finally { mockWritePolicy.canWrite = true; }
   });
 
   it('隐藏默认模型与思考强度', async () => {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议包的领域类型、文件引用验证、图片状态/错误契约与常量。
- * [OUTPUT]: 导出桌面分镜确认问题模板。导出显式交付与展示回执契约；提供知识库、云电脑控制面、设备与终端、设计画布及媒体制作契约的公共导出。 导出目标契约、默认预算设置与快照排序。 导出 SessionGoalSummary。 导出专家导入进度与客户端配色契约。
+ * [OUTPUT]: 导出桌面分镜确认问题模板。导出显式交付与展示回执契约；提供知识库、云电脑控制面、设备与终端、设计画布及媒体制作契约的公共导出。 导出目标契约、默认预算设置与快照排序。 导出 SessionGoalSummary。 导出专家依赖类型、导入进度与客户端配色契约。
  * [POS]: 各客户端共享的协议入口，导出单段/多段引用及批注目标证据的转换与校验。
  * 登录失败前缀供桌面宿主写入、渲染窗口识别。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -47,7 +47,7 @@ export { FEEDBACK_CATEGORIES, FEEDBACK_PLATFORMS, FEEDBACK_IMAGE_TYPES, FEEDBACK
 export type { ToolFilter, ConnectorProviderRef, LocalExpertDefinition, ResourcePreferences, ResourcePreferenceChange, DefaultResourceChange, RuntimeResourceItem, ResourceSnapshot, CapabilityIndexStatus, RemovedSkill, SessionResourceState, ExpertSummary, ConversationRule, SkillCommand } from './runtime-resources'
 export { connectorServerKey, isInfrastructureTool, migrateToolFilter } from './runtime-resources.ts'
 export { ROOT_GROUP_ID } from './resources.ts'
-export type { ExpertImportPreview, ExpertImportResult, ExpertImportProgress } from './resources'
+export type { ExpertDependencyKind, ExpertImportPreview, ExpertImportResult, ExpertImportProgress } from './resources'
 export { isProductionRecord, parseProduction, productionStoryboardPlanScope, productionDependencyIds, productionOutput, productionState, productionRoot, productionNeedsApproval, productionResultUnknown } from './production.ts'
 export { productionVideoInput, productionVideoCapturable, productionVideoDecision, productionVideoTail, productionVideoOrder, productionPreviousVideo, productionTailCaptureMs, sameProductionVideoInput } from './production-video-review.ts'
 export type { ProductionVideoInput, ProductionVideoReview, ProductionVideoAttempt } from './production-video-review.ts'

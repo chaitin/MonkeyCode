@@ -466,6 +466,9 @@ export const zhCN = {
   },
 
   resources: {
+    writeDenied: "管理员已禁止创建或修改此类个人资源。",
+    writeApproval: "创建或修改此类个人资源需要管理员审核。",
+    policyUnavailable: "暂时无法读取操作策略，提交时由服务器确认。",
     loading: '正在读取资源',
     refresh: '刷新资源',
     refreshFailed: '刷新失败，请重试',

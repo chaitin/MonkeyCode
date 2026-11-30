@@ -58,7 +58,7 @@ export function ReplaceSkillDialog({ skill, onClose }: { skill: ServerSkill; onC
     }
   }
 
-  return <ResourceDialog
+  return <ResourceDialog memberWrite
     title={t('settings.skills.replacePackage')}
     description={t('settings.skills.replaceHint', { name: skill.name })}
     submitLabel={t('settings.skills.replacePackage')}

@@ -293,6 +293,9 @@ export const jaJP = {
     daysAgoClock: '{count} 日前 {clock}',
   },
   resources: {
+    writeDenied: "管理者がこの種類の個人リソースの作成と編集を禁止しています。",
+    writeApproval: "この種類の個人リソースの作成と編集には管理者の承認が必要です。",
+    policyUnavailable: "ポリシーを取得できません。送信時にサーバーが確認します。",
     loading: 'リソースを読み込み中', refresh: 'リソースを再読み込み',
     refreshFailed: '再読み込みに失敗しました。再試行してください。',
     selectLabel: '{label}を選択', numericValue: '数値',

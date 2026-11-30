@@ -295,6 +295,9 @@ export const enUS = {
     daysAgoClock: { one: '{count} day ago {clock}', other: '{count} days ago {clock}' },
   },
   resources: {
+    writeDenied: "Your administrator has disabled creating or editing this type of personal resource.",
+    writeApproval: "Creating or editing this type of personal resource requires administrator approval.",
+    policyUnavailable: "The policy is unavailable. The server will check your request when you submit it.",
     loading: 'Loading resources', refresh: 'Refresh resources',
     refreshFailed: 'Could not refresh. Try again.',
     selectLabel: 'Select {label}', numericValue: 'Value',

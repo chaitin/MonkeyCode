@@ -1,5 +1,5 @@
 // [INPUT]: 依赖本机客户端角色、账号身份、设备绑定和网关配置。
-// [OUTPUT]: 注册登录凭据重读、退出和能力进程模型凭据方法。
+// [OUTPUT]: 为账号代理核对当前服务器与用户。 注册登录凭据重读、退出和能力进程模型凭据方法。
 // [POS]: App 的账号与内部凭据边界。交接、重读重试和退出串行。凭据验证后恢复设备和上报。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -7,11 +7,18 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
+
+// accountMatches 核对已校验字段的账号请求与当前控制面客户端。
+func (a *App) accountMatches(p params) bool {
+	return a.api != nil && p["userId"] == a.opts.UserID &&
+		strings.TrimRight(p["serverUrl"].(string), "/") == strings.TrimRight(a.api.ServerURL, "/")
+}
 
 func (a *App) registerAuth() {
 	a.withParams("_monkeyai/auth/logout", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
