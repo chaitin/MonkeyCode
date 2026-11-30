@@ -30,5 +30,11 @@ func (s *Service) ValidCredential(ctx context.Context, credential AccessCredenti
 	if err != nil {
 		return false, err
 	}
-	return row.UserID == credential.UserID, nil
+	if row.UserID != credential.UserID {
+		return false, nil
+	}
+	if err := s.directoryAccess(ctx, row.UserID, ""); err != nil {
+		return false, err
+	}
+	return true, nil
 }

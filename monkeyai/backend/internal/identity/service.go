@@ -138,6 +138,8 @@ func (s *Service) WithUserWriter(writer member.UserWriter) *Service {
 }
 
 type Service struct {
+	ldapDir          string
+	ldapLimit        ldapLimit
 	license          license.Reader
 	runtimeAccess    RuntimeAccess
 	device           *deviceAuthorization
