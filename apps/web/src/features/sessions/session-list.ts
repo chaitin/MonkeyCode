@@ -18,6 +18,9 @@ function fromList(s: SessionInfo): SessionSummary {
   return {
     id: s.sessionId,
     ...(meta?.scheduledSession === true ? { scheduledSession: true } : {}),
+    ...(meta?.previousScheduleSession === true ? { previousScheduleSession: true } : {}),
+    ...(typeof meta?.schedulePlanId === 'string' && typeof meta.scheduleRunId === 'string'
+      ? { schedulePlanId: meta.schedulePlanId, scheduleRunId: meta.scheduleRunId } : {}),
     expertId: typeof meta?.expertId === 'string' ? meta.expertId : undefined,
     configurationRevision: typeof meta?.configurationRevision === 'number' ? meta.configurationRevision : undefined,
     projectId: typeof meta?.projectId === 'string' ? meta.projectId : undefined,

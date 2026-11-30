@@ -196,9 +196,9 @@ function RecordList({
     </div>
   )
 }
-export function ScheduleRunMenu({ plan }: { plan: string }) {
+export function ScheduleRunMenu({ plan, selected }: { plan: string; selected: string | null }) {
   const navigate = useNavigate(), location = useLocation()
-  const [q] = useSearchParams(), selected = q.get('run'), back = '/schedules' + listSearchFromState(location.state)
+  const back = '/schedules' + listSearchFromState(location.state)
   const openRun = useOpenRun(back)
   const { data, error, refresh } = useScheduleData({kind:'detail', plan, exact:selected})
   const current = data?.plans.find(p => p.id === plan)

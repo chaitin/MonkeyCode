@@ -2,7 +2,7 @@
  * [INPUT]: 依赖侧栏组件、项目投影、本机窗口目标与 DOM 替身。
  * [OUTPUT]: 验证已确认的通用与设计专家保留各自内置头像、置顶、归档、主轮次及后台命令、任务与混合运行状态，中断不显示提醒、未读完成到后台命令的已读切换、折叠项目的文字提醒优先级与数量、项目键盘排序，以及放大镜打开搜索弹窗和它的显隐。保留画布不单独换成设计头像；收起动画保留子项 DOM 时按展开状态判断可见会话，归档时间在行内按内容占位。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
- * 完成与后台命令并存时同时核对悬停和读屏说明。
+ * 完成与后台命令并存时同时核对悬停和读屏说明；开启定时任务入口时仍显示定时会话。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -41,7 +41,7 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
     '@/services/acp': {
       connect: async () => ({ request: async (method: string, params: any) => { requests.push({ method, params }); return method === '_monkeyai/session/flags' ? { pinned: params.pinned ?? false, archivedAt: params.archived ? '2026-09-16T00:00:00.000Z' : null } : {} } }),
       disconnect() {}, methods, setHandlers() {},
-      supportsSchedules: () => false,
+      supportsSchedules: () => true,
     },
     '@/services/host': { host: { getAppInfo: async () => ({ version: 'test' }) }, windowTarget: () => null, initializeWindowTarget: async () => {} },
     '@/features/settings/store': { useSettings: (select: any) => select({ config: null, sessionResources: {} }) },
@@ -74,7 +74,7 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   const base = Date.now()
   let order = 0
   const session = (id: string, extra: Record<string, unknown> = {}) => ({ id, cwd: '/w', title: id, status: 'idle', updatedAt: new Date(base - order++ * 60_000).toISOString(), ...extra })
-  useSessions.setState({ ready: true, sessions: [session('a', { pinned: true }), session('b', { projectId: 'p', expertId: 'monkeyai-design', design: { kind: 'poster' } }), session('c'), session('d', { archivedAt: '2026-09-15T00:00:00.000Z' }), session('e', { projectId: 'q' })], views: {} })
+  useSessions.setState({ ready: true, sessions: [session('a', { pinned: true }), session('b', { projectId: 'p', expertId: 'monkeyai-design', design: { kind: 'poster' } }), session('c', { scheduledSession: true }), session('d', { archivedAt: '2026-09-15T00:00:00.000Z' }), session('e', { projectId: 'q' })], views: {} })
   function Session() {
     const { id } = useParams()
     return React.createElement('main', { 'data-session': id })
@@ -114,6 +114,10 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   assert.ok(pinnedLabel)
   assert.ok(pinnedLabel.parentElement!.contains(link('a')), 'the pinned session sits in the pinned group')
   assert.ok(!pinnedLabel.parentElement!.contains(link('c')))
+  const scheduledSection = label('schedule.title')!.parentElement!
+  const projectSection = label('projects.title')!.parentElement!
+  assert.ok(scheduledSection.contains(link('c')))
+  assert.equal(scheduledSection.nextElementSibling, projectSection)
   assert.ok(link('b'), 'project tasks stay under their project')
   const archivedLabel = archivedToggle()
   assert.equal(archivedLabel.getAttribute('aria-expanded'), 'false')

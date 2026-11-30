@@ -807,23 +807,48 @@ func (s *Store) LastSession(planID string) (string, error) {
 	return id, err
 }
 
-// SessionIDs includes older runs beyond the history page and deduplicates shared chats.
-func (s *Store) SessionIDs() (map[string]bool, error) {
+type SessionPlan struct {
+	ID, Run string
+	Latest  bool
+}
+
+// SessionPlans 仅从当前会话列表选择最近入口；已预留但未建成的编号不占用名额。
+func (s *Store) SessionPlans(available map[string]bool) (map[string]SessionPlan, error) {
 	// 回到来源聊天的提醒不应把普通聊天归为自动创建的计划会话。
-	rows, err := s.db.Query("SELECT DISTINCT session FROM runs WHERE " + visibleRun + " AND session<>'' AND session<>COALESCE(json_extract(spec,'$.originSession'),'')")
+	rows, err := s.db.Query(`SELECT r.session, r.plan, r.id, p.deleted=0 AND hidden.run IS NULL
+		FROM runs r JOIN plans p ON p.id=r.plan
+		LEFT JOIN removed_runs hidden ON hidden.run=r.id
+		WHERE r.session<>'' AND r.session<>COALESCE(json_extract(r.spec,'$.originSession'),'')
+		ORDER BY r.started DESC, r.rowid DESC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	ids := make(map[string]bool)
+	plans := make(map[string]SessionPlan)
+	seen := make(map[string]bool)
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		var plan SessionPlan
+		var visible bool
+		if err := rows.Scan(&id, &plan.ID, &plan.Run, &visible); err != nil {
 			return nil, err
 		}
-		ids[id] = true
+		if !available[id] {
+			continue
+		}
+		if !visible {
+			if _, ok := plans[id]; !ok {
+				plans[id] = SessionPlan{}
+			}
+			continue
+		}
+		if plans[id].Run == "" {
+			plan.Latest = !seen[plan.ID]
+			plans[id] = plan
+		}
+		seen[plan.ID] = true
 	}
-	return ids, rows.Err()
+	return plans, rows.Err()
 }
 func (s *Store) Finish(id, status, detail string) error {
 	tx, err := s.db.Begin()
