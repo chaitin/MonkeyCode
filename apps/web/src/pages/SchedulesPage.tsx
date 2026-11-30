@@ -621,9 +621,9 @@ export function SchedulesPage() {
               .map((p) => (
                 <SchedulePlanCard key={p.id} name={p.name} prompt={p.prompt} color={p.color}
                   open={() => openPlan(p)} controls={<>{toggle(p)}{menu(p)}</>}
-                  timeHint={p.enabled && p.next > 0 ? [dateText(p.next, i18n.language, p.zone || undefined), p.zone].filter(Boolean).join(' · ') : p.zone}
+                  timeHint={p.enabled && p.next > 0 ? [dateText(p.next, i18n.language, p.displayZone || p.zone || undefined), p.displayZone || p.zone].filter(Boolean).join(' · ') : p.displayZone || p.zone}
                   nextLabel={p.enabled && p.next > 0 ? t('schedule.next') : undefined}
-                  next={!p.enabled ? t('schedule.paused') : p.next > 0 ? nextRunText(p.next, i18n.language, p.zone, t) : t('schedule.noNext')}
+                  next={!p.enabled ? t('schedule.paused') : p.next > 0 ? nextRunText(p.next, i18n.language, p.displayZone || p.zone, t) : t('schedule.noNext')}
                   frequency={[p.originSession && t('schedule.fromChat'),ruleText(p.rule, i18n.language, t), !p.originSession && (!p.enabled || p.next <= 0) && !p.rule.startsWith('interval:') && p.clock && wallTimeText(p.clock, i18n.language)].filter(Boolean).join(' ')} />
               ))}
           </div>

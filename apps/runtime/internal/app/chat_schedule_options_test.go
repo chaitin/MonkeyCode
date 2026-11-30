@@ -30,7 +30,7 @@ func TestChatPlanEditorParametersRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, _ := operationAppWithEngine(t, scheduleChoiceCatalog{}, engine.Options{Bin: bin}, access.SessionRead)
-	db, err := schedule.Open(t.TempDir(), "device")
+	db, err := schedule.OpenWithDeviceZone(t.TempDir(), "device", a.deviceScheduleZone)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,6 +59,55 @@ func TestChatPlanEditorParametersRoundTrip(t *testing.T) {
 		}
 		return a.chatSchedule(t.Context(), sid, "auto", "", tool, in)
 	}
+	t.Run("新任务使用设备时区，明确指定优先，已有任务不改期", func(t *testing.T) {
+		previous := a.opts.Device.Timezone
+		t.Cleanup(func() { a.opts.Device.Timezone = previous })
+		a.opts.Device.Timezone = "Asia/Shanghai"
+		args := map[string]any{"rule": "daily", "clock": "09:00", "startDate": "2099-11-27", "prompt": "整理日报"}
+		for _, zone := range []string{"Asia/Shanghai", "UTC"} {
+			wantNext := "2099-11-27T09:00:00+08:00"
+			if zone == "UTC" {
+				args["zone"] = zone
+				wantNext = "2099-11-27T09:00:00Z"
+			}
+			out, err := call("CronCreate", args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			job := out.(map[string]any)
+			if job["zone"] != zone || job["next_run_at"] != wantNext {
+				t.Fatal(job)
+			}
+		}
+		before := time.Now()
+		out, err := call("ScheduleWakeup", map[string]any{"delay_seconds": 60, "prompt": "检查进度"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		job := out.(map[string]any)
+		p, err := db.Plan(job["id"].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Zone != "Asia/Shanghai" || p.Next != p.At || p.Next < before.Add(time.Minute).UnixMilli() || p.Next > time.Now().Add(time.Minute).UnixMilli() {
+			t.Fatalf("自动跟进的时区或延迟不符：%+v", p)
+		}
+		a.opts.Device.Timezone = "America/New_York"
+		out, err = call("CronUpdate", map[string]any{"id": p.ID, "revision": p.Revision, "name": "再查进度"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		updated := out.(map[string]any)
+		next, err := time.Parse(time.RFC3339, updated["next_run_at"].(string))
+		if err != nil || updated["zone"] != p.Zone || updated["displayZone"] != "America/New_York" || updated["at"] != p.At || next.Unix() != p.At/1000 {
+			t.Fatal(updated)
+		}
+		delete(args, "zone")
+		newJob, err := call("CronCreate", args)
+		if err != nil || newJob.(map[string]any)["next_run_at"] != "2099-11-27T09:00:00-05:00" {
+			t.Fatal(newJob, err)
+		}
+	})
 	res, err := call("CronCreate", map[string]any{"rule": "weekdays", "clock": "09:00", "zone": "Asia/Shanghai", "name": "工作日", "prompt": "整理附件", "new_chat": true, "model": "kimi", "effort": "high", "color": "#123456", "attachments": []map[string]string{{"name": "note.txt", "uri": "workspace:note.txt"}}})
 	if err != nil {
 		t.Fatal(err)

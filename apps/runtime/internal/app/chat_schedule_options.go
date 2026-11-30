@@ -169,8 +169,8 @@ func chatPlanTool(name string) scheduleTool {
 	schema := object(props)
 	desc := "创建任务前先确认自动执行的聊天去向。默认每次新开一段聊天。用户已明确指定去向或说按默认时直接采用；否则问「到点后，默认每次新开一段聊天，也可以始终用这段聊天。你想用哪种？」先列新聊天选项，等用户回答，不重复问。一次性任务只问这一次的去向。可和时间等澄清问题一起问。先读取当前时间，按页面的重复菜单和开始时间设置执行计划。提供指令或附件；正文只写要做什么，不复述触发时间或频率。"
 	if name == "CronCreate" {
-		props["zone"] = str("计划所在的 IANA 时区，例如 Asia/Shanghai；将页面时间解释为该时区的当地时间")
-		schema["required"] = []string{"zone", "rule", "clock"}
+		props["zone"] = str("用户未指定时区时省略，默认按执行设备的当地时间排期；用户指定时填写 IANA 时区，例如 Asia/Shanghai 或 UTC")
+		schema["required"] = []string{"rule", "clock"}
 	} else {
 		props["rule"] = obj{"type": "string", "pattern": "^(daily|weekdays|[0-6]|interval:[1-9][0-9]{0,3}[mh]|cron:.+)$", "description": "每天、工作日、每周指定日或固定间隔；只有原任务已有 cron 规则时才可用 cron:五段表达式修改它。自动跟进不可切换规则"}
 		props["endClock"] = str("仅当原任务已有结束时间时可改 HH:mm，传空串清除")

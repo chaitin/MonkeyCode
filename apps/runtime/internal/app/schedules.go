@@ -106,12 +106,19 @@ func (a *App) schedulesReady() bool {
 	}
 	return a.schedules != nil && a.identity != nil && a.identity.HasTokens() && a.logoutEpoch.Load()%2 == 0 && !a.isClosing()
 }
+
+func (a *App) deviceScheduleZone() string {
+	if a.opts.ScheduleZone != nil {
+		return a.opts.ScheduleZone()
+	}
+	return a.opts.Device.Timezone
+}
 func (a *App) openSchedules() {
 	if a.identity == nil || a.opts.MachineID == "" {
 		return
 	}
 	owner, _ := json.Marshal([]string{a.opts.ServerURL, a.opts.UserID, a.opts.MachineID})
-	s, err := schedule.Open(filepath.Join(a.opts.ProfileDir, "runtime"), string(owner))
+	s, err := schedule.OpenWithDeviceZone(filepath.Join(a.opts.ProfileDir, "runtime"), string(owner), a.deviceScheduleZone)
 	if err != nil {
 		a.log("定时任务数据库不可用：" + err.Error())
 		return

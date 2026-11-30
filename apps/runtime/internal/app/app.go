@@ -56,6 +56,7 @@ const closeSessionsTimeout = 2500 * time.Millisecond
 type Options struct {
 	MachineID      string
 	Device         reporting.Device
+	ScheduleZone   func() string // 托管桌面的当前 IANA 时区。
 	ProfileDir     string
 	CredentialsDir string
 	DeploymentMode string

@@ -31,35 +31,37 @@ type MediaModels struct {
 }
 
 type Spec struct {
-	OriginSession string       `json:"originSession,omitempty"`
-	RunMode       string       `json:"runMode,omitempty"`
-	At            int64        `json:"at,omitempty"`
-	ExpiresAt     int64        `json:"expiresAt,omitempty"`
-	MediaModels   MediaModels  `json:"mediaModels,omitzero"`
-	Attachments   []Attachment `json:"attachments,omitempty"`
-	Expert        string       `json:"expert,omitempty"`
-	Resources     string       `json:"resources,omitempty"`
-	StartDate     string       `json:"startDate,omitempty"`
-	EndDate       string       `json:"endDate,omitempty"`
-	Color         string       `json:"color,omitempty"`
-	Name          string       `json:"name"`
-	Prompt        string       `json:"prompt"`
-	Project       string       `json:"project"`
-	Rule          string       `json:"rule"`
-	Clock         string       `json:"clock"`
-	EndClock      string       `json:"endClock,omitempty"`
-	Zone          string       `json:"zone"`
-	NewChat       bool         `json:"newChat"`
-	Model         string       `json:"model"`
-	Effort        string       `json:"effort"`
-	Notice        string       `json:"notice"`
+	OriginSession    string       `json:"originSession,omitempty"`
+	RunMode          string       `json:"runMode,omitempty"`
+	At               int64        `json:"at,omitempty"`
+	ExpiresAt        int64        `json:"expiresAt,omitempty"`
+	MediaModels      MediaModels  `json:"mediaModels,omitzero"`
+	Attachments      []Attachment `json:"attachments,omitempty"`
+	Expert           string       `json:"expert,omitempty"`
+	Resources        string       `json:"resources,omitempty"`
+	StartDate        string       `json:"startDate,omitempty"`
+	EndDate          string       `json:"endDate,omitempty"`
+	Color            string       `json:"color,omitempty"`
+	Name             string       `json:"name"`
+	Prompt           string       `json:"prompt"`
+	Project          string       `json:"project"`
+	Rule             string       `json:"rule"`
+	Clock            string       `json:"clock"`
+	EndClock         string       `json:"endClock,omitempty"`
+	Zone             string       `json:"zone"`
+	FollowDeviceZone bool         `json:"followDeviceZone,omitempty"`
+	NewChat          bool         `json:"newChat"`
+	Model            string       `json:"model"`
+	Effort           string       `json:"effort"`
+	Notice           string       `json:"notice"`
 }
 type Plan struct {
 	Spec
-	ID       string `json:"id"`
-	Revision int    `json:"revision"`
-	Enabled  bool   `json:"enabled"`
-	Next     int64  `json:"next"`
+	ID          string `json:"id"`
+	Revision    int    `json:"revision"`
+	Enabled     bool   `json:"enabled"`
+	Next        int64  `json:"next"`
+	DisplayZone string `json:"displayZone,omitempty"` // 只读；不改变已排好的绝对时刻或固定间隔的起算点。
 }
 type Run struct {
 	// 仅用于本轮完成通知，不持久化或混入历史列表。
@@ -80,7 +82,34 @@ type Run struct {
 	Manual      bool   `json:"manual"`
 	Spec        Spec   `json:"-"`
 }
-type Store struct{ db *sql.DB }
+type Store struct {
+	db         *sql.DB
+	deviceZone func() string
+}
+
+// 页面没有时区选择器，旧页面任务也跟随设备。旧聊天记录不能区分显式时区和默认值。
+func (s Spec) followsDevice() bool {
+	return s.FollowDeviceZone || s.OriginSession == "" || s.Rule == "adaptive"
+}
+
+func (s *Store) localPlan(p Plan) Plan {
+	if s.deviceZone == nil || !p.followsDevice() {
+		return p
+	}
+	z := s.deviceZone()
+	if z == "" || z == "Local" {
+		return p
+	}
+	if _, err := time.LoadLocation(z); err != nil {
+		return p
+	}
+	p.DisplayZone = z
+	// 一次性和间隔任务保留绝对时刻/起点；只有按日历重复的规则重新解释钟点。
+	if p.Rule != "once" && p.Rule != "adaptive" && intervalStep(p.Rule) == 0 && !(p.StartDate != "" && p.StartDate == p.EndDate) {
+		p.Zone = z
+	}
+	return p
+}
 
 var ReviewRequired = errors.New("schedule_review_required")
 var Conflict = errors.New("schedule_conflict")
@@ -218,6 +247,10 @@ func (s Spec) NextMillis(t time.Time) int64 {
 }
 
 func Open(dir, owner string) (*Store, error) {
+	return OpenWithDeviceZone(dir, owner, nil)
+}
+
+func OpenWithDeviceZone(dir, owner string, deviceZone func() string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -292,7 +325,7 @@ func Open(dir, owner string) (*Store, error) {
 	if err = tx.Commit(); err != nil {
 		return fail(err)
 	}
-	return &Store{db}, nil
+	return &Store{db: db, deviceZone: deviceZone}, nil
 }
 func (s *Store) Close() error { return s.db.Close() }
 
@@ -334,6 +367,7 @@ func (s *Store) save(id string, rev int, spec Spec, on bool, now time.Time, read
 			return err
 		}
 	}
+	spec = s.localPlan(Plan{Spec: spec}).Spec
 	if rev != 0 {
 		prev, e := plan(tx.QueryRow("SELECT id,spec,revision,enabled,next FROM plans WHERE id=? AND deleted=0", id))
 		if errors.Is(e, sql.ErrNoRows) || (e == nil && prev.Revision != rev) {
@@ -342,7 +376,9 @@ func (s *Store) save(id string, rev int, spec Spec, on bool, now time.Time, read
 		if e != nil {
 			return e
 		}
-		keepTiming = prev.Enabled && on && prev.Rule == spec.Rule && prev.Clock == spec.Clock && prev.EndClock == spec.EndClock && prev.Zone == spec.Zone && prev.StartDate == spec.StartDate && prev.EndDate == spec.EndDate
+		pendingZone := prev.Zone
+		prev = s.localPlan(prev)
+		keepTiming = prev.Enabled && on && prev.Rule == spec.Rule && prev.Clock == spec.Clock && prev.EndClock == spec.EndClock && prev.Zone == spec.Zone && prev.followsDevice() == spec.followsDevice() && prev.StartDate == spec.StartDate && prev.EndDate == spec.EndDate
 		keepTiming = keepTiming && prev.At == spec.At && prev.ExpiresAt == spec.ExpiresAt
 		if prev.OriginSession != spec.OriginSession || prev.RunMode != spec.RunMode {
 			return Conflict
@@ -350,6 +386,7 @@ func (s *Store) save(id string, rev int, spec Spec, on bool, now time.Time, read
 		if keepTiming {
 			// 到点和登记之间仍可能发生编辑，不能把尚未领取的时刻推到明天。
 			next = prev.Next
+			spec.Zone = pendingZone
 		}
 	}
 	if on {
@@ -426,7 +463,8 @@ func plan(row scanner) (Plan, error) {
 	return p, err
 }
 func (s *Store) Plan(id string) (Plan, error) {
-	return plan(s.db.QueryRow("SELECT id,spec,revision,enabled,next FROM plans WHERE deleted=0 AND id=?", id))
+	p, err := plan(s.db.QueryRow("SELECT id,spec,revision,enabled,next FROM plans WHERE deleted=0 AND id=?", id))
+	return s.localPlan(p), err
 }
 
 func (s *Store) AdaptiveRun(id, sid string) (Run, error) {
@@ -444,7 +482,7 @@ func (s *Store) Plans() ([]Plan, error) {
 		if e != nil {
 			return nil, e
 		}
-		out = append(out, p)
+		out = append(out, s.localPlan(p))
 	}
 	return out, rows.Err()
 }
@@ -608,6 +646,8 @@ func (s *Store) RegisterWithResults(now time.Time, publish func(Run)) error {
 			tx.Rollback()
 			return err
 		}
+		storedZone := p.Zone
+		p = s.localPlan(p)
 		raw, _ := json.Marshal(p.Spec)
 		var terminal []Run
 		due := time.UnixMilli(p.Next)
@@ -630,7 +670,13 @@ func (s *Store) RegisterWithResults(now time.Time, publish func(Run)) error {
 		if !future.IsZero() {
 			next = future.UnixMilli()
 		}
-		eligible := now.Sub(due) <= 24*time.Hour && p.allowsLateStart(now, due)
+		runSpec, runRaw := p.Spec, raw
+		if count == 1 && storedZone != p.Zone && p.EndClock != "" {
+			// 已经排好的那一期也保留其原执行窗口，避免到点却被新时区判为过期。
+			runSpec.Zone = storedZone
+			runRaw, _ = json.Marshal(runSpec)
+		}
+		eligible := now.Sub(due) <= 24*time.Hour && runSpec.allowsLateStart(now, due)
 		missed := count
 		if eligible {
 			missed--
@@ -649,13 +695,18 @@ func (s *Store) RegisterWithResults(now time.Time, publish func(Run)) error {
 		if err == nil && eligible {
 			const insert = "INSERT OR IGNORE INTO runs(id,plan,spec,due,status,manual) VALUES(?,?,?,?,?,0)"
 			if active == 0 {
-				_, err = tx.Exec(insert, uuid.NewString(), p.ID, string(raw), due.UnixMilli(), "queued")
+				_, err = tx.Exec(insert, uuid.NewString(), p.ID, string(runRaw), due.UnixMilli(), "queued")
 			} else {
-				err = terminalChanges(tx, &terminal, insert, uuid.NewString(), p.ID, string(raw), due.UnixMilli(), "skipped")
+				err = terminalChanges(tx, &terminal, insert, uuid.NewString(), p.ID, string(runRaw), due.UnixMilli(), "skipped")
 			}
 		}
 		if err == nil {
-			_, err = tx.Exec("UPDATE plans SET next=? WHERE id=?", next, p.ID)
+			if p.Zone != storedZone {
+				// 保存续排采用的规则快照，与本轮回执一起提交；已有到期游标不是从新时区推算的。
+				_, err = tx.Exec("UPDATE plans SET next=?,spec=? WHERE id=?", next, string(raw), p.ID)
+			} else {
+				_, err = tx.Exec("UPDATE plans SET next=? WHERE id=?", next, p.ID)
+			}
 		}
 		if err != nil {
 			tx.Rollback()
@@ -710,7 +761,7 @@ func (s *Store) RetryBusyChat(id string, now time.Time) (bool, error) {
 		return false, err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE runs SET status='queued',started=0,session='' WHERE id=? AND status='running' AND manual=0 AND due>=? AND EXISTS (SELECT 1 FROM plans p WHERE p.id=runs.plan AND p.deleted=0 AND p.enabled=1 AND p.spec=runs.spec)`, id, now.Add(-24*time.Hour).UnixMilli())
+	res, err := tx.Exec(`UPDATE runs SET status='queued',started=0,session='' WHERE id=? AND status='running' AND manual=0 AND due>=? AND EXISTS (SELECT 1 FROM plans p WHERE p.id=runs.plan AND p.deleted=0 AND p.enabled=1 AND (p.spec=runs.spec OR (json_extract(p.spec,'$.followDeviceZone')=1 AND json_remove(p.spec,'$.zone')=json_remove(runs.spec,'$.zone'))))`, id, now.Add(-24*time.Hour).UnixMilli())
 	if err != nil {
 		return false, err
 	}

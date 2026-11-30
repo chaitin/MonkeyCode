@@ -39,6 +39,7 @@ export interface Spec {
   attachments?: ScheduleAttachment[]
 }
 export interface Plan extends Spec {
+  displayZone?: string
   id: string
   revision: number
   enabled: boolean

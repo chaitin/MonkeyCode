@@ -16,6 +16,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync/atomic"
+	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 	"github.com/chaitin/MonkeyAI/runtime/internal/reporting"
@@ -150,7 +152,11 @@ func (s *Save) DataKeyBytes() []byte {
 
 // ReadInit 读 stdin 的第一行；不是 init 消息时报错。
 func ReadInit(r io.Reader) (*Init, error) {
-	parsed, err := readInitLine(NewReader(r))
+	reader, ok := r.(*bufio.Reader)
+	if !ok {
+		reader = NewReader(r)
+	}
+	parsed, err := readInitLine(reader)
 	if err != nil {
 		return nil, err
 	}
@@ -175,6 +181,38 @@ func ReadInit(r io.Reader) (*Init, error) {
 		return nil, errors.New("init has no token")
 	}
 	return &init, nil
+}
+
+// 后续时区消息和 init 共用管道。旧桌面不发消息时沿用握手值，EOF 仍表示宿主退出。
+type DeviceZone struct{ value atomic.Pointer[string] }
+
+func (z *DeviceZone) Set(name string) {
+	if name == "" || name == "Local" {
+		return
+	}
+	if _, err := time.LoadLocation(name); err == nil {
+		z.value.Store(&name)
+	}
+}
+
+func (z *DeviceZone) Name() string {
+	if p := z.value.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
+
+func (z *DeviceZone) ReadUpdates(reader *bufio.Reader) {
+	for {
+		line, err := ReadLine(reader)
+		if err != nil {
+			return
+		}
+		var msg struct{ Type, Timezone string }
+		if json.Unmarshal(line, &msg) == nil && msg.Type == "timezone" {
+			z.Set(msg.Timezone)
+		}
+	}
 }
 
 // WriteReady 在 stdout 上报出本机 HTTP 面的端口。credentials 非空时一并报出 init 交来的凭据有没有落盘（"saved" / "unsaved"）：

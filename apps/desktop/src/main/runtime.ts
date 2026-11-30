@@ -211,6 +211,18 @@ async function start(account: Account): Promise<void> {
   const init = createRuntimeInit(account, dataKey, webOrigin)
   const proc = spawn(bin, ['serve', '--profile-dir', profile, ...(engine ? ['--engine-bin', engine] : [])], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...env })
   const record: AccountProcess = { account, proc, token: init.token, port: 0, handoff: !!init.credentials }
+  // 时间戳不随时区改变。用新的格式器读系统时区，只在改变时通知执行端。
+  let reportedZone = init.device.timezone
+  const syncTimezone = () => {
+    if (!proc.stdin?.writable || proc.stdin.writableEnded) return
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    if (timezone && timezone !== reportedZone) {
+      proc.stdin.write(JSON.stringify({type: 'timezone', timezone}) + '\n')
+      reportedZone = timezone
+    }
+  }
+  const timezoneTimer = setInterval(syncTimezone, 1000)
+  timezoneTimer.unref()
   activeRecord = record
   child = proc
   // 运行时与引擎的输出按行进日志文件并回显到控制台；init 行里的密钥不走这条路
@@ -257,6 +269,7 @@ async function start(account: Account): Promise<void> {
   const onGone = (code: number | null) => {
     if (gone) return
     gone = true
+    clearInterval(timezoneTimer)
     record.clearStartup?.()
     if (pending.trim()) stdout.write(pending + '\n')
     pending = ''

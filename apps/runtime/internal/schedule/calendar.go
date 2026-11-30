@@ -59,6 +59,13 @@ func (s *Store) Calendar(start, end int64, now time.Time) ([]Occurrence, error) 
 			until = lower
 		}
 		if lower < until {
+			// 游标已排定，换时区后它可能不是新规则中的当地钟点，不能从规则反推。
+			if p.Next > 0 && lower == p.Next {
+				if _, exists := slots[p.Next]; !exists {
+					slots[p.Next] = slotReceipt{}
+				}
+				lower++
+			}
 			next := p.nextOccurrence()
 			for d := next(time.UnixMilli(lower - 1)); !d.IsZero() && d.UnixMilli() < until; d = next(d) {
 				if _, ok := slots[d.UnixMilli()]; !ok {

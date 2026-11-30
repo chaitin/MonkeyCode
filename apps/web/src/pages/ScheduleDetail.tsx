@@ -39,7 +39,7 @@ type Props = {
 export function ScheduleDetail({ plan, name, repeat, status, controls, toggle, lastRun, onClose }: Props) {
   const { t, i18n } = useTranslation()
   const next = plan && status === 'active' && plan.next > 0 ? plan.next : 0
-  const zone = plan?.zone || ''
+  const zone = plan?.displayZone || plan?.zone || ''
   const steps = plan && instructionSteps(plan.prompt, Boolean(plan.originSession))
   const stamp = next ? stampParts(next, zone, i18n.language) : null
   const lastStatus = lastRun?.notStarted && lastRun.status === 'running' ? 'starting'
