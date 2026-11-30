@@ -16,13 +16,15 @@
 
 - `os-info.ts`：读取系统名称、版本和设备名；鸿蒙调用随包 deviceinfo.node 并解析厂商版本，失败沿用明确的回退值，诊断与设备登记共用。
 - `server-certificates.ts`：桌面证书边界；宿主逐跳按完整来源选择不可变网络分区，其他来源使用系统验证分区。工作台 certificate-error 核对 HTTPS/WSS 完整来源，再交 runtime 离线验链；首次绑定和切换来源关闭旧连接，保留存储。同来源通知共用刷新结果，失败后可重试。浏览器与更新不安装兼容回调；读取公共 CA 供设计进程使用。
+- `update-source.ts`：读取当前登录服务器 branding 的 `client_updates`，按平台目录拼接 desktop feed；账号切换先恢复内置源，迟到响应按代次丢弃，显式非法地址清掉旧候选并显示错误；runtime 复用同一发现缓存。
+  定制客户端例外：桌面和 runtime 查版前重新读取当前实例的 branding，只有有效 offline 配置才获取清单；未登录、读取失败、无字段或 online 都不使用内置源。
 
 - `ui-scale.ts`：在实际承载工作台、浏览器和 HTML/Office 预览的 WebContents 上恢复并同步界面缩放；仅使用 Electron 22 已有接口，导航重新应用、销毁释放监听。HTML 离屏导出使用独立 session，防止同源缩放影响产物尺寸；菜单缩放与设置共用偏好。
 
 - `os-info.ts`：读取并缓存系统名称、系统版本和设备名；鸿蒙版本来自随包 deviceinfo 原生模块，供登记与诊断共用。
 - `runtime-env.ts`：仅鸿蒙启动子进程时补充 shell 环境，并把调用方解析好的服务端地址并进子进程环境；普通平台继承现有环境。
 - `server-addresses.ts`：鸿蒙上组装子进程的解析环境，两级措施一起下发——`netdns.node` 读出系统实际在用的 DNS 服务器（`MONKEYAI_DNS_SERVER`，根本解法），再用 Chromium 的解析器（node:dns 兜底）解析服务端主机名（`MONKEYAI_SERVER_ADDRS`，DNS 也不通时的兜底）。地址按 60 秒缓存、IPv4 优先；读写任一环失败都只少一个变量，子进程保持原有行为。
-- `runtime-installer.ts`：设备页按目标 Linux x64/arm64 下载，核对账号和主 frame；仅服务器能力发现使用当前账号 CA，发行清单与下载沿用系统验证；校验文件后按实际保存名返回离线命令，失败使用共享错误码。独立查版只读公共发行信息。
+- `runtime-installer.ts`：设备页按目标 Linux x64/arm64 下载，核对账号和主 frame；仅服务器能力发现使用当前账号 CA，发行清单与下载沿用系统验证；校验文件后按实际保存名返回离线命令，失败使用共享错误码。独立查版只读公共发行信息。 登录后 runtime feed 取当前服务器 client_updates，离线缺组件回退 /client-dl/desktop/runtime/；签名公钥仍来自构建产物。
 - `runtime-installer-release.ts`：按所选架构核验平台索引、签名和版本产物；两类安装命令均检查目标 Linux 架构，共用 root 直接执行与普通用户 sudo 分支；在线命令绑定摘要，离线命令使用宿主给出的文件名并从标准输入计算摘要。版本查询与安装共用签名及产物可用性核验。HEAD 返回 405 或 501 时改用单字节范围请求，随即取消响应体。
 - `ohos-file-access.ts`：鸿蒙 picker 返回后固定目录授权；本机 runtime 就绪后恢复项目与会话目录授权。
 - `titlebar-ohos.ts`：鸿蒙标题栏的拖动、窗口按钮与最大化状态通道；按可信主 frame 查找窗口。
@@ -109,7 +111,7 @@
 - `session-notifications.ts`：系统通知绑定工作台；同名会话跨设备互不替换，点击显示原工作台，页面关闭或重载回收提醒。已读状态不在这里维护：它属于执行设备的会话 meta，由各客户端自己上报并在会话摘要里共享。
 - `tray-menu.ts`：生成十语托盘动作；更新入口按更新状态显示，主动安装的复检与调度期间禁用，安全存储入口由 Linux 宿主提供。
 - `update-controller.ts`：协调更新状态、提醒与偏好持久化；下载前刷新索引，自动下载复用本轮检查；待安装期间继续检查，版本与安装包身份一致才保留就绪状态。新版撤销旧包的就绪状态，暂挂 SDK 退出安装钩子。新旧版本的稍后选择互不继承，已下载包的到期提醒在断网时仍兑现。检查、缓存恢复与下载串行；检查失败保留已下载包，下载失败不得安装旧包；偏好写入失败回报可重试状态。主动安装等待下载交接并复检，独占复检至调度；installPending 广播等待状态，期间禁止下载与稍后选择，其他检查只能加入。发现新版则返回展示或按偏好下载，不退出安装旧版。安装请求、调度和启动前均检查宿主条件；取消使旧回调及尚未开始的复检失效。需要提权时始终要求主动安装；沿用旧客户端兼容参数，由 Windows 安装器显示主动更新进度并自动重启。
-- `updater.ts`：装配更新源、可信 IPC、定时检查与系统通知；两版 Windows 共用缓存恢复适配，下载与安装沿用 electron-updater。Win7 由 SDK 跳过安装包签名核对，只靠 HTTPS 与 sha512；覆盖更新地址时保持单段 Range。Windows 与 macOS 关闭退出自动安装；明确请求后，Windows 于 will-quit 启动安装器，macOS 经 MacUpdater 交接系统。Linux 非提权安装包保留退出安装。迁移排定时拒绝安装，托盘入口用原生对话框说明；迁移重启跳过退出安装。会话结束同时清除宿主队列与控制器请求，恢复已下载状态；宽限期内拒绝新请求，之后允许主动重试。安装器换临时目录由 scripts/windows-update-temp.nsh 提供。
+- `updater.ts`：装配更新源、可信 IPC、定时检查与系统通知；两版 Windows 共用缓存恢复适配，下载与安装沿用 electron-updater。Win7 由 SDK 跳过安装包签名核对，只靠 HTTPS 与 sha512；覆盖更新地址时保持单段 Range。Windows 与 macOS 关闭退出自动安装；明确请求后，Windows 于 will-quit 启动安装器，macOS 经 MacUpdater 交接系统。Linux 非提权安装包保留退出安装。迁移排定时拒绝安装，托盘入口用原生对话框说明；迁移重启跳过退出安装。会话结束同时清除宿主队列与控制器请求，恢复已下载状态；宽限期内拒绝新请求，之后允许主动重试。安装器换临时目录由 scripts/windows-update-temp.nsh 提供。 登录后由 update-source 切换 desktop feed；setServerFeed(null) 恢复构建内置源，feed 校验失败按更新源错误处理。
 - `update-copy.ts`：主进程离线词表。按设备语言说明新版可用、下载完成和数据位置变更期间暂缓安装，通知保留产品名与原版本号。
 - `windows-updater.ts`：NSIS 缓存恢复适配；检查新版本后复用 SDK 的 sha512 校验、下载记录与就绪事件。只恢复完整安装包；缓存缺失或无效时不回退下载，下载选择仍归更新控制器。
 - `mac-updater.ts`：macOS 主动安装适配；宿主关闭退出自动安装，下载只保存 ZIP。安装复检通过后才请求 Electron 原生更新器准备当前包，只接受本次就绪事件。错误或无可用更新时移除安装监听，重试不使用 SDK 残留的就绪标志。

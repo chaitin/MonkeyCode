@@ -54,6 +54,8 @@ export interface DesktopPlatform {
   readonly developmentAppScheme: string
   readonly webDist: string
   readonly updateUrlEnvironment: string
+  /** 组件更新根下的平台目录，例如 win/x64、win7/x64、mac/arm64。 */
+  readonly updateTargetPath: string
   readonly userDataEnvironment: string
   readonly WebSocket: typeof WebSocket
   readonly designProviderEntry?: string

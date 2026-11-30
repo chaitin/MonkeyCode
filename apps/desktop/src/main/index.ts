@@ -2,7 +2,7 @@
  * [INPUT]: 依赖 Electron 生命周期、窗口创建与显示策略、已安装平台、账号与运行时、隔离设备工作台、图片 worker 监督器、界面协议、服务器证书策略及原生恢复策略。
  * [OUTPUT]: 启动宿主，在同窗口切换或独立窗口承载工作台与知识库并恢复界面缩放；新设备窗口在当前窗口所在屏幕错开，装配原生接口与退出清理；
  * 原生标题栏与页面共用高度；Windows / Linux 标题栏按钮按宿主采用透明或主题实色底色，符号色跟随主题；Windows 会话结束时这次退出不安装更新（只是要求关闭应用时不算），更新安装与数据位置迁移互斥。
- * [POS]: 桌面主进程装配入口；data-startup 在 ready 前选定数据目录并开启日志。标准 Windows 主实例在同阶段设置渲染模式，仅本机主工作台接入首屏恢复。
+ * [POS]: 桌面主进程装配入口；data-startup 在 ready 前选定数据目录并开启日志。标准 Windows 主实例在同阶段设置渲染模式，仅本机主工作台接入首屏恢复。 更新器按当前登录实例选择更新源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { homedir } from 'node:os'
@@ -62,11 +62,12 @@ import { setupImageWorker } from './image-worker'
 import { onPrefsChanged, readPrefs, setupPrefs } from './prefs'
 import { initialRecoveryState, recordRendererCrash, recoveryAction } from './renderer-recovery'
 import { prepareWindowsRendererStartup } from './windows-renderer-startup'
-import { productName, resolveLocale } from './locale'
+import { oemBrand, productName, resolveLocale } from './locale'
 import { applyApplicationMenu } from './app-menu'
 import { editCommand, imagePoint } from './edit-commands'
 import { trayMenuTemplate } from './tray-menu'
 import { setupUpdater, type UpdaterHandle } from './updater'
+import { currentOemFeed, setupUpdateSource } from './update-source'
 import { setupSessionNotifications } from './session-notifications'
 import { persistFileAccess, restoreProjectAccess } from './ohos-file-access'
 import { deviceName, osName as platformOsName, osVersion } from './os-info'
@@ -485,7 +486,9 @@ function onReady(): void {
   createTray()
   // 更新器先于窗口装配，资源持续不可读时原生恢复入口才能检查更新。
   // 迁移排定后不再安装：安装器会结束重启后的迁移窗口，迁移完成后的下一次启动再提供安装
-  updater = setupUpdater(applyTrayMenu, { override: process.env[platform.updateUrlEnvironment], canInstall: () => migrationScheduled() ? ErrorCode.dataMigrationPending : undefined })
+  const custom = oemBrand().id !== 'default'
+  updater = setupUpdater(applyTrayMenu, { override: process.env[platform.updateUrlEnvironment], resolveOfflineFeed: custom ? () => currentOemFeed('desktop') : undefined, canInstall: () => migrationScheduled() ? ErrorCode.dataMigrationPending : undefined })
+  if (!custom) setupUpdateSource(updater)
   createWindow()
   mainWorkbench?.webContents.once('did-finish-load', () => {
     setLoginStorageUnavailableHandler(() => { void showSecureStorageHelp() })

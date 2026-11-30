@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 electron-updater、版本比较与宿主注入的偏好存取、缓存恢复、退出安装策略、安装调度与安装前置条件。
- * [OUTPUT]: 提供更新控制器、偏好校验与发行说明归一函数；下载和安装前刷新索引，安装请求独占复检至调度，并广播等待状态。
+ * [OUTPUT]: 提供更新控制器、偏好校验与发行说明归一函数；下载和安装前刷新索引，安装请求独占复检至调度，并广播等待状态；更新源错误清掉旧候选。
  * [POS]: 桌面更新状态、提醒与安装策略；宿主决定安装时机，安装器解释 Windows 重启参数。
  * 偏好由宿主持久化，runtime 不参与更新决策。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -34,6 +34,7 @@ export interface UpdatePreferences {
 }
 
 interface UpdateControllerOptions {
+  prepareSource?: () => Promise<boolean>
   preferences?: unknown
   installOnQuit?: boolean
   savePreferences?: (prefs: UpdatePreferences) => void
@@ -256,6 +257,19 @@ export function createUpdateController(
     publish({ state: 'checking' })
     checking = Promise.resolve().then(async () => {
       try {
+        if (options.prepareSource) {
+          // 无法确认离线源时，连上次的下载候选也不能沿用或在退出时安装。
+          let allowed = false
+          try { allowed = await options.prepareSource() } finally {
+            if (!allowed) {
+              available = false
+              release = {}
+              history = []
+              invalidateDownloaded()
+            }
+          }
+          if (!allowed || disposed) { publish({ state: 'unconfigured' }); return status }
+        }
         const result = await updater.checkForUpdates()
         if (disposed) return status
         if (!result) { available = false; invalidateDownloaded(); publish({ state: 'unsupported' }) }
@@ -276,6 +290,14 @@ export function createUpdateController(
   }
 
   return {
+    /** 更新源发现失败：清掉上一台服务器留下的候选，界面显示可读的配置错误。 */
+    reportSourceError(message: string) {
+      available = false
+      release = {}
+      history = []
+      prompt = false
+      publish({ state: 'error', message })
+    },
     getStatus: () => status,
     getReleaseHistory: () => history,
     check: (mode: UpdateCheckMode = 'auto') => check(mode),

@@ -2,7 +2,7 @@
  * [INPUT]: 依赖 Electron、设备语言、原生更新词表、窗口显隐策略、更新控制器、平台更新适配与安装前置条件。
  * [OUTPUT]: 导出 setupUpdater 与 UpdaterHandle，供主进程启动更新并接入原生入口；skipInstallOnQuit 供迁移数据位置的重启跳过退出安装；
  * sessionEnding 供 Windows 会话结束时撤掉排队的主动安装，过一阵进程还在就允许重新请求安装。
- * [POS]: 桌面更新的宿主装配层；校验更新源，通用源逐段下载差分块，连接检查与通知。两版 Windows 都走 electron-updater 的标准下载与安装；
+ * [POS]: 桌面更新的宿主装配层；校验内置/服务器更新源，通用源逐段下载差分块，连接检查与通知。两版 Windows 都走 electron-updater 的标准下载与安装；
  * 兼容版在 Win7 上不核对安装包签名（electron-updater 自己会跳过），只靠 HTTPS 与更新源里的 sha512。
  * Windows 与 macOS 仅在明确请求后安装；Windows 于 will-quit 启动安装器，macOS 此时才交给原生更新器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -41,6 +41,10 @@ export interface UpdaterHandle {
   check(): void
   download(): void
   install(): void
+  /** 当前登录服务器下发的 desktop feed；null 恢复构建内置源。 */
+  setServerFeed(feed: string | null): void
+  /** 更新源配置非法：清掉旧候选并显示错误。 */
+  reportSourceError(message: string): void
 }
 
 /** 由 setupUpdater 提供：会话结束时撤掉这次退出的安装，过一阵恢复 */
@@ -65,6 +69,7 @@ export function sessionEnding(): void {
 }
 
 export interface UpdaterOptions {
+  resolveOfflineFeed?: () => Promise<string | null>
   override?: string
   /** 现在不能安装时返回错误码（例如数据位置迁移已排定），安装请求以它拒绝，已下载的状态不变 */
   canInstall?: () => ErrorCode | undefined
@@ -73,6 +78,16 @@ export interface UpdaterOptions {
 }
 
 declare const __MONKEYAI_CLIENT_FEED__: string | null
+
+/** 更新包只有 sha512 校验，传输层必须是 HTTPS；只有本机回环地址允许 http，供打包后联调。 */
+function feedUrl(value: string): string {
+  const url = new URL(value)
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) || url.username || url.password || url.search || url.hash) {
+    throw new Error('更新地址须为 HTTPS URL，且不能包含用户名、密码、查询参数或片段；本机测试可用 http://127.0.0.1。')
+  }
+  return url.href
+}
 
 export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}, options: UpdaterOptions = { override: process.env.MONKEYAI_UPDATE_URL }): UpdaterHandle {
   const preferences = readUpdatePreferences(readPrefs().updates)
@@ -95,28 +110,29 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
       broadcast(status)
       return status
     })
-    return { active: false, getStatus: () => status, check: () => {}, download: () => {}, install: () => {} }
+    return { active: false, getStatus: () => status, check: () => {}, download: () => {}, install: () => {}, setServerFeed: () => {}, reportSourceError: () => {} }
   }
   if (!app.isPackaged) return inactive('unsupported')
   const pinned = typeof __MONKEYAI_CLIENT_FEED__ === 'undefined' ? null : __MONKEYAI_CLIENT_FEED__
-  if (pinned === '') return inactive('unconfigured')
+  if (pinned === '' && !options.resolveOfflineFeed) return inactive('unconfigured')
   const override = pinned ?? options.override
+  let baseline: string | null = null
   // 会话正在结束：这段时间里拒绝新的安装
   let sessionEnded = false
   try {
-    if (override) {
-      const url = new URL(override)
-      // 更新包只有 sha512 校验，传输层必须是 HTTPS；只有本机回环地址允许 http，供打包后联调。
-      const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-      if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) || url.username || url.password) return inactive('error', ErrorCode.invalidUpdateSource)
+    if (options.resolveOfflineFeed) {
+      // 定制版不装配任何默认源；每次查版前必须先获得实例离线目录。
+    } else if (override) {
+      try { baseline = feedUrl(override) } catch { return inactive('error', ErrorCode.invalidUpdateSource) }
       // 与安装包配置一致：差分块逐段请求，兼容 OSS 默认的单段 Range 响应。
-      autoUpdater.setFeedURL({ provider: 'generic', url: url.href, useMultipleRangeRequest: false })
+      autoUpdater.setFeedURL({ provider: 'generic', url: baseline, useMultipleRangeRequest: false })
     } else {
       const file = join(process.resourcesPath, 'app-update.yml')
       if (!existsSync(file)) return inactive('unconfigured')
       const config = load(readFileSync(file, 'utf8')) as { provider?: string; url?: string } | null
       if (!config?.provider) return inactive('unconfigured')
       if (config.provider === 'generic' && (!config.url || new URL(config.url).hostname === 'updates.monkeyai.example.com')) return inactive('unconfigured')
+      if (config.provider === 'generic' && config.url) baseline = config.url
     }
     if (!autoUpdater.isUpdaterActive()) return inactive('unsupported')
   } catch (error) {
@@ -162,6 +178,12 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
     }
   }, requiresElevation, {
     preferences,
+    prepareSource: options.resolveOfflineFeed && (async () => {
+      const feed = await options.resolveOfflineFeed!()
+      if (!feed) return false
+      autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl(feed), useMultipleRangeRequest: false })
+      return true
+    }),
     // Windows 避免关机中途安装；macOS 避免把可能被新版替代的包提前交给无法撤销的原生更新器。
     installOnQuit: process.platform === 'linux',
     restoreDownloadedUpdate: windowsUpdater ? result => windowsUpdater.restoreDownloadedUpdate(result) : undefined,
@@ -233,5 +255,17 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
         }).catch(() => {})
       }
     },
+    setServerFeed(feed) {
+      try {
+        if (feed === null) {
+          if (baseline) autoUpdater.setFeedURL({ provider: 'generic', url: baseline, useMultipleRangeRequest: false })
+          return
+        }
+        autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl(feed), useMultipleRangeRequest: false })
+      } catch (error) {
+        controller.reportSourceError((error as Error).message)
+      }
+    },
+    reportSourceError: message => controller.reportSourceError(message),
   }
 }

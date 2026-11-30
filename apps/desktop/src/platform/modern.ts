@@ -71,6 +71,11 @@ export const modernPlatform: DesktopPlatform = {
   developmentAppScheme: 'monkeyai-dev',
   webDist: 'dist',
   updateUrlEnvironment: 'MONKEYAI_UPDATE_URL',
+  updateTargetPath: process.platform === 'win32'
+    ? 'win/x64'
+    : process.platform === 'darwin'
+      ? `mac/${process.arch === 'arm64' ? 'arm64' : 'x64'}`
+      : `linux/${process.arch === 'arm64' ? 'arm64' : 'x64'}`,
   userDataEnvironment: 'MONKEYAI_USER_DATA',
   WebSocket,
   writeClipboardImage: png => clipboard.write([new ClipboardItem({ 'image/png': new Blob([Uint8Array.from(png)], { type: 'image/png' }) })]),

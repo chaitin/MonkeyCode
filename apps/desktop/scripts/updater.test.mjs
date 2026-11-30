@@ -33,6 +33,20 @@ function fixture(t, options = {}, elevation = false) {
   return { updater, controller, states, release, installCalls, checks: () => checks, installs: () => installCalls.length, downloads: () => downloads }
 }
 
+test('定制版必须先确认离线源；拒绝后不获取清单或继续下载旧候选', async t => {
+  let allowed = false
+  const f = fixture(t, { prepareSource: async () => allowed })
+  assert.equal((await f.controller.check()).state, 'unconfigured')
+  assert.equal(f.checks(), 0)
+  allowed = true
+  await f.controller.check('manual')
+  allowed = false
+  await f.controller.download(f.release.version)
+  assert.equal(f.checks(), 1)
+  assert.equal(f.downloads(), 0)
+  assert.equal(f.controller.getStatus().version, undefined)
+})
+
 test('checking does not download; explicit downloads coalesce, stream progress, and install only once ready', async t => {
   const f = fixture(t), check = deferred(), download = deferred()
   let checks = 0, downloads = 0
@@ -490,6 +504,14 @@ test('IPC distinguishes manual checks and persists choices; reminder and interva
   live.handlers.get('update:remind')(null, '26.909.1')
   assert.ok(live.timers.at(-1).delay > REMIND_LATER_MS - 1000)
   assert.equal(live.prefs().locale, 'zh-CN')
+  // 登录服务器切换只改 generic feed；null 恢复 app-update.yml 的构建内置源。
+  live.handle.setServerFeed('https://server.test/desktop/win/x64/')
+  assert.equal(live.feeds.at(-1).url, 'https://server.test/desktop/win/x64/')
+  live.handle.setServerFeed(null)
+  assert.equal(live.feeds.at(-1).url, 'https://updates.example.test/mac/arm64')
+  // 显式非法配置清掉旧候选并让界面看到错误，而不是继续用上一台服务器的源。
+  live.handle.reportSourceError('desktop 更新地址必须是 HTTPS')
+  assert.equal(live.handle.getStatus().state, 'error')
   live.lifecycle.emit('will-quit')
   assert.equal(live.cleared(), true)
   assert.equal(live.timers.at(-1).cleared, true)

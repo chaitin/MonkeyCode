@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖可信 IPC、当前账号、服务端 CA 请求、平台 fetch、发行核验及原生保存对话框。
  * [OUTPUT]: 按 Linux 架构提供已核验的发行版本；安装命令和摘要校验下载绑定当前账号，离线命令使用实际保存名。
- * [POS]: 控制端下载边界；仅服务器能力发现使用当前账号 CA，发行下载沿用系统验证，账号切换使旧结果失效。
+ * [POS]: 控制端下载边界；runtime feed 取当前服务器 client_updates（缺组件回退 /client-dl/），签名公钥仍来自构建产物；账号切换使旧结果失效。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { dialog, type IpcMainInvokeEvent } from 'electron'
@@ -16,11 +16,23 @@ import { runtimeDevices } from './runtime'
 import { desktopPlatform } from '../platform'
 import { fetchWithServerCertificate } from './server-certificates'
 import { installOffer, loadRuntimeRelease, localInstallationCommand, readInstallDocument, runtimeInstallArch, RuntimeInstallError, runtimeInstallerFilename, validateInstallServer, type RuntimeDistribution } from './runtime-installer-release'
+import { clientFeed } from '@monkeyai/protocol/client-updates'
+import { clientUpdatesFor, currentOemFeed } from './update-source'
+import { oemBrand } from './locale'
 
 declare const __MONKEYAI_RUNTIME_DISTRIBUTION__: RuntimeDistribution
 
-function distribution(): RuntimeDistribution {
-  return typeof __MONKEYAI_RUNTIME_DISTRIBUTION__ === 'undefined' ? { base: '', keys: {} } : __MONKEYAI_RUNTIME_DISTRIBUTION__
+/** 当前登录服务器的 runtime feed 覆盖构建内置根；签名公钥仍来自构建产物。 */
+async function distribution(): Promise<RuntimeDistribution> {
+  const config = typeof __MONKEYAI_RUNTIME_DISTRIBUTION__ === 'undefined' ? { base: '', keys: {} } : __MONKEYAI_RUNTIME_DISTRIBUTION__
+  if (oemBrand().id !== 'default') return { ...config, base: await currentOemFeed('runtime') ?? '' }
+  const account = currentAccount()
+  if (!account || !Object.keys(config.keys).length) return config
+  const discovery = await clientUpdatesFor(account.server.url)
+  if (discovery.state === 'invalid') throw new RuntimeInstallError('download_not_configured')
+  if (discovery.state !== 'valid') return config
+  const base = clientFeed(discovery.value, 'runtime', account.server.url)
+  return base ? { ...config, base } : config
 }
 
 function scope(event: IpcMainInvokeEvent): () => void {
@@ -35,10 +47,10 @@ function scope(event: IpcMainInvokeEvent): () => void {
 async function offer(event: IpcMainInvokeEvent, assertCurrent: () => void, arch: RuntimeInstallArch = 'x64'): Promise<RuntimeInstallAvailability> {
   const account = currentAccount()
   if (!account) throw new Error(ErrorCode.noActiveAccount)
-  const config = distribution()
-  if (!config.base) return { available: false, reason: 'download_not_configured' }
-  if (!Object.keys(config.keys).length) return { available: false, reason: 'signing_not_configured' }
   try {
+    const config = await distribution()
+    if (!config.base) return { available: false, reason: 'download_not_configured' }
+    if (!Object.keys(config.keys).length) return { available: false, reason: 'signing_not_configured' }
     const directory = await runtimeDevices(event.sender)
     assertCurrent()
     if (!directory.supported || !directory.serverId) return { available: false, reason: 'server_unsupported' }
@@ -103,7 +115,12 @@ async function download(offer: RuntimeInstallOffer, destination: string, assertC
 export function setupRuntimeInstaller(): void {
   handle('devices:runtime-release', args => [runtimeInstallArch(args[0])] as [RuntimeInstallArch], async (event, arch) => {
     const assertCurrent = scope(event)
-    const release = await loadRuntimeRelease(distribution(), desktopPlatform().fetch, arch).catch(error => {
+    const config = await distribution().catch((error: unknown) => {
+      if (error instanceof RuntimeInstallError) return null
+      throw error
+    })
+    if (!config?.base) return null
+    const release = await loadRuntimeRelease(config, desktopPlatform().fetch, arch).catch(error => {
       if (error instanceof RuntimeInstallError) return null
       throw error
     })

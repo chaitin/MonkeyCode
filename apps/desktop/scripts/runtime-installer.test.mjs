@@ -190,6 +190,8 @@ for (const arch of ['x64', 'arm64']) {
       './runtime': { runtimeDevices: async () => ({ supported: true, serverId: target.serverId }) },
       '../platform': { desktopPlatform: () => ({ fetch(url) { assert.equal(url, offer.url); return Promise.resolve(new Response('artifact')) } }) },
       './server-certificates': { fetchWithServerCertificate() { throw Error('unexpected discovery fetch') } },
+      './locale': { oemBrand: () => ({ id: 'default' }) },
+      './update-source': { clientUpdatesFor: async () => ({ state: 'absent' }) },
       './runtime-installer-release': { ...exports, readInstallDocument: async () => ({ issuer: target.server, monkeyai_runtime: { server_id: target.serverId, features: { runtime_relay: true, device_grant: true } }, grant_types_supported: ['urn:ietf:params:oauth:grant-type:device_code'], device_authorization_endpoint: target.server + '/device' }), loadRuntimeRelease: (_config, _fetch, selected) => { assert.equal(selected, arch); return release } },
     }
     new Function('require', 'exports', '__MONKEYAI_RUNTIME_DISTRIBUTION__', native)(name => dependencies[name] ?? require(name), out, config)
@@ -246,7 +248,9 @@ test('installer discovery uses the selected server CA while release requests sta
         if (init.method === 'HEAD') { assert.equal(url, expected.url); return new Response(null, { headers: { 'content-length': String(expected.size) } }) }
         return Response.json(envelope)
       } }) },
+      './update-source': { clientUpdatesFor: async () => ({ state: 'absent' }) },
       './runtime-installer-release': exports,
+      './locale': { oemBrand: () => ({ id: 'default' }) },
     }
     new Function('require', 'exports', '__MONKEYAI_RUNTIME_DISTRIBUTION__', native)(name => dependencies[name] ?? require(name), out, releaseConfig)
     out.setupRuntimeInstaller()

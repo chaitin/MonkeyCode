@@ -64,6 +64,7 @@ export const platform: DesktopPlatform = {
   developmentAppScheme: 'monkeyai-legacy-dev',
   webDist: 'dist-win7',
   updateUrlEnvironment: 'MONKEYAI_WIN7_UPDATE_URL',
+  updateTargetPath: 'win7/x64',
   userDataEnvironment: 'MONKEYAI_WIN7_USER_DATA',
   WebSocket: WebSocket as unknown as typeof globalThis.WebSocket,
   async writeClipboardImage(png) { clipboard.writeImage(nativeImage.createFromBuffer(png)) },
