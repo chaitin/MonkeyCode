@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 ACP 及连接能力、控制端账号代理、持久操作、资源数据通道、视图回执和模型档位协议。
+ * [INPUT]: 依赖 ACP 及连接能力、控制端账号代理、持久操作、资源数据通道和执行设备返回的配置视图。
  * [OUTPUT]: 封装本机模型请求日志开关与按会话定位，诊断读取保留期间已确认的开关；提供独立的摘要展示和生成偏好；投影当前运行时的账号恢复动作；导出 useSettings 与含各用途默认模型的配置类型；专家切换后按配置修订优先采用资源快照；头像保存及 ZIP 导入分别校验 runtime 能力，账号图片读取保留实际版本；封装设置查询、默认知识库、默认目标预算与凭证记忆写入。 专家导入进度按请求和账号分发。资源增删改确认后在后台读取执行设备快照，首份连接器凭证完成后核对目录。账号代理变更仅同步受影响的资源目录。
  * [POS]: 设置数据入口；知识库共享与接收者搜索走账号代理，不依赖执行设备；账号授权与执行配置分别路由，配置读取与本机诊断独立。首次读取后接收变更通知，回执与通知共用满足修订的配置读取，按单项写入设备默认值，与凭证记忆在当前窗口按序提交，按回执修订拒绝旧配置，丢弃跨账号响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -8,7 +8,7 @@ import { create } from 'zustand'
 import { connect, type ClientContext } from '@/services/acp'
 import { host, windowTarget } from '@/services/host'
 import { requestAccount } from '@/services/account'
-import { isChatModel, isReasoningConfig, type ModelSaveReceipt } from '@monkeyai/protocol/models'
+import type { ModelSaveReceipt } from '@monkeyai/protocol/models'
 import { isAccountRequestMethod } from '@monkeyai/host-bridge'
 import { clientConfigReads } from '@/services/acp/config-reads'
 import { clientResourceSupport } from '@/services/acp/resource-support'
@@ -137,8 +137,6 @@ export interface ConfigView {
     default_model_id: string
     default_image_model_id?: string
     default_video_model_id?: string
-    /** 执行设备已区分旧服务端的默认 false 和新版目录的明确禁用。 */
-    reasoningFlagsNormalized?: boolean
     all: ModelListing[]
     thinking: Record<string, ModelThinking>
     status: ConfigStatus | null
@@ -306,27 +304,12 @@ export const useSettings = create<SettingsState>((set, get) => {
       throw current !== generation ? new Error(STALE) : error
     }
   }
-  let sawReasoningConfig = false
-  const normalizeModelCatalog = (config: ConfigView): ConfigView => {
-    const models = config.models
-    if (!models?.all || models.reasoningFlagsNormalized || sawReasoningConfig) return config
-    if (models.all.some(model => isChatModel(model) && isReasoningConfig(model.reasoning))) {
-      // 当前连接确认过档位声明后，即使最后一个模型也关闭了思考，false 仍然生效。
-      sawReasoningConfig = true
-      return config
-    }
-    // 旧设备可能原样转发旧服务端的默认 false，此时沿用引擎能力。
-    const all = models.all.map(model => isChatModel(model) && model.supports_reasoning === false
-      ? { ...model, supports_reasoning: undefined }
-      : model)
-    return { ...config, models: { ...models, all } }
-  }
   /** 只在没被新的视图版本超过时替换配置 */
   const acceptConfig = (config: ConfigView, restart = false) => {
     if (configMinimum !== undefined && config.viewRevision < configMinimum) return
     const current = get().config
     if (current && current.viewRevision > config.viewRevision) return
-    set({ config: normalizeModelCatalog(config), error: null, needsRestart: get().needsRestart || restart })
+    set({ config, error: null, needsRestart: get().needsRestart || restart })
     get().receiveSkillPackages(config.skillPackages ?? [])
   }
 
@@ -641,7 +624,6 @@ export const useSettings = create<SettingsState>((set, get) => {
 
     reset: () => {
       generation++
-      sawReasoningConfig = false
       configTask = null
       configObserved = false
       configWanted = false

@@ -60,30 +60,27 @@ function fixture(transport: 'relay' | 'local' = 'relay') {
   return { store: useSettings, requests, reads, results, fresh, operations, agent: agent as unknown as ClientContext, resource: (value: unknown) => { resourceResult = value }, server: () => server, setRead: (value: typeof read) => { read = value }, setRemember: (value: typeof remember) => { remember = value } }
 }
 
-test('旧设备转发旧目录的 false 时，自建模型仍可选档；新版目录保留明确禁用', async () => {
+test('自建模型沿用执行设备的档位，明确禁用时不显示不可保存的深度', async () => {
   const f = fixture()
   const mine = {
     id: 'mine', model: 'deepseek-flash@mine', display_name: 'deepseek-flash', protocol: 'anthropic',
     source: 'mine', ownership_type: 'user', user: { id: 'me', name: 'Me' }, ready: true,
     context_window_tokens: 200000, max_output_tokens: 32000, credit_multiplier: 1,
-    supports_vision: true, supports_reasoning: false,
+    supports_vision: true,
   } as const
-  const modern = { ...mine, id: 'other', supports_reasoning: true, reasoning: { supported_efforts: ['high' as const], default_effort: 'high' as const } }
-  const read = async (others: ConfigView['models']['all'], normalized = false) => {
-    f.server().models = { all: [mine, ...others], default_model_id: mine.id, thinking: {}, status: null, reasoningFlagsNormalized: normalized || undefined }
+  const read = async (model: ConfigView['models']['all'][number]) => {
+    f.server().models = { all: [model], default_model_id: mine.id, thinking: {}, status: null }
     await f.store.getState().load()
     const selected = f.store.getState().config!.models.all[0]
     assert.ok(isChatModel(selected))
     return selected
   }
-  const legacy = await read([])
+  const legacy = await read(mine)
   assert.deepEqual(thinkingChoices(legacy), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
   assert.deepEqual(thinkingForModel({ enabled: true, effort: 'high' }, legacy), { enabled: true, effort: 'high' })
-  assert.deepEqual(thinkingChoices(await read([modern])), ['off'])
-  assert.deepEqual(thinkingChoices(await read([])), ['off'])
-  f.store.getState().reset()
-  assert.deepEqual(thinkingChoices(await read([])), thinkingChoices(legacy))
-  assert.deepEqual(thinkingChoices(await read([], true)), ['off'])
+  assert.deepEqual(thinkingChoices(await read({ ...mine, supports_reasoning: false })), ['off'])
+  const configured = await read({ ...mine, supports_reasoning: true, reasoning: { supported_efforts: ['high'], default_effort: 'high' } })
+  assert.deepEqual(thinkingChoices(configured), ['off', 'high'])
 })
 
 test('首次读取期间的变更通知会补读，未使用配置的窗口不发请求', async () => {

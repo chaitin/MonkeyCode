@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖项目目录校验原因、协议错误码、RPC 错误信封、设备授权原因、界面翻译函数与调用方可见的连接器目录。
  * [OUTPUT]: 翻译 GIF 展开与序列保存的执行端原因；根据图片错误执行端原因展示降级文案； 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及拒绝摘要，专家头像和知识库图标错误说明格式、大小、存储或服务端支持缺口。 目标控制与执行停止原因码提供可操作提示，只识别已知的行首引擎错误，不匹配正文中的码。 上游模型响应按 JSON 的 error/message 解包并保留原文，提示更换已失效的图片模型；运行时 model_unavailable 提示更换模型或刷新目录。
- * 会话决定的回执待确认与已确定的问答分别提示重发原选择。
+ * 会话决定的回执待确认与已确定的问答分别提示重发原选择。思考档位错误按当前语言列出执行端返回的选项，空列表显示「无」。
  * [POS]: 界面错误展示边界。设计素材准备失败时保留资源类型与 ID，翻译签发原因。知识库详情读取被拒时显示设备访问提示。会话通知和转录共用模型重试摘要，调用方保留诊断原文。
  * expertConnectorFailure 按目录名称解释专家必需连接器错误。内置知识库引向知识库设置。friendlyError 可用同一目录展示恢复回执。
  * 登录子进程的已知原因使用登录词表，未知原因按原文插入。
@@ -435,10 +435,12 @@ export function friendlyError(error: unknown, t: TranslateError, connectors?: Co
   if (REASON_KEYS[message]) return t(REASON_KEYS[message])
   if (/^GET https?:\/\/[^/?#\s]+(?:\/[^?#\s]*)?\/api\/v1\/kb\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}: HTTP 403$/i.test(message)) return t('settings.knowledgeBases.selectionDenied')
   if (/^skill_(?:not_found|unavailable|download_failed|checksum_mismatch|version_changed)(?::|$)/.test(message)) return t('capabilities.issues.skillUnavailable')
-  const unsupported = message.match(/thinking effort "([^"]+)" is not supported by this model \(supported: ([^)]+)\)/)
+  const unsupported = message.match(/thinking effort "([^"]+)" is not supported by this model \(supported: ([^)]*)\)/)
   if (unsupported) {
     const label = (value: string) => /^(minimal|low|medium|high|xhigh|max)$/.test(value) ? t('session.thinkingShort.' + value) : value
-    return t('errors.unsupportedThinking', { effort: label(unsupported[1]), supported: unsupported[2].split(',').map(value => label(value.trim())).join(t('errors.listSeparator')) })
+    const levels = unsupported[2].split(',').map(value => value.trim()).filter(Boolean)
+    const supported = levels.length ? levels.map(label).join(t('errors.listSeparator')) : t('settings.common.none')
+    return t('errors.unsupportedThinking', { effort: label(unsupported[1]), supported })
   }
   if (['session_running', 'Session is busy; cannot change thinking while running'].includes(message)) return t('errors.sessionRunning')
   // 这条输入到的时候本轮已经收尾（引擎回"没在运行"）：运行时已把它排到队首并作为新一轮发出，别让用户以为丢了
