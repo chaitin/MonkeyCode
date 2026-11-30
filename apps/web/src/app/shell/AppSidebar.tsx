@@ -516,7 +516,7 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
           </SidebarGroup>
         )}
 
-        {(hasScheduleHistory || groups.scheduled.length > 0) && <SidebarGroup className="sidebar-section sidebar-scheduled-section">
+        {(hasScheduleHistory || groups.scheduled.length > 0) && <SidebarGroup className={cn('sidebar-section sidebar-scheduled-section', groups.scheduled.length > 0 && 'mb-2')}>
           <SidebarGroupLabel>{t('schedule.title')}</SidebarGroupLabel>
           <SidebarGroupContent>
             {groups.scheduled.length ? <SidebarSessionList sessions={groups.scheduled} renderSession={renderSession} navigationReveal={navigationReveal} />
