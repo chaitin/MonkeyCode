@@ -1,6 +1,6 @@
 # apps/web/src/features/settings/
 
-`store.ts` 的模型配置保留执行设备返回的 `default_image_model_id` 和 `default_video_model_id`；字段可选以兼容旧 runtime。配置广播沿既有刷新链路更新首页默认值，不修改已有会话。
+`store.ts` 的模型配置保留执行设备返回的 `default_image_model_id` 和 `default_video_model_id`；字段可选以兼容旧 runtime。新设备负责区分旧目录的默认 false 和明确禁用。旧设备未标记且整个对话目录无档位声明时，设置快照让各入口沿用引擎能力。配置广播沿既有刷新链路更新首页默认值，不修改已有会话。
 
 `ConfigView.display` 和 `saveDisplay` 支持独立的 `tool_use_summaries`，沿执行设备配置回执刷新，不与 `tool_summaries` 联动。
 

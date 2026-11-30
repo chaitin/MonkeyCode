@@ -11,7 +11,7 @@ import { thinkingCapabilities, thinkingPreference } from '@monkeyai/protocol/thi
 export type ThinkingChoice = 'off' | 'on' | ThinkingEffort
 type Model = Pick<ChatModelListing, 'id' | 'protocol' | 'model' | 'reasoning' | 'supports_reasoning'>
 
-/** runtime 已将旧目录中含义不明的 false 归一为缺省。 */
+/** 设置快照已消除旧目录中含义不明的 false，此处只处理明确禁用。 */
 export function modelReasoning(model: Model): ReasoningConfig | undefined {
   if (model.supports_reasoning === false) return { supported_efforts: [], default_effort: 'none' }
   return model.reasoning

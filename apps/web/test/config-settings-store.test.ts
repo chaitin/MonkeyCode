@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实设置 store、配置回执和可延迟的正文读取。
+ * [INPUT]: 依赖真实设置 store、配置回执、可延迟的正文读取与会话思考档位适配。
  * [OUTPUT]: 验证初次读取期间的通知、本机诊断与配置快照分流、迟到诊断读取保留日志开关回执、广播与回执共享快照、配置保存后的读取失败、后续单项偏好修改及旧设备写入保护、并发默认选库、批量结果、默认目标预算及账号切换；凭证记忆与其他偏好串行保存。远程规则及模型写入在配置读取完成前返回回执。
  * [POS]: 配置回执到界面的接线回归；不将显示同步失败当作写入失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -7,9 +7,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { CreateUserModelInput, ModelCreateResult, DefaultResourceChange } from '@monkeyai/protocol'
+import { isChatModel } from '@monkeyai/protocol/models'
 import type { ClientContext } from '@agentclientprotocol/sdk'
 import type { ConfigView, RuntimeStatus } from '../src/features/settings/store'
 import { createSourceLoader } from './helpers/load-source.ts'
+import { thinkingChoices, thinkingForModel } from '../src/features/sessions/thinking.ts'
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const ref = (viewRevision: number) => ({ _meta: { configRead: { version: 1, viewRevision } } })
@@ -57,6 +59,32 @@ function fixture(transport: 'relay' | 'local' = 'relay') {
   const operations = loader.load(loader.source('services/acp/operations.ts')) as typeof import('../src/services/acp/operations')
   return { store: useSettings, requests, reads, results, fresh, operations, agent: agent as unknown as ClientContext, resource: (value: unknown) => { resourceResult = value }, server: () => server, setRead: (value: typeof read) => { read = value }, setRemember: (value: typeof remember) => { remember = value } }
 }
+
+test('旧设备转发旧目录的 false 时，自建模型仍可选档；新版目录保留明确禁用', async () => {
+  const f = fixture()
+  const mine = {
+    id: 'mine', model: 'deepseek-flash@mine', display_name: 'deepseek-flash', protocol: 'anthropic',
+    source: 'mine', ownership_type: 'user', user: { id: 'me', name: 'Me' }, ready: true,
+    context_window_tokens: 200000, max_output_tokens: 32000, credit_multiplier: 1,
+    supports_vision: true, supports_reasoning: false,
+  } as const
+  const modern = { ...mine, id: 'other', supports_reasoning: true, reasoning: { supported_efforts: ['high' as const], default_effort: 'high' as const } }
+  const read = async (others: ConfigView['models']['all'], normalized = false) => {
+    f.server().models = { all: [mine, ...others], default_model_id: mine.id, thinking: {}, status: null, reasoningFlagsNormalized: normalized || undefined }
+    await f.store.getState().load()
+    const selected = f.store.getState().config!.models.all[0]
+    assert.ok(isChatModel(selected))
+    return selected
+  }
+  const legacy = await read([])
+  assert.deepEqual(thinkingChoices(legacy), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
+  assert.deepEqual(thinkingForModel({ enabled: true, effort: 'high' }, legacy), { enabled: true, effort: 'high' })
+  assert.deepEqual(thinkingChoices(await read([modern])), ['off'])
+  assert.deepEqual(thinkingChoices(await read([])), ['off'])
+  f.store.getState().reset()
+  assert.deepEqual(thinkingChoices(await read([])), thinkingChoices(legacy))
+  assert.deepEqual(thinkingChoices(await read([], true)), ['off'])
+})
 
 test('首次读取期间的变更通知会补读，未使用配置的窗口不发请求', async () => {
   const f = fixture()

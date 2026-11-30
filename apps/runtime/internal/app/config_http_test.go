@@ -1,4 +1,4 @@
-// [INPUT]: 依赖真实 ACP 配置入口、本机规则与 HTTP 读取。
+// [INPUT]: 依赖真实 ACP 配置入口、模型视图、本机规则与 HTTP 读取。
 // [OUTPUT]: 验证大配置的小回执、设置落盘、只读白名单、独立权限与执行身份的目录编辑能力。
 // [POS]: 配置控制与数据分离的应用回归；本机格式保持原约定。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -86,13 +86,19 @@ func TestConfigHTTPSeparatesLargeViewsFromAcceptedWrites(t *testing.T) {
 		Result struct {
 			Revision int64  `json:"viewRevision"`
 			Rules    string `json:"rules"`
-			Display  struct {
+			Models   struct {
+				ReasoningFlagsNormalized bool `json:"reasoningFlagsNormalized"`
+			} `json:"models"`
+			Display struct {
 				Summaries bool `json:"tool_summaries"`
 			} `json:"display"`
 		} `json:"result"`
 	}
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &view) != nil || view.Result.Rules != large || view.Result.Display.Summaries || view.Result.Revision < receipt.Meta.Read.Revision {
 		t.Fatalf("config read: status %d, bytes %d", w.Code, w.Body.Len())
+	}
+	if !view.Result.Models.ReasoningFlagsNormalized {
+		t.Fatal("model view must identify normalized reasoning flags")
 	}
 	for _, method := range []string{"_monkeyai/config/sync", "_monkeyai/config/display/set", "_monkeyai/session/messages"} {
 		if w := configHTTP(t, a, auth, method); w.Code != http.StatusForbidden {
