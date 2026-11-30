@@ -98,6 +98,7 @@ type App struct {
 	configSync           *configsync.ConfigSync
 	models               *models.Registry
 	library              *session.Library
+	expertSearchCache    chatExpertCache
 	engine               *engine.OhMyAgent
 	clients              *session.Registry
 	sessions             *session.Manager

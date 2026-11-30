@@ -5,20 +5,25 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
+	"github.com/chaitin/MonkeyAI/runtime/internal/expertflow"
 )
+
+const expertPreviewRule = "默认打开客户端预览卡，不需要用户说「先预览」；「先预览，不要直接保存」也是调用本工具的请求。不要另找预览工具、用文字或 JSON 代替卡片，或先在聊天里再问一次是否确认。只有用户在卡片上确认才写入；收到修改意见后按意见重新预览。未打开卡片时不要声称已展示预览。"
 
 var expertCreateTool = scheduleTool{
 	Name:        "ExpertCreate",
-	Description: "用户明确要创建可选用的个人专家时使用，无需 ZIP 或导入。name 为名称，prompt 为完整角色设定，description 为可选简介。需要关联已有技能时，先用 SkillFind 查询并传入 account: 编号；不要使用工作区草稿。原对话确认后才保存，不分享也不切换当前专家。仅讨论方案或要求导出专家包时不要调用。未获成功回执不要自动重试。",
+	Description: "用户明确要求创建个人专家时，直接调用 ExpertCreate。" + expertPreviewRule + "有工作流时，把所有独立流程放进 workflows，而不是只写在 prompt 里。skill_ids 用 SkillFind 的 account: 编号，步骤引用去前缀的编号。不分享、不切换专家；写入结果未知时不要重试。",
 	InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []string{"name", "prompt"}, "properties": map[string]any{
 		"name": map[string]any{"type": "string", "maxLength": 200}, "prompt": map[string]any{"type": "string"}, "description": map[string]any{"type": "string"},
 		"skill_ids": map[string]any{"type": "array", "uniqueItems": true, "items": map[string]any{"type": "string"}},
+		"workflows": map[string]any{"type": "string", "description": flowFormat},
 	}},
 }
 
@@ -27,10 +32,11 @@ func (a *App) canCreateChatExpert() bool {
 }
 
 func (a *App) sessionManagementTools() []scheduleTool {
+	tools := append(slices.Clip(skillTools), expertSearchTool)
 	if !a.canCreateChatExpert() {
-		return skillTools
+		return tools
 	}
-	return append(slices.Clip(skillTools), expertCreateTool)
+	return append(tools, expertCreateTool, expertFlowTool)
 }
 
 func (a *App) createChatExpert(ctx context.Context, raw json.RawMessage, confirm func(string) error, current func() error) (any, error) {
@@ -43,6 +49,7 @@ func (a *App) createChatExpert(ctx context.Context, raw json.RawMessage, confirm
 	var p struct {
 		Name, Prompt, Description string
 		SkillIDs                  []string `json:"skill_ids"`
+		Workflows                 string
 	}
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, errors.New("专家字段格式不正确")
@@ -52,6 +59,10 @@ func (a *App) createChatExpert(ctx context.Context, raw json.RawMessage, confirm
 		return nil, errors.New("专家名称须为 1 至 200 个字，角色设定不能为空")
 	}
 	input := map[string]any{"name": p.Name, "prompt": p.Prompt}
+	if strings.Contains(p.Prompt, expertflow.Marker) {
+		return nil, errors.New("请使用 workflows 字段，而非修改角色正文中的保留标记")
+	}
+	bound := map[string]string{}
 	var preview strings.Builder
 	fmt.Fprintf(&preview, "将「%s」创建到你的个人专家列表？", p.Name)
 	if p.Description != "" {
@@ -72,11 +83,34 @@ func (a *App) createChatExpert(ctx context.Context, raw json.RawMessage, confirm
 			}
 			delete(visible, id) // 同一项不能重复关联。
 			ids = append(ids, strings.TrimPrefix(id, "account:"))
+			bound[strings.TrimPrefix(id, "account:")] = label
 			fmt.Fprintf(&preview, "\n- %s（%s）", label, id)
 		}
 		input["skill_ids"] = ids
 	}
 	fmt.Fprintf(&preview, "\n角色设定：\n%s", p.Prompt)
+	if strings.Contains(preview.String(), previewMark) {
+		return nil, errors.New("专家文本包含保留的预览标记")
+	}
+	var snapshot []expertflow.Route
+	if p.Workflows != "" {
+		routes, err := expertflow.Parse(p.Workflows)
+		if err != nil {
+			return nil, err
+		}
+		if err = expertflow.Bind(routes, bound); err != nil {
+			return nil, err
+		}
+		input["prompt"], err = expertflow.Join(p.Prompt, routes)
+		if err != nil {
+			return nil, err
+		}
+		snapshot = routes
+	}
+	linked := a.resources.PackageFlows(ctx, "", slices.Sorted(maps.Keys(bound)))
+	if len(snapshot) > 0 || len(linked) > 0 {
+		preview.WriteString(flowPreview(nil, snapshot, bound, linked))
+	}
 	if err := current(); err != nil {
 		return nil, err
 	}
@@ -102,5 +136,11 @@ func (a *App) createChatExpert(ctx context.Context, raw json.RawMessage, confirm
 		return nil, fmt.Errorf("专家创建结果未知，已刷新个人专家列表。请核对列表，不要重复创建：%w", err)
 	}
 	a.afterResourceWrite(ctx, "expert", "", detail, "background")
-	return map[string]any{"status": "created", "id": detail.Resource["id"], "name": p.Name}, nil
+	receipt := map[string]any{"revision": strings.Trim(detail.ETag, "\""), "status": "created", "id": detail.Resource["id"], "name": p.Name}
+	if len(snapshot) > 0 || len(linked) > 0 {
+		receipt["workflows"] = snapshot
+		receipt["skills"] = bound
+		receipt["linked"] = linked
+	}
+	return receipt, nil
 }

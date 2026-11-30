@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/expertflow"
 	"github.com/google/uuid"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
@@ -464,7 +465,11 @@ func (l *Library) compileExpert(d ExpertDefinition, available, server bool, owne
 	if !available {
 		return fail("expert_unavailable")
 	}
-	files := []zipEntry{{name: "agents/expert.md", data: []byte(d.Prompt)}}
+	role, routes, flowErr := expertflow.Split(d.Prompt)
+	if flowErr != nil {
+		return fail(flowErr.Error())
+	}
+	files := []zipEntry{{name: "agents/expert.md", data: []byte(role)}}
 	// 编包输入的指纹：定义本身 + 私有规则正文 + 每个技能包的版本。它们不变，包内容就不变。
 	inputs := []string{}
 	// 可见的规则走 resource_config.rules，个人规则仍可选；专家私有的规则留在它自己的指令里
@@ -559,6 +564,31 @@ func (l *Library) compileExpert(d ExpertDefinition, available, server bool, owne
 			files = append(files, zipEntry{name: path + "/" + file.name, data: file.data})
 		}
 		skillRefs = append(skillRefs, map[string]string{"path": path})
+	}
+	if len(routes) > 0 {
+		root := "expert-flow-" + hashHex([]byte(d.ID))[:16]
+		names := map[string]string{}
+		taken := map[string]bool{root: true}
+		for _, sk := range skills {
+			if taken[sk.Name] {
+				return fail("工作流技能名称重复：" + sk.Name)
+			}
+			taken[sk.Name] = true
+			names[strings.TrimPrefix(sk.ID, "skill/server/")] = sk.Name
+		}
+		data, err := expertflow.Compile(routes, names)
+		if err != nil {
+			return fail(err.Error())
+		}
+		titles := []string{}
+		for _, r := range routes {
+			titles = append(titles, r.Name)
+		}
+		path := "skills/owned-flow"
+		files = append(files, zipEntry{name: path + "/workflow.json", data: data}, zipEntry{name: path + "/SKILL.md", data: []byte("---\nname: " + root + "\ndescription: 运行此专家定义的工作流\n---\n按选定路线完成当前步骤。\n")})
+		skillRefs = append(skillRefs, map[string]string{"path": path})
+		skills = append(skills, ExpertSkill{ID: root, Name: root, Description: "专家工作流"})
+		files[0].data = []byte(role + "\n\n匹配这些流程时，先加载技能 " + root + "，再选择对应路线：" + strings.Join(titles, "、"))
 	}
 	type providerFilter struct {
 		Whitelist []string `json:"whitelist"`

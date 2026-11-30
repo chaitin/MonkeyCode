@@ -14,6 +14,15 @@ import (
 
 const openingBudget = 64 << 10
 
+// 搜索页和专家详情都是 JSON 对象，只有真正的详情才需要在折叠历史中保留回执。
+func expertDetailReceipt(output string) bool {
+	if !strings.HasPrefix(output, "{") {
+		return false
+	}
+	var detail struct{ ID string }
+	return json.Unmarshal([]byte(output), &detail) == nil && detail.ID != ""
+}
+
 // 这些工具同时提供可见的产物、子会话或任务名称，不只是折叠日志。
 func inlineCall(name string) bool {
 	short := name
@@ -114,7 +123,7 @@ func readingHistory(ctx context.Context, source *store.HistoryPage, mode, messag
 			tool := source.ToolCalls[p.ToolCallID]
 			sources := store.SearchSourcePreview(tool)
 			// 创建回执显示在消息中；角色设定与草稿全文仍留给按需读取的工具详情。
-			created := tool != nil && tool.Status == "completed" && tool.Output != nil && (tool.IsError == nil || !*tool.IsError) && (tool.Name == "mcp__desktop_skills__ExpertCreate" || tool.Name == "mcp__desktop_skills__SkillCreate")
+			created := tool != nil && tool.Status == "completed" && tool.Output != nil && (tool.IsError == nil || !*tool.IsError) && (tool.Name == "mcp__desktop_skills__ExpertCreate" || tool.Name == "mcp__desktop_skills__SkillCreate" || tool.Name == "mcp__desktop_skills__ExpertWorkflowUpdate" || (tool.Name == "mcp__desktop_skills__"+expertSearchTool.Name || tool.Name == "mcp__desktop_skills__ExpertFind") && expertDetailReceipt(*tool.Output))
 			if fold && j < lastText && (p.Type == "thought" || p.Type == "text" || p.Type == "tool_call" && !created && len(sources) == 0 && (tool == nil || !inlineCall(tool.Name))) {
 				m.DeferredSteps++
 				continue

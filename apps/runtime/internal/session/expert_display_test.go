@@ -32,7 +32,7 @@ func TestLocalizedExpertTextMatchesClientFallback(t *testing.T) {
 		{"legacy", "", nil, "fallback"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got := localizedExpertText(test.values, test.language, "fallback"); got != test.want {
+			if got := LocalizedExpertText(test.values, test.language, "fallback"); got != test.want {
 				t.Fatalf("got %q want %q", got, test.want)
 			}
 		})

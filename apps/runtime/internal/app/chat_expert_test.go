@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -110,7 +111,12 @@ func TestChatExpertWriteOutcomes(t *testing.T) {
 	}
 }
 
-func TestChatExpertThroughEngine(t *testing.T) {
+const chatOwnedWorkflow = `[{"id":"intake","name":"需求分诊","steps":[{"id":"read","name":"核对需求","instructions":"列出材料缺口","exits":[{"when":"材料不足","to":"read"},{"when":"材料齐全","to":"sign"}]},{"id":"sign","name":"确认提交","instructions":"记录确认人","exits":[{"when":"确认","to":"completed"}]}]}]`
+const chatPackageWorkflow = `{"version":2,"write_policies":{"default":{}},"routes":[{"id":"check","description":"技能内部核验","steps":[{"id":"fields","description":"核对字段","instructions":"检验必填项","write_policy":"default","transitions":{"manual":{"需补充":"fields","已齐备":"completed"}}}]}]}`
+
+func TestChatExpertThroughEngine(t *testing.T)          { runChatExpertThroughEngine(t, false) }
+func TestChatExpertWorkflowAcrossSessions(t *testing.T) { runChatExpertThroughEngine(t, true) }
+func runChatExpertThroughEngine(t *testing.T, withFlow bool) {
 	bin := os.Getenv("MONKEYAI_TEST_SKILL_ENGINE")
 	if bin == "" {
 		t.Skip("需要本机引擎")
@@ -119,16 +125,34 @@ func TestChatExpertThroughEngine(t *testing.T) {
 	defer cancel()
 	const name, prompt = "需求评审", "列出需求里的歧义，并给出追问。"
 	id, skillID := uuid.NewString(), uuid.NewString()
-	args, _ := json.Marshal(map[string]any{"name": name, "prompt": prompt, "skill_ids": []string{"account:" + skillID}})
+	input := map[string]any{"name": name, "prompt": prompt, "skill_ids": []string{"account:" + skillID}}
+	if withFlow {
+		input["workflows"] = chatOwnedWorkflow
+	}
+	args, _ := json.Marshal(input)
 	creator := managementTestModel(t, "mcp__desktop_skills__ExpertCreate", args, id)
 	var useExpert, verified atomic.Bool
-	model := chatExpertUseModel(t, creator.Config.Handler, prompt, &useExpert, &verified)
+	var model *httptest.Server
+	if withFlow {
+		findArgs, _ := json.Marshal(map[string]string{"id": id})
+		finder := managementTestModel(t, "mcp__desktop_skills__expertSearch", findArgs, "材料不足")
+		model = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if useExpert.Load() {
+				finder.Config.Handler.ServeHTTP(w, r)
+			} else {
+				creator.Config.Handler.ServeHTTP(w, r)
+			}
+		}))
+		t.Cleanup(model.Close)
+	} else {
+		model = chatExpertUseModel(t, creator.Config.Handler, prompt, &useExpert, &verified)
+	}
 	var writes atomic.Int32
 	var published <-chan struct{}
 	a, _ := operationAppWithSessionDeps(t, cancelIntegrationCatalog{url: model.URL}, engine.Options{Bin: bin}, func(a *App, d *session.Deps) {
 		a.scheduleKey = newScheduleKey()
 		d.SkillTools = a.sessionSkillTools
-		published = chatExpertAccount(t, a, id, skillID, &writes)
+		published = chatExpertAccount(t, a, id, skillID, &writes, withFlow)
 		a.library = session.NewLibrary(a.opts.ProfileDir, a.local, a.resources, func(string) {})
 		d.Library, d.Resources = a.library, a.resources
 	}, access.SessionRead)
@@ -162,6 +186,9 @@ func TestChatExpertThroughEngine(t *testing.T) {
 		t.Fatalf("没有收到本会话的确认请求：%s", q.Params)
 	}
 	item := p.Questions[0]
+	if withFlow && (!strings.Contains(item.Question, "材料不足") || !strings.Contains(item.Question, "技能内部核验")) {
+		t.Fatal("创建确认缺少自定义流程或技能包内流程")
+	}
 	if item.Header != "创建专家" || !strings.Contains(item.Question, name) || !strings.Contains(item.Question, prompt) || !strings.Contains(item.Question, "review-check（account:"+skillID+"）") || writes.Load() != 0 {
 		t.Fatalf("确认内容不完整或已提前写入：%+v", item)
 	}
@@ -178,7 +205,7 @@ func TestChatExpertThroughEngine(t *testing.T) {
 	if writes.Load() != 1 {
 		t.Fatalf("应恰好创建一次，实际 %d", writes.Load())
 	}
-	assertChatCreationReceipt(t, a, sid, "mcp__desktop_skills__ExpertCreate", id, name)
+	created := assertChatCreationReceipt(t, a, sid, "mcp__desktop_skills__ExpertCreate", id, name)
 	select {
 	case <-published:
 	case <-ctx.Done():
@@ -189,10 +216,31 @@ func TestChatExpertThroughEngine(t *testing.T) {
 	if err != nil || objectOf(next["_meta"])["expertId"] != id {
 		t.Fatalf("新会话未选中刚创建的专家：%v %v", next, err)
 	}
-	if _, err := a.sessions.Prompt(ctx, next["sessionId"].(string), []map[string]any{{"type": "text", "text": "请核对这份需求。"}}, conn); err != nil {
+	message := "请核对这份需求。"
+	if withFlow {
+		message = "显示这位专家自己的流程以及关联技能的流程。"
+	}
+	if _, err := a.sessions.Prompt(ctx, next["sessionId"].(string), []map[string]any{{"type": "text", "text": message}}, conn); err != nil {
 		t.Fatal(err)
 	}
-	if !verified.Load() {
+	if withFlow {
+		found := assertChatCreationReceipt(t, a, next["sessionId"].(string), "mcp__desktop_skills__expertSearch", id, name)
+		var c, f struct{ Workflows, Linked json.RawMessage }
+		if json.Unmarshal([]byte(created), &c) != nil || json.Unmarshal([]byte(found), &f) != nil || !reflect.DeepEqual(c, f) {
+			t.Fatalf("两段对话展示的图不一致：%s / %s", created, found)
+		}
+		var got, want any
+		_ = json.Unmarshal(f.Workflows, &got)
+		_ = json.Unmarshal([]byte(chatOwnedWorkflow), &want)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("专家路线、步骤或分支未还原：%s", found)
+		}
+		for _, marker := range []string{skillID, "技能内部核验", "核对字段", "需补充", `"to":"fields"`} {
+			if !strings.Contains(string(f.Linked), marker) {
+				t.Fatalf("关联技能图缺少 %s：%s", marker, f.Linked)
+			}
+		}
+	} else if !verified.Load() {
 		t.Fatal("新会话未同时采用角色设定和关联技能正文")
 	}
 }

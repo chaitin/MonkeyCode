@@ -8,6 +8,8 @@ import (
 	configsync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -15,9 +17,18 @@ import (
 )
 
 // 目录和清单只从已经收到的写入生成。技能正文只存在于提供下载的 ZIP 内。
-func chatExpertAccount(t *testing.T, a *App, id, skillID string, writes *atomic.Int32) <-chan struct{} {
+func chatExpertAccount(t *testing.T, a *App, id, skillID string, writes *atomic.Int32, withFlow bool) <-chan struct{} {
 	t.Helper()
 	archive, err := store.CreateSkillPackage("review-check", "核对需求", chatExpertSkillMarker)
+	if withFlow {
+		dir := t.TempDir()
+		for name, body := range map[string]string{"SKILL.md": "---\nname: review-check\ndescription: 核对需求\n---\n" + chatExpertSkillMarker, "workflow.json": chatPackageWorkflow} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		archive, err = store.ReadSkillPackage(dir)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,6 +79,16 @@ func chatExpertAccount(t *testing.T, a *App, id, skillID string, writes *atomic.
 				}
 			}
 			_ = j.Encode(map[string]any{"expert_id": id, "version": "1", "prompt": s.Prompt, "available": true, "rules": []any{}, "connectors": []any{}, "issues": []any{}, "skills": skills})
+		case "GET /api/v1/experts/" + id:
+			if s == nil {
+				http.NotFound(w, r)
+				return
+			}
+			data := row()
+			data["prompt"] = s.Prompt
+			data["skill_ids"] = s.SkillIDs
+			w.Header().Set("ETag", `"1"`)
+			_ = j.Encode(data)
 		case "GET /api/v1/skills":
 			_ = j.Encode(map[string]any{"version": "1", "skills": []any{skill}})
 		case "GET " + packagePath:

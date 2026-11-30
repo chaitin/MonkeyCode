@@ -151,6 +151,7 @@ type lease struct {
 type Library struct {
 	mu                    sync.Mutex
 	Revision              int64
+	expertDirectoryEpoch  uint64
 	contentKey            string
 	Skills                []CompiledSkill
 	Rules                 []ConversationRule
@@ -188,6 +189,13 @@ func (l *Library) Snapshot() LibrarySnapshot {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return LibrarySnapshot{Rules: append([]ConversationRule{}, l.Rules...), Skills: append([]CompiledSkill{}, l.Skills...), Experts: append([]CompiledExpert{}, l.Experts...), Revision: l.Revision}
+}
+
+// ExpertDirectoryEpoch 也覆盖翻译等不改变执行版本的展示信息。
+func (l *Library) ExpertDirectoryEpoch() uint64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.expertDirectoryEpoch
 }
 
 // CurrentRevision 是编目版本（锁内读）。
@@ -387,6 +395,7 @@ func (l *Library) Refresh() {
 	}
 	experts = l.compileCapabilityExperts(experts)
 	l.Experts = experts
+	l.expertDirectoryEpoch++
 	if l.source == nil || l.source.Ready("experts") {
 		for id := range l.expertVersions {
 			if !ids[id] {

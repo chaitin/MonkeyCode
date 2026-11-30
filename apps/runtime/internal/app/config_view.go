@@ -84,25 +84,26 @@ func (a *App) nextConfigRevision() int64 {
 	return a.viewRev
 }
 
-// configView 是设置页视图。
-func (a *App) configView() map[string]any {
-	revision := a.nextConfigRevision()
-	library := a.library.Snapshot()
-	source := a.resources
-	var serverSkills []configsync.ServerSkill
-	var serverExperts []configsync.ServerExpert
-	var serverRules []configsync.ServerRule
-	var connectors []map[string]any
-	if source != nil {
-		serverSkills = source.ServerSkills()
-		serverExperts = source.ServerExperts()
-		serverRules = source.ServerRules()
-		connectors = source.Connectors()
+func visibleLocalPickerExpert(e session.CompiledExpert, hasSkill func(string) bool) bool {
+	if e.Server {
+		return false
 	}
-	serverExpertIDs := map[string]bool{}
-	for _, expert := range serverExperts {
-		serverExpertIDs[expert.ID] = true
+	if e.Enabled && e.Error == "" {
+		return true
 	}
+	if e.Error != "expert_skill_unavailable" {
+		return false
+	}
+	for _, id := range e.Definition.SkillIDs {
+		if !hasSkill(id) {
+			return false
+		}
+	}
+	return true
+}
+
+// pickerExpertSummaries 投影选择器详情；聊天索引只需同一可见范围内的文字。
+func pickerExpertSummaries(library session.LibrarySnapshot, serverSkills []configsync.ServerSkill, serverExperts []configsync.ServerExpert) []map[string]any {
 	skillMetadata := map[string]map[string]any{}
 	for _, skill := range serverSkills {
 		name := skill.Name
@@ -129,26 +130,9 @@ func (a *App) configView() map[string]any {
 		}
 		skillMetadata[skill.ID] = map[string]any{"id": skill.ID, "name": name, "description": skill.Description, "invokable": invokable}
 	}
-	resourceSkills := []map[string]any{}
-	for _, skill := range library.Skills {
-		resourceSkills = append(resourceSkills, toMap(skill))
-	}
 	expertSummaries := []map[string]any{}
 	for _, e := range library.Experts {
-		if e.Server {
-			continue
-		}
-		ready := e.Enabled && e.Error == ""
-		recoverable := false
-		if e.Error == "expert_skill_unavailable" {
-			recoverable = true
-			for _, id := range e.Definition.SkillIDs {
-				if _, ok := skillMetadata[id]; !ok {
-					recoverable = false
-				}
-			}
-		}
-		if !ready && !recoverable {
+		if !visibleLocalPickerExpert(e, func(id string) bool { return skillMetadata[id] != nil }) {
 			continue
 		}
 		var skills any = e.Skills
@@ -232,6 +216,33 @@ func (a *App) configView() map[string]any {
 		}
 		expertSummaries = append(expertSummaries, summary)
 	}
+	return expertSummaries
+}
+
+// configView 是设置页视图。
+func (a *App) configView() map[string]any {
+	revision := a.nextConfigRevision()
+	library := a.library.Snapshot()
+	source := a.resources
+	var serverSkills []configsync.ServerSkill
+	var serverExperts []configsync.ServerExpert
+	var serverRules []configsync.ServerRule
+	var connectors []map[string]any
+	if source != nil {
+		serverSkills = source.ServerSkills()
+		serverExperts = source.ServerExperts()
+		serverRules = source.ServerRules()
+		connectors = source.Connectors()
+	}
+	serverExpertIDs := map[string]bool{}
+	for _, expert := range serverExperts {
+		serverExpertIDs[expert.ID] = true
+	}
+	resourceSkills := []map[string]any{}
+	for _, skill := range library.Skills {
+		resourceSkills = append(resourceSkills, toMap(skill))
+	}
+	expertSummaries := pickerExpertSummaries(library, serverSkills, serverExperts)
 	compiledByID := map[string]*session.CompiledExpert{}
 	for i := range library.Experts {
 		compiledByID[library.Experts[i].ID] = &library.Experts[i]

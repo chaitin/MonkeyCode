@@ -130,7 +130,7 @@ func TestChatSkillCreateThroughEngine(t *testing.T) {
 }
 
 // 验证真实引擎产出的结果经阅读投影后，仍挂在原助手消息上，且不预载角色设定或技能全文。
-func assertChatCreationReceipt(t *testing.T, a *App, sid, tool, id, name string) {
+func assertChatCreationReceipt(t *testing.T, a *App, sid, tool, id, name string) string {
 	t.Helper()
 	page, err := a.store.Page(sid, store.PageOptions{})
 	if err != nil {
@@ -154,8 +154,9 @@ func assertChatCreationReceipt(t *testing.T, a *App, sid, tool, id, name string)
 			if err := json.Unmarshal([]byte(*c.Output), &r); err != nil || r.ID != id || r.Name != name || tool == "mcp__desktop_skills__ExpertCreate" && r.Status != "created" {
 				t.Fatalf("创建回执不符：%s", *c.Output)
 			}
-			return
+			return *c.Output
 		}
 	}
 	t.Fatalf("精简历史没有保留 %s 的创建卡片", tool)
+	return ""
 }

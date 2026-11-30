@@ -48,7 +48,7 @@ func (a *App) sessionSkillTools(sid string) *engine.MCPServer {
 	for _, tool := range a.sessionManagementTools() {
 		states[tool.Name] = true
 	}
-	return &engine.MCPServer{Name: "desktop_skills", DisplayName: "技能与专家管理", Description: "管理技能、创建个人专家；不运行技能或切换当前专家。", Transport: "streamable-http", URL: f.base + "/skills/mcp", Headers: map[string]string{"Authorization": "Bearer " + a.skillToken(sid), "X-MonkeyAI-Session-Id": sid}, ToolStates: states}
+	return &engine.MCPServer{Name: "desktop_skills", DisplayName: "技能与专家管理", Description: "搜索可见专家、管理个人专家与技能；不运行技能或切换当前专家。", Transport: "streamable-http", URL: f.base + "/skills/mcp", Headers: map[string]string{"Authorization": "Bearer " + a.skillToken(sid), "X-MonkeyAI-Session-Id": sid}, ToolStates: states}
 }
 
 type skillArgs struct {
@@ -129,8 +129,8 @@ func (a *App) callManagementTool(parent context.Context, sid, name string, raw j
 	if owner == nil {
 		return nil, errors.New("请从本机客户端的当前对话直接发送请求")
 	}
-	if mode == "plan" && name != "SkillFind" {
-		return nil, errors.New("计划模式只可查询技能")
+	if mode == "plan" && name != "SkillFind" && name != expertSearchTool.Name {
+		return nil, errors.New("计划模式只可查询技能或专家")
 	}
 	ctx, cancel := context.WithTimeout(parent, 4*time.Minute)
 	defer cancel()
@@ -152,6 +152,12 @@ func (a *App) callManagementTool(parent context.Context, sid, name string, raw j
 	}
 	if name == expertCreateTool.Name {
 		return a.createChatExpert(ctx, raw, func(label string) error { return confirmManagement(ctx, owner, sid, "创建专家", label) }, current)
+	}
+	if name == expertSearchTool.Name {
+		return a.searchChatExperts(ctx, raw, a.clients.Language(owner), current)
+	}
+	if name == expertFlowTool.Name {
+		return a.expertWorkflows(ctx, name, raw, func(label string) error { return confirmManagement(ctx, owner, sid, "修改专家流程", label) }, current)
 	}
 	p, err := decodeSkillArgs(name, raw)
 	if err != nil {

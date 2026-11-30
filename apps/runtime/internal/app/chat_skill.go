@@ -189,6 +189,23 @@ func confirmManagement(ctx context.Context, owner *jsonrpc.Conn, sid, header, la
 		return err
 	}
 	if !acceptedManagementAnswer(raw, header, label) {
+		if (header == "创建专家" || header == "修改专家流程") && strings.Contains(label, previewMark) {
+			var reply struct {
+				Cancelled, Invalidated bool
+				Meta                   struct{ Abandoned bool } `json:"_meta"`
+				Answers                []struct {
+					Header, Question string
+					Selected         []string
+					Custom           bool
+				}
+			}
+			if json.Unmarshal(raw, &reply) == nil && !reply.Cancelled && !reply.Invalidated && !reply.Meta.Abandoned && len(reply.Answers) == 1 {
+				v := reply.Answers[0]
+				if v.Custom && v.Header == header && v.Question == label && len(v.Selected) == 1 {
+					return fmt.Errorf("未保存。以下是用户在预览中的回复。若只是提问，请回答，不修改；若明确要求修改，调整后重新预览。关联技能流程只读。用户回复：%s", v.Selected[0])
+				}
+			}
+		}
 		return errors.New("用户未确认，未做改动")
 	}
 	return nil

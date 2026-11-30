@@ -19,13 +19,13 @@ func expertDisplay(expert *CompiledExpert, language string) *engine.ExpertDispla
 	definition := expert.Definition
 	return &engine.ExpertDisplay{
 		ID:          definition.ID,
-		Name:        localizedExpertText(definition.NameI18n, language, definition.Name),
-		Description: localizedExpertText(definition.DescriptionI18n, language, definition.Description),
+		Name:        LocalizedExpertText(definition.NameI18n, language, definition.Name),
+		Description: LocalizedExpertText(definition.DescriptionI18n, language, definition.Description),
 	}
 }
 
-// JSON 输出的语言键按字典序排列，与界面的 Object.entries 顺序保持一致。
-func localizedExpertText(values controlplane.Localized, language, fallback string) string {
+// LocalizedExpertText 与客户端共用回退顺序；JSON 输出的语言键按字典序排列。
+func LocalizedExpertText(values controlplane.Localized, language, fallback string) string {
 	keys := make([]string, 0, len(values))
 	for tag, value := range values {
 		if strings.TrimSpace(value) != "" {
