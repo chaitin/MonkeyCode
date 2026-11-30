@@ -244,9 +244,9 @@ export function skillCommands(expert: ExpertSummary | undefined, enabled: Record
 }
 
 /** 新对话：草稿里的改动叠加在默认偏好上 */
-export function draftSkillCommands(config: ConfigView | null, expertId: string, changes: ResourcePreferenceChange[]): SkillCommand[] {
+export function draftSkillCommands(config: ConfigView | null, expertId: string, changes: ResourcePreferenceChange[], draftExpert?: ExpertSummary): SkillCommand[] {
   if (!config) return []
-  const expert = config.expertSummaries.find(e => e.id === expertId)
+  const expert = draftExpert ?? config.expertSummaries.find(e => e.id === expertId)
   return skillCommands(expert, draftPreferences(config, changes, expert).enabled, catalogSkills(config))
 }
 

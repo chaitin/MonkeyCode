@@ -21,6 +21,60 @@ import (
 	"github.com/google/uuid"
 )
 
+func TestChatExpertNamedKnowledgeBinding(t *testing.T) {
+	a, _ := configApp(t, access.SessionRead)
+	book, expert := uuid.NewString(), uuid.NewString()
+	var writes atomic.Int32
+	api := expertImportRPCBackend(t, a, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/kb":
+			if r.URL.Query().Get("q") != "茶典" {
+				t.Error("未按知识库名称查询")
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"page": 1, "page_size": 100, "total_count": 1, "knowledge_bases": []any{map[string]any{"name": "茶典", "id": book, "enabled": true}}})
+		case "GET /api/v1/experts/knowledge-support":
+			_ = json.NewEncoder(w).Encode(map[string]any{"available": true, "version": 1})
+		case "POST /api/v1/experts":
+			var payload map[string]any
+			if json.NewDecoder(r.Body).Decode(&payload) != nil || !reflect.DeepEqual(payload["knowledge_base_ids"], []any{book}) {
+				t.Errorf("知识库写入不符：%v", payload)
+			}
+			writes.Add(1)
+			w.Header().Set("ETag", `"1"`)
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": expert, "revision": 1, "name": "评茶", "ownership_type": "user", "user": map[string]string{"id": a.opts.UserID}})
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	a.resources = configsync.NewResourceSync(configsync.ResourceOptions{API: api, ProfileDir: a.opts.ProfileDir, UserID: a.opts.UserID})
+	t.Cleanup(a.resources.Stop)
+	raw := json.RawMessage(`{"name":"评茶","prompt":"鉴别","knowledge_bases":["茶典"]}`)
+	for _, accept := range []bool{false, true} {
+		_, err := a.createChatExpert(t.Context(), raw, func(label string) error {
+			if !strings.Contains(label, "知识库：茶典（"+book+"）") || writes.Load() != 0 {
+				t.Fatal(label)
+			}
+			if !accept {
+				return errors.New("取消")
+			}
+			return nil
+		}, func() error { return nil })
+		if accept && (err != nil || writes.Load() != 1) || !accept && (err == nil || writes.Load() != 0) {
+			t.Fatalf("确认=%v 写入=%d 错误=%v", accept, writes.Load(), err)
+		}
+	}
+}
+
+func TestChatExpertBindingAmbiguousName(t *testing.T) {
+	choices := expertChoices{"one": "库存", "two": "库存"}
+	if _, _, err := choices.resolve("连接器", "库存"); err == nil {
+		t.Fatal("不应擅自选择同名资源")
+	}
+	if id, _, err := choices.resolve("连接器", "two"); err != nil || id != "two" {
+		t.Fatal(id, err)
+	}
+}
+
 func TestChatExpertGuards(t *testing.T) {
 	a, _ := configApp(t, access.SessionRead)
 	raw := json.RawMessage(`{"name":"需求评审","prompt":"列出歧义"}`)

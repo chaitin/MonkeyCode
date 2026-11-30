@@ -38,12 +38,12 @@ const tokens = (value: number) => value >= 1_000_000 ? `${Math.round(value / 100
 const depthFocusSelector = '.composer-thinking-options [aria-checked="true"]:not([data-disabled]), .composer-thinking-trigger:not([data-disabled])'
 
 export function SessionControls({
-  models, modelId, modelPlaceholder, thinking, planEfforts, disabled = false, viewOnly = false, media, context, onCompact, onModelChange, onThinkingChange,
+  models, modelId, inheritedModel, thinking, planEfforts, disabled = false, viewOnly = false, media, context, onCompact, onModelChange, onThinkingChange,
 }: {
   models: ModelListing[]
   modelId?: string
-  /** 首次使用账号专家时尚未解析模型，保留手动选择入口。 */
-  modelPlaceholder?: string
+  /** 点选正在回显的继承模型，也算显式选择。 */
+  inheritedModel?: boolean
   thinking: ModelThinking | null
   /** 计划菜单展示推荐强度和 default，并保留计划的显式选择。 */
   planEfforts?: readonly string[]
@@ -117,7 +117,7 @@ export function SessionControls({
   const level = ratio === undefined ? undefined : ratio >= 1 ? 'full' : ratio >= 0.8 ? 'high' : undefined
   const exact = (count?: number) => count === undefined ? '—' : Math.round(count).toLocaleString(i18n.language)
   const contextLabel = used !== undefined ? t('composer.contextLabel', { used: exact(used), size: exact(size) }) + (ratio === undefined ? '' : ` (${Math.round(ratio * 100)}%)`) : ''
-  const currentLabel = current ? current.display_name : modelId ? t('session.modelUnavailable') : modelPlaceholder ?? t('session.selectModel')
+  const currentLabel = current ? current.display_name : modelId ? t('session.modelUnavailable') : t('session.selectModel')
   const currentTitle = [current ? `${description(current)} · ${t('session.thinkingDepth')}: ${depth(selectedDepth)}` : currentLabel,
     contextLabel,
     ...mediaModels.groups.map(group => `${t('settings.models.media.' + group.kind)}: ${group.current.display_name}`),
@@ -129,12 +129,12 @@ export function SessionControls({
     // 换模型就是选完了；调思考深度是在当前模型上微调，弹窗留着，能看到新的档位落定。
     if (source === 'model') {
       setOpen(false)
-      if (model.id === modelId) return
+      if (model.id === modelId && !inheritedModel) return
     }
     setSelecting(true)
     let applied = false
     try {
-      if (model.id !== modelId) await onModelChange(model.id, next)
+      if (model.id !== modelId || inheritedModel) await onModelChange(model.id, next)
       else if (thinking?.enabled !== next?.enabled || thinking?.effort !== next?.effort) await onThinkingChange(next)
       applied = true
       if (useAuth.getState().account?.id !== accountId) return

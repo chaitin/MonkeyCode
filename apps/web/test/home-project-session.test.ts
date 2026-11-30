@@ -61,7 +61,8 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
       return 'created'
     },
   }
-  const settings = { config: {
+  const emptyDetails = { default_model_id: '', available: true, rules: [], skills: [], connectors: [] }
+  const settings = { getExpertDetails: async (_id: string): Promise<any> => emptyDetails, config: {
     experts: [], expertIssues: {}, expertSummaries: [] as ExpertSummary[],
     models: { all: [{ id: 'model', model: 'test-model', protocol: 'openai_responses', ready: true }], default_model_id: 'model', default_image_model_id: '', default_video_model_id: '' },
     resourceSkills: [], resourceRules: [], mcp: [],
@@ -129,6 +130,8 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     creations: loader.load(loader.source('features/sessions/creation.ts')),
     notifications: loader.load(loader.source('shared/notify-error.ts')) as typeof import('../src/shared/notify-error'),
     settings: () => settings.config,
+    expertModel: (id: string) => { settings.getExpertDetails = async () => ({ ...emptyDetails, default_model_id: id }) },
+    details: (get: typeof settings.getExpertDetails) => { settings.getExpertDetails = get },
     onSync: (sync: () => Promise<void>) => { settings.syncNow = sync },
     builder: (token: string) => { locationState = { expertBuilder: token } },
     composer: () => composer,
@@ -167,6 +170,21 @@ test('回执进入创建页不发送：独立新草稿、不可用不代发，�
   assert.equal(f.requests[0]?.options.projectId,'first')
 })
 
+test('同一专家的下一份回执草稿不继承放宽的权限、目录和媒体选择', async t => {
+  const f = await fixture(t, first.id)
+  f.settings().expertSummaries.push({ id: 'tea', name: '茶', description: '', skills: [] })
+  f.search('?expert=tea&draft=one'); await f.render()
+  await f.choose(second)
+  await React.act(async () => f.composer().onModeChange('bypassPermissions'))
+  await React.act(async () => f.composer().modelControl.props.media.onChange({ image: 'private-image' }))
+  f.search('?expert=tea&draft=two'); await f.render()
+  assert.equal(f.composer().mode, 'auto')
+  assert.equal(f.composer().workspaceControl.props.workspace, first.cwd)
+  await f.submit()
+  assert.equal(f.requests[0].cwd, first.cwd)
+  assert.equal((f.requests[0].options as any).mediaModels, undefined)
+})
+
 test('回执首次使用目录可选但尚未在本机准备的专家，不误报或改用通用助理', async t => {
   const f = await fixture(t)
   const id = 'green-tea'
@@ -182,7 +200,11 @@ test('回执首次使用目录可选但尚未在本机准备的专家，不误�
   assert.equal(f.requests[0]?.options.profile, id)
   assert.equal(Object.hasOwn(f.requests[0]!.options, 'model'), false)
   assert.equal(Object.hasOwn(f.requests[0]!.options, 'thinking'), false)
-  assert.equal(f.composer().modelControl.props.modelId, undefined, '账号默认模型仍可显式选择')
+  assert.equal(f.composer().modelControl.props.modelId, 'model', '无指定模型时回显具体的账号模型')
+  f.settings().models.all.push({ ...f.settings().models.all[0]!, id: 'tea-model' })
+  f.expertModel('tea-model')
+  await f.render()
+  assert.equal(f.composer().modelControl.props.modelId, 'tea-model', '首次读取专家详情后显示指定的模型')
   await React.act(async () => f.composer().modelControl.props.onModelChange('model', null))
   await f.submit()
   assert.equal((f.requests[1]?.options as any).model, 'model')
@@ -204,6 +226,26 @@ test('回执目录未命中时先刷新，刷新结束前不把加载或缺失�
   assert.equal(f.composer().disabled, true)
   await assert.rejects(f.composer().onSubmit('Task', []))
   assert.equal(f.requests.length, 0)
+})
+
+test('首次使用等详情就绪后展示专家资源，并在发送前要求选择必需连接凭证', async t => {
+  const f = await fixture(t)
+  f.settings().server.connectors = [independentConnector()]
+  f.settings().server.experts.push({ id: 'tea', available: true, prepared: false })
+  f.settings().expertSummaries.push({ id: 'tea', name: '茶', description: '', skills: [] })
+  let done!: (value: unknown) => void
+  f.details(() => new Promise(resolve => { done = resolve }))
+  f.search('?expert=tea&draft=first'); await f.render()
+  assert.equal(f.composer().disabled, true)
+  await assert.rejects(f.composer().onSubmit('Task', []))
+  await React.act(async () => done({ available: true, rules: [{ id: 'rule1' }], knowledge_base_ids: ['kb1'],
+    skills: [{ id: 's', name: '鉴别', command_name: 'taste', description: '' }], connectors: [{ id: 'docs', required: true }] }))
+  assert.equal(f.composer().disabled, false)
+  assert.ok(f.composer().skillCommands.some((skill: { name: string }) => skill.name === 'taste'))
+  assert.equal(f.composer().resourceCount, 2)
+  await assert.rejects(f.composer().onSubmit('Task', []), (e: any) => e.reported === true)
+  assert.equal(f.requests.length, 0)
+  assert.equal(f.setups[0].connectorId, 'docs')
 })
 
 test('目录刷新失败保留网络或授权原因，再次刷新成功后可使用原专家', async t => {

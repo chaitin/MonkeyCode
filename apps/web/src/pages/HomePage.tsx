@@ -7,7 +7,8 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDesignAvailable, useDesignCatalogAvailable, useDesignImagesOnly, useDesignUnavailableKey } from '@/services/design/availability'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ExpertDetailsView, ExpertSummary } from '@monkeyai/protocol'
 import { beginSessionCreation, updateSessionCreation } from '@/features/sessions/creation'
 import { errorMessage, friendlyError, ReportedError } from '@/shared/errors'
 import { useTranslation } from 'react-i18next'
@@ -61,6 +62,13 @@ const genericDesignTask = (): DesignTaskSelection => ({
 
 // 新建会话：工作区 + 任务描述 → session/new → 进入会话页，首条消息由 store 直接发出。
 export function HomePage() {
+  const account = useAuth(s => s.account?.id)
+  const { projectId } = useParams()
+  const receipt = new URLSearchParams(useLocation().search).get('draft')
+  return <HomeDraft key={JSON.stringify([account, projectId, receipt])} />
+}
+
+function HomeDraft() {
   const { t, i18n } = useTranslation()
   const designAvailable = useDesignAvailable()
   const catalogAvailable = useDesignCatalogAvailable()
@@ -121,7 +129,6 @@ export function HomePage() {
     )
     return () => { current = false }
   }, [ready, missingReceiptExpert, syncExperts, receiptCheck])
-  const { total: resourceCount, tools } = useCapabilitySelection({ expertId: activeExpert, changes: resourceChanges })
   const designMode = activeExpert === 'monkeyai-design'
   const [selectedStyle, setSelectedStyle] = useState<DesignCatalogItem | null>(null)
   const [selectedSystem, setSelectedSystem] = useState<DesignCatalogItem | null>(null)
@@ -146,7 +153,32 @@ export function HomePage() {
     if (id === 'monkeyai-design') setDesign(current => current ?? genericDesignTask())
     else { setDesign(undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedStyle(null); setSelectedSystem(null) }
   }
-  const expertModel = experts.find((item) => item.id === activeExpert)?.default_model
+  const listedModel = serverExpert?.default_model_id || experts.find((item) => item.id === activeExpert)?.default_model
+  const getExpertDetails = useSettings(s => s.getExpertDetails)
+  const lookupExpert = serverExpert?.available && !serverExpert.prepared ? serverExpert.id : undefined
+  const [detailAttempt, setDetailAttempt] = useState(0)
+  const lookupKey = JSON.stringify([accountId, lookupExpert, serverExpert?.version, detailAttempt])
+  const [lookup, setLookup] = useState<{ key: string; details?: ExpertDetailsView; error?: string }>()
+  useEffect(() => {
+    if (!lookupExpert) return
+    let current = true
+    void getExpertDetails(lookupExpert).then(details => {
+      if (current) setLookup({ key: lookupKey, details })
+    }).catch(error => { if (current) setLookup({ key: lookupKey, error: errorMessage(error) }) })
+    return () => { current = false }
+  }, [lookupExpert, lookupKey, getExpertDetails])
+  const result = lookupExpert && lookup?.key === lookupKey ? lookup : undefined
+  const details = result?.details
+  const awaitingDetails = Boolean(lookupExpert && !result)
+  const detailError = result?.error ?? (details?.available === false ? t('session.receiptExpertUnavailable') : null)
+  const summary = config?.expertSummaries.find(item => item.id === activeExpert)
+  const draftExpert = useMemo<ExpertSummary | undefined>(() => details && summary ? { ...summary,
+    ruleIds: details.rules.map(rule => rule.id), knowledgeBaseIds: details.knowledge_base_ids ?? summary.knowledgeBaseIds,
+    connectors: details.connectors.map(({ id, ...dependency }) => ({ ...dependency, connector_id: id })),
+    skills: details.skills.map(skill => ({ ...skill, id: 'skill/server/' + skill.id, name: skill.command_name || skill.name, title: skill.name })),
+  } : summary, [details, summary])
+  const { total: resourceCount, tools } = useCapabilitySelection({ expertId: activeExpert, changes: resourceChanges, draftExpert })
+  const expertModel = details ? details.default_model_id : listedModel
   const defaultModel =
     [expertModel, config?.models.default_model_id].find((id) => models.some((model) => model.id === id && model.ready)) ?? models.find((model) => model.ready)?.id
   const selectedModel = models.find((model) => model.id === (modelChoice?.id ?? defaultModel))
@@ -216,6 +248,7 @@ export function HomePage() {
   }
 
   const start = async (text: string, attachments: FileAttachment[], inputOptions?: { goal?: boolean }) => {
+    if (awaitingDetails || detailError) throw new Error(detailError ?? t('settings.common.loading'))
     if (expertResourceError) throw new Error(expertResourceError)
     if (missingReceiptExpert) throw new Error(receiptError ?? t('settings.common.loading'))
     if (designMode && remote) throw new Error(t(unavailableKey))
@@ -292,7 +325,7 @@ export function HomePage() {
               <DesignResourcePicker resource="style" compact context={styleContextForPrimary(designPrimary)} selected={selectedStyle} disabled={busy} onSelect={item => { setSelectedStyle(item); setDesign(current => current ? { ...current, styleRef: item?.ref ?? null } : current) }} />
               <DesignResourcePicker resource="design-system" compact selected={selectedSystem} disabled={busy} onSelect={item => { setSelectedSystem(item); setDesign(current => current ? { ...current, designSystemRef: item?.ref ?? null } : current) }} />
             </> : undefined}
-            disabled={!ready || busy || pickingFolder || missingProject || folderMissing || !selectedModel?.ready || missingReceiptExpert || Boolean(expertResourceError)}
+            disabled={!ready || busy || pickingFolder || missingProject || folderMissing || !selectedModel?.ready || missingReceiptExpert || Boolean(expertResourceError || detailError) || awaitingDetails}
             controlsDisabled={!ready || busy}
             configuring={busy}
             searchFiles={cwd && !folderMissing ? (query, signal) => searchWorkspaceFiles({ cwd }, query, signal) : undefined}
@@ -309,12 +342,12 @@ export function HomePage() {
                 onPickFolder={folderPicker.available ? () => void pick() : undefined}
               />
             }
-            skillCommands={draftSkillCommands(config, activeExpert, resourceChanges)}
+            skillCommands={draftSkillCommands(config, activeExpert, resourceChanges, draftExpert)}
             onPrepareSkill={prepareSkillCommand}
             skillsLoading={!config}
             resourceCount={resourceCount}
             capabilityControl={(closeMenu, useSkill) => <ConversationCapabilities expertId={activeExpert} disabled={!ready || busy} onManage={settingsDialog.show} onCloseMenu={closeMenu} onUseSkill={useSkill}
-              draft={{ changes: resourceChanges, onChange: changeResource, onExpertChange: selectExpert }} />}
+              draft={{ expert: draftExpert, changes: resourceChanges, onChange: changeResource, onExpertChange: selectExpert }} />}
             expertControl={<ExpertChip expertId={activeExpert} disabled={!ready || busy} onSelect={selectExpert} onManage={settingsDialog.show} />}
             mode={mode}
             onModeChange={setMode}
@@ -322,7 +355,7 @@ export function HomePage() {
             error={
               (missingProject ? projectsError || (projectsLoaded ? t('projects.notFound') : null) : null) ??
               (folderMissing ? t('errors.codes.project_folder_missing') : null) ??
-              expertResourceError ?? receiptError ??
+              expertResourceError ?? detailError ?? receiptError ??
               configError ??
               config?.models.status?.error ??
               (connectError ? `${t('session.connectError')}: ${friendlyError(connectError, t)}` : null)
@@ -331,9 +364,9 @@ export function HomePage() {
               <SessionControls
                 models={config?.models.all ?? []}
                 media={{ kind: composerMediaKind(design?.designType), value: mediaModels, onChange: patch => setMediaModelChoices(choices => ({ ...choices, ...patch })) }}
-                modelId={inheritExpertModel ? undefined : modelChoice?.id ?? defaultModel}
-                modelPlaceholder={inheritExpertModel ? t('settings.experts.defaultModel') : undefined}
-                thinking={inheritExpertModel ? null : sessionThinking}
+                modelId={modelChoice?.id ?? defaultModel}
+                inheritedModel={inheritExpertModel}
+                thinking={sessionThinking}
                 disabled={!ready || busy}
                 onModelChange={(model, choice) => {
                   setPickedModel({ draft: modelDraft, id: model, thinking: choice })
@@ -345,6 +378,8 @@ export function HomePage() {
             }
           />
           {expertResourceError && <Button size="sm" variant="link" onClick={() => settingsDialog.show('experts')}>{t('settings.experts.openSettings')}</Button>}
+          {awaitingDetails && <span role="status" className="text-sm text-muted-foreground">{t('settings.common.loading')}</span>}
+          {detailError && <Button size="sm" variant="link" onClick={() => setDetailAttempt(n => n + 1)}>{t('settings.resources.reload')}</Button>}
           {ready && missingReceiptExpert && !expertResourceError && (receiptResult
             ? <Button size="sm" variant="link" onClick={() => setSyncAttempt(n => n + 1)}>{t('settings.resources.reload')}</Button>
             : <span role="status" className="text-sm text-muted-foreground">{t('settings.common.loading')}</span>)}

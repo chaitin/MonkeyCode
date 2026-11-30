@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { BookOpen01Icon, GraduationCapIcon, LibraryIcon, McpServerIcon, Shield01Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { ComposerSubmenu } from '@/features/sessions/ComposerMenu'
-import type { ResourcePreferenceChange } from '@monkeyai/protocol'
+import type { ExpertSummary, ResourcePreferenceChange } from '@monkeyai/protocol'
 import { useSettings } from '@/features/settings/store'
 import { useAuth } from '@/entities/account/store'
 import { useConnectorSetup } from '@/features/settings/connector-setup'
@@ -38,15 +38,16 @@ export function ConversationCapabilities(props: CapabilityProps & ({
   draft?: never
 } | {
   sessionId?: never
-  draft: { changes: ResourcePreferenceChange[]; onChange(change: ResourcePreferenceChange): void | Promise<void>; onExpertChange?(id: string): void }
+  draft: { expert?: ExpertSummary; changes: ResourcePreferenceChange[]; onChange(change: ResourcePreferenceChange): void | Promise<void>; onExpertChange?(id: string): void }
 })) {
   const { t } = useTranslation()
   const account = useAuth(s => s.account)
-  const { config, state, activeExpertId, preferences, rules, skills, tools, counts } = useCapabilitySelection({
+  const { config, state, expert, activeExpertId, preferences, rules, skills, tools, counts } = useCapabilitySelection({
+    draftExpert: props.draft?.expert,
     sessionId: props.sessionId, expertId: props.expertId, configurationRevision: props.configurationRevision, changes: props.draft?.changes,
   })
   const load = useSettings(s => s.loadResources)
-  const requiredBooks = props.draft ? config?.expertSummaries?.find(e => e.id===props.expertId)?.knowledgeBaseIds ?? [] : preferences?.required_knowledge_base_ids ?? []
+  const requiredBooks = props.draft ? expert?.knowledgeBaseIds ?? [] : preferences?.required_knowledge_base_ids ?? []
   const books = [...new Set([...(preferences?.knowledge_base_ids ?? []), ...requiredBooks])]
   const setResource = useSettings(s => s.setSessionResourceEnabled)
   const setTool = useSettings(s => s.setSessionToolEnabled)

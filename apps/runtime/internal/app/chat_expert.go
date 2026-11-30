@@ -23,7 +23,10 @@ var expertCreateTool = scheduleTool{
 	InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []string{"name", "prompt"}, "properties": map[string]any{
 		"name": map[string]any{"type": "string", "maxLength": 200}, "prompt": map[string]any{"type": "string"}, "description": map[string]any{"type": "string"},
 		"skill_ids": map[string]any{"type": "array", "uniqueItems": true, "items": map[string]any{"type": "string"}},
-		"workflows": map[string]any{"type": "string", "description": flowFormat},
+		"rules":     expertRefs("要绑定的账号规则"), "knowledge_bases": expertRefs("要绑定的知识库"),
+		"required_connectors": expertRefs("专家必需的连接器"), "optional_connectors": expertRefs("可选连接器"),
+		"default_model": map[string]any{"type": "string", "description": "默认对话模型的完整名称或编号；跟随默认时省略"},
+		"workflows":     map[string]any{"type": "string", "description": flowFormat},
 	}},
 }
 
@@ -47,6 +50,7 @@ func (a *App) createChatExpert(ctx context.Context, raw json.RawMessage, confirm
 		return nil, err
 	}
 	var p struct {
+		expertBindings
 		Name, Prompt, Description string
 		SkillIDs                  []string `json:"skill_ids"`
 		Workflows                 string
@@ -89,6 +93,9 @@ func (a *App) createChatExpert(ctx context.Context, raw json.RawMessage, confirm
 		input["skill_ids"] = ids
 	}
 	fmt.Fprintf(&preview, "\n角色设定：\n%s", p.Prompt)
+	if err := a.bindChatExpertResources(ctx, p.expertBindings, input, &preview); err != nil {
+		return nil, err
+	}
 	if strings.Contains(preview.String(), previewMark) {
 		return nil, errors.New("专家文本包含保留的预览标记")
 	}
