@@ -67,7 +67,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     resourceSkills: [], resourceRules: [], mcp: [],
     resourcePreferences: { connector_bindings: {} as Record<string, string>, enabled: {} as Record<string, boolean>, tool_states: {}, builtin_tools: {} },
     server: { experts: [], skills: [], rules: [], connectors: [] as AgentConnector[] },
-  }, load: async () => {}, error: null, rememberConnectorCredential: async (id: string, credentialId: string) => {
+  }, load: async () => {}, syncNow: async () => {}, error: null, rememberConnectorCredential: async (id: string, credentialId: string) => {
     if (rememberError) throw rememberError
     remembered.push([id, credentialId])
     settings.config = { ...settings.config, resourcePreferences: { ...settings.config.resourcePreferences,
@@ -100,8 +100,8 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
       React.useLayoutEffect(() => { composer = props; onCommit?.(props) })
       return React.createElement('div', { 'data-composer': true }, props.headerSlot, props.expertControl, props.designControls)
     }) },
+    '@/shared/expert-workflows/builtin-design/DesignFlowLauncher': { DesignFlowLauncher: empty },
     '@/features/sessions/DesignResourcePicker': { DesignResourcePicker: (props: any) => React.createElement('button', { 'data-design-resource': props.resource }), styleContextForPrimary: (primary?: string) => primary },
-    '@/features/sessions/drafts': { newSessionDraftKey: () => 'draft' },
     '@/features/sessions/thinking': await import('../src/features/sessions/thinking.ts'),
     '@/features/projects/store': { useProjects: (select: any) => select({ projects, loaded: true, error: null }) },
     '@/features/projects/ProjectFolderSelect': { ProjectFolderSelect: empty },
@@ -134,7 +134,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     supportGoal: (available: boolean) => { goalSupported = available },
     selectExpert: (id: string, source: 'chip' | 'capabilities' = 'chip') => React.act(async () => {
       if (source === 'capabilities') composer.capabilityControl(() => {}, () => {}).props.draft.onExpertChange(id)
-      else composer.expertControl.props.onSelect(id)
+      else composer.expertControl.props.children[0].props.onSelect(id)
     }),
     project: (id?: string) => { projectId = id },
     search: (value: string) => { search = value },
@@ -145,6 +145,26 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     submit: () => React.act(async () => composer.onSubmit('Task', [])),
   }
 }
+
+test('回执进入创建页不发送：独立新草稿、不可用不代发，目录就绪后按指定专家创建', async t => {
+  const f = await fixture(t, 'first')
+  await f.render()
+  const originalDraft = f.composer().draftKey
+  f.search('?expert=personal-a&draft=fresh')
+  await f.render()
+  assert.equal(f.container.querySelector('[data-expert-picker]')?.getAttribute('data-expert-id'), 'personal-a')
+  assert.notEqual(f.composer().draftKey, originalDraft)
+  assert.equal(f.composer().disabled, true)
+  await assert.rejects(async () => { await f.composer().onSubmit('Task', []) })
+  assert.equal(f.requests.length, 0)
+  f.settings().expertSummaries.push({ id:'personal-a',name:'视觉设计专家',description:'',skills:[] })
+  await f.render()
+  assert.equal(f.composer().disabled, false)
+  assert.equal(f.requests.length, 0)
+  await f.submit()
+  assert.equal(f.requests[0]?.options.profile,'personal-a')
+  assert.equal(f.requests[0]?.options.projectId,'first')
+})
 
 test('远程票据被拒时首页显示目标设备的授权原因', async t => {
   const f = await fixture(t, undefined, undefined, true)

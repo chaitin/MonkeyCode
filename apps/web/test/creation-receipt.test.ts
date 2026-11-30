@@ -11,7 +11,7 @@ test('创建回执挂在真实消息行；折叠、重开、重复分片与失�
   const { createRoot } = await import('react-dom/client')
   const useSessions = create(() => ({views: {} as Record<string, SessionView>}))
   const Pass = ({children}: {children?: React.ReactNode}) => React.createElement(React.Fragment, null, children)
-  const destinations: string[] = []
+  const destinations: string[] = [], seen: string[] = []
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(), '@hugeicons/react': {HugeiconsIcon: () => null}, '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/button': {Button:'button'}, '@monkeyai/ui/components/spinner': {Spinner: () => null},
@@ -20,7 +20,12 @@ test('创建回执挂在真实消息行；折叠、重开、重复分片与失�
     '@/shared/markdown/Markdown': {Markdown: ({text}: {text:string}) => React.createElement('p', null, text)},
     '@/shared/markdown/MarkdownFile': {MarkdownFileContext: React.createContext(null), FileReference:Pass},
     '@/entities/tool-call/server-labels': {useServerLabels: () => new Map()}, '@/entities/tool-call/ToolDetails': {ToolDetails: () => null},
+    'react-router': {useLocation: () => ({pathname:'/sessions/s'}), useNavigate: () => (path:string) => destinations.push(path)},
     '@/features/settings/useSettingsDialog': {useSettingsDialog: () => ({show:(section:string) => destinations.push(section)})},
+    '@/features/sessions/store': {useSessions: Object.assign((selector: Parameters<typeof useSessions>[0]) => useSessions(selector), { getState: () => ({views:{s:{projectId:'alpha'}},sessions:[]}) })},
+    '@/features/projects/store': {useProjects: {getState: () => ({loaded:true,projects:[{id:'alpha'}]})}},
+    '@/pages/settings/ResourceItems': {ExpertDetails: ({expert,onClose}: {expert:{id:string};onClose:()=>void}) => { seen.push(expert.id); return React.createElement('button',{onClick:onClose},'关闭资料') }},
+    '@/pages/settings/sections/ServerExpertDialog': {ServerExpertDialog: () => null},
     '@/entities/image-preview/AttachmentImage': {AttachmentImage: () => null}, './SubagentStep': {SubagentStep: () => null},
   })
   const { emptyView } = loader.load(loader.source('features/sessions/transcript.ts')) as typeof import('../src/features/sessions/transcript.ts')
@@ -42,7 +47,13 @@ test('创建回执挂在真实消息行；折叠、重开、重复分片与失�
   assert.deepEqual(cards().map(c=>[c.dataset.creationReceipt,c.closest('[data-message-id]')?.getAttribute('data-message-id')]),[['expert','a'],['skill','b']])
   assert.match(cards()[0]!.textContent!,/需求评审/); assert.match(cards()[1]!.textContent!,/核对会议待办/)
   assert.ok(cards().every(c=>!c.closest('.completed-reply-history')))
-  await React.act(async () => cards()[0]!.querySelector('button')!.click()); assert.deepEqual(destinations,['experts'])
+  const [viewExpert, useExpert] = cards()[0]!.querySelectorAll('button')
+  await React.act(async () => viewExpert!.click())
+  assert.equal(seen.at(-1),'ab66f96d-235b-4118-a1ef-47e01b66bfc0'); assert.equal(destinations.length,0)
+  await React.act(async () => [...cards()[0]!.querySelectorAll('button')].find(b=>b.textContent==='关闭资料')!.click())
+  await React.act(async () => useExpert!.click()); assert.equal(destinations.length,1)
+  const [path,search] = destinations[0]!.split('?'); const params=new URLSearchParams(search)
+  assert.equal(path,'/projects/alpha'); assert.equal(params.get('expert'),seen.at(-1));assert.ok(params.get('draft'))
   await React.act(async () => root.render(null))
   await render({batch,expert:{...expert,deferredDetail:true},skill:{...skill,deferredDetail:true}},true)
   assert.equal(cards().length,2,'历史首屏无需展开工具详情')

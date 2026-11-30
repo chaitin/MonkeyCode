@@ -3,7 +3,7 @@
  * [OUTPUT]: 发送前检查已启用连接器的凭证选择，未确定时保留草稿并打开选择弹窗，确认后先保存默认绑定再更新草稿；通过后交接到创建中对话页，再创建会话与提交首条消息。页面自上而下只有标题、任务卡片和设计分类三块：分类快捷入口放在卡片下方，选择类型时切入设计专家并换成该类型的输入提示，分类按钮留在原位并高亮当前项，不在输入框里再放一枚标签；再点已选分类会清除并恢复手动选择的专家。专家选择留在输入框内，切入设计专家即显示风格和设计系统，不要求先选类型。同步提交项目身份与目录。 目标模式使用同一创建入口并交给真实引擎，创建交接保留目标输入标记以显示气泡上方标签。
  * 按发送时的语言保存设计偏好文字，资源引用保留目录身份。
  * [POS]: 创建失败保留原稿，账号错误交给工作台通知；对话与媒体模型共用分类菜单；媒体选择优先使用页面草稿，否则回显执行设备的账号默认值；创建只提交显式选择，其余由 runtime 继承。页面组合层；远程设计入口禁用，普通任务按目标目录创建。
- * 仅在使用设计专家时提示远程设计不可用。设计偏好随首条消息提交。创建交接按实际提交的专家生成草稿返回地址。
+ * 专家创建卡片带来独立草稿；目录未列出该专家时先刷新，不用通用助理代发。设计偏好随首条消息提交。创建交接按实际提交的专家生成草稿返回地址。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDesignAvailable, useDesignCatalogAvailable, useDesignImagesOnly, useDesignUnavailableKey } from '@/services/design/availability'
@@ -74,7 +74,9 @@ export function HomePage() {
   const navigate = useNavigate()
   const location = useLocation()
   const settingsDialog = useSettingsDialog()
-  const requestedExpert = new URLSearchParams(location.search).get('expert') ?? ''
+  const params = new URLSearchParams(location.search)
+  const requestedExpert = params.get('expert') ?? ''
+  const receiptDraft = params.get('draft')
   const requestedCwd = typeof location.state?.cwd === 'string' ? location.state.cwd : ''
   const { projectId } = useParams()
   const projects = useProjects((state) => state.projects)
@@ -96,6 +98,18 @@ export function HomePage() {
   const [designPrimary, setDesignPrimary] = useState<DesignPrimaryCategory>()
   const [designCategory, setDesignCategory] = useState<DesignCategory>()
   const activeExpert = designPrimary ? 'monkeyai-design' : expert
+  const missingReceiptExpert = Boolean(receiptDraft && requestedExpert && activeExpert === requestedExpert &&
+    (!config?.expertSummaries.some(item => item.id === activeExpert) || config.expertIssues[activeExpert] || config.server.experts.some(item => item.id === activeExpert && !item.available)))
+  const syncExperts = useSettings(s => s.syncNow)
+  const [syncAttempt, setSyncAttempt] = useState(0)
+  const [checkingExpert, setCheckingExpert] = useState(false)
+  useEffect(() => {
+    if (!ready || !missingReceiptExpert) { setCheckingExpert(false); return }
+    let current = true
+    setCheckingExpert(true)
+    void syncExperts('expert').catch(() => { /* 原处保留重试入口，不降级为通用助理。 */ }).finally(() => { if (current) setCheckingExpert(false) })
+    return () => { current = false }
+  }, [ready, missingReceiptExpert, syncExperts, syncAttempt, receiptDraft, accountId])
   const { total: resourceCount, tools } = useCapabilitySelection({ expertId: activeExpert, changes: resourceChanges })
   const designMode = activeExpert === 'monkeyai-design'
   const [selectedStyle, setSelectedStyle] = useState<DesignCatalogItem | null>(null)
@@ -189,6 +203,7 @@ export function HomePage() {
   }
 
   const start = async (text: string, attachments: FileAttachment[], inputOptions?: { goal?: boolean }) => {
+    if (missingReceiptExpert) throw new Error(t('session.receiptExpertUnavailable'))
     if (designMode && remote) throw new Error(t(unavailableKey))
     if (missingProject) throw new Error(projectsError || t('projects.notFound'))
     if (!selectedModel) throw new Error(t('session.selectModel'))
@@ -254,7 +269,7 @@ export function HomePage() {
           <ConversationComposer
             ref={composer}
             headerSlot={authoring ? <Button size="xs" variant="ghost" onClick={()=>{const q=new URLSearchParams(location.search);q.delete('compose');void navigate({pathname:location.pathname,search:q.toString()},{replace:true})}}>技能创作 · 退出</Button> : undefined}
-            draftKey={newSessionDraftKey(accountId, projectId)}
+            draftKey={newSessionDraftKey(accountId, receiptDraft ? 'receipt:' + receiptDraft : projectId)}
             newSession
             goalControl={{ available: ready && supportsGoalMode() && mode !== 'plan' }}
             appearance={designMode ? design?.designType === 'video' ? 'video' : 'canvas' : 'default'}
@@ -263,7 +278,7 @@ export function HomePage() {
               <DesignResourcePicker resource="style" compact context={styleContextForPrimary(designPrimary)} selected={selectedStyle} disabled={busy} onSelect={item => { setSelectedStyle(item); setDesign(current => current ? { ...current, styleRef: item?.ref ?? null } : current) }} />
               <DesignResourcePicker resource="design-system" compact selected={selectedSystem} disabled={busy} onSelect={item => { setSelectedSystem(item); setDesign(current => current ? { ...current, designSystemRef: item?.ref ?? null } : current) }} />
             </> : undefined}
-            disabled={!ready || busy || pickingFolder || missingProject || folderMissing || !selectedModel?.ready}
+            disabled={!ready || busy || pickingFolder || missingProject || folderMissing || !selectedModel?.ready || missingReceiptExpert}
             controlsDisabled={!ready || busy}
             configuring={busy}
             searchFiles={cwd && !folderMissing ? (query, signal) => searchWorkspaceFiles({ cwd }, query, signal) : undefined}
@@ -293,6 +308,7 @@ export function HomePage() {
             error={
               (missingProject ? projectsError || (projectsLoaded ? t('projects.notFound') : null) : null) ??
               (folderMissing ? t('errors.codes.project_folder_missing') : null) ??
+              (missingReceiptExpert ? t(checkingExpert ? 'settings.common.loading' : 'session.receiptExpertUnavailable') : null) ??
               configError ??
               config?.models.status?.error ??
               (connectError ? `${t('session.connectError')}: ${friendlyError(connectError, t)}` : null)
@@ -314,6 +330,7 @@ export function HomePage() {
               />
             }
           />
+          {missingReceiptExpert && !checkingExpert && ready && <Button size="sm" variant="link" onClick={() => setSyncAttempt(n => n + 1)}>{t('settings.resources.reload')}</Button>}
           {connectError && (
             <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => void init()}>
               {t('session.retry')}
