@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖控制面模型目录、identity 网关密钥和资源同步接口。
  * [OUTPUT]: 标识由账号鉴权或暂时连接故障造成的同步失败，提供配置同步、模型视图、网关密钥与品牌身份。登录触发后台刷新，显式同步可等待同一任务。退出取消目录读取并撤销已保存的密钥。
- * [POS]: sync 的配置生命周期入口，与 resources.go 协作刷新账号配置。
+ * [POS]: sync 的配置生命周期入口。从完整目录识别档位声明，再向模型注册表和客户端投影能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 // Package sync 把控制面的目录同步到内存：模型目录与网关调用密钥（ConfigSync），账号资源目录（ResourceSync）。
@@ -13,13 +13,13 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	gosync "sync"
 	"time"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
-	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
 const pollInterval = 5 * time.Minute
@@ -51,7 +51,6 @@ type Status struct {
 
 // Options 配置同步。
 type Options struct {
-	Local      *store.LocalConfig
 	API        *controlplane.API
 	UserID     string
 	DeviceName string
@@ -62,26 +61,27 @@ type Options struct {
 
 // ConfigSync 维护模型目录与网关密钥。
 type ConfigSync struct {
-	o               Options
-	reads           context.Context
-	cancelReads     context.CancelFunc
-	directory       controlplane.Catalog
-	mu              gosync.Mutex
-	state           string
-	errText         string
-	connectionError bool
-	stopped         bool
-	keyInvalid      bool
-	skipped         map[string]bool
-	running         chan struct{}
-	modelsRun       chan struct{}
-	ticker          *time.Ticker
-	stopPoll        chan struct{}
-	cachedKey       string
-	cached          []models.AgentModel
-	cachedGate      *models.Gateway
-	branding        *controlplane.Branding
-	brandingRun     chan struct{}
+	o                  Options
+	reads              context.Context
+	cancelReads        context.CancelFunc
+	directory          controlplane.Catalog
+	mu                 gosync.Mutex
+	state              string
+	errText            string
+	connectionError    bool
+	stopped            bool
+	keyInvalid         bool
+	skipped            map[string]bool
+	running            chan struct{}
+	modelsRun          chan struct{}
+	ticker             *time.Ticker
+	stopPoll           chan struct{}
+	cachedKey          string
+	cached             []models.AgentModel
+	cachedGate         *models.Gateway
+	hasReasoningConfig bool // 当前账号服务曾返回有效的档位声明。
+	branding           *controlplane.Branding
+	brandingRun        chan struct{}
 
 	// OnChanged：目录或密钥变化；OnStatus：状态变化。由组合根登记
 	OnChanged func()
@@ -123,11 +123,12 @@ func (c *ConfigSync) parsed() ([]models.AgentModel, *models.Gateway) {
 	if list == nil {
 		list = []models.AgentModel{}
 	}
-	if c.o.Local != nil {
-		overrides := c.o.Local.ModelEffortOverrides()
+	// 关闭最后一个启用推理的模型后，服务端仍然支持档位配置。
+	c.hasReasoningConfig = c.hasReasoningConfig || slices.ContainsFunc(list, func(m models.AgentModel) bool { return m.IsChat() && m.Reasoning != nil })
+	if !c.hasReasoningConfig {
 		for i := range list {
-			if levels, ok := overrides[list[i].ID]; ok && list[i].IsChat() {
-				list[i].ThinkingEfforts = &levels
+			if list[i].IsChat() && list[i].SupportsReasoning != nil && !*list[i].SupportsReasoning {
+				list[i].SupportsReasoning = nil
 			}
 		}
 	}
@@ -547,6 +548,15 @@ func (c *ConfigSync) validateDirectory(value controlplane.Document) (controlplan
 			}
 			if output, ok := m["max_output_tokens"].(float64); !ok || output <= 0 || output != float64(int64(output)) {
 				broken = append(broken, "max_output_tokens")
+			}
+			enabled, hasFlag := m["supports_reasoning"].(bool)
+			if m["supports_reasoning"] != nil && !hasFlag {
+				broken = append(broken, "supports_reasoning")
+			}
+			if raw := m["reasoning"]; raw != nil {
+				if _, valid := readReasoningConfig(raw); !valid || (hasFlag && !enabled) {
+					broken = append(broken, "reasoning")
+				}
 			}
 			if _, ok := m["supports_vision"].(bool); !ok {
 				broken = append(broken, "supports_vision")

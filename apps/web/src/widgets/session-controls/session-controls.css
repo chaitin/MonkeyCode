@@ -236,6 +236,14 @@
   background: var(--emboss-well, var(--muted));
   box-shadow: var(--emboss-inset-sm, none);
 }
+/* 默认项同时展示实际档位。其余选项按菜单宽度换行。 */
+.composer-thinking-options[data-declared] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(65px, 1fr));
+}
+.composer-thinking-options [data-default] {
+  grid-column: 1 / -1;
+}
 .composer-menu .composer-thinking-options [data-slot='dropdown-menu-radio-item'].composer-thinking-option {
   flex: 1 1 0;
   justify-content: center;

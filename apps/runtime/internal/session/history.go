@@ -171,7 +171,7 @@ func (m *Manager) changeResources(ctx context.Context, s *LiveSession, change st
 	}
 	m.mu.Lock()
 	active := isActive(s)
-	configuration, configErr := m.sessionConfig(s.stored.Model, s.stored.Thinking)
+	configuration, configErr := m.savedSessionConfig(s.stored.Model, s.stored.Thinking)
 	m.mu.Unlock()
 	if !active {
 		if configErr != nil {

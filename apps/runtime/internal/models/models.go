@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖内嵌引擎能力表、服务端模型目录、本机偏好与 serverhttp 已验证的产品 CA 源。
  * [OUTPUT]: 提供随包引擎版本、模型目录及执行凭据就绪状态、按用途校验显式与默认媒体选择、网关模型身份、直连配置与思考设置校验；产品 CA 源自动携带引擎 insecure。
- * [POS]: runtime 的模型边界；将服务端资源转换为引擎所需配置，能力表随引擎版本同步。
+ * [POS]: runtime 的模型边界。服务端声明可选强度，引擎的原生协议决定能否关闭思考。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 // Package models 是模型目录的运行时视图：目录项、默认选择、给引擎的内联配置，以及思考设置的校验。
@@ -49,24 +49,25 @@ type GroupSummary struct {
 
 // AgentModel 是服务端目录里的一个模型。
 type AgentModel struct {
-	ID                  string          `json:"id"`
-	Model               string          `json:"model"`
-	DisplayName         string          `json:"display_name"`
-	Protocol            string          `json:"protocol"`
-	Kind                string          `json:"kind,omitempty"`
-	ImageConfig         json.RawMessage `json:"image_config,omitempty"`
-	ImagePricing        json.RawMessage `json:"image_pricing,omitempty"`
-	VideoConfig         json.RawMessage `json:"video_config,omitempty"`
-	VideoPricing        json.RawMessage `json:"video_pricing,omitempty"`
-	OwnershipType       string          `json:"ownership_type"`
-	User                *UserSummary    `json:"user"`
-	SharedUsers         []UserSummary   `json:"shared_users,omitempty"`
-	SharedGroups        []GroupSummary  `json:"shared_groups,omitempty"`
-	ContextWindowTokens int64           `json:"context_window_tokens"`
-	MaxOutputTokens     int64           `json:"max_output_tokens"`
-	SupportsVision      bool            `json:"supports_vision"`
-	ThinkingEfforts     *[]string       `json:"thinking_efforts,omitempty"`
-	CreditMultiplier    float64         `json:"credit_multiplier"`
+	ID                  string           `json:"id"`
+	Model               string           `json:"model"`
+	DisplayName         string           `json:"display_name"`
+	Protocol            string           `json:"protocol"`
+	Kind                string           `json:"kind,omitempty"`
+	ImageConfig         json.RawMessage  `json:"image_config,omitempty"`
+	ImagePricing        json.RawMessage  `json:"image_pricing,omitempty"`
+	VideoConfig         json.RawMessage  `json:"video_config,omitempty"`
+	VideoPricing        json.RawMessage  `json:"video_pricing,omitempty"`
+	OwnershipType       string           `json:"ownership_type"`
+	User                *UserSummary     `json:"user"`
+	SharedUsers         []UserSummary    `json:"shared_users,omitempty"`
+	SharedGroups        []GroupSummary   `json:"shared_groups,omitempty"`
+	ContextWindowTokens int64            `json:"context_window_tokens"`
+	MaxOutputTokens     int64            `json:"max_output_tokens"`
+	SupportsVision      bool             `json:"supports_vision"`
+	SupportsReasoning   *bool            `json:"supports_reasoning,omitempty"`
+	Reasoning           *ReasoningConfig `json:"reasoning,omitempty"`
+	CreditMultiplier    float64          `json:"credit_multiplier"`
 }
 
 // ChatKind 判断这个类型能不能对话：只有文本模型；kind 缺省按 text（老服务端不带这个字段）。
@@ -264,10 +265,28 @@ func (r *Registry) ModelThinkingCapabilities(id string) (Capabilities, bool) {
 }
 
 func (m *AgentModel) thinkingCapabilities(baseURL string) Capabilities {
-	if m.ThinkingEfforts != nil {
-		return Capabilities{Efforts: *m.ThinkingEfforts, OmitEffort: len(*m.ThinkingEfforts) == 0}
+	caps := ThinkingCapabilities(m.Protocol, UpstreamModel(m.ID, m.Model), baseURL)
+	if m.SupportsReasoning != nil && !*m.SupportsReasoning {
+		caps.Efforts, caps.DefaultEffort = []string{}, "none"
+	} else if m.Reasoning != nil {
+		caps.Efforts, caps.DefaultEffort = m.Reasoning.SupportedEfforts, m.Reasoning.DefaultEffort
 	}
-	return ThinkingCapabilities(m.Protocol, UpstreamModel(m.ID, m.Model), baseURL)
+	return caps
+}
+
+// SavedThinking 允许恢复早于目录变更的选择；失效时重新跟随默认。
+func (r *Registry) SavedThinking(id string, saved *engine.Thinking) *engine.Thinking {
+	if saved == nil {
+		return nil
+	}
+	caps, ok := r.ModelThinkingCapabilities(id)
+	if ok && saved.Enabled && (caps.DefaultEffort != "" || saved.Effort != "") && !contains(caps.Efforts, saved.Effort) {
+		return nil
+	}
+	if ok && !saved.Enabled && caps.DefaultEffort != "" && !caps.CanDisable {
+		return nil
+	}
+	return saved
 }
 
 // RuntimeConfig 是给引擎的内联模型配置；没有这个模型、网关或密钥时为 nil。
@@ -281,24 +300,19 @@ func (r *Registry) RuntimeConfig(id string, thinking *engine.Thinking) (*engine.
 		return nil, nil
 	}
 	caps := m.thinkingCapabilities(gateway.BaseURL)
-	// A saved session may predate a change to this deployment's supported levels.
-	if m.ThinkingEfforts != nil && thinking != nil && contains(Efforts, thinking.Effort) && !contains(caps.Efforts, thinking.Effort) {
-		thinking = nil
-	}
 	preference, err := ValidateThinking(thinking, caps)
 	if err != nil {
 		return nil, err
 	}
 	supports := m.SupportsVision
-	config := &engine.ModelConfig{Name: m.ID, Model: GatewayModel(m.ID, m.Model), Type: engineProtocol[m.Protocol], BaseURL: gateway.BaseURL, TLSInsecureSkipVerify: serverhttp.UsesProductCA(gateway.BaseURL), APIKey: key.APIKey, ContextWindow: m.ContextWindowTokens, MaxOutput: m.MaxOutputTokens, SupportsImages: &supports, Thinking: &preference, ThinkingEfforts: m.ThinkingEfforts}
-	if caps.OmitEffort {
-		// Some catalog profiles send an explicit "none" effort when disabled.
-		config.ThinkingControl = "standard"
+	config := &engine.ModelConfig{Name: m.ID, Model: GatewayModel(m.ID, m.Model), Type: engineProtocol[m.Protocol], BaseURL: gateway.BaseURL, TLSInsecureSkipVerify: serverhttp.UsesProductCA(gateway.BaseURL), APIKey: key.APIKey, ContextWindow: m.ContextWindowTokens, MaxOutput: m.MaxOutputTokens, SupportsImages: &supports, Thinking: &preference}
+	if caps.DefaultEffort != "" {
+		config.ThinkingEfforts = &caps.Efforts
 	}
 	return config, nil
 }
 
-// GatewayTarget 是试调用已保存模型的目标。
+// GatewayTarget 是已就绪的对话模型网关目标。
 type GatewayTarget struct {
 	Protocol string `json:"protocol"`
 	BaseURL  string `json:"base_url"`
@@ -309,10 +323,14 @@ type GatewayTarget struct {
 // GatewayTargetOf 与真实对话同一条路径：网关地址加网关密钥。
 func (r *Registry) GatewayTargetOf(id string) *GatewayTarget {
 	m := r.find(id)
-	if m == nil || !m.IsChat() || r.catalog.Gateway() == nil || r.catalog.Key() == nil {
+	if m == nil || !m.IsChat() {
 		return nil
 	}
-	return &GatewayTarget{Protocol: m.Protocol, BaseURL: r.catalog.Gateway().BaseURL, APIKey: r.catalog.Key().APIKey, ModelID: GatewayModel(m.ID, m.Model)}
+	gateway, key := r.catalog.Gateway(), r.catalog.Key()
+	if gateway == nil || key == nil {
+		return nil
+	}
+	return &GatewayTarget{Protocol: m.Protocol, BaseURL: gateway.BaseURL, APIKey: key.APIKey, ModelID: GatewayModel(m.ID, m.Model)}
 }
 
 // ---------- 思考设置 ----------
@@ -384,11 +402,29 @@ func EngineModelEntry(model, baseURL string) *engineEntry {
 	return &engineEntry{}
 }
 
+// ReasoningConfig 是账号模型定义，none 只用于默认值。
+type ReasoningConfig struct {
+	SupportedEfforts []string `json:"supported_efforts"`
+	DefaultEffort    string   `json:"default_effort"`
+}
+
+func (r ReasoningConfig) Valid() bool {
+	if r.SupportedEfforts == nil || (r.DefaultEffort != "none" && !contains(r.SupportedEfforts, r.DefaultEffort)) {
+		return false
+	}
+	for i, e := range r.SupportedEfforts {
+		if !contains(Efforts, e) || contains(r.SupportedEfforts[:i], e) {
+			return false
+		}
+	}
+	return true
+}
+
 // Capabilities 是某模型的思考能力：能否关闭、可选深度。
 type Capabilities struct {
-	OmitEffort bool
-	CanDisable bool
-	Efforts    []string
+	DefaultEffort string
+	CanDisable    bool
+	Efforts       []string
 }
 
 var defaultThinkingEfforts = []string{"minimal", "low", "medium", "high", "xhigh"}
@@ -426,8 +462,18 @@ func contains(list []string, value string) bool {
 
 // ThinkingPreference：默认与记住的选择都必须对这个模型有效。
 func ThinkingPreference(value *engine.Thinking, capabilities Capabilities) engine.Thinking {
-	if capabilities.OmitEffort {
-		return engine.Thinking{Enabled: false}
+	if capabilities.DefaultEffort != "" {
+		if value != nil && !value.Enabled {
+			return engine.Thinking{}
+		}
+		effort := capabilities.DefaultEffort
+		if value != nil && contains(capabilities.Efforts, value.Effort) {
+			effort = value.Effort
+		}
+		if effort == "none" {
+			return engine.Thinking{}
+		}
+		return engine.Thinking{Enabled: true, Effort: effort}
 	}
 	if value != nil && !value.Enabled && capabilities.CanDisable {
 		return engine.Thinking{Enabled: false}
@@ -455,14 +501,15 @@ func ThinkingPreference(value *engine.Thinking, capabilities Capabilities) engin
 
 // ValidateThinking 校验客户端给的思考设置并归一化；nil 表示用模型默认。
 func ValidateThinking(value *engine.Thinking, capabilities Capabilities) (engine.Thinking, error) {
-	if value == nil {
-		return ThinkingPreference(nil, capabilities), nil
-	}
-	if value.Effort != "" && !contains(Efforts, value.Effort) {
+	if value != nil && value.Effort != "" && !contains(Efforts, value.Effort) {
 		return engine.Thinking{}, errors.New("Invalid thinking effort")
 	}
-	if value.Enabled && value.Effort != "" && len(capabilities.Efforts) > 0 && !contains(capabilities.Efforts, value.Effort) {
+	if value != nil && value.Enabled && value.Effort != "" && (capabilities.DefaultEffort != "" || len(capabilities.Efforts) > 0) && !contains(capabilities.Efforts, value.Effort) {
 		return engine.Thinking{}, fmt.Errorf("thinking effort %q is not supported by this model (supported: %s)", value.Effort, strings.Join(capabilities.Efforts, ", "))
 	}
-	return ThinkingPreference(value, capabilities), nil
+	preference := ThinkingPreference(value, capabilities)
+	if !preference.Enabled && !capabilities.CanDisable {
+		return engine.Thinking{}, errors.New("this model cannot disable thinking with its native protocol")
+	}
+	return preference, nil
 }

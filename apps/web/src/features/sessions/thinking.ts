@@ -4,21 +4,35 @@
  * [POS]: features/sessions 的思考配置适配层，供首页与模型控件复用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { ChatModelListing, ModelThinking, ThinkingEffort } from '@monkeyai/protocol'
+import type { ChatModelListing, ModelThinking, ReasoningConfig, ThinkingEffort } from '@monkeyai/protocol/models'
 import { upstreamModel } from '@monkeyai/protocol/model-gateway'
 import { thinkingCapabilities, thinkingPreference } from '@monkeyai/protocol/thinking'
 
 export type ThinkingChoice = 'off' | 'on' | ThinkingEffort
-type Model = Pick<ChatModelListing, 'id' | 'protocol' | 'model' | 'thinking_efforts'>
+type Model = Pick<ChatModelListing, 'id' | 'protocol' | 'model' | 'reasoning' | 'supports_reasoning'>
+
+/** runtime 已将旧目录中含义不明的 false 归一为缺省。 */
+export function modelReasoning(model: Model): ReasoningConfig | undefined {
+  if (model.supports_reasoning === false) return { supported_efforts: [], default_effort: 'none' }
+  return model.reasoning
+}
+
+export function followsModelDefault(value: ModelThinking | null | undefined, model: Model, baseUrl?: string): boolean {
+  const config = modelReasoning(model)
+  if (!config) return false
+  if (!value) return true
+  if (!value.enabled) return !thinkingCapabilities(model.protocol, upstreamModel(model), baseUrl, config).canDisable
+  return !value.effort || !config.supported_efforts.includes(value.effort)
+}
 
 export function thinkingForModel(thinking: ModelThinking | null | undefined, model: Model, baseUrl?: string): ModelThinking {
-  return thinkingPreference(thinking, thinkingCapabilities(model.protocol, upstreamModel(model), baseUrl, model.thinking_efforts))
+  return thinkingPreference(thinking, thinkingCapabilities(model.protocol, upstreamModel(model), baseUrl, modelReasoning(model)))
 }
 
 export function thinkingChoices(model: Model, baseUrl?: string): ThinkingChoice[] {
-  const capabilities = thinkingCapabilities(model.protocol, upstreamModel(model), baseUrl, model.thinking_efforts)
-  if (capabilities.omitEffort) return []
-  return [...(capabilities.canDisable ? ['off' as const] : []), ...(capabilities.efforts.length ? capabilities.efforts : ['on' as const])]
+  const capabilities = thinkingCapabilities(model.protocol, upstreamModel(model), baseUrl, modelReasoning(model))
+  const enabled = capabilities.efforts.length || capabilities.defaultEffort !== undefined ? capabilities.efforts : ['on' as const]
+  return [...(capabilities.canDisable ? ['off' as const] : []), ...enabled]
 }
 
 export function thinkingValue(thinking: ModelThinking | null): ThinkingChoice {

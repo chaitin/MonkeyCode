@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖共享资源表单的错误展示、接入地址解析、模型草稿与设置词表。
  * [OUTPUT]: 提供模型输入字段、地址校验与错误展示状态。字段同时标记提交障碍并关联可读的修正提示。
- * [POS]: ModelDialog 和 MediaModelDialog 共用的接入与容量字段。批量行沿用相同校验。
+ * [POS]: ModelDialog 和 MediaModelDialog 共用接入字段。ModelAdvancedSettings 在单个和批量草稿中复用容量字段与校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { type ChangeEvent, type ReactNode } from 'react'
@@ -33,7 +33,7 @@ function fieldIssue(field: ModelField, value: string, required: boolean, video: 
 }
 
 export function ModelFormField({ field, id = 'model-' + field, value, onChange, required = true, video = false,
-  readOnly, max, placeholder, action, children, compact = false }: {
+  readOnly, max, placeholder, action, children }: {
   field: ModelField
   id?: string
   value: string
@@ -45,7 +45,6 @@ export function ModelFormField({ field, id = 'model-' + field, value, onChange, 
   placeholder?: string
   action?: ReactNode
   children?: ReactNode
-  compact?: boolean
 }) {
   const { t } = useTranslation()
   const fieldState = useResourceFields()
@@ -56,22 +55,21 @@ export function ModelFormField({ field, id = 'model-' + field, value, onChange, 
   const props = {
     ...state.props, value, required, readOnly, placeholder,
     onChange: (event: ChangeEvent<HTMLInputElement>) => onChange(event.target.value),
-    'aria-label': compact ? label : undefined,
   }
   const input = field === 'key'
     ? <SecretInput {...props} autoComplete="off" />
     : <Input
         {...props}
+        dir={field === 'url' || field === 'upstream' ? 'ltr' : undefined}
         type={numeric ? 'number' : field === 'url' ? 'url' : 'text'}
         min={numeric ? 1 : undefined}
         step={numeric ? 1 : undefined}
         max={max}
-        className={compact ? 'h-8' : undefined}
       />
   return (
     <Field data-invalid={state.props['aria-invalid']}>
-      {!compact && <FieldLabel htmlFor={id}>{label}{required && !readOnly && !numeric && <span aria-hidden="true">*</span>}</FieldLabel>}
-      {action ? <div className="flex gap-2">{input}{action}</div> : input}
+      <FieldLabel htmlFor={id}>{label}{required && !readOnly && !numeric && <span aria-hidden="true">*</span>}</FieldLabel>
+      {action ? <div className={field === 'key' ? 'flex flex-col gap-2 sm:flex-row' : 'flex gap-2'}>{input}{action}</div> : input}
       {state.error}
       {children}
     </Field>

@@ -1,117 +1,20 @@
 // [INPUT]: 个人对话模型的写入参数。
-// [OUTPUT]: 验证最大输出必须给输入至少留出一个 Token。
+// [OUTPUT]: 验证老目录回退、普通编辑保留开关，以及单项与批量保存的档位和审核回执。
 // [POS]: sync 模型写入边界的容量回归。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package sync
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"reflect"
 	"testing"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
-	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
-
-// 账号端从不回显思考能力，两台执行设备看到相同资源、不同本机配置。
-func TestLocalEffortsWithoutServerDeclaration(t *testing.T) {
-	const id = "00000000-0000-0000-0000-000000000001"
-	api := packageAPI(t, func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case "POST", "PUT":
-			var body map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Error(err)
-			}
-			if _, ok := body["thinking_efforts"]; ok {
-				t.Error("设备偏好被上传")
-			}
-			if _, ok := body["advanced_config"].(map[string]any)["thinking_efforts"]; ok {
-				t.Error("强度被上传到账号服务")
-			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"id": id})
-		case "GET":
-			_ = json.NewEncoder(w).Encode(map[string]any{"version": "constant", "page": 1, "page_size": 100, "total_count": 1, "models": []any{chatModel(id)}, "model_gateway": map[string]string{"base_url": "https://gateway.example", "authentication": "api_key"}})
-		default:
-			http.NotFound(w, r)
-		}
-	})
-	open := func(dir string) *ConfigSync {
-		c := New(Options{API: api, UserID: "u", Keys: &staticKeys{key: &identity.GatewayKey{APIKey: "fixture"}}, Local: store.NewLocalConfig(dir, nil, false)})
-		t.Cleanup(c.Stop)
-		c.RefreshModels(t.Context())
-		if len(c.Models()) != 1 {
-			t.Fatalf("目录读取失败: %+v", c.Status())
-		}
-		return c
-	}
-	check := func(c *ConfigSync, want []string) {
-		t.Helper()
-		levels := c.Models()[0].ThinkingEfforts
-		if want == nil {
-			if levels != nil {
-				t.Fatalf("expected inherited levels, got %v", *levels)
-			}
-			return
-		}
-		if levels == nil || !reflect.DeepEqual(*levels, want) {
-			t.Fatalf("expected %v, got %v", want, levels)
-		}
-		cfg, err := models.NewRegistry(noDefault{}, c).RuntimeConfig(id, nil)
-		if err != nil || cfg == nil || !reflect.DeepEqual(cfg.ThinkingEfforts, levels) {
-			t.Fatalf("engine did not receive levels: %v", err)
-		}
-	}
-	dir := t.TempDir()
-	device := open(dir)
-	input := map[string]any{"protocol": "openai_chat_completions", "model_id": "private-vllm", "display_name": "private", "base_url": "https://example.test", "api_key": "fixture", "advanced_config": map[string]any{"supports_vision": false, "context_window_tokens": 4096.0, "max_output_tokens": 1024.0}, "thinking_efforts": []any{"low", "high"}}
-	results, err := device.CreateModels(t.Context(), []any{input}, false)
-	if err != nil || len(results) != 1 || results[0]["id"] != id {
-		t.Fatalf("create: %v %v", results, err)
-	}
-	check(device, []string{"low", "high"})
-	device = open(dir)
-	check(device, []string{"low", "high"})
-	check(open(t.TempDir()), nil)
-	delete(input, "thinking_efforts")
-	if _, err := device.SaveModel(t.Context(), id, input, false); err != nil {
-		t.Fatal(err)
-	}
-	check(device, []string{"low", "high"})
-	input["thinking_efforts"] = []any{}
-	if _, err := device.SaveModel(t.Context(), id, input, false); err != nil {
-		t.Fatal(err)
-	}
-	check(open(dir), []string{})
-	input["thinking_efforts"] = nil
-	if _, err := device.SaveModel(t.Context(), id, input, false); err != nil {
-		t.Fatal(err)
-	}
-	check(device, nil)
-}
-
-func TestWriteThinkingEfforts(t *testing.T) {
-	caps := map[string]any{"context_window_tokens": 4096.0, "max_output_tokens": 1024.0, "supports_vision": false}
-	input := map[string]any{"protocol": "openai_chat_completions", "model_id": "private", "display_name": "Private", "base_url": "https://example.test", "advanced_config": caps}
-	for _, tc := range []struct {
-		raw   any
-		want  []string
-		valid bool
-	}{
-		{[]any{}, []string{}, true}, {[]any{"low", "max"}, []string{"low", "max"}, true}, {[]any{"high", "high"}, nil, false}, {[]any{"turbo"}, nil, false}, {nil, nil, true}, {"low", nil, false},
-	} {
-		input["thinking_efforts"] = tc.raw
-		body, err := validateModelInput(input, false)
-		if (err == nil) != tc.valid {
-			t.Fatalf("%#v: %v", tc.raw, err)
-		}
-		if tc.valid && !reflect.DeepEqual(body["thinking_efforts"], tc.want) {
-			t.Fatalf("lost efforts: %#v", body)
-		}
-	}
-}
 
 func TestChatModelOutputLimit(t *testing.T) {
 	limits := map[string]any{"context_window_tokens": 4096.0, "max_output_tokens": 4096.0, "supports_vision": false}
@@ -125,5 +28,141 @@ func TestChatModelOutputLimit(t *testing.T) {
 		if (err == nil) != (output < 4096) {
 			t.Errorf("context 4096, output %.0f: unexpected validation result: %v", output, err)
 		}
+	}
+}
+
+func TestEditPreservesCurrentReasoning(t *testing.T) {
+	const id = "11111111-1111-4111-8111-111111111111"
+	var enabled, readFails bool
+	var writes int
+	api := packageAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "GET" && r.URL.Path == modelPath(id):
+			if readFails {
+				http.Error(w, "unavailable", http.StatusForbidden)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "user": map[string]any{"id": "owner"}, "ownership_type": "user",
+				"advanced_config": map[string]any{"supports_reasoning": enabled}})
+		case r.Method == "PUT" && r.URL.Path == modelPath(id):
+			var body struct {
+				Caps map[string]any `json:"advanced_config"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Caps["supports_reasoning"] != enabled {
+				t.Errorf("PUT caps=%v err=%v", body.Caps, err)
+			}
+			if _, present := body.Caps["reasoning"]; present {
+				t.Error("普通编辑不应写入档位")
+			}
+			writes++
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": id})
+		case r.Method == "GET" && r.URL.Path == "/api/v1/models":
+			_ = json.NewEncoder(w).Encode(map[string]any{"models": []any{}, "version": "v1"})
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	})
+	c := New(Options{API: api, UserID: "owner", Keys: &staticKeys{key: &identity.GatewayKey{ID: "key", APIKey: "gateway"}}})
+	t.Cleanup(c.Stop)
+	input := map[string]any{"protocol": "anthropic", "model_id": "chat", "display_name": "renamed", "base_url": "https://example.test",
+		"advanced_config": map[string]any{"context_window_tokens": 4096.0, "max_output_tokens": 2048.0, "supports_vision": false}}
+	for _, current := range []bool{true, false} {
+		enabled = current
+		if _, err := c.SaveModel(context.Background(), id, input, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readFails = true
+	if _, err := c.SaveModel(context.Background(), id, input, false); err == nil || writes != 2 {
+		t.Fatalf("详情失效后不能继续 PUT: writes=%d err=%v", writes, err)
+	}
+}
+
+func TestReasoningWriteReceipts(t *testing.T) {
+	const id = "11111111-1111-4111-8111-111111111111"
+	const approval = "22222222-2222-4222-8222-222222222222"
+	requested := map[string]any{"supported_efforts": []any{"low", "high"}, "default_effort": "high"}
+	input := map[string]any{
+		"protocol": "anthropic", "model_id": "upstream-chat", "display_name": "Chat",
+		"api_key": "test-key", "base_url": "https://example.test", "advanced_config": map[string]any{
+			"context_window_tokens": 4096.0, "max_output_tokens": 2048.0, "supports_vision": false,
+			"supports_reasoning": true, "reasoning": requested,
+		},
+	}
+	admin := chatModel("admin")
+	admin["supports_reasoning"] = true
+	admin["reasoning"] = requested
+	legacy := chatModel("legacy")
+	legacy["supports_reasoning"] = true
+	disabled := chatModel("deepseek-v4-pro")
+	disabled["supports_reasoning"] = false
+	rows := []any{disabled}
+	version := "old-server"
+	writes := 0
+	responses := []struct {
+		method, path string
+		status       int
+		payload      map[string]any
+	}{
+		{"POST", "/api/v1/models", 201, map[string]any{"id": id, "advanced_config": map[string]any{"supports_reasoning": true}}},
+		{"PUT", "/api/v1/models/" + id, 200, map[string]any{"id": id, "advanced_config": map[string]any{"supports_reasoning": true, "reasoning": map[string]any{"supported_efforts": []any{"high", "low"}, "default_effort": "high"}}}},
+		{"POST", "/api/v1/models", 202, map[string]any{"id": id, "resource_id": id, "approval_id": approval}},
+		{"POST", "/api/v1/models", 403, map[string]any{"error": "forbidden"}},
+	}
+	api := packageAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && r.URL.Path == "/api/v1/models" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"models": rows, "version": version, "page": 1, "page_size": 100, "total_count": len(rows), "model_gateway": map[string]any{"authentication": "api_key", "base_url": "https://gateway.test"}})
+			return
+		}
+		if writes >= len(responses) {
+			t.Errorf("unexpected extra write: %s %s", r.Method, r.URL.Path)
+			http.Error(w, "extra write", 400)
+			return
+		}
+		want := responses[writes]
+		writes++
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		caps, _ := body["advanced_config"].(map[string]any)
+		if r.Method != want.method || r.URL.Path != want.path || !reflect.DeepEqual(caps, input["advanced_config"]) || body["thinking_efforts"] != nil {
+			t.Errorf("unexpected write: %s %s capabilities=%v", r.Method, r.URL.Path, caps)
+		}
+		w.WriteHeader(want.status)
+		_ = json.NewEncoder(w).Encode(want.payload)
+	})
+	c := New(Options{API: api, UserID: "owner", Keys: &staticKeys{key: &identity.GatewayKey{ID: "key", APIKey: "gateway"}}})
+	t.Cleanup(c.Stop)
+	registry := models.NewRegistry(noDefault{}, c)
+	saved := &engine.Thinking{Enabled: true, Effort: "high"}
+	c.RefreshModels(context.Background())
+	if m := c.Models()[0]; m.SupportsReasoning != nil || registry.SavedThinking(m.ID, saved) != saved {
+		t.Fatal("旧服务端默认回传的 false 不应删除已选的 high")
+	}
+	rows, version = []any{admin, legacy, disabled}, "v1"
+	for _, target := range []string{"", id} {
+		got, err := c.SaveModel(context.Background(), target, input, false)
+		if err != nil || !reflect.DeepEqual(got, map[string]any{"id": id, "reasoning_saved": target != ""}) {
+			t.Fatalf("save(%q): receipt=%v err=%v", target, got, err)
+		}
+	}
+	if registry.SavedThinking("deepseek-v4-pro", saved) != nil {
+		t.Fatal("新版目录的明确禁用应撤下旧档位")
+	}
+	for resource, expected := range map[string]string{"admin": "high", "legacy": "medium"} {
+		config, err := registry.RuntimeConfig(resource, nil)
+		if err != nil || config == nil || config.Thinking.Effort != expected {
+			t.Fatalf("directory model %s config=%+v err=%v", resource, config, err)
+		}
+	}
+	items, err := c.CreateModels(context.Background(), []any{input, input}, false)
+	if err != nil || len(items) != 2 || !reflect.DeepEqual(items[0], map[string]any{"index": 0, "id": id, "approval_id": approval}) || items[1]["error"] == nil || writes != len(responses) {
+		t.Fatalf("batch: receipts=%v writes=%d err=%v", items, writes, err)
+	}
+	rows, version = []any{disabled}, "all-disabled"
+	c.RefreshModels(context.Background())
+	if m := c.Models()[0]; m.SupportsReasoning == nil || *m.SupportsReasoning || registry.SavedThinking(m.ID, saved) != nil {
+		t.Fatal("关闭最后一个模型后，不能重新开放旧档位")
 	}
 }

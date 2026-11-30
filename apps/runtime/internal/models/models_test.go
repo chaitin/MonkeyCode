@@ -1,13 +1,12 @@
 /**
  * [INPUT]: 依赖同步自 agent 的模型能力表。
- * [OUTPUT]: 验证显式思考档位优先、缺省能力回退客户端五档。
+ * [OUTPUT]: 验证服务端默认档、关闭、失效偏好与缺少声明时的引擎回退。
  * [POS]: models 的思考能力契约回归测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package models
 
 import (
-	"encoding/json"
 	"slices"
 	"testing"
 
@@ -22,38 +21,58 @@ type effortCatalog struct {
 func (c effortCatalog) Models() []AgentModel { return []AgentModel{c.model} }
 
 func TestDeploymentThinkingEfforts(t *testing.T) {
-	for _, tc := range []struct {
-		name, declaration, efforts, control string
-		want                                engine.Thinking
-	}{
-		{"legacy", "", "", "", engine.Thinking{Enabled: true, Effort: "high"}},
-		{"subset", `,"thinking_efforts":["low","max"]`, `["low","max"]`, "", engine.Thinking{Enabled: true, Effort: "low"}},
-		{"omit", `,"thinking_efforts":[]`, "[]", "standard", engine.Thinking{}},
+	const id = "deployment"
+	model := AgentModel{ID: id, Model: "private-vllm@deployment", Protocol: "openai_chat_completions"}
+	registry := func() *Registry { return NewRegistry(nil, effortCatalog{tlsCatalog{"https://example.test"}, model}) }
+	check := func(value *engine.Thinking, want engine.Thinking) {
+		t.Helper()
+		cfg, err := registry().RuntimeConfig(id, value)
+		if err != nil || cfg == nil || *cfg.Thinking != want {
+			t.Fatalf("config=%+v error=%v want=%+v", cfg, err, want)
+		}
+	}
+	check(nil, engine.Thinking{Enabled: true, Effort: "medium"})
+	model.Reasoning = &ReasoningConfig{[]string{"low", "high"}, "high"}
+	check(nil, engine.Thinking{Enabled: true, Effort: "high"})
+	check(&engine.Thinking{}, engine.Thinking{})
+	stale := engine.Thinking{Enabled: true, Effort: "max"}
+	check(registry().SavedThinking(id, &stale), engine.Thinking{Enabled: true, Effort: "high"})
+	if _, err := registry().RuntimeConfig(id, &stale); err == nil {
+		t.Fatal("显式请求必须拒绝未声明档位")
+	}
+	model.Reasoning = &ReasoningConfig{[]string{}, "none"}
+	check(nil, engine.Thinking{})
+	model.Reasoning = nil
+	enabled := false
+	model.SupportsReasoning = &enabled
+	check(nil, engine.Thinking{})
+	if _, err := registry().RuntimeConfig(id, &stale); err == nil {
+		t.Fatal("已关闭推理的模型不应接受显式档位")
+	}
+	enabled = true
+	check(registry().SavedThinking(id, &stale), engine.Thinking{Enabled: true, Effort: "medium"})
+}
+
+func TestDeclaredEffortsRespectNativeThinkingControl(t *testing.T) {
+	for _, tc := range []struct{ model, protocol string }{
+		{"kimi-k3", "anthropic"}, {"qwen3.8-2.4t-a95b", "openai_chat_completions"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var model AgentModel
-			if err := json.Unmarshal([]byte(`{"id":"deployment","model":"private-vllm@deployment","protocol":"openai_chat_completions"`+tc.declaration+"}"), &model); err != nil {
-				t.Fatal(err)
-			}
-			r := NewRegistry(nil, effortCatalog{tlsCatalog{"https://example.test"}, model})
-			config, err := r.RuntimeConfig(model.ID, &engine.Thinking{Enabled: true, Effort: "high"})
-			if err != nil || config == nil || *config.Thinking != tc.want || config.ThinkingControl != tc.control {
-				t.Fatalf("config = %+v, error = %v", config, err)
-			}
-			for _, value := range []any{model, config} {
-				wire, err := json.Marshal(value)
-				if err != nil {
-					t.Fatal(err)
-				}
-				var fields map[string]json.RawMessage
-				if err := json.Unmarshal(wire, &fields); err != nil {
-					t.Fatal(err)
-				}
-				if got := string(fields["thinking_efforts"]); got != tc.efforts {
-					t.Fatalf("wire efforts = %q, want %q", got, tc.efforts)
-				}
-			}
-		})
+		model := AgentModel{ID: "deployment", Model: tc.model, Protocol: tc.protocol, Reasoning: &ReasoningConfig{[]string{"low", "high"}, "high"}}
+		registry := NewRegistry(nil, effortCatalog{tlsCatalog{"https://example.test"}, model})
+		on, err := registry.RuntimeConfig(model.ID, nil)
+		if err != nil || !on.Thinking.Enabled || on.Thinking.Effort != "high" || !slices.Equal(*on.ThinkingEfforts, model.Reasoning.SupportedEfforts) {
+			t.Fatalf("%s native config=%+v err=%v", tc.model, on, err)
+		}
+		if off, err := registry.RuntimeConfig(model.ID, &engine.Thinking{}); err == nil || off != nil {
+			t.Fatalf("%s accepted explicit off", tc.model)
+		}
+		if saved := registry.SavedThinking(model.ID, &engine.Thinking{}); saved != nil {
+			t.Fatalf("%s restored unavailable off", tc.model)
+		}
+		model.Reasoning.DefaultEffort = "none"
+		if off, err := registry.RuntimeConfig(model.ID, nil); err == nil || off != nil {
+			t.Fatalf("%s accepted unavailable default", tc.model)
+		}
 	}
 }
 

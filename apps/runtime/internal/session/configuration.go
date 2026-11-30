@@ -1,6 +1,6 @@
 // [INPUT]: 依赖模型目录、会话资源与引擎配置。
 // [OUTPUT]: 先恢复未知专家提交，再串行校验观察版本和修改配置；模式与媒体选择同步到所有观察端，成功保存的媒体选择记为同账号的新会话默认值。
-// [POS]: 会话配置事务；切换模型的提示与模型设置在同一次写入提交。
+// [POS]: 会话配置事务。持久化跟随模型默认或显式选档的意图。完整配置生效时同步图片输入能力。切换模型的提示与模型设置在同一次写入提交。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
@@ -54,7 +54,7 @@ func (m *Manager) expertModel(expertID string) string {
 	if id == "" {
 		return ""
 	}
-	if config, _ := m.deps.Models.RuntimeConfig(id, nil); config != nil {
+	if m.deps.Models.GatewayTargetOf(id) != nil {
 		return id
 	}
 	return ""
@@ -71,7 +71,7 @@ func (m *Manager) sessionConfig(id string, thinking *engine.Thinking) (*Configur
 	if config == nil {
 		return nil, jsonrpc.InvalidParams("model_unavailable")
 	}
-	return &Configuration{Model: id, ModelConfig: config}, nil
+	return &Configuration{Model: id, ModelConfig: config, followModelDefault: thinking == nil && config.ThinkingEfforts != nil}, nil
 }
 
 func (m *Manager) creationConfig(model string, thinking *engine.Thinking, inheritThinking bool) (*Configuration, error) {
@@ -80,7 +80,7 @@ func (m *Manager) creationConfig(model string, thinking *engine.Thinking, inheri
 	}
 	if inheritThinking && model != "" {
 		if saved, ok := m.deps.Local.ModelThinking()[model]; ok {
-			thinking = &saved
+			thinking = m.deps.Models.SavedThinking(model, &saved)
 		}
 	}
 	return m.sessionConfig(model, thinking)
@@ -88,12 +88,16 @@ func (m *Manager) creationConfig(model string, thinking *engine.Thinking, inheri
 
 // 手动试跑来源聊天的任务时，只继承设置，不载入其对话历史。
 func (m *Manager) ResolveScheduledSourceConfig(info *store.SessionInfo) (*Configuration, error) {
-	cfg, err := m.sessionConfig(info.Model, info.Thinking)
+	cfg, err := m.savedSessionConfig(info.Model, info.Thinking)
 	if err == nil && info.ResourcePreferences != nil {
 		prefs := info.ResourcePreferences.Clone()
 		cfg.sourcePreferences = &prefs
 	}
 	return cfg, err
+}
+
+func (m *Manager) savedSessionConfig(id string, thinking *engine.Thinking) (*Configuration, error) {
+	return m.sessionConfig(id, m.deps.Models.SavedThinking(id, thinking))
 }
 
 // ResolveScheduledConfig 与普通新聊天共用默认值；续聊检查和新建都用同一个执行时快照。
@@ -110,7 +114,7 @@ func (m *Manager) ResolveScheduledConfig(model, effort string) (*Configuration, 
 }
 
 func (m *Manager) stale(configuration *Configuration, thinking *engine.Thinking) bool {
-	current, _ := m.deps.Models.RuntimeConfig(configuration.Model, thinking)
+	current, _ := m.deps.Models.RuntimeConfig(configuration.Model, m.deps.Models.SavedThinking(configuration.Model, thinking))
 	a, _ := json.Marshal(configuration.ModelConfig)
 	b, _ := json.Marshal(current)
 	return string(a) != string(b)
@@ -121,7 +125,7 @@ func (m *Manager) ensureActive(ctx context.Context, s *LiveSession) error {
 		return err
 	}
 	m.mu.Lock()
-	configuration, err := m.sessionConfig(s.stored.Model, s.stored.Thinking)
+	configuration, err := m.savedSessionConfig(s.stored.Model, s.stored.Thinking)
 	m.mu.Unlock()
 	if err != nil {
 		return err
@@ -290,15 +294,14 @@ func (m *Manager) applySessionConfig(ctx context.Context, s *LiveSession) error 
 		m.mu.Unlock()
 		err := m.configure(ctx, s, false, nil, true, func() error {
 			m.mu.Lock()
-			configuration, err := m.sessionConfig(s.stored.Model, s.stored.Thinking)
+			configuration, err := m.savedSessionConfig(s.stored.Model, s.stored.Thinking)
 			m.mu.Unlock()
 			if err != nil {
 				return err
 			}
-			if _, _, err := m.deps.Engine.SwitchModel(ctx, s.stored.ID, configuration.Model, configuration.ModelConfig); err != nil {
+			if _, err := m.switchActiveModel(ctx, s, configuration); err != nil {
 				return err
 			}
-			m.syncCapabilityModel(ctx, s, configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages)
 			m.mu.Lock()
 			s.modelConfigStale = m.stale(configuration, s.stored.Thinking)
 			m.mu.Unlock()
@@ -312,18 +315,24 @@ func (m *Manager) applySessionConfig(ctx context.Context, s *LiveSession) error 
 	}
 }
 
-// syncCapabilityModel 把模型能否看图同步给能力；同步失败就让能力停下，不谎报访问。
-func (m *Manager) syncCapabilityModel(ctx context.Context, s *LiveSession, supportsImages bool) {
+// 引擎接受完整模型配置后，能力服务才采用这份配置的图片输入开关。
+func (m *Manager) switchActiveModel(ctx context.Context, s *LiveSession, configuration *Configuration) (int64, error) {
+	config := configuration.ModelConfig
+	_, window, err := m.deps.Engine.SwitchModel(ctx, s.stored.ID, configuration.Model, config)
+	if err != nil {
+		return 0, err
+	}
+	supportsImages := config.SupportsImages != nil && *config.SupportsImages
 	m.mu.Lock()
 	s.capabilitySupportsImages = boolPtr(supportsImages)
 	m.mu.Unlock()
-	if m.deps.Capabilities == nil {
-		return
+	if m.deps.Capabilities != nil {
+		if err := m.deps.Capabilities.Model(ctx, s.stored.ID, supportsImages); err != nil {
+			m.log("capability model synchronization failed: " + err.Error())
+			_ = m.deps.Capabilities.Stop(ctx, s.stored.ID)
+		}
 	}
-	if err := m.deps.Capabilities.Model(ctx, s.stored.ID, supportsImages); err != nil {
-		m.log("capability model synchronization failed: " + err.Error())
-		_ = m.deps.Capabilities.Stop(ctx, s.stored.ID)
-	}
+	return window, nil
 }
 
 // capabilityOf 判断服务名属于哪项能力。
@@ -346,7 +355,7 @@ func (m *Manager) ApplyConfigChange(ctx context.Context) {
 		if !isActive(s) || s.stored.Model == "" {
 			continue
 		}
-		if config, _ := m.deps.Models.RuntimeConfig(s.stored.Model, nil); config == nil {
+		if m.deps.Models.GatewayTargetOf(s.stored.Model) == nil {
 			continue
 		}
 		s.modelConfigStale = true
@@ -395,7 +404,7 @@ func (m *Manager) SetMode(ctx context.Context, id, modeID string, client Client,
 		}
 		m.mu.Lock()
 		active := isActive(s)
-		configuration, configErr := m.sessionConfig(s.stored.Model, s.stored.Thinking)
+		configuration, configErr := m.savedSessionConfig(s.stored.Model, s.stored.Thinking)
 		m.mu.Unlock()
 		if !active {
 			if configErr != nil {
@@ -468,7 +477,7 @@ func (m *Manager) SetModel(ctx context.Context, id, model string, thinking *engi
 		if !provided {
 			if remembered, ok := m.deps.Local.ModelThinking()[model]; ok {
 				copied := remembered
-				selectedThinking = &copied
+				selectedThinking = m.deps.Models.SavedThinking(model, &copied)
 			}
 		}
 		m.mu.Lock()
@@ -478,7 +487,6 @@ func (m *Manager) SetModel(ctx context.Context, id, model string, thinking *engi
 		if err != nil {
 			return err
 		}
-		selected := *configuration.ModelConfig.Thinking
 		if err := m.deps.EnsureEngine(ctx); err != nil {
 			return err
 		}
@@ -487,11 +495,10 @@ func (m *Manager) SetModel(ctx context.Context, id, model string, thinking *engi
 		m.mu.Unlock()
 		var contextWindow int64
 		if active {
-			_, window, err := m.deps.Engine.SwitchModel(ctx, s.stored.ID, model, configuration.ModelConfig)
+			window, err := m.switchActiveModel(ctx, s, configuration)
 			if err != nil {
 				return err
 			}
-			m.syncCapabilityModel(ctx, s, configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages)
 			contextWindow = window
 		} else {
 			created, err := m.resources.activate(ctx, s, configuration)
@@ -502,7 +509,7 @@ func (m *Manager) SetModel(ctx context.Context, id, model string, thinking *engi
 		}
 		m.watch(s, client)
 		m.mu.Lock()
-		patch := store.StatePatch{"model": model, "thinking": selected}
+		patch := store.StatePatch{"model": model, "thinking": configuration.StoredThinking()}
 		if previousModel != "" && previousModel != model {
 			change := store.ModelSwitch{At: time.Now().UnixMilli(), From: previousModel, To: model}
 			for _, entry := range m.deps.Models.ChatModels() {
@@ -529,8 +536,7 @@ func (m *Manager) SetModel(ctx context.Context, id, model string, thinking *engi
 			m.mu.Unlock()
 			return err
 		}
-		s.modelConfigStale = m.stale(configuration, &selected)
-		s.capabilitySupportsImages = boolPtr(configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages)
+		s.modelConfigStale = m.stale(configuration, configuration.StoredThinking())
 		revision := s.stored.ConfigurationRevision
 		m.mu.Unlock()
 		m.rememberModel(model)
@@ -538,7 +544,7 @@ func (m *Manager) SetModel(ctx context.Context, id, model string, thinking *engi
 		if contextWindow > 0 {
 			window = contextWindow
 		}
-		result = map[string]any{"model": model, "thinking": selected, "contextWindow": window}
+		result = map[string]any{"model": model, "thinking": configuration.StoredThinking(), "contextWindow": window}
 		if expectedRevision != nil {
 			result["_meta"] = map[string]any{"configurationRevision": revision}
 		}
@@ -568,36 +574,45 @@ func (m *Manager) SetThinking(ctx context.Context, id string, provided bool, thi
 		if err != nil {
 			return err
 		}
-		selected := *configuration.ModelConfig.Thinking
 		if err := m.deps.EnsureEngine(ctx); err != nil {
 			return err
 		}
 		m.mu.Lock()
-		active := isActive(s)
+		active, stale := isActive(s), s.modelConfigStale
 		m.mu.Unlock()
 		if !active {
 			if _, err := m.resources.activate(ctx, s, configuration); err != nil {
 				return err
 			}
 			m.mu.Lock()
-			s.modelConfigStale = m.stale(configuration, &selected)
+			s.modelConfigStale = m.stale(configuration, configuration.StoredThinking())
+			m.mu.Unlock()
+		} else if stale {
+			// 目录变化时，先让引擎采用完整配置。
+			if _, err := m.switchActiveModel(ctx, s, configuration); err != nil {
+				return err
+			}
+			m.mu.Lock()
+			s.modelConfigStale = m.stale(configuration, configuration.StoredThinking())
 			m.mu.Unlock()
 		} else {
-			applied, err := m.deps.Engine.SetThinking(ctx, s.stored.ID, selected)
+			applied, err := m.deps.Engine.SetThinking(ctx, s.stored.ID, *configuration.ModelConfig.Thinking)
 			if err != nil {
 				return err
 			}
-			selected = *applied
+			if configuration.ModelConfig.ThinkingEfforts == nil {
+				configuration.ModelConfig.Thinking = applied
+			}
 		}
 		m.watch(s, client)
 		m.mu.Lock()
-		if err := m.writeState(s, store.StatePatch{"thinking": selected}, false); err != nil {
+		if err := m.writeState(s, store.StatePatch{"thinking": configuration.StoredThinking()}, false); err != nil {
 			m.mu.Unlock()
 			return err
 		}
 		revision := s.stored.ConfigurationRevision
 		m.mu.Unlock()
-		result = map[string]any{"thinking": selected}
+		result = map[string]any{"thinking": configuration.StoredThinking()}
 		if expectedRevision != nil {
 			result["_meta"] = map[string]any{"configurationRevision": revision}
 		}
@@ -619,7 +634,7 @@ func (m *Manager) Compact(ctx context.Context, id string) (map[string]any, error
 		}
 		m.mu.Lock()
 		active := isActive(s)
-		configuration, configErr := m.sessionConfig(s.stored.Model, s.stored.Thinking)
+		configuration, configErr := m.savedSessionConfig(s.stored.Model, s.stored.Thinking)
 		s.compaction = nil
 		m.mu.Unlock()
 		if !active {

@@ -59,7 +59,7 @@ func (a *App) registerSessionContext() {
 		}
 		if stored.Model != "" {
 			result["model"] = stored.Model
-			if config, _ := a.models.RuntimeConfig(stored.Model, stored.Thinking); config != nil {
+			if config, _ := a.models.RuntimeConfig(stored.Model, a.models.SavedThinking(stored.Model, stored.Thinking)); config != nil {
 				result["supportsImages"] = config.SupportsImages != nil && *config.SupportsImages
 			}
 		}

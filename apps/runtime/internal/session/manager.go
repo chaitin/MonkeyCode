@@ -138,7 +138,7 @@ func NewManager(deps Deps) *Manager {
 		syncCatalogs:  deps.SyncCatalogs,
 		modelsCatalog: deps.ModelsCatalog,
 		supportsImages: func(s *LiveSession) bool {
-			configuration, err := m.sessionConfig(s.stored.Model, s.stored.Thinking)
+			configuration, err := m.savedSessionConfig(s.stored.Model, s.stored.Thinking)
 			return err == nil && configuration.ModelConfig.SupportsImages != nil && *configuration.ModelConfig.SupportsImages
 		},
 		lock:   func() { m.mu.Lock() },

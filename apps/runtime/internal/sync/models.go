@@ -1,13 +1,14 @@
 /**
  * [INPUT]: 依赖 ConfigSync、控制面请求和 store 资源标识校验。
  * [OUTPUT]: 提供个人对话/图片/视频模型读写、用户搜索和模型共享接口；媒体输入按类型校验，不要求 Token 能力。 设置页可在后台核对模型目录与网关密钥，删除回执立即撤下对应模型。
- * [POS]: sync 的模型写入边界。单项与批量写入均要求输出上限小于上下文，目录与网关密钥沿用同一次同步。
+ * [POS]: sync 的模型写入边界。单项与批量写入均校验容量和思考配置，并从响应提取审核与档位确认结果。编辑其他字段时重读推理开关，让服务端保留当前档位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package sync
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -101,27 +102,23 @@ func validateModelInput(value any, creating bool) (map[string]any, error) {
 			return nil, errors.New("Output limit must be smaller than the context window to leave room for input")
 		}
 		caps := map[string]any{"context_window_tokens": int64(contextWindow), "max_output_tokens": int64(maxOutput), "supports_vision": supportsVision}
-		if raw, exists := input["thinking_efforts"]; exists && raw == nil {
-			body["thinking_efforts"] = []string(nil)
-		} else if exists {
-			items, ok := raw.([]any)
-			if !ok || len(items) > len(models.Efforts) {
-				return nil, errors.New("Invalid thinking efforts")
+		if raw, present := advanced["supports_reasoning"]; present {
+			enabled, ok := raw.(bool)
+			if !ok {
+				return nil, errors.New("Invalid supports_reasoning")
 			}
-			efforts := make([]string, 0, len(items))
-			for _, item := range items {
-				effort, ok := item.(string)
-				if !ok || !slices.Contains(models.Efforts, effort) || slices.Contains(efforts, effort) {
-					return nil, errors.New("Invalid thinking efforts")
-				}
-				efforts = append(efforts, effort)
+			caps["supports_reasoning"] = enabled
+		}
+		if raw, present := advanced["reasoning"]; present {
+			if _, ok := readReasoningConfig(raw); !ok || caps["supports_reasoning"] != true {
+				return nil, errors.New("Invalid model reasoning configuration")
 			}
-			body["thinking_efforts"] = efforts
+			caps["reasoning"] = raw
 		}
 		body["advanced_config"] = caps
 		return body, nil
 	}
-	if _, local := input["thinking_efforts"]; local || input["advanced_config"] != nil {
+	if input["advanced_config"] != nil {
 		return nil, errors.New("Media models do not accept token capabilities")
 	}
 	if protocol == "image_generation" {
@@ -141,37 +138,6 @@ func validateModelInput(value any, creating bool) (map[string]any, error) {
 
 func modelPath(id string) string { return "/api/v1/models/" + url.PathEscape(id) }
 
-// 账号端只接收模型定义。创建成功后用返回的资源 ID 保存本机档位，而不是按上游型号匹配。
-func (c *ConfigSync) writeModel(ctx context.Context, path, method, id string, body map[string]any) (map[string]any, error) {
-	levels, change := body["thinking_efforts"].([]string)
-	delete(body, "thinking_efforts")
-	if change && c.o.Local == nil {
-		return nil, errors.New("Local model configuration unavailable")
-	}
-	var item map[string]any
-	if err := c.o.API.Request(ctx, path, method, body, &item); err != nil {
-		return nil, err
-	}
-	if change {
-		if id == "" {
-			id, _ = item["id"].(string)
-		}
-		if id == "" {
-			return item, errors.New("Model saved without an ID; local thinking levels were not saved")
-		}
-		if err := c.o.Local.SetModelEffortOverride(id, levels); err != nil {
-			return item, fmt.Errorf("Model saved; failed to save local thinking levels: %w", err)
-		}
-		c.mu.Lock()
-		c.cached = nil
-		c.mu.Unlock()
-		if c.OnChanged != nil {
-			c.OnChanged()
-		}
-	}
-	return item, nil
-}
-
 // RefreshModelsAfterMutation 等掉在途的目录刷新，再刷新一次：写入后的目录要立刻反映出来。
 func (c *ConfigSync) RefreshModelsAfterMutation(ctx context.Context) {
 	c.mu.Lock()
@@ -183,13 +149,27 @@ func (c *ConfigSync) RefreshModelsAfterMutation(ctx context.Context) {
 	c.refreshModels(context.WithoutCancel(ctx))
 }
 
-// UUID 个人模型由写接口核实所有权；旧目录可使用不透明 ID，沿用详情核验。
-func (c *ConfigSync) personalModelID(ctx context.Context, id string) (string, error) {
-	if normalized, err := store.ResourceID(id); err == nil {
-		return normalized, nil
+// 服务端 PUT 需要当前推理开关才能保留档位。编辑其他字段时读取最新开关，旧目录的不透明 ID 同时核验归属。
+func (c *ConfigSync) preparePersonalModelWrite(ctx context.Context, id string, caps map[string]any) (string, error) {
+	normalized, err := store.ResourceID(id)
+	preserveReasoning := caps != nil && caps["supports_reasoning"] == nil
+	if err == nil {
+		id = normalized
+		if !preserveReasoning {
+			return id, nil
+		}
 	}
-	_, err := c.GetModel(ctx, id)
-	return id, err
+	item, err := c.GetModel(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if preserveReasoning {
+		stored, _ := item["advanced_config"].(map[string]any)
+		if enabled, ok := stored["supports_reasoning"].(bool); ok {
+			caps["supports_reasoning"] = enabled
+		}
+	}
+	return id, nil
 }
 
 func (c *ConfigSync) refreshAfterModelWrite(ctx context.Context, background bool) {
@@ -211,7 +191,57 @@ func (c *ConfigSync) GetModel(ctx context.Context, id string) (map[string]any, e
 	if item["ownership_type"] != "user" || userID != c.o.UserID || item["id"] != id {
 		return nil, errors.New("Model is not owned by the current user")
 	}
+	c.observeReasoningConfig(item)
 	return item, nil
+}
+
+// 详情和已生效的写回执也可以确认服务端能力，审核单没有生效配置。
+func (c *ConfigSync) observeReasoningConfig(item map[string]any) {
+	stored, _ := item["advanced_config"].(map[string]any)
+	if stored["supports_reasoning"] != true || stored["reasoning"] == nil {
+		return
+	}
+	if _, valid := readReasoningConfig(stored["reasoning"]); !valid {
+		return
+	}
+	c.mu.Lock()
+	if !c.hasReasoningConfig {
+		c.hasReasoningConfig = true
+		c.cached = nil
+	}
+	c.mu.Unlock()
+}
+
+func readReasoningConfig(raw any) (*models.ReasoningConfig, bool) {
+	var config models.ReasoningConfig
+	data, err := json.Marshal(raw)
+	if err != nil || json.Unmarshal(data, &config) != nil || !config.Valid() {
+		return nil, false
+	}
+	return &config, true
+}
+
+// modelWriteReceipt 只返回资源标识、审核单和档位确认结果；不回传上游凭据。
+func modelWriteReceipt(body, item map[string]any) map[string]any {
+	result := map[string]any{}
+	if id, ok := item["id"].(string); ok {
+		result["id"] = id
+	}
+	if approval, ok := item["approval_id"].(string); ok && approval != "" {
+		result["approval_id"] = approval
+		return result
+	}
+	requested, _ := body["advanced_config"].(map[string]any)
+	if want, ok := readReasoningConfig(requested["reasoning"]); ok {
+		stored, _ := item["advanced_config"].(map[string]any)
+		got, ok := readReasoningConfig(stored["reasoning"])
+		if ok {
+			slices.Sort(want.SupportedEfforts)
+			slices.Sort(got.SupportedEfforts)
+		}
+		result["reasoning_saved"] = ok && stored["supports_reasoning"] == true && want.DefaultEffort == got.DefaultEffort && slices.Equal(want.SupportedEfforts, got.SupportedEfforts)
+	}
+	return result
 }
 
 // SaveModel 新建（id 为空）或更新一条个人模型。
@@ -222,18 +252,20 @@ func (c *ConfigSync) SaveModel(ctx context.Context, id string, input any, backgr
 	}
 	path, method := "/api/v1/models", "POST"
 	if id != "" {
-		modelID, err := c.personalModelID(ctx, id)
+		caps, _ := body["advanced_config"].(map[string]any)
+		modelID, err := c.preparePersonalModelWrite(ctx, id, caps)
 		if err != nil {
 			return nil, err
 		}
 		path, method = modelPath(modelID), "PUT"
 	}
-	item, err := c.writeModel(ctx, path, method, id, body)
-	if err != nil {
-		return item, err
+	var item map[string]any
+	if err := c.o.API.Request(ctx, path, method, body, &item); err != nil {
+		return nil, err
 	}
+	c.observeReasoningConfig(item)
 	c.refreshAfterModelWrite(ctx, background)
-	return item, nil
+	return modelWriteReceipt(body, item), nil
 }
 
 // CreateModels 批量新建：先把每条都按单条规则校验完，任一条不合法就一条都不建；然后逐条 POST 汇报结果，目录只刷新一次。
@@ -252,15 +284,14 @@ func (c *ConfigSync) CreateModels(ctx context.Context, inputs any, background bo
 	}
 	results := make([]map[string]any, 0, len(bodies))
 	for index, body := range bodies {
-		item, err := c.writeModel(ctx, "/api/v1/models", "POST", "", body)
-		if err != nil {
+		var item map[string]any
+		if err := c.o.API.Request(ctx, "/api/v1/models", "POST", body, &item); err != nil {
 			results = append(results, map[string]any{"index": index, "error": err.Error()})
 			continue
 		}
-		result := map[string]any{"index": index}
-		if id, ok := item["id"]; ok {
-			result["id"] = id
-		}
+		c.observeReasoningConfig(item)
+		result := modelWriteReceipt(body, item)
+		result["index"] = index
 		results = append(results, result)
 	}
 	c.refreshAfterModelWrite(ctx, background)
@@ -269,17 +300,12 @@ func (c *ConfigSync) CreateModels(ctx context.Context, inputs any, background bo
 
 // DeleteModel 删除一条个人模型。
 func (c *ConfigSync) DeleteModel(ctx context.Context, id string, background bool) error {
-	id, err := c.personalModelID(ctx, id)
+	id, err := c.preparePersonalModelWrite(ctx, id, nil)
 	if err != nil {
 		return err
 	}
 	if err := c.o.API.Request(ctx, modelPath(id), "DELETE", nil, nil); err != nil {
 		return err
-	}
-	if c.o.Local != nil {
-		if err := c.o.Local.SetModelEffortOverride(id, nil); err != nil {
-			return fmt.Errorf("Model deleted; failed to clear local thinking levels: %w", err)
-		}
 	}
 	c.mu.Lock()
 	c.directory.Forget("models", id)

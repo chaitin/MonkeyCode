@@ -2,8 +2,8 @@
  * [INPUT]: 依赖 src/api/models 的目录拉取与登录态来源 ModelSource。
  * [OUTPUT]: 服务端模型目录的模块级缓存、useModelCatalog 钩子与强制刷新。
  * [POS]: 模型配置页、新建任务页共用的唯一目录来源；store 不 import 认证模块。
- * [PROTOCOL]: 缓存按「服务器 + 用户」隔离，换账号必须失效；
- *             写模型（增删改）后调用 invalidate 再 reload。
+ * 缓存按服务器和账号隔离，写入后重新获取目录。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
 import { useCallback, useEffect, useState } from 'react';
@@ -17,6 +17,7 @@ import {
   updateUserModel,
   type ModelDraft,
   type ModelSource,
+  type ModelWriteResult,
   type RemoteModel,
 } from '../api/models';
 import { createLogger } from '../lib/log';
@@ -217,7 +218,7 @@ export function useModelCatalog(): ModelCatalogSnapshot {
 export async function saveModel(
   modelId: string | null,
   draft: ModelDraft,
-): Promise<RemoteModel> {
+): Promise<ModelWriteResult> {
   const source = state.source;
   if (!source) {
     throw new ApiError(ClientError.unauthorized, 0, t('c7.notSignedIn'));

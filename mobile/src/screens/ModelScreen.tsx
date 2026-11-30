@@ -2,9 +2,8 @@
  * [INPUT]: 依赖 store/models 的服务端模型目录、主题 token 与 toast。
  * [OUTPUT]: 模型配置页：账号可用模型列表、个人模型编辑入口、添加模型入口。
  * [POS]: 设置页「模型配置」的下钻页；读写全部走控制面 HTTP，不依赖设备在线。
- * [PROTOCOL]: 目录 GET /api/v1/models（src/api/models）；个人模型 POST/PUT/DELETE。
- *             这里不再写「默认模型 / 思考强度」——服务端没有这两项偏好，
- *             模型选择在新建任务与对话页进行。
+ * 目录行显示账号配置的默认思考档位，新建任务与会话分别选择模型。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
 import React, { useCallback, useMemo } from 'react';
@@ -19,6 +18,7 @@ import {
 
 import { groupModelsBySource, type RemoteModel } from '../api/models';
 import { formatContextWindow as formatContext } from '../lib/model-text';
+import { defaultEffortLabel } from '../session/models';
 import { ModelIcon } from '../components/ModelIcon';
 import { SettingsSection } from '../ui/settings/SettingsSection';
 import { SettingsPage } from '../ui/settings/SettingsPage';
@@ -40,6 +40,7 @@ export function modelSummary(model: RemoteModel): string {
     t('model.context', { window: formatContext(model.contextWindow) }),
     t('model.toolCalls'),
   ].filter(Boolean);
+  if (model.reasoning) parts.push(defaultEffortLabel(model.reasoning));
   if (model.supportsVision) parts.push(t('model.image'));
   if (!model.mine && model.ownership === 'user' && model.ownerName) {
     parts.push(t('model.sharedFrom', { owner: model.ownerName }));

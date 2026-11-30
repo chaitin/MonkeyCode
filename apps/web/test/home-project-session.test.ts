@@ -63,7 +63,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
   }
   const settings = { config: {
     experts: [], expertIssues: {}, expertSummaries: [] as ExpertSummary[],
-    models: { all: [{ id: 'model', ready: true }], default_model_id: 'model', default_image_model_id: '', default_video_model_id: '' },
+    models: { all: [{ id: 'model', model: 'test-model', protocol: 'openai_responses', ready: true }], default_model_id: 'model', default_image_model_id: '', default_video_model_id: '' },
     resourceSkills: [], resourceRules: [], mcp: [],
     resourcePreferences: { connector_bindings: {} as Record<string, string>, enabled: {} as Record<string, boolean>, tool_states: {}, builtin_tools: {} },
     server: { experts: [], skills: [], rules: [], connectors: [] as AgentConnector[] },
@@ -102,7 +102,7 @@ async function fixture(t: any, initialProjectId?: string, features?: { design: b
     }) },
     '@/features/sessions/DesignResourcePicker': { DesignResourcePicker: (props: any) => React.createElement('button', { 'data-design-resource': props.resource }), styleContextForPrimary: (primary?: string) => primary },
     '@/features/sessions/drafts': { newSessionDraftKey: () => 'draft' },
-    '@/features/sessions/thinking': { thinkingForModel: () => null },
+    '@/features/sessions/thinking': await import('../src/features/sessions/thinking.ts'),
     '@/features/projects/store': { useProjects: (select: any) => select({ projects, loaded: true, error: null }) },
     '@/features/projects/ProjectFolderSelect': { ProjectFolderSelect: empty },
     '@/features/sessions/DesignTaskPicker': {

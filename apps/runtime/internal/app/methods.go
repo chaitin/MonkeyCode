@@ -17,6 +17,7 @@ import (
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/access"
 	"github.com/chaitin/MonkeyAI/runtime/internal/capability"
+	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/httpserver"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
@@ -683,19 +684,23 @@ func (a *App) registerConfig() {
 		if err != nil {
 			return nil, err
 		}
-		thinking, _, err := p.requireThinking("thinking", false)
+		thinking, _, err := p.requireThinking("thinking", true)
 		if err != nil {
 			return nil, err
 		}
 		if caps, ok := a.models.ModelThinkingCapabilities(model); ok {
-			normalized, err := models.ValidateThinking(thinking, caps)
-			if err != nil {
+			var selected *engine.Thinking
+			if thinking != nil {
+				normalized, err := models.ValidateThinking(thinking, caps)
+				if err != nil {
+					return nil, err
+				}
+				selected = &normalized
+			}
+			if err := a.local.RememberThinking(model, selected); err != nil {
 				return nil, err
 			}
-			if err := a.local.RememberThinking(model, normalized); err != nil {
-				return nil, err
-			}
-			return map[string]any{"model": model, "thinking": normalized}, nil
+			return map[string]any{"model": model, "thinking": selected}, nil
 		}
 		return nil, jsonrpc.ResourceNotFound(model)
 	})

@@ -272,7 +272,7 @@ func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64
 		return info != nil && info.Mode == mode && info.PendingExpertSwitch == nil && info.ExpertID == expert && info.ArchivedAt == "" &&
 			info.ProjectID == r.Spec.Project && (cwd == "" || cwd == info.Cwd) && info.Model == config.Model &&
 			(media.Image == "" || media.Image == info.MediaImageModelID) && (media.Video == "" || media.Video == info.MediaVideoModelID) &&
-			info.Thinking != nil && *info.Thinking == *config.ModelConfig.Thinking && sameResources(info.ResourcePreferences, resources)
+			reflect.DeepEqual(info.Thinking, config.StoredThinking()) && sameResources(info.ResourcePreferences, resources)
 	}
 	sid := ""
 	if sourceChat {

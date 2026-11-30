@@ -8,6 +8,7 @@ import { create } from 'zustand'
 import { connect, type ClientContext } from '@/services/acp'
 import { host, windowTarget } from '@/services/host'
 import { requestAccount } from '@/services/account'
+import type { ModelSaveReceipt } from '@monkeyai/protocol/models'
 import { isAccountRequestMethod } from '@monkeyai/host-bridge'
 import { clientConfigReads } from '@/services/acp/config-reads'
 import { clientResourceSupport } from '@/services/acp/resource-support'
@@ -132,7 +133,7 @@ export interface ConfigView {
   /** 本机专家引用、但目录同步后确认已不存在的技能 */
   expertMissingSkills?: Record<string, RemovedSkill[]>
   expertSummaries: ExpertSummary[]
-  models: { default_model_id: string; default_image_model_id?: string; default_video_model_id?: string; all: ModelListing[]; thinking: Record<string, ModelThinking>; model_effort_overrides?: Record<string, NonNullable<ModelThinking['effort']>[]>; status: ConfigStatus | null }
+  models: { default_model_id: string; default_image_model_id?: string; default_video_model_id?: string; all: ModelListing[]; thinking: Record<string, ModelThinking>; status: ConfigStatus | null }
   mcp: McpServer[]
   /** 我的规则正文 */
   rules: string
@@ -204,7 +205,7 @@ interface SettingsState {
   searchUsers(query: string): Promise<UserSummary[]>
   /** 空关键词列出全部分组，limit 仅用于搜索；旧服务端不支持列表时以 data.reason=group_list_unsupported 拒绝 */
   searchGroups(query: string, limit?: number): Promise<GroupSummary[]>
-  saveModel(input: UserModelInput, id?: string): Promise<void>
+  saveModel(input: UserModelInput, id?: string): Promise<ModelSaveReceipt | void>
   /** 用填写的接入信息向服务商拉取可选型号；密钥只用于本次请求 */
   discoverModels(input: DiscoverModelsInput): Promise<DiscoveredModel[]>
   /** 批量新建，逐条返回结果；服务端已建成的不回滚 */
@@ -212,7 +213,7 @@ interface SettingsState {
   /** 向服务商试发一次最小请求；调不通也是正常返回，带分类原因 */
   testModel(input: ModelTestRequest): Promise<ModelTestResult>
   deleteModel(id: string): Promise<void>
-  rememberThinking(model: string, thinking: ModelThinking): Promise<void>
+  rememberThinking(model: string, thinking: ModelThinking | null): Promise<void>
   saveMcp(servers: McpServer[]): Promise<void>
   /** 按给定配置连一次并列出工具，不保存；视图里空值的 header/env 由运行时用已保存的值补齐 */
   testMcp(server: McpServer): Promise<LocalMcpTestResult>
@@ -640,7 +641,12 @@ export const useSettings = create<SettingsState>((set, get) => {
     // 旧 runtime 会按 ACP 的 limit 截断列表，省略时只给 20 项。新版列举时忽略此参数。
     searchGroups: (q, limit = q.trim() ? 20 : 100) => scopedAccount<GroupSummary[]>('_monkeyai/groups/search', { q, limit }),
     searchUsers: (query) => scopedAccount<UserSummary[]>('_monkeyai/users/search', { q: query, limit: 20 }),
-    saveModel: (input, id) => apply('_monkeyai/config/models/save', { input, id }, false, true),
+    saveModel: async (input, id) => {
+      const epoch = generation
+      const reply = await scoped(agent => agent.request<(ConfigView | ConfigReadReference) & { modelWrite?: ModelSaveReceipt }>('_monkeyai/config/models/save', { input, id, _meta: { catalogRefresh: 'background' } }))
+      await acceptReply(reply, false, epoch, true)
+      return reply.modelWrite
+    },
     discoverModels: async (input) => (await scoped((agent) => agent.request<DiscoverModelsResult>('_monkeyai/config/models/discover', input))).models,
     testModel: (input) => scoped((agent) => agent.request<ModelTestResult>('_monkeyai/config/models/test', input)),
     createModels: async (inputs) => {
@@ -651,11 +657,15 @@ export const useSettings = create<SettingsState>((set, get) => {
     },
     deleteModel: (id) => apply('_monkeyai/config/models/delete', { id }, false, true),
     rememberThinking: async (model, thinking) => {
-      const saved = await attempt((agent) => agent.request<{ model: string; thinking: ModelThinking }>('_monkeyai/preferences/model-thinking/set', { model, thinking }), null)
+      const saved = await attempt((agent) => agent.request<{ model: string; thinking: ModelThinking | null }>('_monkeyai/preferences/model-thinking/set', { model, thinking }), null)
       if (!saved) return
-      set((state) =>
-        state.config ? { config: { ...state.config, models: { ...state.config.models, thinking: { ...state.config.models.thinking, [saved.model]: saved.thinking } } } } : {},
-      )
+      set(state => {
+        if (!state.config) return {}
+        const values = { ...state.config.models.thinking }
+        if (saved.thinking) values[saved.model] = saved.thinking
+        else delete values[saved.model]
+        return { config: { ...state.config, models: { ...state.config.models, thinking: values } } }
+      })
     },
     saveMcp: (servers) => apply('_monkeyai/config/mcp/set', { servers, _meta: { catalogRefresh: 'background' } }),
     testMcp: (server) => scoped((agent) => agent.request<LocalMcpTestResult>('_monkeyai/config/mcp/test', { server })),

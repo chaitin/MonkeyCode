@@ -14,8 +14,9 @@
 - `AgentModel.id` 是资源身份，默认选择、会话、专家配置均引用这个 ID。
 - `AgentModel.model` 是网关调用标识，新版服务端下发 `model_id@id`。运行时经 `@monkeyai/protocol/model-gateway` 统一成 `上游型号@资源id` 后送入 engine 的 `model_config.model`：服务端已拼好的原样保留，只给上游型号的补上 `@id`，只给 id 的保持裸 id。思考能力匹配只用去掉后缀的上游型号。
 - `UserModelInput.model_id` 是上游型号；`base_url`、`api_key` 是上游配置，仅在个人模型编辑接口使用。对话模型使用 `advanced_config`，图片/视频分别使用 `kind/provider/image_config` 或 `kind/provider/video_config`，不提交 Token 能力或可自设的平台价格。
-- 单个模型统一用 `thinking_efforts` 表示支持的思考等级。账号目录在模型条目顶层下发该字段；客户端在设备保存请求的 `input.thinking_efforts` 指定本地覆盖，不上传账号服务。省略表示保留已有覆盖，`null` 清除覆盖，`[]` 明确不传强度。清除后先用服务端声明，再回退引擎目录。
-- 设备按账号和模型资源 ID 将覆盖表保存在 `prefs.json.model_effort_overrides`，设置视图通过 `models.model_effort_overrides` 返回。手机修改只作用于选中的执行设备；未连接设备仍可编辑账号接入信息。
+- 目录在对话模型顶层返回 `supports_reasoning` 和可选的 `reasoning`。桌面和手机创建个人模型或修改思考配置时，把这两个字段写入 `advanced_config`。仅编辑其他字段时，客户端在 PUT 前重读开关，省略档位，由服务端保留当前值。详情读取失败时终止保存。
+- `reasoning.supported_efforts` 列出可选强度，`default_effort` 取列表中的一项或 `none`。runtime 从完整目录、个人模型详情或生效回执确认服务端支持档位。能力记录限于当前账号的 runtime 实例。确认前，孤立的 `supports_reasoning: false` 与旧服务端的缺省值相同，此时沿用引擎能力。确认后，禁用最后一个模型也会保留禁用状态。关闭还须得到引擎原生协议支持。常开模型隐藏关闭选项；声明的默认档为关闭时，使用该默认值会在发送模型请求前报错，仍可显式选择已声明的强度。
+- 模型保存回执区分立即生效与进入审核。服务端成功保存模型但未回显请求的档位时，客户端提示档位未获确认。客户端只发送一次创建请求。
 - `display_name` 允许重复。新增永远由服务端分配新 ID，改名保留 ID，客户端不按名字去重或更新记录。
 - 归属按 `ownership_type=system|user` 与 `user.id` 判断。自己的个人模型可编辑，分享来的只展示与调用。
 - 编辑需要先获取 `UserModel`，不能把模型目录转换成上游编辑配置。创建时密钥必填，更新时省略或空字符串保留旧密钥；密钥不在响应中返回。
@@ -29,9 +30,9 @@
 协议字段在服务端目录里保持原名，`openai_chat_completions → openai-chat` 等转换只发生在引擎适配边界。
 引擎的内部配置 `name` 使用资源 ID，无需 alias 字段。
 
-模型和思考深度是会话选项。新建对话与已有对话共用输入区的一个选择框：一级菜单按团队、我的、共享分组，点击模型名称立即切换，并恢复该模型上次选择的深度；没有记忆时统一使用“中”。模型行右侧的思考入口可选配深度，点击已选模型保留当前会话深度。选择框和模型行显示等级，上下文紧邻模型，以圆环呈现，悬停查看精确用量。
-思考菜单按内置引擎的型号能力生成，不用接入协议直接推断档位。DeepSeek 通过 Anthropic 接口时提供 minimal 到 max 六档（档位来自引擎的能力表，引擎更新后随之变）；未知型号沿用对应引擎 Provider 的通用范围。仅支持开关的型号显示“开启/关闭”，不支持关闭的型号不提供关闭选项。默认优先使用 medium，不支持 medium 时使用该型号的首个可用档位；没有档位的型号只传 enabled。菜单、选择记忆及运行时校验共用 `@monkeyai/protocol/thinking`，能力数据由 `scripts/engine.mjs` 从同次编译的 OhMyAgent `internal/provider/models.json` 提取到 `packages/protocol/src/engine-models.json`，并记录源码版本；同一份表也带上下文、输出上限与图片输入，经 `@monkeyai/protocol/model-capabilities` 供新增模型时预填。
-历史选择按账号、模型资源 ID 保存在本机 `prefs.json.model_thinking`，由 `_monkeyai/preferences/model-thinking/set` 更新；它只用于下次选择模型的初始值，不修改其它会话。新建、恢复、切换模型及配置刷新都携带该会话自己的 `model_config.thinking`。已有活动会话修改深度通过引擎原生 `session/setThinking`，成功后更新记录和选择记忆；失败保留原值。执行中的会话暂时禁止修改模型与深度，后续输入等待配置操作结束。设置页只管理模型资源。
+模型的支持档位与默认档由账号服务保存，桌面和手机读取同一份配置。新建对话或切换模型时，优先恢复该模型仍然有效的个人选择，否则跟随模型默认档。旧目录需要推断时，优先取引擎支持的 medium，再取首个有效强度。引擎能力表与桌面协议副本随锁定的引擎同步生成。
+
+用户显式选择的档位按账号和资源 ID 记入 `prefs.json.model_thinking`。选择“默认思考档位”会清除对应偏好。会话用空的 `thinking` 表示跟随声明的默认档，执行时解析为引擎需要的开关和强度。服务端调整默认值后，跟随默认的会话在下次采用配置时生效。已选的有效档位继续保留，已撤下的档位在恢复时使用模型默认值。执行中的轮次结束后才应用配置变更。
 
 Composer 显示执行中、等待授权、等待回答和应用设置的状态。权限按钮在“部分信任”和“完全信任”之间点击切换，分别使用引擎的 `auto` 与 `bypassPermissions`；部分信任自动执行常规操作，受保护操作需确认，完全信任跳过常规授权确认。已有其它引擎模式仍如实展示，仅在用户点击时切换。
 

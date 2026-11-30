@@ -1,15 +1,14 @@
 /**
- * [INPUT]: 依赖 store/models 的读写、src/api/models 的校验与共享对话容量默认值。
- * [OUTPUT]: 新增/编辑个人模型表单：名称、上游型号、协议、地址、密钥、Token 能力。
- * [POS]: 模型页的下钻页；保存直连服务端，连接测试绑定发起请求时的设备、凭据和型号。
+ * [INPUT]: 依赖 store/models 的读写、src/api/models 的校验与共享对话容量和思考预设。
+ * [OUTPUT]: 新增/编辑个人模型表单：名称、上游型号、协议、地址、密钥、Token 能力与账号模型的思考档位。
+ * [POS]: 模型页的下钻页。切换思考开关保留档位草稿，关闭时省略档位。普通编辑省略未改的思考配置；连接测试绑定发起请求时的设备、凭据和型号。
  * 新建 POST /api/v1/models，修改 PUT /api/v1/models/{id}，
  * 删除 DELETE /api/v1/models/{id}；api_key 修改时留空表示保留。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_CHAT_TOKEN_LIMITS, THINKING_EFFORTS, type ThinkingEffort } from '@monkeyai/protocol/models';
-import { thinkingCapabilities } from '@monkeyai/protocol/thinking';
+import { DEFAULT_CHAT_TOKEN_LIMITS, THINKING_EFFORTS, defaultReasoningConfig, sameReasoningConfig, toggleReasoningEffort, type ReasoningConfig } from '@monkeyai/protocol/models';
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import {
   SettingsInput,
@@ -25,7 +24,6 @@ import {
   OUTPUT_PRESETS,
   CONTEXT_TOKEN_PRESETS,
   modelDraftAddress,
-  modelWriteBody,
   resolveEndpoint,
   validateModelDraftIssue,
   type ChatProtocol,
@@ -36,7 +34,7 @@ import { SettingsPage } from '../ui/settings/SettingsPage';
 import { ApiError } from '../api/http';
 import { errorTextOf } from '../lib/error-text';
 import { formatContextWindow } from '../lib/model-text';
-import { invalidateModelCatalog, loadModelCatalog, loadUserModel, removeModel, saveModel } from '../store/models';
+import { loadUserModel, removeModel, saveModel } from '../store/models';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { showToast } from '../ui/toast';
@@ -91,30 +89,14 @@ export function ModelFormScreen({
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const { activeMachineId } = useUI();
-  const [levelsState, setLevelsState] = useState<{ device: string; id: typeof modelId; gateway?: string; declared?: ThinkingEffort[]; saved?: ThinkingEffort[]; value?: ThinkingEffort[]; edited?: boolean }>();
-  const levels = levelsState && levelsState.device === activeMachineId && levelsState.id === modelId ? levelsState : undefined;
-  const setThinkingEfforts = (value?: ThinkingEffort[]) => { if (levels) setLevelsState({ ...levels, value, edited: value !== undefined || levels.saved !== undefined }); };
-  useEffect(() => {
-    let active = true;
-    setLevelsState(undefined);
-    if (activeMachineId) {
-      void requestSettings<{ models?: { model_effort_overrides?: Record<string, ThinkingEffort[]>; status?: { gatewayBaseUrl?: string }; all?: { id: string; thinking_efforts?: ThinkingEffort[] }[] } }>(activeMachineId, '_monkeyai/config/get')
-        .then(config => {
-          const overrides = config.models?.model_effort_overrides;
-          const saved = modelId ? overrides?.[modelId] : undefined;
-          if (active && overrides) setLevelsState({ device: activeMachineId, id: modelId, saved, value: saved,
-            gateway: config.models?.status?.gatewayBaseUrl, declared: saved === undefined ? config.models?.all?.find(row => row.id === modelId)?.thinking_efforts : undefined });
-        }).catch(() => { /* 设备不可用时仍可编辑账号接入信息，不改设备档位。 */ });
-    }
-    return () => { active = false; };
-  }, [activeMachineId, modelId]);
+  const [supportsReasoning, setSupportsReasoning] = useState(creating);
+  const [reasoning, setReasoning] = useState<ReasoningConfig | undefined>(() => creating ? defaultReasoningConfig() : undefined);
+  const shown = reasoning ?? defaultReasoningConfig();
   const [probing, setProbing] = useState(false);
   const [probeResult, setProbeResult] = useState<string | null>(null);
   const probeRevision = useRef(0);
-  const savedConnection = useRef<(Pick<ModelDraft, 'protocol' | 'baseUrl' | 'modelId'> & { thinkingEfforts?: ThinkingEffort[] }) | null>(null);
-  const saved = savedConnection.current;
-  const declared = saved?.modelId === upstream.trim() && saved.protocol === protocol ? saved.thinkingEfforts ?? levels?.declared : undefined;
-  const thinkingEfforts = levels?.value ?? thinkingCapabilities(protocol, upstream.trim(), levels?.gateway, declared).efforts;
+  const [savedModel, setSavedModel] = useState<Awaited<ReturnType<typeof loadUserModel>> | null>(null);
+  const canSave = !saving && !deleting && !loading && (creating || savedModel?.id === modelId);
   useLayoutEffect(() => {
     setProbing(false);
     setProbeResult(null);
@@ -132,7 +114,7 @@ export function ModelFormScreen({
       setProbeResult(address.error);
       return;
     }
-    const saved = savedConnection.current;
+    const saved = savedModel;
     const canUseSavedKey = modelId && saved && saved.protocol === protocol &&
       modelDraftAddress(saved.baseUrl).url === address.url && saved.modelId === upstream.trim();
     if (!apiKey.trim() && !canUseSavedKey) {
@@ -184,7 +166,7 @@ export function ModelFormScreen({
     loadUserModel(modelId)
       .then(model => {
         if (cancelled) return;
-        savedConnection.current = model;
+        setSavedModel(model);
         setDisplayName(model.displayName);
         setUpstream(model.modelId);
         setProtocol(model.protocol);
@@ -192,6 +174,8 @@ export function ModelFormScreen({
         setContextWindow(model.contextWindow);
         setMaxOutput(model.maxOutputTokens);
         setSupportsVision(model.supportsVision);
+        setSupportsReasoning(model.supportsReasoning);
+        setReasoning(model.supportsReasoning ? model.reasoning : defaultReasoningConfig());
       })
       .catch(error => {
         if (cancelled) return;
@@ -217,6 +201,8 @@ export function ModelFormScreen({
       contextWindow,
       maxOutputTokens: maxOutput,
       supportsVision,
+      supportsReasoning,
+      reasoning: supportsReasoning ? reasoning : undefined,
     }),
     [
       displayName,
@@ -227,6 +213,8 @@ export function ModelFormScreen({
       contextWindow,
       maxOutput,
       supportsVision,
+      supportsReasoning,
+      reasoning,
     ],
   );
   const issue = validationAttempted
@@ -234,7 +222,7 @@ export function ModelFormScreen({
     : null;
 
   const submit = useCallback(async (): Promise<void> => {
-    if (saving || deleting || loading) return;
+    if (!canSave) return;
 
     const problem = validateModelDraftIssue(draft, { creating });
     setValidationAttempted(true);
@@ -245,16 +233,16 @@ export function ModelFormScreen({
 
     setSaving(true);
     try {
-      if (levels?.edited) {
-        await requestSettings(levels.device, '_monkeyai/config/models/save', {
-          ...(modelId && { id: modelId }), input: { ...modelWriteBody(draft, creating), thinking_efforts: levels.value ?? null },
-        }, true);
-        invalidateModelCatalog();
-        void loadModelCatalog(true);
+      const unchanged = !creating && savedModel && draft.supportsReasoning === savedModel.supportsReasoning
+        && sameReasoningConfig(draft.reasoning, savedModel.reasoning);
+      const result = await saveModel(modelId ?? null, unchanged ? { ...draft, supportsReasoning: undefined, reasoning: undefined } : draft);
+      if (result && 'approval_id' in result) {
+        showToast(t('modelForm.reviewPending') + ' (' + result.approval_id + ')');
+      } else if (result?.reasoning_saved === false) {
+        showToast(t('modelForm.reasoningUnconfirmed'));
       } else {
-        await saveModel(modelId ?? null, draft);
+        showToast(creating ? t('modelForm.added') : t('modelForm.saved'));
       }
-      showToast(creating ? t('modelForm.added') : t('modelForm.saved'));
       onDone();
     } catch (error) {
       const code = error instanceof ApiError ? error.code : null;
@@ -262,7 +250,7 @@ export function ModelFormScreen({
     } finally {
       setSaving(false);
     }
-  }, [creating, deleting, draft, levels, loading, modelId, onDone, saving]);
+  }, [canSave, creating, draft, modelId, onDone, savedModel]);
 
   const confirmDelete = useCallback(() => {
     if (!modelId || saving || deleting) return;
@@ -324,13 +312,13 @@ export function ModelFormScreen({
               testID="model-form-save"
               accessibilityRole="button"
               accessibilityLabel={creating ? t('modelForm.addAction') : t('modelForm.saveModel')}
-              disabled={saving || deleting}
+              disabled={!canSave}
               onPress={() => {
                 submit().catch(() => undefined);
               }}
               style={({ pressed }) => [
                 styles.save,
-                (saving || deleting) && styles.disabled,
+                !canSave && styles.disabled,
                 pressed && styles.pressed,
               ]}
             >
@@ -532,12 +520,18 @@ export function ModelFormScreen({
                 onValueChange={setSupportsVision}
                 style={styles.switchRow}
               />
-              {Boolean(upstream.trim()) && <Field label={t('modelForm.supportedEfforts')} hint={t(levels ? 'modelForm.effortsHint' : 'modelForm.deviceEffortsHint')}>
-                {THINKING_EFFORTS.map(effort => (
-                <SettingsControlField key={effort} testID={'model-form-effort-' + effort} label={effort} description="" disabled={!levels} value={thinkingEfforts.includes(effort)}
-                  onValueChange={on => setThinkingEfforts(THINKING_EFFORTS.filter(e => e === effort ? on : thinkingEfforts.includes(e)))} />
-                ))}
-                {levels?.value !== undefined && <SettingsButton variant="secondary" testID="model-form-reset-efforts" onPress={() => setThinkingEfforts(undefined)}><SettingsButton.Label>{t('modelForm.resetEfforts')}</SettingsButton.Label></SettingsButton>}
+              <SettingsControlField testID="model-form-reasoning" label={t('modelForm.supportsReasoning')} description=""
+                value={supportsReasoning} onValueChange={setSupportsReasoning} />
+              {supportsReasoning && !reasoning && <SettingsButton onPress={() => setReasoning(shown)}>
+                <SettingsButton.Label>{t('modelForm.configureReasoning')}</SettingsButton.Label>
+              </SettingsButton>}
+              {supportsReasoning && reasoning && <Field label={t('modelForm.supportedEfforts')}>
+                {THINKING_EFFORTS.map(effort => <SettingsControlField key={effort} testID={'model-form-effort-' + effort}
+                  label={effort} description="" value={shown.supported_efforts.includes(effort)}
+                  onValueChange={on => setReasoning(toggleReasoningEffort(shown, effort, on))} />)}
+                <SettingsSelect<ReasoningConfig['default_effort']> testID="model-form-default-effort" label={t('modelForm.defaultEffort')}
+                  value={shown.default_effort} options={(['none', ...shown.supported_efforts] as const).map(value => ({ value, label: value === 'none' ? t('modelForm.effortOff') : value }))}
+                  onChange={default_effort => setReasoning({ ...shown, default_effort })} />
               </Field>}
             </View>
           </SettingsSection>

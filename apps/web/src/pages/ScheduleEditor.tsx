@@ -29,7 +29,7 @@ import { draftSkillCommands, replaceDraftChange } from '@/widgets/capabilities/c
 import { ProjectFolderSelect } from '@/features/projects/ProjectFolderSelect'
 import { searchWorkspaceFiles } from '@/entities/workspace-search/search'
 import { SessionControls } from '@/widgets/session-controls/SessionControls'
-import { thinkingForModel, thinkingFromValue, thinkingValue, type ThinkingChoice } from '@/features/sessions/thinking'
+import { thinkingFromValue, thinkingValue, type ThinkingChoice } from '@/features/sessions/thinking'
 import type { ResourcePreferenceChange } from '@monkeyai/protocol'
 import { scheduleDayKey, wallTimeText } from '@/features/schedules/time-text'
 import { ScheduleChevron } from './ScheduleChevron'
@@ -121,7 +121,7 @@ export function ScheduleEditor({
   const project=projects.find(p=>p.id===draft.project), cwd=project&&!project.missing?project.cwd:''
   const skills=draftSkillCommands(config,draft.expert||'',resources)
   const model = models?.find(m => m.id === (draft.model || catalog?.default_model_id))
-  const thinking = model && draft.effort !== 'default' ? thinkingFromValue(draft.effort as ThinkingChoice) : model ? thinkingForModel(catalog?.thinking?.[model.id], model, catalog?.status?.gatewayBaseUrl ?? undefined) : null
+  const thinking = model && draft.effort !== 'default' ? thinkingFromValue(draft.effort as ThinkingChoice) : null
   const efforts = effortsFor(draft.model)
   // 目标设备可能只开放计划读写。缺少所选模型资料时，已有配置由目标运行时校验。
   const keepSavedEffort = !model && plan.revision > 0 && draft.model === plan.model && draft.effort === plan.effort
@@ -254,12 +254,15 @@ export function ScheduleEditor({
           capabilityControl={(close,useSkill)=><ConversationCapabilities expertId={draft.expert||''} disabled={busy||pinned} onManage={settings.show} onCloseMenu={close} onUseSkill={useSkill} draft={{changes:resources,onChange:changeResource,onExpertChange:id=>field('expert',id)}} />}
           planEditor={{initialText:plan.prompt,initialFiles:plan.attachments,attachmentsEnabled,onPickingChange:setPickingFiles,onText:(prompt,files)=>set(s=>({...s,prompt,attachments:files.length ? files.map(({name,uri})=>({name,uri})) : undefined})),label:action}}
           expertControl={<ExpertChip expertId={draft.expert||''} disabled={busy||pinned} onSelect={id=>field('expert',id)} onManage={settings.show}/>}
-          modelControl={<SessionControls models={catalog?.all??[]} modelId={draft.model||catalog?.default_model_id} thinking={thinking} disabled={busy||pinned}
+          modelControl={<SessionControls models={catalog?.all??[]} modelId={draft.model||catalog?.default_model_id} thinking={thinking} planEfforts={efforts} disabled={busy||pinned}
             media={mediaModelsEnabled ? {
               value: { image: draft.mediaModels?.image || catalog?.default_image_model_id || undefined, video: draft.mediaModels?.video || catalog?.default_video_model_id || undefined },
               onChange: patch => set(s => ({ ...s, mediaModels: { ...s.mediaModels, ...patch } })),
             } : undefined}
-            onModelChange={model=>changeModel(model)} onThinkingChange={value=>{const next=thinkingValue(value);if(next!=='on'&&next!=='off')field('effort',next)}} />}
+            onModelChange={changeModel} onThinkingChange={value => {
+              const next = value ? thinkingValue(value) : 'default'
+              if (efforts.includes(next)) field('effort', next)
+            }} />}
           workspaceControl={<ProjectFolderSelect projects={projects} workspace={project?.cwd||''} disabled={busy||pinned} error={null} loading={false} onSelect={p=>field('project',p?.id||'')}/>} />
       </div>
       {adaptive ? <div className="schedule-destination">

@@ -136,7 +136,7 @@ export function ResourceDialog({
   destructive?: boolean
   submitLabel?: string
   busyLabel?: string
-  successText?: string
+  successText?: string | (() => string)
   /** 表格式内容放不进默认宽度时加宽 */
   wide?: boolean
   /** 追加到弹窗容器，用于个别表单再加宽；与默认宽度冲突时以后者为准 */
@@ -183,7 +183,7 @@ export function ResourceDialog({
         }
       }}
     >
-      <DialogContent className={'flex flex-col gap-0 overflow-hidden p-0 ' + (wide ? 'sm:max-w-3xl' : 'sm:max-w-xl') + (className ? ' ' + className : '')}>
+      <DialogContent closeLabel={t('settings.common.close')} className={'flex flex-col gap-0 overflow-hidden p-0 ' + (wide ? 'sm:max-w-3xl' : 'sm:max-w-xl') + (className ? ' ' + className : '')}>
         <DialogHeader className="shrink-0 px-6 pt-6 pb-4 pr-12">
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
@@ -204,7 +204,8 @@ export function ResourceDialog({
               .then(() => {
                 if (!active.current) return
                 onSaved?.()
-                toast.success(latestSuccess.current)
+                const message = latestSuccess.current
+                toast.success(typeof message === 'function' ? message() : message)
                 onClose()
               })
               .catch((err) => {

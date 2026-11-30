@@ -44,7 +44,7 @@ import { composerMediaKind } from '@/features/sessions/useMediaModels'
 import { saveDesignPreferences, withInitialDesignPreferences } from '@/features/sessions/initial-design-preferences'
 import { newSessionDraftKey } from '@/features/sessions/drafts'
 import { EXPERT_BUILDER_COMMAND, expertBuilderChanges } from '@/features/sessions/expert-builder'
-import { thinkingForModel } from '@/features/sessions/thinking'
+import { followsModelDefault, thinkingForModel } from '@/features/sessions/thinking'
 import { notifyError, reportAccountError } from '@/shared/notify-error'
 import { useProjects } from '@/features/projects/store'
 import { ProjectFolderSelect } from '@/features/projects/ProjectFolderSelect'
@@ -103,7 +103,7 @@ export function HomePage() {
   const { catalog: designCatalog, loading: designCatalogLoading, retry: retryDesignCatalog } = useDesignCatalog(catalogAvailable && designPrimary && designCategory ? design?.designType : undefined, designCategory)
   useEffect(() => { setExpert(requestedExpert); setResourceChanges([]); setDesign(requestedExpert === 'monkeyai-design' ? genericDesignTask() : undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedStyle(null); setSelectedSystem(null); setMediaModelChoices({}); suggestedPrompt.current = null }, [accountId, projectId, requestedExpert])
   const [modelChoice, setModelChoice] = useState<string>()
-  const [thinkingChoice, setThinkingChoice] = useState<{ model: string; value: ModelThinking } | null>(null)
+  const [thinkingChoice, setThinkingChoice] = useState<{ model: string; value: ModelThinking | null } | null>(null)
   const [mode, setMode] = useState<SessionPermissionMode>('auto')
   // 草稿选择覆盖账号默认；异步配置到达时无需重置用户已选的模型。
   const [mediaModelChoices, setMediaModelChoices] = useState<{ image?: string; video?: string }>({})
@@ -122,9 +122,11 @@ export function HomePage() {
   const defaultModel =
     [expertModel, config?.models.default_model_id].find((id) => models.some((model) => model.id === id && model.ready)) ?? models.find((model) => model.ready)?.id
   const selectedModel = models.find((model) => model.id === (modelChoice ?? defaultModel))
+  const preference = thinkingChoice && thinkingChoice.model === selectedModel?.id ? thinkingChoice.value : selectedModel ? config?.models.thinking?.[selectedModel.id] : null
   const selectedThinking = selectedModel
-    ? thinkingForModel(thinkingChoice?.model === selectedModel.id ? thinkingChoice.value : config?.models.thinking?.[selectedModel.id], selectedModel, config?.models.status?.gatewayBaseUrl ?? undefined)
+    ? thinkingForModel(preference, selectedModel, config?.models.status?.gatewayBaseUrl ?? undefined)
     : null
+  const sessionThinking = selectedModel && followsModelDefault(preference, selectedModel, config?.models.status?.gatewayBaseUrl ?? undefined) ? null : selectedThinking
   const configError = useSettings((s) => s.error)
 
   // 专家画像和模型目录来自服务端配置。
@@ -207,7 +209,7 @@ export function HomePage() {
       await createSession(
         dir,
         withInitialDesignPreferences(text, designMode, t('design.preference.header'), stylePreference, systemPreference),
-        { goal: inputOptions?.goal, projectId: selectedProject?.id, profile: activeExpert || undefined, model: selectedModel.id, thinking: selectedThinking, mode, resourceChanges, design, ...(mediaModelChoices.image || mediaModelChoices.video ? { mediaModels: mediaModelChoices } : {}) },
+        { goal: inputOptions?.goal, projectId: selectedProject?.id, profile: activeExpert || undefined, model: selectedModel.id, thinking: sessionThinking, mode, resourceChanges, design, ...(mediaModelChoices.image || mediaModelChoices.video ? { mediaModels: mediaModelChoices } : {}) },
         attachments,
         id => {
           if (selectedStyle || selectedSystem) {
@@ -292,7 +294,7 @@ export function HomePage() {
                 models={config?.models.all ?? []}
                 media={{ kind: composerMediaKind(design?.designType), value: mediaModels, onChange: patch => setMediaModelChoices(choices => ({ ...choices, ...patch })) }}
                 modelId={modelChoice ?? defaultModel}
-                thinking={selectedThinking}
+                thinking={sessionThinking}
                 disabled={!ready || busy}
                 onModelChange={(model, choice) => {
                   setModelChoice(model)

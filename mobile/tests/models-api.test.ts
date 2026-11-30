@@ -224,6 +224,35 @@ const DRAFT: ModelDraft = {
 };
 
 describe('个人模型写接口', () => {
+  const reasoning = { supported_efforts: ['low', 'high'] as ('low' | 'high')[], default_effort: 'high' as const };
+  const configured = { ...DRAFT, supportsReasoning: true, reasoning };
+
+  it('目录和个人详情分别从模型与 advanced_config 读取思考档位', async () => {
+    expect(normalizeRemoteModel({ ...SYSTEM_MODEL, supports_reasoning: true, reasoning }, USER)?.reasoning).toEqual(reasoning);
+    const fetch = mockFetch();
+    fetch.mockReturnValueOnce(reply(200, { ...MY_MODEL, advanced_config: { supports_reasoning: true, reasoning } }));
+    const saved = await updateUserModel(source, MY_MODEL.id, configured);
+    expect(saved).toMatchObject({ reasoning, reasoning_saved: true });
+    const [, init] = fetch.mock.calls[0];
+    expect(JSON.parse(String(init?.body)).advanced_config).toMatchObject({ supports_reasoning: true, reasoning });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('老服务端保存模型但未确认档位时只创建一次', async () => {
+    const fetch = mockFetch();
+    fetch.mockReturnValueOnce(reply(201, { ...MY_MODEL, advanced_config: { supports_reasoning: true } }));
+    const saved = await createUserModel(source, configured);
+    expect(saved).toMatchObject({ id: MY_MODEL.id, reasoning_saved: false });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('审核中的模型保留资源和审核单身份', async () => {
+    const fetch = mockFetch();
+    fetch.mockReturnValueOnce(reply(202, { id: MY_MODEL.id, resource_id: MY_MODEL.id, approval_id: 'review-1' }));
+    expect(await createUserModel(source, configured)).toEqual({ id: MY_MODEL.id, approval_id: 'review-1' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('创建走 POST /api/v1/models，密钥与能力一起提交', async () => {
     const fetch = mockFetch();
     fetch.mockReturnValue(
@@ -245,7 +274,7 @@ describe('个人模型写接口', () => {
 
     const saved = await createUserModel(source, { ...DRAFT, baseUrl: ' HTTPS://api.example.com/v1 ' });
     expect(saved.id).toBe('model-9');
-    expect(saved.mine).toBe(true);
+    expect(saved).toMatchObject({ mine: true });
 
     const [url, init] = fetch.mock.calls[0];
     expect(String(url)).toBe(`${SERVER}/api/v1/models`);
@@ -265,7 +294,7 @@ describe('个人模型写接口', () => {
     });
   });
 
-  it('修改走 PUT；密钥为空时不提交该字段，服务端保留原密钥', async () => {
+  it.each([false, true])('普通编辑使用服务端当前开关 %s，保留密钥和档位', async enabled => {
     const fetch = mockFetch();
     fetch.mockReturnValue(
       reply(200, {
@@ -279,16 +308,28 @@ describe('个人模型写接口', () => {
           context_window_tokens: 128_000,
           max_output_tokens: 4096,
           supports_vision: false,
+          supports_reasoning: enabled,
+          ...(enabled && { reasoning }),
         },
         user: { id: USER, name: 'Me' },
       }),
     );
 
     await updateUserModel(source, 'model-9', { ...DRAFT, apiKey: '' });
-    const [url, init] = fetch.mock.calls[0];
+    expect(fetch.mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual(['GET', 'PUT']);
+    const [url, init] = fetch.mock.calls[1];
     expect(String(url)).toBe(`${SERVER}/api/v1/models/model-9`);
     expect(init?.method).toBe('PUT');
     expect(JSON.parse(String(init?.body))).not.toHaveProperty('api_key');
+    expect(JSON.parse(String(init?.body)).advanced_config).toMatchObject({ supports_reasoning: enabled });
+    expect(JSON.parse(String(init?.body)).advanced_config).not.toHaveProperty('reasoning');
+  });
+
+  it('普通编辑读取详情失败时不会提交 PUT', async () => {
+    const fetch = mockFetch();
+    fetch.mockReturnValueOnce(reply(403, { error: 'forbidden' }));
+    await expect(updateUserModel(source, MY_MODEL.id, DRAFT)).rejects.toThrow();
+    expect(fetch.mock.calls.map(([, init]) => init?.method ?? 'GET')).toEqual(['GET']);
   });
 
   it('删除走 DELETE', async () => {

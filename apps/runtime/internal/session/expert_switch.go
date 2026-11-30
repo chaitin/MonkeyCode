@@ -141,7 +141,7 @@ func (m *Manager) SetExpert(ctx context.Context, id, target string, client Clien
 		}
 		m.mu.Lock()
 		preferences := m.resources.preferences(s).Clone()
-		model, err := m.sessionConfig(s.stored.Model, s.stored.Thinking)
+		model, err := m.savedSessionConfig(s.stored.Model, s.stored.Thinking)
 		active := isActive(s)
 		m.mu.Unlock()
 		if err != nil {

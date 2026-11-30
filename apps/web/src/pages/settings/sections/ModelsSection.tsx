@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖设置仓库的模型目录、账号身份、资源分组、模型专用条目与模型表单。
  * [OUTPUT]: 通过共享页头展示说明与操作；导出 ModelsSection，按身份、能力、归属与倍率展示模型目录；设备窗口只读目录，账号级编辑交给主窗口。
- * [POS]: 设置页的模型分区；首次同步失败展示目录未加载，账号恢复由工作台承接；新建成功后显示未筛选的个人目录，团队与收到的模型仅展示详情。
+ * [POS]: 设置页的模型分区；首次同步失败展示目录未加载，账号恢复由工作台承接；新建成功后显示未筛选的个人目录，团队与收到的模型仅展示详情。支持的思考强度与默认档按目录分别展示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useState } from 'react'
@@ -109,6 +109,10 @@ function ModelDetails({ model, onClose }: { model: ModelListing; onClose: () => 
     ...(isChatModel(model)
       ? [
           [t('settings.models.supportsImages'), t(model.supports_vision ? 'settings.models.supported' : 'settings.models.unsupported')],
+          ...(model.reasoning ? [
+            [t('settings.models.supportedEfforts'), model.reasoning.supported_efforts.map(e => t('session.thinkingShort.' + e)).join(' · ') || t('settings.common.none')],
+            [t('settings.models.defaultEffort'), t('session.thinkingShort.' + (model.reasoning.default_effort === 'none' ? 'off' : model.reasoning.default_effort))],
+          ] : []),
           [t('settings.models.contextWindow'), model.context_window_tokens.toLocaleString(i18n.language)],
           [t('settings.models.maxOutput'), model.max_output_tokens.toLocaleString(i18n.language)],
         ]

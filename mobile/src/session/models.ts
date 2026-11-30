@@ -1,11 +1,13 @@
 /**
  * [INPUT]: 依赖 AcpClient 与 src/lib/id 的 uuid。
  * [OUTPUT]: 提供模型目录读取、当前会话模型切换与思考深度设置。
- * [POS]: 模型选择的协议层；界面只拿归一后的列表，不感知 config/get 的庞大结构。
- * [PROTOCOL]: 目录来自 `_monkeyai/config/get`（resources:manage），
- *             切换走 `_monkeyai/session/model/set` 并必须带 _meta.expectedRevision。
+ * [POS]: 模型选择的协议层；目录保留服务端声明的思考档位供选择器展示。界面只拿归一后的列表，不感知 config/get 的庞大结构。
+ * 目录来自 `_monkeyai/config/get`（resources:manage），
+ * 切换走 `_monkeyai/session/model/set` 并携带 _meta.expectedRevision。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
+import { isReasoningConfig, type ReasoningConfig } from '@monkeyai/protocol/models';
 import { createLogger, describeError } from '../lib/log';
 import { upstreamModel } from '../lib/model-brand';
 import type { AcpClient } from '../services';
@@ -27,6 +29,7 @@ export interface ModelOption {
   /** 上下文窗口，用于提示「这个模型能装多少」 */
   contextWindow: number;
   supportsVision: boolean;
+  reasoning?: ReasoningConfig;
   /** system = 平台提供，user = 自己添加 */
   ownership: 'system' | 'user';
   /** 仅服务端目录会填：当前账号自己的模型可编辑（分享来的不算） */
@@ -71,6 +74,11 @@ export const MODEL_SOURCE_TITLE: Record<ModelOrigin, () => string> = {
   shared: () => t('modelSource.shared'),
   system: () => t('modelSource.system'),
 };
+
+export function defaultEffortLabel(config: ReasoningConfig): string {
+  const effort = config.default_effort;
+  return t('modelForm.defaultEffort') + ' · ' + (effort === 'none' ? t('modelForm.effortOff') : effort);
+}
 
 export interface ModelDirectoryView {
   models: ModelOption[];
@@ -136,6 +144,7 @@ export function normalizeModelDirectory(payload: unknown): ModelDirectoryView {
       displayName: str(model?.display_name) ?? id,
       contextWindow,
       supportsVision: model?.supports_vision === true,
+      ...(isReasoningConfig(model?.reasoning) && { reasoning: model.reasoning }),
       ownership,
       source: normalizeSource(model?.source, ownership),
       // 设备目录不带 mine，靠 source 反推：只有「我的」才可编辑
@@ -274,7 +283,7 @@ export class ModelService {
    */
   async setPreferenceThinking(
     modelId: string,
-    thinking: { enabled: boolean; effort?: string },
+    thinking: { enabled: boolean; effort?: string } | null,
   ): Promise<void> {
     const done = log.timed('记住模型思考深度');
     try {

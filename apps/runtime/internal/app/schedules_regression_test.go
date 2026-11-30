@@ -174,7 +174,7 @@ data: [DONE]
 	if third.Session == second.Session {
 		t.Fatal("changed account default ignored")
 	}
-	check(a.local.RememberThinking("second", engine.Thinking{Enabled: true, Effort: "high"}))
+	check(a.local.RememberThinking("second", &engine.Thinking{Enabled: true, Effort: "high"}))
 	fourth := run("completed", "")
 	info, err = a.store.Get(fourth.Session)
 	check(err)
