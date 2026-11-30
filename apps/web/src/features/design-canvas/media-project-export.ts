@@ -2,9 +2,11 @@
  * [INPUT]: 依赖文件协调器读取鉴权素材，复用媒体预处理、音量调度、画面效果与字幕绘制。
  * [OUTPUT]: 提供 FCPXML 序列化、WAV/视频导出、画面绘制、文件保存及导出配置类型。
  * [POS]: 媒体工程与视频容器的离线导出入口；通过 MediaBunny 和 Web Audio 合成媒体，完成或取消时释放素材代理。
+ * 共用失败词条保留片段名、编码和 HTTP 状态，窗口决定展示语言。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { MediaProjectClip, MediaProjectTextStyle, MediaProjectCanvasNode, MediaProjectMediaClip, MediaProjectTrack } from '@monkeyai/protocol'
+import { MediaExportError } from '@/shared/media-export-error'
 import { connect } from '@/services/acp'
 import { clientFiles } from '@/services/acp/files'
 import { ColorGradingRenderer } from './color-grading-renderer'
@@ -34,6 +36,10 @@ interface ExportOptions {
   onProgress?(value: MediaProjectExportProgress): void
   settings?: MediaProjectVideoSettings
 }
+
+const maxMinutes = 10
+const maxSide = 4096
+const maxFrameRate = 60
 
 const abortError = () => new DOMException('导出已取消', 'AbortError')
 const checkAbort = (signal?: AbortSignal) => { if (signal?.aborted) throw abortError() }
@@ -123,11 +129,11 @@ export function encodeWav(buffer: Pick<AudioBuffer, 'numberOfChannels' | 'length
 export async function exportMediaProjectWav(sessionId: string, designPath: string, node: MediaProjectCanvasNode, options: ExportOptions = {}): Promise<Blob> {
   checkAbort(options.signal)
   const durationMs = durationOf(node.tracks)
-  if (!durationMs) throw new Error('媒体工程没有可导出的片段')
-  if (durationMs > 10 * 60_000) throw new Error('当前 WAV 导出最长支持 10 分钟')
+  if (!durationMs) throw new MediaExportError('emptyProject')
+  if (durationMs > maxMinutes * 60_000) throw new MediaExportError('duration', { format: 'WAV', minutes: maxMinutes })
   if (node.projectKind === 'video') return exportVideoProjectWav(sessionId, designPath, node, durationMs, options)
   const clips = node.tracks.filter(track => track.kind === 'audio' && !track.muted && !track.hidden).flatMap(track => track.clips.filter((clip): clip is MediaProjectMediaClip => clip.kind === 'audio').map(clip => ({ track, clip })))
-  if (!clips.length) throw new Error('音频工程没有可导出的音频轨道')
+  if (!clips.length) throw new MediaExportError('noAudio')
   emit(options, 'loading', 0)
   const resourceUrls: string[] = []
   try {
@@ -141,7 +147,7 @@ export async function exportMediaProjectWav(sessionId: string, designPath: strin
         const prepared = await waitForMediaProjectTask(resolveMediaProjectPlaybackSource(clip, urls.get(clip.source)!), options.signal)
         checkAbort(options.signal)
         const response = await fetch(prepared.url, { signal: options.signal })
-        if (!response.ok) throw new Error(`读取音频片段失败：HTTP ${response.status}`)
+        if (!response.ok) throw new MediaExportError('readClip', { name: clip.title || clip.source, status: response.status })
         const gain = context.createGain()
         scheduleMediaProjectVolume(gain.gain, clip, clip.startMs / 1000)
         gain.connect(context.destination)
@@ -150,7 +156,7 @@ export async function exportMediaProjectWav(sessionId: string, designPath: strin
         continue
       }
       const response = await fetch(urls.get(clip.source)!, { signal: options.signal })
-      if (!response.ok) throw new Error(`读取 ${clip.title || '音频片段'} 失败：HTTP ${response.status}`)
+      if (!response.ok) throw new MediaExportError('readClip', { name: clip.title || clip.source, status: response.status })
       const decoded = await waitForMediaProjectTask(context.decodeAudioData(await response.arrayBuffer()), options.signal)
       const source = context.createBufferSource(), gain = context.createGain()
       source.buffer = decoded
@@ -180,8 +186,8 @@ function waitForMedia(element: HTMLMediaElement | HTMLImageElement, signal?: Abo
     if (ready) { resolve(); return }
     const success = element instanceof HTMLImageElement ? 'load' : 'loadedmetadata'
     const cleanup = () => { clearTimeout(timer); element.removeEventListener(success, done); element.removeEventListener('error', failed); signal?.removeEventListener('abort', cancelled) }
-    const done = () => { cleanup(); resolve() }, failed = () => { cleanup(); reject(new Error('媒体素材加载失败')) }, cancelled = () => { cleanup(); reject(abortError()) }
-    const timer = window.setTimeout(() => { cleanup(); reject(new Error('媒体素材加载超时')) }, 30_000)
+    const done = () => { cleanup(); resolve() }, failed = () => { cleanup(); reject(new MediaExportError('load')) }, cancelled = () => { cleanup(); reject(abortError()) }
+    const timer = window.setTimeout(() => { cleanup(); reject(new MediaExportError('timeout')) }, 30_000)
     element.addEventListener(success, done, { once: true }); element.addEventListener('error', failed, { once: true }); signal?.addEventListener('abort', cancelled, { once: true })
   })
 }
@@ -350,7 +356,7 @@ async function exportVideoProjectWav(sessionId: string, designPath: string, node
       let asset = assets.get(prepared.url)
       if (!asset) {
         const response = await fetch(prepared.url, { signal: options.signal })
-        if (!response.ok) throw new Error(`读取音频失败：HTTP ${response.status}`)
+        if (!response.ok) throw new MediaExportError('readClip', { name: item.clip.title || item.clip.source, status: response.status })
         const blob = await response.blob()
         checkAbort(options.signal)
         asset = { input: new bunny.Input({ source: new bunny.BlobSource(blob), formats: bunny.ALL_FORMATS }), origin: 0, blob }
@@ -365,7 +371,7 @@ async function exportVideoProjectWav(sessionId: string, designPath: string, node
     }
     emit(options, 'mixing', .4)
     const audio = await mixVideoAudio(loaded, durationMs, bunny, options.signal)
-    if (!audio) throw new Error('视频工程没有可导出的音频')
+    if (!audio) throw new MediaExportError('noAudio')
     emit(options, 'encoding', .9)
     const result = encodeWav(audio)
     emit(options, 'encoding', 1)
@@ -378,18 +384,18 @@ async function exportVideoProjectWav(sessionId: string, designPath: string, node
 
 export async function exportMediaProjectVideo(sessionId: string, designPath: string, node: MediaProjectCanvasNode, format: MediaProjectVideoFormat, options: ExportOptions = {}): Promise<Blob> {
   checkAbort(options.signal)
-  if (node.projectKind !== 'video') throw new Error('只有视频工程可以导出视频')
+  if (node.projectKind !== 'video') throw new MediaExportError('videoOnly')
   const durationMs = durationOf(node.tracks)
-  if (!durationMs) throw new Error('视频工程没有可导出的片段')
-  if (durationMs > 10 * 60_000) throw new Error('当前视频导出最长支持 10 分钟')
+  if (!durationMs) throw new MediaExportError('emptyProject')
+  if (durationMs > maxMinutes * 60_000) throw new MediaExportError('duration', { format: format === 'webm' ? 'WebM' : 'MP4', minutes: maxMinutes })
   const settings = options.settings ?? { width: node.width, height: node.height, frameRate: 30, bitrate: 8_000_000, codec: format === 'mp4' ? 'avc' : 'vp9', audioBitrate: 192_000 }
-  if (![settings.width, settings.height, settings.frameRate, settings.bitrate, settings.audioBitrate].every(value => Number.isFinite(value) && value > 0) || Math.max(settings.width, settings.height) > 4096 || settings.frameRate > 60) throw new Error('导出尺寸、帧率或码率无效（最长边不超过 4096，帧率不超过 60）')
+  if (![settings.width, settings.height, settings.frameRate, settings.bitrate, settings.audioBitrate].every(value => Number.isFinite(value) && value > 0) || Math.max(settings.width, settings.height) > maxSide || settings.frameRate > maxFrameRate) throw new MediaExportError('settings', { pixels: maxSide, fps: maxFrameRate })
   const width = Math.max(2, Math.round(settings.width / 2) * 2), height = Math.max(2, Math.round(settings.height / 2) * 2)
   const bunny = await waitForMediaProjectTask(import('mediabunny'), options.signal)
   checkAbort(options.signal)
   const outputFormat = format === 'mp4' ? new bunny.Mp4OutputFormat({ fastStart: 'in-memory' }) : new bunny.WebMOutputFormat()
   const codec = await bunny.getFirstEncodableVideoCodec([settings.codec], { width, height, bitrate: settings.bitrate })
-  if (!codec || !outputFormat.getSupportedVideoCodecs().includes(codec)) throw new Error(`当前环境不支持所选 ${format.toUpperCase()} 视频编码，请更换格式或编码器`)
+  if (!codec || !outputFormat.getSupportedVideoCodecs().includes(codec)) throw new MediaExportError('codec', { format: format === 'webm' ? 'WebM' : 'MP4', codec: settings.codec.toUpperCase() })
   const media = node.tracks.filter(track => !track.hidden).flatMap(track => track.clips.filter((clip): clip is MediaProjectMediaClip => clip.kind !== 'text').sort((left, right) => left.startMs - right.startMs).map(clip => ({ track, clip })))
   const videoClips = media.filter(item => item.track.kind === 'video').map(item => item.clip)
   const frameCount = Math.ceil(durationMs / 1000 * settings.frameRate)
@@ -399,12 +405,12 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
   let effectRenderer: ColorGradingRenderer | undefined
   const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height
   const outputContext = canvas.getContext('2d', { alpha: false, willReadFrequently: true })
-  if (!outputContext) throw new Error('无法创建视频合成画布')
+  if (!outputContext) throw new MediaExportError('renderSurface')
   // 先在透明场景中混合，再铺黑底编码；单层 Multiply 不能错误地与黑色底板相乘。
   const scene = node.tracks.some(track => !track.hidden && track.clips.some(clip => clip.kind !== 'audio' && hasMediaProjectBlend(clip))) ? document.createElement('canvas') : undefined
   if (scene) { scene.width = width; scene.height = height }
   const ctx = scene ? scene.getContext('2d', { alpha: true }) : outputContext
-  if (!ctx) throw new Error('无法创建透明混合画布')
+  if (!ctx) throw new MediaExportError('renderSurface')
   let textLayer: HTMLCanvasElement | undefined
   let subtitleLayer: HTMLCanvasElement | undefined
   const cancel = () => {
@@ -436,7 +442,7 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
           let blob = supplied
           if (!blob) {
             const response = await fetch(url, { signal: options.signal })
-            if (!response.ok) throw new Error(`读取 ${item.clip.title || '媒体片段'} 失败：HTTP ${response.status}`)
+            if (!response.ok) throw new MediaExportError('readClip', { name: item.clip.title || item.clip.source, status: response.status })
             blob = await response.blob()
           }
           asset.blob = blob
@@ -446,15 +452,15 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
           asset.audio = await asset.input.getPrimaryAudioTrack()
           const starts = await Promise.all([video?.getFirstTimestamp(), asset.audio?.getFirstTimestamp()])
           asset.origin = Math.min(...starts.filter((value): value is number => value !== undefined), Infinity)
-          if (!Number.isFinite(asset.origin)) throw new Error('媒体素材没有可解码的轨道')
+          if (!Number.isFinite(asset.origin)) throw new MediaExportError('noTrack', { name: item.clip.title || item.clip.source })
         }
       }
-      if (item.clip.kind === 'audio' && !asset.audio) throw new Error(`音频素材没有可解码的音轨：${item.clip.title || item.clip.source}`)
+      if (item.clip.kind === 'audio' && !asset.audio) throw new MediaExportError('audioTrack', { name: item.clip.title || item.clip.source })
       const entry: ExportClip = { ...item, asset, prepared }
       loaded.push(entry)
       if (item.clip.kind === 'video') {
         const track = await asset.input!.getPrimaryVideoTrack()
-        if (!track || !await track.canDecode()) throw new Error(`无法解码视频：${item.clip.title || item.clip.source}`)
+        if (!track || !await track.canDecode()) throw new MediaExportError('decodeVideo', { name: item.clip.title || item.clip.source })
         const first = await track.getFirstTimestamp()
         const sink = new bunny.CanvasSink(track, { poolSize: 1, alpha: await track.canBeTransparent() })
         // 单调时间戳迭代器复用解码器；等待解码完成才绘制，绝不录入尚未 seek 完的旧画面。
@@ -481,7 +487,7 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
     let audioSource: InstanceType<typeof bunny.AudioBufferSource> | undefined
     if (audio) {
       const audioCodec = await bunny.getFirstEncodableAudioCodec(outputFormat.getSupportedAudioCodecs(), { numberOfChannels: audio.numberOfChannels, sampleRate: audio.sampleRate, bitrate: settings.audioBitrate })
-      if (!audioCodec) throw new Error('当前环境不支持音频编码，未导出缺失声音的视频')
+      if (!audioCodec) throw new MediaExportError('audioEncoder')
       audioSource = new bunny.AudioBufferSource({ codec: audioCodec, bitrate: settings.audioBitrate })
       output.addAudioTrack(audioSource)
     }
@@ -501,7 +507,7 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
         const decoded = item.frames ? await item.frames.next() : undefined
         checkAbort(options.signal)
         const source = decoded ? decoded.value?.canvas : item.asset.image
-        if (!source) throw new Error(`无法读取视频帧：${item.clip.title || item.clip.source}`)
+        if (!source) throw new MediaExportError('frame', { name: item.clip.title || item.clip.source })
         const enter = render.enter(item.clip), exitOpacity = render.exit(item.clip)
         const opacity = enter ? enter.opacity : exitOpacity !== undefined ? 1 - exitOpacity : 1
         if (opacity <= 0) continue
@@ -516,7 +522,7 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
           subtitleLayer.width = Math.max(1, Math.round(sourceWidth * scale))
           subtitleLayer.height = Math.max(1, Math.round(sourceHeight * scale))
           const subtitles = subtitleLayer.getContext('2d')
-          if (!subtitles) throw new Error('无法创建视频片段字幕画布')
+          if (!subtitles) throw new MediaExportError('renderSurface')
           subtitles.drawImage(graded, 0, 0, subtitleLayer.width, subtitleLayer.height)
           drawMediaProjectVideoSubtitles(subtitles, item.clip, currentMs, subtitleLayer.width, subtitleLayer.height)
           visual = subtitleLayer
@@ -542,7 +548,7 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
         if (hasMediaProjectBlend(clip)) {
           if (!textLayer) { textLayer = document.createElement('canvas'); textLayer.width = width; textLayer.height = height }
           const textContext = textLayer.getContext('2d', { alpha: true })
-          if (!textContext) throw new Error('无法创建文字混合画布')
+          if (!textContext) throw new MediaExportError('renderSurface')
           textContext.clearRect(0, 0, width, height)
           textContext.save(); textContext.scale(width / node.width, height / node.height)
           drawSubtitle(textContext, clip.text, { ...clip.style, opacity: 1 }, node.width, node.height)
@@ -569,7 +575,7 @@ export async function exportMediaProjectVideo(sessionId: string, designPath: str
     await output.finalize()
     checkAbort(options.signal)
     const result = new Blob(target.buffer ? [target.buffer] : [], { type: format === 'mp4' ? 'video/mp4' : 'video/webm' })
-    if (!result.size) throw new Error('视频编码未产生有效帧，请重试或更换导出格式')
+    if (!result.size) throw new MediaExportError('noFrames')
     emit(options, 'encoding', 1)
     return result
   } catch (error) {

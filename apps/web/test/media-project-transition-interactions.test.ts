@@ -1,10 +1,18 @@
-import test, { type TestContext } from 'node:test'
+/**
+ * [INPUT]: 加载媒体工程实现与真实桌面词表，在 DOM 中执行剪辑操作。
+ * [OUTPUT]: 验证转场拖放、片段选择与锁定。
+ * [POS]: 检查工程草稿和播放预览与用户操作的一致性。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { before, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import type { MediaProjectTrack } from '@monkeyai/protocol'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 async function harness(t: TestContext, options: { transition?: boolean; locked?: boolean; projectLocked?: boolean } = {}) {
   const dom = createMarkdownDom()
@@ -47,7 +55,7 @@ test('卡片点击不修改工程，拖入前片段右半区后独立选中转�
   const h = await harness(t)
   await h.click('转场')
   await h.click('选择片段 B')
-  await h.click('应用转场 擦除')
+  await h.click('转场 擦除')
   assert.equal(h.container.querySelector('.media-project-transition-boundary.is-applied'), null)
   assert.equal(h.button('撤销').disabled, true, '点击卡片不能创建历史')
   await h.drag('wipe', 3_000)
@@ -72,6 +80,7 @@ test('卡片点击不修改工程，拖入前片段右半区后独立选中转�
 })
 
 test('点击接缝直接打开七种转场弹层，换类型保留时长，滑块编辑与删除独立撤销', async t => {
+  const i18n = await initTestI18n('zh-CN', 'fr-FR', 'ar')
   const h = await harness(t, { transition: true })
   await h.click('编辑 擦除')
   assert.equal(h.button('媒体').getAttribute('aria-pressed'), 'true', '编辑转场不跳回左侧转场素材库')
@@ -86,9 +95,18 @@ test('点击接缝直接打开七种转场弹层，换类型保留时长，滑�
   await h.click('编辑 推动')
   const slider = document.querySelector<HTMLInputElement>('[aria-label="转场时长"]')!
   assert.equal(slider.value, '1200')
+  await React.act(async () => { slider.focus(); await i18n.changeLanguage('fr-FR') })
+  assert.equal(document.activeElement, slider)
+  assert.equal(slider.getAttribute('aria-label'), 'Durée de la transition')
+  assert.match(slider.getAttribute('aria-valuetext')!, /1,2/)
+  await React.act(async () => { await i18n.changeLanguage('ar') })
+  assert.equal(slider.getAttribute('aria-label'), 'مدة الانتقال')
+  assert.equal(slider.value, '1200')
+  assert.equal(slider.dir, 'ltr')
   const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!
   await React.act(async () => { setter.call(slider, '1600'); slider.dispatchEvent(new window.Event('input', { bubbles: true })) })
   assert.equal(slider.value, '1600')
+  await React.act(async () => { await i18n.changeLanguage('zh-CN') })
   const popupDelete = document.querySelector<HTMLButtonElement>('.media-project-transition-remove')!
   await React.act(async () => popupDelete.click())
   assert.equal(h.container.querySelectorAll('.media-project-clip').length, 2)

@@ -62,7 +62,7 @@ test('interface scale accepts exactly the six settings choices and rejects inval
   }
 })
 
-function fixture(t, saved) {
+function fixture(t, saved, systemLanguages = ['zh-CN']) {
   const dir = mkdtempSync(join(tmpdir(), 'monkeyai-prefs-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const path = join(dir, 'prefs.json')
@@ -81,11 +81,11 @@ function fixture(t, saved) {
   const webContents = { mainFrame: { url: 'app://monkeyai' }, isDestroyed: () => false, send: (...args) => broadcasts.push(args) }
   const window = { webContents, isDestroyed: () => false }
   const event = { sender: webContents, senderFrame: webContents.mainFrame }
-  const electron = { app: { getPath: () => dir }, ipcMain: { handle: (name, fn) => handlers.set(name, (...args) => fn(event, ...args.slice(1))) }, BrowserWindow: { getAllWindows: () => [window], fromWebContents: contents => (contents === webContents ? window : null) }, nativeTheme }
+  const electron = { app: { getPath: () => dir, getPreferredSystemLanguages: () => systemLanguages, getLocale: () => 'fr-CA', isReady: () => true }, ipcMain: { handle: (name, fn) => handlers.set(name, (...args) => fn(event, ...args.slice(1))) }, BrowserWindow: { getAllWindows: () => [window], fromWebContents: contents => (contents === webContents ? window : null) }, nativeTheme }
   const ipc = { exports: {} }
   new Function('require', 'exports', 'module', ipcCode)(name => name === 'electron' ? electron : require(name), ipc.exports, ipc)
   const module = { exports: {} }
-  new Function('require', 'exports', 'module', code)(name => name === 'electron' ? electron : name === './ipc' ? ipc.exports : require(name), module.exports, module)
+  new Function('require', 'exports', 'module', code)(name => name === 'electron' ? electron : name === './ipc' ? ipc.exports : name === './locale' ? require('../src/main/locale.ts') : require(name), module.exports, module)
   module.exports.setupPrefs()
   return {
     api: module.exports, broadcasts,
@@ -106,6 +106,22 @@ test('saved appearance is applied before the window is created and restored on r
     const restarted = fixture(t, f.read())
     assert.equal(restarted.nativeTheme.themeSource, 'dark')
   }
+})
+
+test('语言按首选顺序和文种匹配，只在手动选择时保存，旧偏好可重启恢复', t => {
+  const f = fixture(t, {}, ['pt-BR', 'zh-Hant-HK', 'ar-EG'])
+  assert.equal(f.get().locale, 'zh-TW')
+  f.set({ sidebarOpen: false })
+  assert.equal(f.broadcasts.at(-1)[1].locale, 'zh-TW')
+  assert.equal(Object.hasOwn(f.read(), 'locale'), false)
+  f.set({ locale: 'ja-JP' })
+  assert.equal(f.broadcasts.at(-1)[1].locale, 'ja-JP')
+  assert.equal(fixture(t, f.read(), ['ar-EG']).get().locale, 'ja-JP')
+  assert.equal(fixture(t, { locale: 'en-US' }, ['es-MX']).get().locale, 'en-US')
+  assert.equal(fixture(t, { locale: 'retired' }, ['es-MX']).get().locale, 'es-419')
+  assert.equal(fixture(t, {}, ['ar-EG']).get().locale, 'ar')
+  assert.equal(fixture(t, {}, []).get().locale, 'fr-FR')
+  assert.equal(fixture(t, {}, ['zh-Hans-TW']).get().locale, 'zh-CN')
 })
 
 test('theme changes immediately update the native appearance and preserve other preferences', t => {
@@ -209,7 +225,7 @@ test('local backgrounds persist, broadcast and reset without changing native app
   const changes = [...f.nativeChanges]
   f.set({ customBackground: background })
   assert.deepEqual(fixture(t, f.read()).get().customBackground, background)
-  assert.deepEqual(f.broadcasts.at(-1), ['prefs:changed', { theme: 'dark', accent: 'teal', customBackground: background }])
+  assert.deepEqual(f.broadcasts.at(-1), ['prefs:changed', { theme: 'dark', locale: 'zh-CN', accent: 'teal', customBackground: background }])
   const motion = { ...background, image: 'wallpaper:image:4b1c2d3e-5f60-4123-8abc-def012345678' }
   f.set({ customBackground: motion })
   assert.equal(f.read().customBackground.image, motion.image)

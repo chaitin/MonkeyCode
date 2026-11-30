@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 React Router 的位置与查询参数、定时任务数据及运行时通知。
  * [OUTPUT]: 导出 SchedulesPage、ScheduleRunMenu 和 ScheduleNotifications。
- * [POS]: 定时任务的路由入口，按地址展示任务、周历、运行记录或计划详情。本机与远程设备共用任务页，云电脑在列表显示旧会话提醒。详情从来源列表恢复查询条件。
+ * [POS]: 本机与远程工作台共用任务页。记录按所选计划或操作端时区显示，人工核查沿用所选轮次。编辑和删除显示执行设备，入职模板读取该设备提供的文件名。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState } from 'react'
@@ -26,12 +26,15 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogTitle,
 } from '@monkeyai/ui/components/dialog'
 import { ScheduleEditor } from './ScheduleEditor'
 import { FileTypeIcon } from '@/shared/FileTypeIcon'
-import { supportsOnboardingSamples } from '@/services/acp'
+import { onboardingSampleFiles, supportsOnboardingSamples } from '@/services/acp'
+import { onboardingAttachments } from '@/features/schedules/onboarding'
 import { ScheduleRunPicker } from './ScheduleRunPicker'
+import { wallTimeText } from '@/features/schedules/time-text'
 import { ruleText } from '@/features/schedules/rule-text'
 import { ScheduleDetail } from './ScheduleDetail'
 import { ScheduleChevron } from './ScheduleChevron'
@@ -144,11 +147,13 @@ function HistoryTaskName({ name, option, label }: { name: string; option?: strin
 
 function RecordList({
   runs,
+  zone,
   open,
   onRemove,
   onReview,
 }: {
   runs: Run[]
+  zone?: string
   open: (r: Run) => void
   onRemove: (r: Run) => void
   onReview: (r: Run) => void
@@ -158,6 +163,8 @@ function RecordList({
     <div className="schedule-records">
       {runs.map((r) => {
         const status = runStatus(r)
+        const time = dateText(r.due, i18n.language, zone, 'short')
+        const subject = '\u2068' + r.name + '\u2069 · ' + time
         const badge = <b data-status={status}>{t('schedule.' + status)}</b>
         return (
         <div className="schedule-record-row" key={r.id}>
@@ -166,21 +173,21 @@ function RecordList({
           onClick={() => open(r)}
         >
           <span>
-            <strong>{r.name}</strong>
+            <strong dir="auto">{r.name}</strong>
             <small>
-              {dateText(r.due, i18n.language)} ·{' '}
+              <time dateTime={new Date(r.due).toISOString()}>{time}</time> ·{' '}
               {t('schedule.' + (r.manual ? 'manual' : 'scheduled'))}
               {status === 'failed' && r.detail && ' · ' + t(['schedule.' + r.detail, 'errors.codes.' + r.detail, 'schedule.engine_reported_failure'])}
             </small>
           </span>
           {badge}
         </button>
-        {r.status === 'unknown' && <button type="button" className="schedule-create" onClick={() => onReview(r)}>{t('schedule.reviewRun')}</button>}
+        {r.status === 'unknown' && <button type="button" className="schedule-create" aria-label={t('schedule.reviewRun') + ' · ' + subject} onClick={() => onReview(r)}>{t('schedule.reviewRun')}</button>}
         {r.removable && <button
           type="button"
           className="schedule-more"
           title={t('schedule.removeRun')}
-          aria-label={[t('schedule.removeRun'), r.name, dateText(r.due, i18n.language)].join(' · ')}
+          aria-label={t('schedule.removeRun') + ' · ' + subject}
           onClick={() => onRemove(r)}
         ><HugeiconsIcon icon={Delete02Icon} size={16} aria-hidden="true"/></button>}
         </div>
@@ -243,6 +250,12 @@ function readLayout(): 'cards' | 'week' {
   catch { return 'cards' }
 }
 
+// 通知可跨越语言切换。保留消息键，等通知实际显示时再取窗口词表。
+function RunNotice({ message, fallback }: { message: string; fallback?: string }) {
+  const { t } = useTranslation()
+  return t(fallback ? ['schedule.' + message, 'schedule.' + fallback] : 'schedule.' + message, { action: t('schedule.run') })
+}
+
 export function SchedulesPage() {
   const { open: sidebarOpen, isMobile } = useSidebar()
   const { t, i18n } = useTranslation(),
@@ -250,6 +263,8 @@ export function SchedulesPage() {
     { planId } = useParams(),
     [q, setQ] = useSearchParams(), location=useLocation()
   const [preferredLayout, setPreferredLayout] = useState(readLayout)
+  const target = windowTarget()
+  const deviceName = target?.transport === 'relay' ? target.name?.trim() || target.machineId : t('nav.thisMachine')
   // 带日期的旧周历链接仍定位到当天，不改写用户偏好。
   const layout = q.get('layout') ?? (q.has('day') ? 'week' : preferredLayout)
   const history=q.get('tab')==='runs', runPlan=history ? q.get('plan') : null, calendarAvailable=supportsScheduleCalendar(), weekMode=!planId&&!history&&layout==='week'&&calendarAvailable,
@@ -283,10 +298,11 @@ export function SchedulesPage() {
   }, [weekMode, createdId, data, setQ, t, i18n.language])
   const listSearch = planId ? listSearchFromState(location.state) : location.search
   const back = '/schedules' + listSearch
+  const historyZone = data?.plans.find(p => p.id === runPlan)?.zone || undefined
   // 删掉当前弹窗正在展示的那条记录时，只清运行编号，弹窗留在原计划。
   const runActions = useRunActions(refresh, r => {if (planId && r.id === q.get('run')) {
     setQ(prev=>{const next=new URLSearchParams(prev);next.delete('run');return next},{replace:true,state:location.state})
-  }})
+  }}, historyZone)
   const [editor, setEditor] = useState<{plan: Plan; copyFrom?: Pick<Plan, 'id' | 'revision'>} | null>(null)
   const editing = editor?.plan
   const edit = (p: Plan | null) => setEditor(p && {plan:p})
@@ -294,6 +310,7 @@ export function SchedulesPage() {
     [confirm, setConfirm] = useState<{
       id: string
       revision: number
+      name: string
     } | null>(null),
     [busy, setBusy] = useState(false),
     lock = useRef(false)
@@ -336,7 +353,6 @@ export function SchedulesPage() {
   async function runNow(p: Plan) {
     if (pendingRun.current?.plan === p.id) return
     pendingRun.current?.stop()
-    const target = windowTarget()
     // 保留本机旧回执键；远程回执绑定执行设备。
     const key = 'schedule.receipt.' + JSON.stringify([scope?.serverUrl, scope?.accountId, ...(target?.transport === 'relay' ? [target.serverId, target.machineId] : []), p.id])
     const previous = storedReceipt(key)
@@ -344,7 +360,7 @@ export function SchedulesPage() {
     rememberReceipt(key,requestId)
     let confirmed = false
     let phase: 'submitting' | 'queued' | 'starting' = 'submitting'
-    const hint = toast.loading(t(previous ? 'schedule.checkingReceipt' : 'schedule.submitting'), {description:p.name})
+    const hint = toast.loading(<RunNotice message={previous ? 'checkingReceipt' : 'submitting'}/>, {description:p.name})
     // 就绪事件可能早于提交回执；先订阅，再发起请求。
     const unsubscribe = onScheduleSessionReady(n => {
       if (!active() || n.id !== requestId || n.plan !== p.id || !n.session) return
@@ -375,14 +391,13 @@ export function SchedulesPage() {
         if (run.session) { forgetReceipt(key,requestId); openRun(run); return }
         if (!['queued','starting','running'].includes(run.status)) {
           forgetReceipt(key,requestId)
-          const status = t('schedule.' + runStatus(run))
-          toast(run.detail ? t('schedule.' + run.detail, {defaultValue:status}) : status)
+          toast(<RunNotice message={run.detail || runStatus(run)} fallback={runStatus(run)}/>)
           break
         }
         const nextPhase = run.status === 'queued' ? 'queued' : 'starting'
         if (phase !== nextPhase) {
           phase = nextPhase
-          toast.loading(t('schedule.' + phase), {id:hint, description:p.name})
+          toast.loading(<RunNotice message={phase}/>, {id:hint, description:p.name})
         }
         await new Promise(resolve => window.setTimeout(resolve, delay))
         if (!active()) return
@@ -390,15 +405,15 @@ export function SchedulesPage() {
         const rows = await scheduleRequest<Run[]>('runs', {id:p.id, run:receipt.id})
         if (!active()) return
         const match = rows.find(r => r.id === receipt.id && r.plan === p.id)
-        if (!match) { forgetReceipt(key,requestId); toast(t('schedule.runConfirmed')); break }
+        if (!match) { forgetReceipt(key,requestId); toast(<RunNotice message="runConfirmed"/>); break }
         run = match
       }
     } catch (error) {
       if (active() && scheduleWriteError(error) === 'schedule.reviewRequired') {
         forgetReceipt(key,requestId)
-        toast(t('schedule.reviewRequired'))
+        toast(<RunNotice message="reviewRequired"/>)
         openRecords(p)
-      } else if (active()) toast(t(confirmed ? 'schedule.runStatusUnavailable' : 'schedule.runUnconfirmed'))
+      } else if (active()) toast(<RunNotice message={confirmed ? 'runStatusUnavailable' : 'runUnconfirmed'}/>)
     } finally {
       if (active()) stop()
     }
@@ -438,7 +453,7 @@ export function SchedulesPage() {
         <DropdownMenuItem
           className="schedule-menu-danger"
           onClick={() =>
-            setConfirm({ id: p.id, revision: p.revision })
+            setConfirm({ id: p.id, revision: p.revision, name: p.name })
           }
         >
           <HugeiconsIcon icon={Delete02Icon} size={15} aria-hidden="true"/>{t('schedule.remove')}
@@ -549,16 +564,13 @@ export function SchedulesPage() {
             {recommendations.map(({ key, rule, clock }) => {
               const name = t('schedule.starters.' + key + '.name')
               const prompt = t('schedule.starters.' + key + '.prompt')
-              const attachments = key === 'onboarding' ? (['checklist', 'accounts', 'training'] as const).map(id => ({
-                name: t('schedule.starters.onboarding.' + id),
-                uri: 'schedule-sample:' + (i18n.language.startsWith('zh') ? 'zh' : 'en') + '/' + id,
-              })) : undefined
+              const attachments = key === 'onboarding' ? onboardingAttachments(i18n.language, onboardingSampleFiles) : undefined
               return <button key={key} type="button" className="schedule-starter" aria-haspopup="dialog"
                 onClick={() => {
                   if (attachments && !supportsOnboardingSamples()) { toast(t('schedule.starters.onboarding.outdated')); return }
                   edit({ ...blankPlan(dateKey(day)), name, prompt, rule, clock, attachments })
                 }}>
-                <small><HugeiconsIcon icon={Clock01Icon} size={14} aria-hidden="true"/>{ruleText(rule, i18n.language, t)} · {clock}</small>
+                <small><HugeiconsIcon icon={Clock01Icon} size={14} aria-hidden="true"/>{ruleText(rule, i18n.language, t)} · {wallTimeText(clock, i18n.language)}</small>
                 <strong>{name}</strong><span className="schedule-starter-prompt">{prompt}</span>
                 {attachments && <span className="schedule-starter-files">
                   <span>{t('schedule.starters.onboarding.examples')}</span>
@@ -599,7 +611,7 @@ export function SchedulesPage() {
           <div className="history-summary"><small role="status">{filtered ? t('schedule.matchingRunCount',{count:visibleRuns.length}) : t('schedule.runTab')}</small>
             {filtered && <button onClick={() => changeQuery({keyword:'',status:'',trigger:'',plan:''})}>{t('schedule.resetFilters')}</button>}
           </div>
-          <RecordList runs={visibleRuns} open={openRun} onRemove={runActions.ask} onReview={runActions.review} />
+          <RecordList runs={visibleRuns} zone={historyZone} open={openRun} onRemove={runActions.ask} onReview={runActions.review} />
           {!visibleRuns.length && <p className="schedule-empty">{t(filtered ? 'schedule.noMatchingRuns' : 'schedule.noRuns')}</p>}
         </section>
       ) : (
@@ -611,8 +623,8 @@ export function SchedulesPage() {
                   open={() => openPlan(p)} controls={<>{toggle(p)}{menu(p)}</>}
                   timeHint={p.enabled && p.next > 0 ? [dateText(p.next, i18n.language, p.zone || undefined), p.zone].filter(Boolean).join(' · ') : p.zone}
                   nextLabel={p.enabled && p.next > 0 ? t('schedule.next') : undefined}
-                  next={!p.enabled ? t('schedule.paused') : p.next > 0 ? nextRunText(p.next, i18n.language, p.zone) : t('schedule.noNext')}
-                  frequency={[p.originSession && t('schedule.fromChat'),ruleText(p.rule, i18n.language, t), !p.originSession && (!p.enabled || p.next <= 0) && !p.rule.startsWith('interval:') && p.clock].filter(Boolean).join(' ')} />
+                  next={!p.enabled ? t('schedule.paused') : p.next > 0 ? nextRunText(p.next, i18n.language, p.zone, t) : t('schedule.noNext')}
+                  frequency={[p.originSession && t('schedule.fromChat'),ruleText(p.rule, i18n.language, t), !p.originSession && (!p.enabled || p.next <= 0) && !p.rule.startsWith('interval:') && p.clock && wallTimeText(p.clock, i18n.language)].filter(Boolean).join(' ')} />
               ))}
           </div>
           {matchingPlans.length === 0 && (
@@ -626,6 +638,7 @@ export function SchedulesPage() {
       {supported && !planId && !history && !weekMode && clientSessionReads.remindersAvailable() && <SessionRemindersPage embedded />}
       {editing && (
         <ScheduleEditor
+          deviceName={deviceName}
           mediaModelsEnabled={supportsPlanMediaModels()}
           intervals={supportsIntervalPlans()} fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments() && windowTarget()?.transport !== 'relay'} key={editing.id}
           plan={editing} copyFrom={editor.copyFrom}
@@ -651,9 +664,12 @@ export function SchedulesPage() {
             if (!v && !busy) setConfirm(null)
           }}
         >
-          <DialogContent className="schedule-confirm-dialog">
+          <DialogContent className="schedule-confirm-dialog" closeLabel={t('common.close')}>
             <DialogTitle>{t('schedule.remove')}</DialogTitle>
-            <p>{t('schedule.confirmDelete')}</p>
+            <DialogDescription>
+              <span className="block break-words">{t('settings.devices.executionDevice')} · <bdi>{deviceName}</bdi></span>
+              {t('schedule.confirmDelete', {name: '\u2068' + confirm.name + '\u2069'})}
+            </DialogDescription>
             <div className="schedule-confirm">
               <button disabled={busy} onClick={() => setConfirm(null)}>
                 {t('schedule.cancel')}

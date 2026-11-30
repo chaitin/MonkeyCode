@@ -1,7 +1,17 @@
+/**
+ * [INPUT]: 读取视频尺寸、字幕内容、起止时间和画布绘制上下文。
+ * [OUTPUT]: 提供字幕草稿初值、保存冲突类型、排版与绘制函数。
+ * [POS]: 预览和视频导出共用布局，初始文本由新建操作选择。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { VideoSubtitle } from '@monkeyai/protocol'
 
 export const SUBTITLE_FONTS = ['Arial', 'Song', 'Georgia', 'Helvetica']
-export const createVideoSubtitle = (): VideoSubtitle => ({ id: crypto.randomUUID(), text: '输入字幕', x: .5, y: .85, fontFamily: 'Arial', fontSize: 48, fontWeight: 600, color: '#ffffff', startMs: 0 })
+export const createVideoSubtitle = (text = '输入字幕'): VideoSubtitle => ({ id: crypto.randomUUID(), text, x: .5, y: .85, fontFamily: 'Arial', fontSize: 48, fontWeight: 600, color: '#ffffff', startMs: 0 })
+export class SubtitleSaveError extends Error {
+  readonly reason: 'locked' | 'sourceChanged' | 'conflict'
+  constructor(reason: SubtitleSaveError['reason']) { super(reason); this.reason = reason }
+}
 export const subtitleVisible = (subtitle: VideoSubtitle, timeMs: number) => timeMs >= subtitle.startMs && (subtitle.endMs === undefined || timeMs < subtitle.endMs)
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
 

@@ -1,0 +1,68 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "MonkeyAI デスクトップワークスペース"
+    },
+    {
+      "name": "StatusBarEntryAbility_desc",
+      "value": "MonkeyAI のステータスバー"
+    },
+    {
+      "name": "StatusBarEntryAbility_label",
+      "value": "MonkeyAI"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "MonkeyAI デスクトップワークスペース"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "MonkeyAI"
+    },
+    {
+      "name": "BrowserAbility_desc",
+      "value": "ブラウザーウィンドウ"
+    },
+    {
+      "name": "BrowserAbility_label",
+      "value": "ブラウザーウィンドウ"
+    },
+    {
+      "name": "StatelessAbility_desc",
+      "value": "アプリのウィンドウ"
+    },
+    {
+      "name": "StatelessAbility_label",
+      "value": "アプリのウィンドウ"
+    },
+    {
+      "name": "TaskManagerAbility_desc",
+      "value": "タスクマネージャー"
+    },
+    {
+      "name": "TaskManagerAbility_label",
+      "value": "タスクマネージャー"
+    },
+    {
+      "name": "OpenNewWindow_label",
+      "value": "新しいウィンドウを開く"
+    },
+    {
+      "name": "privacy_hint",
+      "value": "続行する前に、プライバシーポリシーを最後までお読みください。"
+    },
+    {
+      "name": "privacy_agree",
+      "value": "同意して続ける"
+    },
+    {
+      "name": "privacy_disagree",
+      "value": "同意せずに閉じる"
+    },
+    {
+      "name": "privacy_document",
+      "value": "privacy_ja.html"
+    }
+  ]
+}

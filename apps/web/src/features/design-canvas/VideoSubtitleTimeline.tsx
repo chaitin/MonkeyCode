@@ -1,19 +1,29 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type RefObject } from 'react'
+/**
+ * [INPUT]: 读取视频播放器、字幕草稿、界面语言与列表排序交互。
+ * [OUTPUT]: 提供字幕时间轴、片段排序、时间范围编辑与应用入口。
+ * [POS]: 时间轴按物理时间递增，字幕正文与编辑状态由调用方保存。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { useTranslation } from 'react-i18next'
+import { useMemo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type RefObject } from 'react'
 import type { VideoCanvasNode, VideoSubtitle } from '@monkeyai/protocol'
 import type { VideoSubtitleEditor } from './VideoSubtitleTools'
 import { useListReorder } from '@/shared/ui/useListReorder'
 import { ListDropIndicator } from '@/shared/ui/ListDropIndicator'
-import { createVideoSubtitle } from './video-subtitles'
+import { createVideoSubtitle, SubtitleSaveError } from './video-subtitles'
 import './video-subtitles.css'
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
-const seconds = (value: number) => `${(value / 1000).toFixed(1)}s`
 
 export function VideoSubtitleTimeline({ node, editor, videoRoot, style, onClose, onConfirm }: {
   node: VideoCanvasNode; editor: VideoSubtitleEditor; videoRoot: RefObject<HTMLDivElement | null>; style?: CSSProperties
   onClose(): void; onConfirm(): Promise<void>
 }) {
-  const [error, setError] = useState('')
+  const { t, i18n } = useTranslation()
+  const formatter = useMemo(() => new Intl.NumberFormat(i18n.language, { style: 'unit', unit: 'second', unitDisplay: 'narrow', minimumFractionDigits: 1, maximumFractionDigits: 1 }), [i18n.language])
+  const seconds = (value: number) => formatter.format(value / 1000)
+  const [failure, setError] = useState<Error | null>(null)
+  const error = failure instanceof SubtitleSaveError ? t('subtitleEditor.' + failure.reason) : failure?.message || (failure ? t('subtitleEditor.saveFailed') : '')
   const video = useRef<HTMLVideoElement | null>(null)
   const tracks = useRef<HTMLDivElement>(null)
   const [scrollbarGutter, setScrollbarGutter] = useState(0)
@@ -104,11 +114,11 @@ export function VideoSubtitleTimeline({ node, editor, videoRoot, style, onClose,
   }
   const validationEnd = node.trimEndMs ?? node.durationMs
   const valid = editor.subtitles.every(item => item.text.trim() && Number.isFinite(item.startMs) && item.startMs >= 0 && item.startMs < 86_400_000 && (item.endMs === undefined || Number.isFinite(item.endMs) && item.endMs > item.startMs && item.endMs <= 86_400_000) && (item.startMs === 0 && item.endMs === undefined || validationEnd === undefined || item.startMs < validationEnd))
-  const notice = error || (!valid ? '请填写字幕，并确保结束时间晚于开始时间。' : '手柄排序 · 右侧删除')
-  return <section className="video-subtitle-timeline" style={style} aria-label="字幕时间轴" onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onKeyDown={event => { if (event.key !== 'Escape') event.stopPropagation() }}>
+  const notice = error || (!valid ? t('subtitleEditor.invalid') : t('subtitleEditor.orderHint'))
+  return <section className="video-subtitle-timeline" style={style} aria-label={t('subtitleEditor.timeline')} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onKeyDown={event => { if (event.key !== 'Escape') event.stopPropagation() }}>
     <header>
-      <strong>字幕时间轴</strong>
-      <button type="button" aria-label={playing ? '暂停字幕预览' : '播放字幕预览'} disabled={!length} onClick={() => {
+      <strong>{t('subtitleEditor.timeline')}</strong>
+      <button type="button" aria-label={playing ? t('subtitleEditor.pausePreview') : t('subtitleEditor.playPreview')} disabled={!length} onClick={() => {
         const target = video.current
         if (!target) return
         if (target.paused) {
@@ -116,24 +126,24 @@ export function VideoSubtitleTimeline({ node, editor, videoRoot, style, onClose,
           if (target.currentTime * 1000 < start || target.currentTime * 1000 >= end) target.currentTime = start / 1000
           void target.play().catch(() => {})
         } else target.pause()
-      }}>{playing ? '暂停' : '播放'}</button>
-      <span>{seconds(clamp(currentMs - start, 0, length))} / {seconds(length)}</span>
+      }}>{playing ? t('subtitleEditor.pause') : t('subtitleEditor.play')}</button>
+      <span dir="ltr">{seconds(clamp(currentMs - start, 0, length))} / {seconds(length)}</span>
       <button type="button" className="video-subtitle-timeline-add" disabled={editor.disabled || !length || editor.subtitles.length >= 50} onClick={() => {
         const from = clamp(Math.round(currentMs), start, Math.max(start, end - Math.min(2000, length)))
-        const item = { ...createVideoSubtitle(), startMs: from, endMs: Math.min(end, from + 2000) }
+        const item = { ...createVideoSubtitle(t('subtitleEditor.seed')), startMs: from, endMs: Math.min(end, from + 2000) }
         editor.onChange([...editor.subtitles, item]); select(item)
-      }}>＋ 字幕</button>
+      }}>{t('subtitleEditor.add')}</button>
     </header>
-    {length > 0 ? <div className="video-subtitle-stage" style={{ '--playhead': clamp((currentMs - start) / length, 0, 1), '--subtitle-gutter': `${scrollbarGutter}px` } as CSSProperties}>
+    {length > 0 ? <div className="video-subtitle-stage" dir="ltr" style={{ '--playhead': clamp((currentMs - start) / length, 0, 1), '--subtitle-gutter': `${scrollbarGutter}px` } as CSSProperties}>
       <div className="video-subtitle-time-ruler" aria-hidden="true">{Array.from({ length: 5 }, (_, index) => <span key={index}>{seconds(length * index / 4)}</span>)}</div>
-      <input className="video-subtitle-scrubber" aria-label="字幕预览位置" type="range" min={0} max={length} step={10} value={clamp(currentMs - start, 0, length)} onChange={event => seek(start + Number(event.target.value))} />
+      <input className="video-subtitle-scrubber" aria-label={t('subtitleEditor.scrub')} type="range" min={0} max={length} step={10} value={clamp(currentMs - start, 0, length)} onChange={event => seek(start + Number(event.target.value))} />
       <div className="video-subtitle-playhead" aria-hidden="true" />
-      <div ref={tracks} className="video-subtitle-tracks" aria-label="字幕片段列表" {...reorder.listProps}>
+      <div ref={tracks} className="video-subtitle-tracks" aria-label={t('subtitleEditor.clips')} {...reorder.listProps}>
         {editor.subtitles.map((subtitle, index) => {
           const range = visibleRange(subtitle)
           return <div className="video-subtitle-track" key={subtitle.id} data-subtitle-id={subtitle.id} data-selected={editor.selectedId === subtitle.id || undefined} {...reorder.itemProps(subtitle.id)}>
             <ListDropIndicator placement={reorder.placement(subtitle.id)} />
-            <button type="button" className="video-subtitle-track-order" aria-label={`拖动第 ${index + 1} 段字幕排序`} title="拖动排序，或按 Alt+↑/↓" disabled={editor.disabled} {...reorder.handleProps(subtitle.id)} onDragStart={event => startReorder(event, subtitle.id)} onClick={() => select(subtitle)}>
+            <button type="button" className="video-subtitle-track-order" aria-label={t('subtitleEditor.reorder', { index: index + 1 })} title={t('subtitleEditor.reorderHint')} disabled={editor.disabled} {...reorder.handleProps(subtitle.id)} onDragStart={event => startReorder(event, subtitle.id)} onClick={() => select(subtitle)}>
               <svg width="10" height="14" viewBox="0 0 12 16" fill="currentColor" aria-hidden="true">{[4, 8, 12].map(y => <g key={y}><circle cx="4" cy={y} r="1" /><circle cx="8" cy={y} r="1" /></g>)}</svg>
               <span className="video-subtitle-track-number">{index + 1}</span>
             </button>
@@ -164,19 +174,19 @@ export function VideoSubtitleTimeline({ node, editor, videoRoot, style, onClose,
                   state.editor.onChange(state.editor.subtitles.map(item => item.id === subtitle.id ? { ...item, startMs: nextStart, endMs: nextEnd } : item))
                   seek(nextStart)
                 }} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}>
-                <button type="button" className="video-subtitle-edge" data-subtitle-edge="start" aria-label={`字幕 ${index + 1} 开始边界`} disabled={editor.disabled} onKeyDown={event => {
+                <button type="button" className="video-subtitle-edge" data-subtitle-edge="start" aria-label={t('subtitleEditor.startEdge', { index: index + 1 })} disabled={editor.disabled} onKeyDown={event => {
                   if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
                   event.preventDefault()
                   const next = clamp(range.startMs + (event.key === 'ArrowLeft' ? -100 : 100), start, range.endMs - Math.min(100, range.endMs - range.startMs))
                   editor.onChange(editor.subtitles.map(item => item.id === subtitle.id ? { ...item, startMs: next, endMs: range.endMs } : item)); seek(next)
                 }} />
-                <button type="button" className="video-subtitle-clip-label" aria-pressed={editor.selectedId === subtitle.id} disabled={editor.disabled} title={`${subtitle.text} · ${seconds(range.startMs - start)} — ${seconds(range.endMs - start)}`} onClick={() => select(subtitle)} onKeyDown={event => {
+                <button type="button" className="video-subtitle-clip-label" dir="auto" aria-pressed={editor.selectedId === subtitle.id} disabled={editor.disabled} title={`${subtitle.text} · ${seconds(range.startMs - start)} — ${seconds(range.endMs - start)}`} onClick={() => select(subtitle)} onKeyDown={event => {
                   if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
                   event.preventDefault()
                   const from = clamp(range.startMs + (event.key === 'ArrowLeft' ? -100 : 100), start, end - (range.endMs - range.startMs))
                   editor.onChange(editor.subtitles.map(item => item.id === subtitle.id ? { ...item, startMs: from, endMs: from + range.endMs - range.startMs } : item)); seek(from)
-                }}>{subtitle.text || '空字幕'}</button>
-                <button type="button" className="video-subtitle-edge" data-subtitle-edge="end" aria-label={`字幕 ${index + 1} 结束边界`} disabled={editor.disabled} onKeyDown={event => {
+                }}>{subtitle.text || t('subtitleEditor.empty')}</button>
+                <button type="button" className="video-subtitle-edge" data-subtitle-edge="end" aria-label={t('subtitleEditor.endEdge', { index: index + 1 })} disabled={editor.disabled} onKeyDown={event => {
                   if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
                   event.preventDefault()
                   const next = clamp(range.endMs + (event.key === 'ArrowLeft' ? -100 : 100), range.startMs + Math.min(100, range.endMs - range.startMs), end)
@@ -184,18 +194,18 @@ export function VideoSubtitleTimeline({ node, editor, videoRoot, style, onClose,
                 }} />
               </div>}
             </div>
-            <button type="button" className="video-subtitle-track-delete" aria-label={`删除第 ${index + 1} 段字幕`} title="删除字幕" disabled={editor.disabled} onClick={() => remove(subtitle.id)}>
+            <button type="button" className="video-subtitle-track-delete" aria-label={t('subtitleEditor.remove', { index: index + 1 })} title={t('subtitleEditor.delete')} disabled={editor.disabled} onClick={() => remove(subtitle.id)}>
               <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 4h12M6 4V2h4v2M4 4l1 10h6l1-10M7 7v4M9 7v4" /></svg>
             </button>
           </div>
         })}
-        {!editor.subtitles.length && <p>在当前播放位置添加一段字幕</p>}
+        {!editor.subtitles.length && <p dir="auto">{t('subtitleEditor.atPlayhead')}</p>}
       </div>
-    </div> : <p className="video-subtitle-timeline-hint">正在读取视频时长…</p>}
+    </div> : <p className="video-subtitle-timeline-hint">{t('subtitleEditor.loading')}</p>}
     <footer>
-      <span className="video-subtitle-timeline-notice" role={!valid || error ? 'alert' : undefined} title={!valid || error ? notice : '左侧手柄排序，拖动字幕调整时间，右侧删除'}>{notice}</span>
-      <button type="button" disabled={editor.disabled} onClick={onClose}>取消</button>
-      <button type="button" className="is-primary" disabled={!valid || editor.disabled} onClick={() => { setError(''); void onConfirm().catch(error => setError(error instanceof Error ? error.message : '字幕保存失败')) }}>{editor.disabled ? '保存中…' : '应用'}</button>
+      <span className="video-subtitle-timeline-notice" role={!valid || error ? 'alert' : undefined} title={!valid || error ? notice : t('subtitleEditor.notice')}>{notice}</span>
+      <button type="button" disabled={editor.disabled} onClick={onClose}>{t('common.cancel')}</button>
+      <button type="button" className="is-primary" disabled={!valid || editor.disabled} onClick={() => { setError(null); void onConfirm().catch(error => setError(error instanceof Error ? error : new Error())) }}>{editor.disabled ? t('subtitleEditor.saving') : t('subtitleEditor.apply')}</button>
     </footer>
   </section>
 }

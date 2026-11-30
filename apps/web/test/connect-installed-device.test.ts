@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设备接入组件、React DOM、账号 store 与可控宿主目录。
- * [OUTPUT]: 验证完整身份匹配、等待上线、取消、超时和账号切换后的迟到响应隔离。
+ * [OUTPUT]: 验证完整身份匹配、等待上线与打开工作台两阶段、取消、超时和账号切换后的迟到响应隔离。
  * [POS]: 安装收尾交互回归；不连接真实账号或执行设备。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,9 +8,12 @@ import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
 import { create } from 'zustand'
+import { useTranslation } from 'react-i18next'
+import type { i18n } from 'i18next'
+import { DESKTOP_LOCALES } from '../../../packages/protocol/src/desktop-locale.ts'
 import type { DeviceDirectory, RemoteDevice } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
 
 const dom = createMarkdownDom()
 const { createRoot } = await import('react-dom/client')
@@ -21,14 +24,14 @@ const machineId = '00000000-0000-4000-8000-000000000003'
 const device: RemoteDevice = { target: { serverId, userId, machineId, transport: 'relay', name: 'Installed server' }, platform: 'linux', arch: 'amd64', deploymentMode: 'standalone', status: 'online', accessState: 'enabled', executionSupported: true, compatible: true }
 const directory = (devices: RemoteDevice[]): DeviceDirectory => ({ supported: true, serverId, devices })
 
-async function fixture(t: import('node:test').TestContext, list: () => Promise<DeviceDirectory>) {
+async function fixture(t: import('node:test').TestContext, list: () => Promise<DeviceDirectory>, open?: () => Promise<void>, locale?: i18n) {
   const account = create(() => ({ account: { id: 'account-a', user: { id: userId }, server: { url: 'http://server.test' } } }))
   const opened: string[] = [], openOptions: unknown[] = []
   let connected = 0, queries = 0
   const loader = createSourceLoader({
-    'react-i18next': fakeTranslation(),
+    'react-i18next': locale ? { useTranslation: () => useTranslation(undefined, { i18n: locale }) } : fakeTranslation(),
     '@/entities/account/store': { useAuth: account },
-    '@/services/host': { host: { devices: { list: async () => { queries++; return list() }, open: async (id: string, options: unknown) => { opened.push(id); openOptions.push(options) } } } },
+    '@/services/host': { host: { devices: { list: async () => { queries++; return list() }, open: async (id: string, options: unknown) => { opened.push(id); openOptions.push(options); await open?.() } } } },
     '@monkeyai/ui/components/input': { Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => React.createElement('input', props) },
     '@monkeyai/ui/components/button': { Button: ({ children, variant: _variant, size: _size, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string; size?: string }) => React.createElement('button', props, children) },
   })
@@ -101,4 +104,23 @@ test('cancel and account changes discard late directory results', async t => {
     assert.equal(f.opened.length, 0)
     assert.equal(f.connected(), 0)
   }
+})
+
+test('设备上线后状态改为打开工作台，同一请求完成前不再提供取消等待', async t => {
+  let finish!: () => void
+  const locale = await initTestI18n(...DESKTOP_LOCALES.map(option => option.value))
+  const f = await fixture(t, async () => directory([device]), () => new Promise(resolve => { finish = resolve }), locale)
+  await f.submit()
+  for (const { value } of DESKTOP_LOCALES) {
+    await React.act(async () => { await locale.changeLanguage(value) })
+    assert.equal(f.node.querySelector('[role=status]')?.textContent, locale.t('settings.devices.install.openingWorkspace'), value)
+    assert.ok(!f.node.textContent?.includes(locale.t('settings.devices.install.cancelWait')), value)
+    assert.equal(f.node.querySelector('input')?.value, machineId, value)
+  }
+  assert.equal(f.queries(), 1)
+  assert.deepEqual(f.opened, [machineId])
+  assert.equal(f.connected(), 0)
+  await React.act(async () => finish())
+  assert.equal(f.connected(), 1)
+  assert.equal(f.node.querySelector('[role=status]'), null)
 })

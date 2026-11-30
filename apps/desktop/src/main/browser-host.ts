@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖工作台宿主、平台隔离视图、网站权限、弹窗和下载通知能力。
+ * [INPUT]: 依赖工作台宿主、平台隔离视图、设备界面语言、网站权限、弹窗和下载通知能力。
  * [OUTPUT]: 提供批注原标签只读定位及 BrowserHost、网页链接的新标签、页面销毁通知、全局显示缩放、跨进程页签恢复、会话隔离枚举、导航消费记录、焦点保护、文档就绪后的批注与键盘接管及下载文件名去重与授权下载跟踪；登录导入绑定已确认的主文档，读取前按账号与站点互斥，返回已写入后的中断状态；当前页外部打开复核会话、真实路径与 HTML 类型。 原生视口保留工具栏下方直角与底部圆角。
  * [POS]: 主进程按工作台、账号与会话托管浏览器视图及独立可信批注浮层；仅可见页面挂入所属容器，后台页面保留非零视口且不抢键盘输入；原生弹窗保留 opener，网站权限按账号和来源保存选择，本地文档与子资源按真实路径限制在会话工作目录及临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -79,6 +79,38 @@ export interface BrowserHostOptions {
 }
 
 const DOWNLOAD_LABELS: Record<Locale, { done: string; failed: string }> = {
+  'zh-TW': {
+    done: "下載完成",
+    failed: "下載失敗",
+  },
+  'ja-JP': {
+    done: "ダウンロードが完了しました",
+    failed: "ダウンロードできませんでした",
+  },
+  'ko-KR': {
+    done: "다운로드 완료",
+    failed: "다운로드 실패",
+  },
+  'es-419': {
+    done: "Descarga completada",
+    failed: "No se pudo descargar el archivo",
+  },
+  'fr-FR': {
+    done: "Téléchargement terminé",
+    failed: "Échec du téléchargement",
+  },
+  'de-DE': {
+    done: "Download abgeschlossen",
+    failed: "Download fehlgeschlagen",
+  },
+  'ru-RU': {
+    done: "Скачивание завершено",
+    failed: "Не удалось скачать файл",
+  },
+  'ar': {
+    done: "اكتمل التنزيل",
+    failed: "تعذّر تنزيل الملف",
+  },
   'zh-CN': { done: '下载完成', failed: '下载失败' },
   'en-US': { done: 'Download complete', failed: 'Download failed' },
 }
@@ -459,7 +491,7 @@ export class BrowserHost {
       return
     }
     if (command.type === 'stop' || command.type === 'result') { await page.annotations?.command(command); return }
-    if (!page.nativeVisible) throw new Error('网页暂时被界面遮挡，请关闭浮层后重试')
+    if (!page.nativeVisible) throw new Error(ErrorCode.annotationPageObscured)
     if (!page.state.documentReady || page.state.error) throw new Error(ErrorCode.annotationPageUnavailable)
     if (!page.annotations || page.annotations.isDisposed) {
       page.annotationReady ??= (async () => {
@@ -467,7 +499,7 @@ export class BrowserHost {
         const controller = new BrowserAnnotationSession(owner, { ...page.scope, tabId: page.tabId }, page.view.webContents,
           capture => this.options.storeAnnotationCapture(page.scope,capture),
           event => { if (!owner.isDestroyed()) owner.webContents.send('workspace:browser:annotation-event',event) },
-          (id,itemId) => { if (!owner.isDestroyed()) owner.webContents.send('workspace:browser:annotation-marker',{ ...page.scope, tabId: page.tabId, id, itemId }) })
+          (id,itemId) => { if (!owner.isDestroyed()) owner.webContents.send('workspace:browser:annotation-marker',{ ...page.scope, tabId: page.tabId, id, itemId }) }, () => this.options.locale())
         try { await controller.initialize() } catch (error) { controller.dispose(); throw error }
         if (this.pages.get(this.key(owner,scope)) !== page || !page.nativeVisible) { controller.dispose(); throw new Error(ErrorCode.annotationPageUnavailable) }
         page.annotations = controller

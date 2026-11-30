@@ -1,12 +1,13 @@
 /* [INPUT]: 引用快照卡片与正文选段工具条。
  * [OUTPUT]: 输入区复用共享附件宽度的引用入口、限高全文浮层、历史卡片、首行选段后的紧凑原文跳转、原文引用细虚线、跳转时黄色闪烁的细虚线与兼容 Chromium 108 的选区工具条；原文定位不添加返回按钮。
  * [POS]: 会话引用局部样式。
+ * 卡片与附件线跟随窗口书写方向，文件名按原文显示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md */
 ::highlight(message-quotes), ::highlight(message-quote-navigation) { text-decoration: underline dotted currentColor; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 ::highlight(message-quote-navigation) { text-decoration-color: #fbbc04; }
-.message-quote-card { display: flex; gap: 8px; width: 100%; min-width: 0; max-width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-left: 3px solid var(--muted-foreground); border-radius: 8px; background: var(--muted); color: var(--foreground); font-size: 12px; text-align: left; }
+.message-quote-card { display: flex; gap: 8px; width: 100%; min-width: 0; max-width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-inline-start: 3px solid var(--muted-foreground); border-radius: 8px; background: var(--muted); color: var(--foreground); font-size: 12px; text-align: start; }
 .message-quote-main { flex: 1; min-width: 0; }
-.message-quote-files { display: grid; gap: 2px; margin: 2px 0 0; padding: 0 0 0 10px; border-inline-start: 1px solid var(--border); min-width: 0; font-size: 12px; color: var(--muted-foreground); list-style: none; }
+.message-quote-files { display: grid; gap: 2px; margin: 2px 0 0; padding: 0; padding-inline-start: 10px; border-inline-start: 1px solid var(--border); min-width: 0; font-size: 12px; color: var(--muted-foreground); list-style: none; }
 .message-quote-files li { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .message-quote-files li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .message-quote-files button { flex-shrink: 0; }

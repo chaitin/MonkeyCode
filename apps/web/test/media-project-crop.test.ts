@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖媒体实现、源码加载器和显式宿主替身。
- * [OUTPUT]: 验证裁剪比例、边界、坐标变换与局部草稿提交。
+ * [INPUT]: 依赖媒体工程、真实语言资源、源码加载器与宿主替身。
+ * [OUTPUT]: 验证裁剪比例、边界、手势中切换语言和局部草稿提交。
  * [POS]: 媒体功能回归；纯计算用例不读取真实宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs'
 import { designMediaCsp } from '@monkeyai/host-bridge'
 import test from 'node:test'
 import type { CanvasCrop, MediaProjectTrack } from '@monkeyai/protocol'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 
@@ -32,7 +32,7 @@ test('真实 CSP 允许导出读取本机预处理 Blob，但不开放额外脚�
 })
 
 test('原版裁剪比例目录按实际像素宽高计算，不把归一化正方形当作像素正方形', () => {
-  assert.deepEqual(MEDIA_PROJECT_CROP_RATIOS.map((item: any) => item.label), ['自由', '9:16', '16:9', '1:1', '4:3', '3:4'])
+  assert.deepEqual(MEDIA_PROJECT_CROP_RATIOS.map((item: any) => item.id), ['free', '9:16', '16:9', '1:1', '4:3', '3:4'])
   for (const ratio of [9 / 16, 16 / 9, 1, 4 / 3, 3 / 4]) {
     const crop = mediaProjectCropRatio(FULL_MEDIA_PROJECT_CROP, ratio, { width: 1920, height: 1080 })
     valid(crop)
@@ -72,6 +72,7 @@ test('裁剪后的适配、对齐和导出使用同一源区域，cover 不额�
 
 test('裁剪拖动与比例切换只改局部草稿；应用、尺寸、撤销和保存为同一操作', async t => {
   const dom = createMarkdownDom()
+  const locale = await initTestI18n('zh-CN', 'ar', 'ja-JP')
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const { MediaProjectEditor } = loader.load(loader.source('features/design-canvas/MediaProjectTools.tsx')) as any
   const host = document.createElement('div'); document.body.append(host)
@@ -95,9 +96,14 @@ test('裁剪拖动与比例切换只改局部草稿；应用、尺寸、撤销�
   host.querySelector<HTMLElement>('.media-project-crop-area')!.getBoundingClientRect = () => ({ width: 800, height: 400 }) as DOMRect
   const handle = host.querySelector<HTMLElement>('[aria-label="裁剪右下角"]')!
   await React.act(async () => { handle.dispatchEvent(pointer('pointerdown', 800)) })
+  await React.act(async () => { await locale.changeLanguage('ar') })
+  assert.equal(host.querySelector('[aria-label="مقبض الاقتصاص السفلي الأيمن"]'), handle)
+  assert.equal(host.querySelector('.media-project-crop-area')?.getAttribute('dir'), 'ltr')
   await React.act(async () => { handle.dispatchEvent(pointer('pointermove', 400)); handle.dispatchEvent(pointer('pointerup', 400)) })
   assert.equal(host.querySelector<HTMLElement>('.media-project-crop-selection')!.style.width, '50%')
-  await click('取消裁剪')
+  assert.ok(host.querySelector('.media-project-crop-info')?.textContent?.includes(new Intl.NumberFormat('ar', { style: 'percent' }).format(.5)))
+  await click('إلغاء الاقتصاص')
+  await React.act(async () => { await locale.changeLanguage('zh-CN') })
   assert.equal(host.querySelector('[aria-label="画面裁剪"]'), null)
   assert.equal(host.querySelector<HTMLButtonElement>('[aria-label="撤销"]')!.disabled, true)
   await click('裁剪画面'); await load(); await click('裁剪比例 1:1'); await click('应用裁剪')
@@ -122,4 +128,10 @@ test('裁剪拖动与比例切换只改局部草稿；应用、尺寸、撤销�
   await click('重置裁剪')
   assert.equal(host.querySelector<HTMLElement>('.media-project-media-window img')!.style.width, '100%')
   assert.equal(host.querySelector<HTMLElement>('.media-project-player-stage')!.dataset.projectWidth, '400', '重置裁剪不擅自更改已经调整的工程画幅')
+  await click('裁剪画面')
+  await React.act(async () => { host.querySelector('.media-project-crop-area img')!.dispatchEvent(new window.Event('error')) })
+  assert.equal(host.querySelector('.media-project-crop-viewport [role="alert"]')?.textContent, '图片读取失败，无法裁剪')
+  await React.act(async () => { await locale.changeLanguage('ja-JP') })
+  assert.equal(host.querySelector('.media-project-crop-viewport [role="alert"]')?.textContent, '画像を読み込めないため、クロップできません。')
+  assert.ok([...host.querySelectorAll('button')].find(button => button.textContent === 'クロップを適用')?.disabled)
 })

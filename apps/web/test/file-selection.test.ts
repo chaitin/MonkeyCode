@@ -4,7 +4,7 @@ import * as React from 'react'
 import { isSourceSelection, type SourceSelection } from '@monkeyai/protocol'
 import { fixture, tick } from './helpers/composer.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
 
 test('跨高亮节点反向选择只取正文，并保留原始换行与码点列号', async t => {
   const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
@@ -70,8 +70,9 @@ test('文件引用不改草稿正文；失败保留；明确发送后才交给�
 
 test('本地发送和历史都把文件选段放在气泡上方；展开保留代码原文', async t => {
   const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
+  const i18n = await initTestI18n('en-US', 'ar')
   const loader = createSourceLoader({
-    'react-i18next': fakeTranslation(), './store': { useSessions: () => undefined },
+    './store': { useSessions: () => undefined },
     '@hugeicons/core-free-icons': {}, '@hugeicons/react': { HugeiconsIcon: () => null },
     './AssistantMessage': {}, './MessageMetadata': {}, '@/shared/FileTypeIcon': { FileTypeIcon: () => null },
   })
@@ -91,8 +92,18 @@ test('本地发送和历史都把文件选段放在气泡上方；展开保留�
     assert.equal(bubble.textContent, text)
     assert.ok(card.compareDocumentPosition(bubble) & Node.DOCUMENT_POSITION_FOLLOWING)
   }
+  await React.act(async () => { await i18n.changeLanguage('ar') })
+  const numeral = new Intl.NumberFormat('ar')
+  const card = el.querySelector('[data-attachment-kind="file-selection"]')!
+  assert.equal(card.querySelector('bdi')?.textContent, s.path)
+  assert.ok(card.textContent?.includes('من السطر ' + numeral.format(9) + ' إلى السطر ' + numeral.format(12)))
+  const firstLine = { ...s, endLine: 10, endColumn: 1, text: 'variables:\n' }
+  await React.act(async () => root.render(React.createElement(UserMessage, {
+    sessionId: 's', id: 'u', parts: [question], fileSelections: [firstLine],
+  })))
+  assert.equal(el.querySelector('.attachment-card-title')?.textContent, s.path + ' · السطر ' + numeral.format(9))
   await React.act(async () => el.querySelector<HTMLButtonElement>('[data-attachment-kind="file-selection"]')!.click())
-  assert.equal(document.querySelector('.message-quote-full-text')?.textContent, s.text)
+  assert.equal(document.querySelector('.message-quote-full-text')?.textContent, firstLine.text)
 })
 
 test('旧选段仅拆分完整尾块；长选段必须对应已有附件', () => {

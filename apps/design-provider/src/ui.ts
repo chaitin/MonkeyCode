@@ -1,12 +1,14 @@
 /**
  * [INPUT]: 依赖画布、媒体、恢复协调器、图片状态及 runtime 请求接口。
- * [OUTPUT]: 跳过风格与清空系统直接保存到工作区。图片模型在生成前缺失时返回未提交原因。提供设计目录、画布、媒体生成与恢复工具，发布可选功能状态及结构化错误。
+ * [OUTPUT]: 为 PPTX 校对转发受支持的窗口语言。从创建请求读取可选的标题、首轨名、空白网页语言、图片处理结果与去背景复核标题与 GIF 序列的创建语言。跳过风格与清空系统直接保存到工作区。图片模型在生成前缺失时返回未提交原因。提供设计目录、画布、媒体生成与恢复工具，发布可选功能状态及结构化错误。
+ * canvas_apply 在写入快照上核对直接编辑请求携带的画布版本。
  * [POS]: 可信 UI 的 MCP 入口；自动分层先检查图片能力再创建 Agent，图片标题在任务受理后生成，原任务恢复不发起新生成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { canvasCommandContext, uncommittedRevisionConflict } from './canvas/command-context.ts'
+import { canvasCommandContext, checkCanvasRevision, uncommittedRevisionConflict } from './canvas/command-context.ts'
 import { pathToFileURL } from 'node:url'
 import { ImageModelNotConfiguredError } from './media/errors.ts'
+import { isDesktopLocale, desktopLanguageDirection, type DesktopLocale } from '@monkeyai/protocol/desktop-locale'
 import { imageCapabilityFailure } from '@monkeyai/protocol'
 import { imageProcessing } from './media/image-processing.ts'
 import { RequestError } from '@agentclientprotocol/sdk'
@@ -29,16 +31,23 @@ import { designState, persistDesignStyleDecision, persistDesignSystemSelection, 
 // 给界面的工具（MCP 服务 monkeyai-design，经 runtime 的 /cap 转发）：替代原来的 _monkeyai/design/* ACP 方法，参数同形。
 // 画布改动、设计状态变化经通知推给所有界面；分层这类长操作经 MCP 进度通知报告阶段。
 
+const desktopLanguage = (value: unknown) => isDesktopLocale(value) ? value : 'zh-CN'
 const session = { sessionId: { type: 'string' } }
 const scopedSession = { ...session, groupId: { type: 'string' } }
 const nodeScope = (args: Record<string, unknown>): { groupId?: string } => args.groupId === undefined ? {} : { groupId: text(args.groupId, 'invalid_canvas_group') }
+const blankNodeSchema = { ...scopedSession, title: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' } }
+
+function blankNodeInput(args: Record<string, unknown>) {
+  return { ...nodeScope(args), title: typeof args.title === 'string' && args.title.trim() ? args.title : undefined,
+    x: Number(args.x), y: Number(args.y), width: args.width === undefined ? undefined : Number(args.width), height: args.height === undefined ? undefined : Number(args.height) }
+}
 const object = (properties: Record<string, object>, required: string[]): Tool['inputSchema'] => ({ type: 'object', properties, required })
 const pointSchema = { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] }
 const strokeSchema = { type: 'object', properties: { points: { type: 'array', items: pointSchema }, radius: { type: 'number' } }, required: ['points', 'radius'] }
 const bezierAnchorSchema = { type: 'object', properties: { point: pointSchema, handleIn: pointSchema, handleOut: pointSchema }, required: ['point'] }
 export const UI_TOOLS: Tool[] = [
   { name: 'design_fonts', description: '读取执行端字体', inputSchema: object({}, []) },
-  { name: 'canvas_export_pptx', description: '执行端生成并校验 PPTX', inputSchema: object({ ...session, reuseExisting: { type: 'boolean' } }, ['sessionId']) },
+  { name: 'canvas_export_pptx', description: '执行端生成并校验 PPTX', inputSchema: object({ ...session, reuseExisting: { type: 'boolean' }, language: { type: 'string' } }, ['sessionId']) },
   { name: 'canvas_render_slide', description: '在执行端截图已提交的演示页面', inputSchema: object({ ...session, nodeId: { type: 'string' } }, ['sessionId', 'nodeId']) },
   { name: 'design_features', description: '检测当前执行端的图片能力，不提交模型任务', inputSchema: object({}, []) },
   { name: 'design_catalog', description: '模板、视觉风格与设计系统目录', inputSchema: object({ designType: { type: 'string' }, query: { type: 'string' }, mode: { type: 'string' }, category: { type: 'string' }, resource: { type: 'string' }, context: { type: 'string' } }, []) },
@@ -48,7 +57,7 @@ export const UI_TOOLS: Tool[] = [
   { name: 'design_system_set', description: '选择或清除当前设计系统并物化完整规范包', inputSchema: object({ ...session, designSystemRef: { type: 'object' } }, ['sessionId']) },
   { name: 'canvas_production', description: '创建分镜方案、保存分镜组的视频制作方案请求，或可信保存分镜采用与片长回答；不提供媒体生成编排。', inputSchema: object({ ...session, root_id: { type: 'string' }, group_id: { type: 'string' }, operation_id: { type: 'string' }, project_id: { type: 'string' }, node_ids: { type: 'array', minItems: 1, maxItems: 200, uniqueItems: true, items: { type: 'string' } }, title: { type: 'string', maxLength: 200 }, expected_source_content: { type: 'string', maxLength: 20000 }, action: { enum: ['create_storyboards', 'prepare_video_plan', 'create_project', 'set_duration', 'prepare_confirmation', 'answer_confirmation'] }, confirmation_kind: { enum: ['duration', 'script_review'] }, job_id: { type: 'string' }, confirmation_id: { type: 'string' }, answers: { type: 'array', items: { type: 'object' }, maxItems: 4 }, target_duration_ms: { type: 'integer', minimum: 1, maximum: 86400000 }, expected_revision: { type: 'integer' } }, ['sessionId', 'root_id', 'action']) },
   { name: 'canvas_get', description: '读取会话的画布', inputSchema: object(session, ['sessionId']) },
-  { name: 'canvas_apply', description: '用 Canvas Operation 修改画布', inputSchema: object({ ...session, operation: { type: 'object' } }, ['sessionId', 'operation']) },
+  { name: 'canvas_apply', description: '用 Canvas Operation 修改画布', inputSchema: object({ ...session, operation: { type: 'object' }, expectedRevision: { type: 'integer', minimum: 0 } }, ['sessionId', 'operation']) },
   { name: 'canvas_duplicate', description: '复制一个或多个画布容器，并为 HTML 容器复制独立的 Artifact', inputSchema: object({ ...session, nodeIds: { type: 'array', items: { type: 'string' } } }, ['sessionId', 'nodeIds']) },
   { name: 'canvas_select', description: '更新画布选区', inputSchema: object({ ...session, nodeIds: { type: 'array', items: { type: 'string' } }, focusedNodeId: { type: 'string' } }, ['sessionId', 'nodeIds']) },
   { name: 'canvas_selected_sources', description: '选区里可作为附件发给模型的图片：{ name, uri（file://）, canvasNodeId }[]', inputSchema: object({ ...session, nodeIds: { type: 'array', items: { type: 'string' } } }, ['sessionId']) },
@@ -60,19 +69,19 @@ export const UI_TOOLS: Tool[] = [
   { name: 'canvas_export_upload', description: '工程导出按块写入工作区；开始、追加或取消，不创建画布容器', inputSchema: object({ ...session, action: { type: 'string', enum: ['begin', 'append', 'cancel'] }, format: { type: 'string', enum: ['mp4', 'webm', 'wav', 'mp3', 'm4a', 'png', 'jpeg', 'webp', 'gif', 'svg'] }, purpose: { type: 'string', enum: ['import'] }, bytes: { type: 'integer' }, uploadId: { type: 'string' }, offset: { type: 'integer' }, data: { type: 'string' } }, ['sessionId', 'action']) },
   { name: 'canvas_append_media_project', description: '把视频或音频追加到媒体工程轨道', inputSchema: { ...object({ ...session, nodeId: { type: 'string' }, kind: { type: 'string', enum: ['video', 'audio'] }, name: { type: 'string' }, dataUrl: { type: 'string' }, uploadId: { type: 'string' }, durationMs: { type: 'number' } }, ['sessionId', 'nodeId', 'kind', 'name', 'durationMs']), oneOf: [{ required: ['dataUrl'] }, { required: ['uploadId'] }] } },
   { name: 'canvas_import_project_source', description: '从工作区或本地上传准备工程媒体资源，不创建画布容器或保存时间轴', inputSchema: { ...object({ ...session, nodeId: { type: 'string' }, kind: { type: 'string', enum: ['video', 'audio', 'image'] }, sourcePath: { type: 'string' }, name: { type: 'string' }, dataUrl: { type: 'string' }, uploadId: { type: 'string' } }, ['sessionId', 'nodeId', 'kind']), oneOf: [{ required: ['sourcePath'] }, { required: ['name', 'dataUrl'] }, { required: ['name', 'uploadId'] }] } },
-  { name: 'canvas_append_video_images', description: '批量把图片或已确认展开的 GIF 追加为图片序列，不覆盖真实视频', inputSchema: object({ ...session, nodeId: { type: 'string' }, durationMs: { type: 'number', minimum: 20, maximum: 60000 }, images: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'object', properties: { imageNodeId: { type: 'string' }, name: { type: 'string' }, dataUrl: { type: 'string' }, expandGif: { type: 'boolean' } }, additionalProperties: false } } }, ['sessionId', 'nodeId', 'images']) },
-  { name: 'canvas_append_video_image', description: '把图片追加为视频容器的时间轴片段', inputSchema: object({ ...session, nodeId: { type: 'string' }, name: { type: 'string' }, dataUrl: { type: 'string' }, durationMs: { type: 'number' } }, ['sessionId', 'nodeId', 'name', 'dataUrl']) },
+  { name: 'canvas_append_video_images', description: '批量把图片或已确认展开的 GIF 追加为图片序列，不覆盖真实视频', inputSchema: object({ ...session, language: { type: 'string' }, nodeId: { type: 'string' }, durationMs: { type: 'number', minimum: 20, maximum: 60000 }, images: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'object', properties: { imageNodeId: { type: 'string' }, name: { type: 'string' }, dataUrl: { type: 'string' }, expandGif: { type: 'boolean' } }, additionalProperties: false } } }, ['sessionId', 'nodeId', 'images']) },
+  { name: 'canvas_append_video_image', description: '把图片追加为视频容器的时间轴片段', inputSchema: object({ ...session, language: { type: 'string' }, nodeId: { type: 'string' }, name: { type: 'string' }, dataUrl: { type: 'string' }, durationMs: { type: 'number' } }, ['sessionId', 'nodeId', 'name', 'dataUrl']) },
   { name: 'canvas_inspect_gif', description: '读取 GIF 帧数、总时长和循环次数', inputSchema: object({ ...session, nodeId: { type: 'string' } }, ['sessionId', 'nodeId']) },
-  { name: 'canvas_expand_gif_timeline', description: '将 GIF 的最多 10 秒区间展开为相邻图片时间轴', inputSchema: object({ ...session, nodeId: { type: 'string' }, startMs: { type: 'number' } }, ['sessionId', 'nodeId']) },
-  { name: 'canvas_export_video_gif', description: '把视频容器中的图片时间轴导出为 GIF', inputSchema: object({ ...session, nodeId: { type: 'string' } }, ['sessionId', 'nodeId']) },
-  { name: 'canvas_create_image', description: '在用户指定的位置创建空白图片容器', inputSchema: object({ ...scopedSession, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' } }, ['sessionId', 'x', 'y']) },
-  { name: 'canvas_create_video', description: '在用户指定的位置创建空白视频容器', inputSchema: object({ ...scopedSession, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' } }, ['sessionId', 'x', 'y']) },
-  { name: 'canvas_create_media_project', description: '创建空白视频工程或音频工程', inputSchema: object({ ...scopedSession, projectKind: { type: 'string', enum: ['video', 'audio'] }, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' } }, ['sessionId', 'projectKind', 'x', 'y']) },
-  { name: 'canvas_create_text', description: '创建可编辑的富文本备忘白板', inputSchema: object({ ...scopedSession, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' }, fontSize: { type: 'number', exclusiveMinimum: 0, maximum: 500 } }, ['sessionId', 'x', 'y']) },
-  { name: 'canvas_create_html', description: '在用户指定的位置创建可编辑的 HTML 容器', inputSchema: object({ ...scopedSession, x: { type: 'number' }, y: { type: 'number' }, width: { type: 'number' }, height: { type: 'number' } }, ['sessionId', 'x', 'y']) },
+  { name: 'canvas_expand_gif_timeline', description: '将 GIF 的最多 10 秒区间展开为相邻图片时间轴', inputSchema: object({ ...session, language: { type: 'string' }, nodeId: { type: 'string' }, startMs: { type: 'number' } }, ['sessionId', 'nodeId']) },
+  { name: 'canvas_export_video_gif', description: '把视频容器中的图片时间轴导出为 GIF', inputSchema: object({ ...session, language: { type: 'string' }, nodeId: { type: 'string' } }, ['sessionId', 'nodeId']) },
+  { name: 'canvas_create_image', description: '在用户指定的位置创建空白图片容器', inputSchema: object({ ...blankNodeSchema }, ['sessionId', 'x', 'y']) },
+  { name: 'canvas_create_video', description: '在用户指定的位置创建空白视频容器', inputSchema: object({ ...blankNodeSchema }, ['sessionId', 'x', 'y']) },
+  { name: 'canvas_create_media_project', description: '创建空白视频工程或音频工程', inputSchema: object({ ...blankNodeSchema, projectKind: { type: 'string', enum: ['video', 'audio'] }, initialTrackName: { type: 'string' } }, ['sessionId', 'projectKind', 'x', 'y']) },
+  { name: 'canvas_create_text', description: '创建可编辑的富文本备忘白板', inputSchema: object({ ...blankNodeSchema, fontSize: { type: 'number', exclusiveMinimum: 0, maximum: 500 } }, ['sessionId', 'x', 'y']) },
+  { name: 'canvas_create_html', description: '在用户指定的位置创建可编辑的 HTML 容器', inputSchema: object({ ...blankNodeSchema, language: { type: 'string' } }, ['sessionId', 'x', 'y']) },
   { name: 'canvas_update_html', description: '基于编辑时读取的原始文件内容保存 HTML 容器属性，外部修改时拒绝覆盖', inputSchema: object({ ...session, nodeId: { type: 'string' }, content: { type: 'string' }, expectedContent: { type: 'string' } }, ['sessionId', 'nodeId', 'content', 'expectedContent']) },
   { name: 'canvas_html_image_media', description: '处理 HTML 内关联图片容器的图片资源', inputSchema: object({ ...session, nodeId: { type: 'string' }, assetPath: { type: 'string' }, action: { type: 'string', enum: ['remove_background', 'upscale', 'repair'] } }, ['sessionId', 'nodeId', 'assetPath', 'action']) },
-  { name: 'canvas_media', description: '对画布图片执行消除背景、钢笔抠图、分层、超分、修复、裁切、宫格切图或擦除；分层的阶段经 MCP 进度通知报告。消除背景的 prompt 是可选的主体描述，留空则自动判断', inputSchema: object({ ...session, nodeId: { type: 'string' }, action: { type: 'string', enum: ['remove_background', 'extract_layers', 'upscale', 'repair', 'crop', 'pen_cutout', 'grid_slice', 'erase'] }, path: { type: 'array', items: bezierAnchorSchema }, points: { type: 'array', items: pointSchema }, strokes: { type: 'array', items: strokeSchema }, radius: { type: 'number' }, replaceNodeId: { type: 'string' }, prompt: { type: 'string' } }, ['sessionId', 'nodeId', 'action']) },
+  { name: 'canvas_media', description: '对画布图片执行消除背景、钢笔抠图、分层、超分、修复、裁切、宫格切图或擦除；分层的阶段经 MCP 进度通知报告。消除背景的 prompt 是可选的主体描述，留空则自动判断', inputSchema: object({ ...session, nodeId: { type: 'string' }, action: { type: 'string', enum: ['remove_background', 'extract_layers', 'upscale', 'repair', 'crop', 'pen_cutout', 'grid_slice', 'erase'] }, resultTitle: { type: 'string' }, bestEffortTitle: { type: 'string' }, path: { type: 'array', items: bezierAnchorSchema }, points: { type: 'array', items: pointSchema }, strokes: { type: 'array', items: strokeSchema }, radius: { type: 'number' }, replaceNodeId: { type: 'string' }, prompt: { type: 'string' } }, ['sessionId', 'nodeId', 'action']) },
   { name: 'canvas_generate_media', description: '按画布输入框提交的模型、模式、参考图与参数直接生成媒体并写回指定容器，不经过 Agent。', inputSchema: object({ ...session, nodeId: { type: 'string' }, kind: { type: 'string', enum: ['image', 'video'] }, referenceNodeId: { type: 'string' }, retry: { type: 'boolean', description: '重试上一请求；已完成时取回结果，不再次提交生成。' }, prompt: { type: 'string' }, model: { type: 'string' }, mode: { type: 'string' }, references: { type: 'array', items: { type: 'object' } }, parameters: { type: 'object' } }, ['sessionId', 'nodeId', 'kind', 'prompt', 'parameters']) },
   { name: 'canvas_resume_media', description: '恢复容器原有的图片或视频生成任务，不重新提交生成。', inputSchema: object({ ...session, nodeId: { type: 'string' } }, ['sessionId', 'nodeId']) },
   { name: 'canvas_prepare_pptx', description: '准备已提交的演示文稿页面，返回桌面端可读取的工作区相对清单路径', inputSchema: object(session, ['sessionId']) },
@@ -87,7 +96,7 @@ export interface UiToolOptions {
   media: MediaService
   sessions: DesignSessions
   request: RuntimeRequest
-  exportPptx?(sessionId: string, reuseExisting: boolean): Promise<unknown>
+  exportPptx?(sessionId: string, reuseExisting: boolean, language?: DesktopLocale): Promise<unknown>
   renderSlide?(sessionId: string, nodeId: string): Promise<unknown>
   fonts?(): Promise<unknown>
   notify(method: string, params: Record<string, unknown>): void
@@ -140,7 +149,7 @@ export function uiTools(options: UiToolOptions): ToolHandler {
     const params = args as unknown as CanvasMediaRequest
     const sessionId = text(params.sessionId, 'invalid_session_id'), nodeId = text(params.nodeId, 'invalid_canvas_node_id')
     if (params.action === 'crop' || params.action === 'pen_cutout') {
-      const result = await canvas.cropImage(sessionId, nodeId, params.action === 'pen_cutout' ? { path: params.path } : { crop: params.crop, mask: params.mask })
+      const result = await canvas.cropImage(sessionId, nodeId, params.action === 'pen_cutout' ? { path: params.path } : { crop: params.crop, mask: params.mask }, params.resultTitle)
       changed(sessionId, result)
       return { document: result.document, nodeIds: [result.node.id] }
     }
@@ -152,7 +161,7 @@ export function uiTools(options: UiToolOptions): ToolHandler {
     if (params.action === 'erase') {
       const target = await canvas.imageTarget(sessionId, nodeId, true)
       const generated = await media.eraseRegion(sessionId, { source_path: target.sourcePath, strokes: params.strokes ?? (params.points ? [{ points: params.points, radius: params.radius ?? 0 }] : []) })
-      const created = await canvas.createImage(sessionId, { sourcePath: generated.source_path, replaceNodeId: params.replaceNodeId ?? nodeId, replaceOccupied: true, title: `${target.node.title ?? '图片'} · 智能消除`, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height })
+      const created = await canvas.createImage(sessionId, { sourcePath: generated.source_path, replaceNodeId: params.replaceNodeId ?? nodeId, replaceOccupied: true, title: params.resultTitle?.trim() || `${target.node.title ?? '图片'} · 智能消除`, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height })
       changed(sessionId, created)
       return { document: created.document, nodeIds: [created.node.id] }
     }
@@ -182,8 +191,10 @@ export function uiTools(options: UiToolOptions): ToolHandler {
       const subject = params.prompt?.trim()
       const progress = (value: { stage: 'generating' | 'compositing'; current?: number; total?: number }) => { void context.progress(value.current ?? 0, value.total, value.stage) }
       const generated = await media.removeBackground(sessionId, { source_path: target.sourcePath, ...(subject ? { prompt: subject } : {}) }, progress)
-      const actionTitle = 'cutout_quality' in generated ? '消除背景（尽力处理）' : '消除背景'
-      const created = await canvas.createImage(sessionId, { sourcePath: generated.source_path, replaceNodeId: params.replaceNodeId ?? nodeId, replaceOccupied: true, title: `${target.node.title ?? '图片'} · ${actionTitle}`, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height })
+      const title = 'cutout_quality' in generated
+        ? params.bestEffortTitle?.trim() || `${target.node.title ?? '图片'} · 消除背景（尽力处理）`
+        : params.resultTitle?.trim() || `${target.node.title ?? '图片'} · 消除背景`
+      const created = await canvas.createImage(sessionId, { sourcePath: generated.source_path, replaceNodeId: params.replaceNodeId ?? nodeId, replaceOccupied: true, title, x: target.node.x, y: target.node.y, width: target.node.width, height: target.node.height })
       changed(sessionId, created)
       return { document: created.document, nodeIds: [created.node.id] }
     }
@@ -194,14 +205,14 @@ export function uiTools(options: UiToolOptions): ToolHandler {
         ? await media.upscale(sessionId, { source_path: target.sourcePath, scale: 2, ...prompt })
         : (() => { throw RequestError.invalidParams({ reason: 'invalid_action' }) })()
     const actionTitle = params.action === 'repair' ? '修复' : '高清'
-    const created = await canvas.createImage(sessionId, { sourcePath: generated.source_path, replaceNodeId: params.replaceNodeId, replaceOccupied: true, title: `${target.node.title ?? '图片'} · ${actionTitle}`, x: target.node.x + 24, y: target.node.y + 24, width: target.node.width, height: target.node.height })
+    const created = await canvas.createImage(sessionId, { sourcePath: generated.source_path, replaceNodeId: params.replaceNodeId, replaceOccupied: true, title: params.resultTitle?.trim() || `${target.node.title ?? '图片'} · ${actionTitle}`, x: target.node.x + 24, y: target.node.y + 24, width: target.node.width, height: target.node.height })
     changed(sessionId, created)
     return { document: created.document, nodeIds: [created.node.id] }
   }
 
   const handlers: Record<string, (args: Record<string, unknown>, context: ToolContext) => Promise<unknown>> = {
     design_fonts: async () => { if (!options.fonts) throw new Error('capability_unavailable'); return options.fonts() },
-    canvas_export_pptx: async args => { if (!options.exportPptx) throw new Error('capability_unavailable'); return options.exportPptx(text(args.sessionId, 'invalid_session_id'), args.reuseExisting === true) },
+    canvas_export_pptx: async args => { if (!options.exportPptx) throw new Error('capability_unavailable'); return options.exportPptx(text(args.sessionId, 'invalid_session_id'), args.reuseExisting === true, isDesktopLocale(args.language) ? args.language : undefined) },
     canvas_render_slide: async args => { if (!options.renderSlide) throw new Error('capability_unavailable'); return options.renderSlide(text(args.sessionId, 'invalid_session_id'), text(args.nodeId, 'invalid_canvas_node_id')) },
     design_catalog: async args => loadDesignCatalog(catalog, await options.mcpServers().catch(() => []), args as DesignCatalogRequest),
     design_catalog_detail: async args => loadDesignCatalogDetail(catalog, text(args.id, 'invalid_design_catalog_id')),
@@ -240,8 +251,11 @@ export function uiTools(options: UiToolOptions): ToolHandler {
     canvas_apply: async args => {
       const sessionId = text(args.sessionId, 'invalid_session_id')
       const operation = parseCanvasOperation(args.operation)
+      const observed = args.expectedRevision
+      if (observed !== undefined && (typeof observed !== 'number' || !Number.isSafeInteger(observed) || observed < 0)) throw RequestError.invalidParams({ reason: 'invalid_canvas_revision' })
       const nodeIds = operationNodeIds(operation)
       const result = await canvas.apply(sessionId, operation, document => {
+        checkCanvasRevision(document.revision ?? 0, observed)
         canvas.activity.assertIdle(sessionId, relatedNodeIds(document, nodeIds))
         return operation
       })
@@ -313,56 +327,58 @@ export function uiTools(options: UiToolOptions): ToolHandler {
     canvas_append_video_images: async args => {
       const sessionId = text(args.sessionId, 'invalid_session_id')
       if (!Array.isArray(args.images)) throw RequestError.invalidParams({ reason: 'invalid_canvas_video_clip' })
-      const result = await canvas.appendVideoImages(sessionId, { nodeId: text(args.nodeId, 'invalid_canvas_node_id'), images: args.images, durationMs: args.durationMs === undefined ? undefined : Number(args.durationMs) })
+      const result = await canvas.appendVideoImages(sessionId, { language: desktopLanguage(args.language), nodeId: text(args.nodeId, 'invalid_canvas_node_id'), images: args.images, durationMs: args.durationMs === undefined ? undefined : Number(args.durationMs) })
       changed(sessionId, result)
       return { document: result.document, nodeIds: [result.node.id] }
     },
     canvas_append_video_image: async args => {
       const sessionId = text(args.sessionId, 'invalid_session_id')
-      const result = await canvas.appendVideoImage(sessionId, { nodeId: text(args.nodeId, 'invalid_canvas_node_id'), name: String(args.name ?? ''), dataUrl: String(args.dataUrl ?? ''), durationMs: args.durationMs === undefined ? undefined : Number(args.durationMs) })
+      const result = await canvas.appendVideoImage(sessionId, { language: desktopLanguage(args.language), nodeId: text(args.nodeId, 'invalid_canvas_node_id'), name: String(args.name ?? ''), dataUrl: String(args.dataUrl ?? ''), durationMs: args.durationMs === undefined ? undefined : Number(args.durationMs) })
       changed(sessionId, result)
       return { document: result.document, nodeIds: [result.node.id], clip: result.clip }
     },
     canvas_inspect_gif: async args => canvas.inspectGif(text(args.sessionId, 'invalid_session_id'), text(args.nodeId, 'invalid_canvas_node_id')),
     canvas_expand_gif_timeline: async args => {
       const sessionId = text(args.sessionId, 'invalid_session_id')
-      const result = await canvas.expandGifTimeline(sessionId, { nodeId: text(args.nodeId, 'invalid_canvas_node_id'), startMs: args.startMs === undefined ? undefined : Number(args.startMs) })
+      const result = await canvas.expandGifTimeline(sessionId, { language: desktopLanguage(args.language), nodeId: text(args.nodeId, 'invalid_canvas_node_id'), startMs: args.startMs === undefined ? undefined : Number(args.startMs) })
       changed(sessionId, result)
       return { document: result.document, nodeIds: [result.node.id], frameCount: result.frameCount, originalFrameCount: result.originalFrameCount, durationMs: result.durationMs, sampled: result.sampled }
     },
-    canvas_export_video_gif: async args => canvas.exportVideoGif(text(args.sessionId, 'invalid_session_id'), text(args.nodeId, 'invalid_canvas_node_id')),
+    canvas_export_video_gif: async args => canvas.exportVideoGif(text(args.sessionId, 'invalid_session_id'), text(args.nodeId, 'invalid_canvas_node_id'), desktopLanguage(args.language)),
     canvas_create_image: async args => {
       const sessionId = text(args.sessionId, 'invalid_session_id')
-      const result = await canvas.createBlankImage(sessionId, { ...nodeScope(args), x: Number(args.x), y: Number(args.y), width: args.width === undefined ? undefined : Number(args.width), height: args.height === undefined ? undefined : Number(args.height) })
+      const result = await canvas.createBlankImage(sessionId, blankNodeInput(args))
       changed(sessionId, result)
       return { document: result.document, nodeIds: [result.node.id] }
     },
     canvas_create_video: async args => {
       const sessionId = text(args.sessionId, 'invalid_session_id')
-      const result = await canvas.createBlankVideo(sessionId, { ...nodeScope(args), x: Number(args.x), y: Number(args.y), width: args.width === undefined ? undefined : Number(args.width), height: args.height === undefined ? undefined : Number(args.height) })
+      const result = await canvas.createBlankVideo(sessionId, blankNodeInput(args))
       changed(sessionId, result)
       return { document: result.document, nodeIds: [result.node.id] }
     },
     canvas_create_media_project: async args => {
       const sessionId = text(args.sessionId, 'invalid_session_id')
       if (args.projectKind !== 'video' && args.projectKind !== 'audio') throw RequestError.invalidParams({ reason: 'invalid_canvas_media_project' })
-      const result = await canvas.createMediaProject(sessionId, { ...nodeScope(args), projectKind: args.projectKind, x: Number(args.x), y: Number(args.y), width: args.width === undefined ? undefined : Number(args.width), height: args.height === undefined ? undefined : Number(args.height) })
+      const result = await canvas.createMediaProject(sessionId, { ...blankNodeInput(args), projectKind: args.projectKind, initialTrackName: typeof args.initialTrackName === 'string' && args.initialTrackName.trim() ? args.initialTrackName : undefined })
       changed(sessionId, result)
       return { document: result.document, nodeIds: [result.node.id] }
     },
     canvas_create_text: async args => {
       const sessionId = text(args.sessionId, 'invalid_session_id')
-      const result = await canvas.createText(sessionId, { ...nodeScope(args), x: Number(args.x), y: Number(args.y), width: args.width === undefined ? undefined : Number(args.width), height: args.height === undefined ? undefined : Number(args.height), fontSize: args.fontSize === undefined ? undefined : Number(args.fontSize) })
+      const result = await canvas.createText(sessionId, { ...blankNodeInput(args), fontSize: args.fontSize === undefined ? undefined : Number(args.fontSize) })
       changed(sessionId, result)
       return { document: result.document, nodeIds: [result.node.id] }
     },
     canvas_create_html: async args => {
       const sessionId = text(args.sessionId, 'invalid_session_id')
-      const x = Number(args.x), y = Number(args.y), width = args.width === undefined ? undefined : Number(args.width), height = args.height === undefined ? undefined : Number(args.height)
+      const input = blankNodeInput(args)
+      const { x, y, width, height } = input
+      const language = desktopLanguage(args.language)
       if (!Number.isFinite(x) || !Number.isFinite(y) || [width, height].some(value => value !== undefined && (!Number.isFinite(value) || value <= 0))) throw RequestError.invalidParams({ reason: 'invalid_canvas_html_position' })
       const result = await canvas.createHtml(sessionId, {
-        ...nodeScope(args), title: 'HTML 容器', x, y, width, height, freeform: true, empty: true, draft: false, userInitiated: true,
-        content: '<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;background:transparent}</style></head><body><!-- monkeyai-empty-container --></body></html>',
+        ...input, title: input.title ?? 'HTML 容器', freeform: true, empty: true, draft: false, userInitiated: true,
+        content: `<!doctype html><html lang="${language}" dir="${desktopLanguageDirection(language)}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;background:transparent}</style></head><body><!-- monkeyai-empty-container --></body></html>`,
       })
       changed(sessionId, result)
       return { document: result.document, nodeIds: [result.node.id] }

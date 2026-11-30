@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖真实账号设置、退出弹窗、账号投影和 React DOM；宿主登录与退出可控。
- * [OUTPUT]: 验证账号确认流程、重新登录链接复制与取消、退出等待与焦点、防重复提交和失败重试。
+ * [INPUT]: 依赖真实账号设置、退出弹窗、十语离线词表和 React DOM；宿主登录与退出可控。
+ * [OUTPUT]: 验证移除同名账号时的数据范围、浏览器授权结果、退出等待与失败后切换语言。
  * [POS]: 账号设置交互回归；共享确认框使用真实组件，不调用真实账号服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,14 +10,15 @@ import { createRequire } from 'node:module'
 import * as React from 'react'
 import type { Account, AuthStatus, LoginRequest, ServerConfig, ServerKind } from '@monkeyai/host-bridge'
 import * as protocol from '@monkeyai/protocol'
+import { DESKTOP_LOCALES } from '../../../packages/protocol/src/desktop-locale.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
 
 // 设置里的账号页复用真实账号投影；宿主替身决定异步操作何时完成。
 const account = (id: string, name: string, kind: ServerKind, url: string): Account =>
   ({ id, server: { kind, url }, user: { id, name }, lastUsedAt: '2026-01-01T00:00:00.000Z' })
 
-async function fixture(t: any, options: { logout?: () => Promise<void> } = {}) {
+async function fixture(t: any, options: { logout?: () => Promise<void>; realLanguage?: boolean; sameName?: boolean; currentId?: string } = {}) {
   const dom = createMarkdownDom()
   const window = document.defaultView!
   const globals = ['HTMLInputElement', 'HTMLButtonElement', 'HTMLDivElement', 'HTMLAnchorElement', 'SVGElement', 'Document', 'ShadowRoot']
@@ -29,13 +30,17 @@ async function fixture(t: any, options: { logout?: () => Promise<void> } = {}) {
     account('li', '李四', 'private', 'https://ai.acme.com'),
     account('wang', '王五', 'private', 'https://ai.acme.com'),
   ]
+  if (options.sameName) accounts[1]!.user.name = accounts[0]!.user.name
+  accounts[1]!.user.email = 'li@example.test'
   // 王五退出过登录：profile 还在，凭证没了，切回去要重新走浏览器
   const signedOut = new Set(['wang'])
-  let currentId: string | null = 'zhang'
+  let currentId: string | null = options.currentId ?? 'zhang'
   let lastServer: ServerConfig | null = accounts[0]!.server
   let pending: { resolve: (account: Account) => void; reject: (error: unknown) => void } | null = null
   const calls: string[] = []
   const copiedLinks: string[] = []
+  const notices: string[] = []
+  const errorTitles: string[] = []
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (url: string) => { copiedLinks.push(url) } } })
   const status = (): AuthStatus => {
     const current = accounts.find(a => a.id === currentId) ?? null
@@ -85,13 +90,14 @@ async function fixture(t: any, options: { logout?: () => Promise<void> } = {}) {
   }
   const navigations: { to: unknown; replace: unknown }[] = []
   const loader = createSourceLoader({
-    'react-i18next': fakeTranslation(),
+    'react-i18next': options.realLanguage ? createRequire(import.meta.url)('react-i18next') : fakeTranslation(),
+    sonner: { toast: { info: (message: string) => notices.push(message) } },
     'react-router': { useNavigate: () => (to: unknown, options: { replace?: boolean } = {}) => { navigations.push({ to, replace: options.replace }) } },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/protocol': protocol,
     '@/services/host': { host },
-    '@/shared/notify-error': { notifyError: (error: unknown) => calls.push(`notify ${String(error)}`) },
+    '@/shared/notify-error': { notifyError: (error: unknown, title: string) => { calls.push(`notify ${String(error)}`); errorTitles.push(title) } },
   })
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   // 这个分区是就地渲染的（不像弹窗会 portal 到 body），容器要挂进文档才查得到
@@ -119,7 +125,8 @@ async function fixture(t: any, options: { logout?: () => Promise<void> } = {}) {
     await React.act(async () => { element!.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
   }
   return {
-    calls, navigations, click, button, row, buttons, copiedLinks,
+    calls, navigations, click, button, row, buttons, copiedLinks, notices, errorTitles,
+    finishAs: (authenticated: Account) => React.act(async () => { assert.ok(pending); pending.resolve(authenticated) }),
     rows: () => [...document.querySelectorAll('li')].map(li => li.querySelector('button')!),
     text: () => document.body.textContent ?? '',
     confirm: () => document.querySelector<HTMLButtonElement>('[data-slot="alert-dialog-action"]'),
@@ -225,6 +232,75 @@ test('移除当前账号时说明会回到登录页，确认后真的回去', as
   await f.click(f.confirm())
   assert.deepEqual(f.calls, ['remove zhang +data'])
   assert.deepEqual(f.navigations, [{ to: '/login', replace: true }])
+})
+
+test('十语移除确认保留同名账号的目标、勾选与实际删除范围', async t => {
+  const i18n = await initTestI18n(...DESKTOP_LOCALES.map(l => l.value))
+  const f = await fixture(t, { realLanguage: true, sameName: true })
+  const removeOther = () => f.click(document.querySelectorAll('li')[1]?.querySelector('button:last-child'))
+  await removeOther()
+  for (const { value } of DESKTOP_LOCALES) {
+    await React.act(async () => { await i18n.changeLanguage(value) })
+    const dialog = document.querySelector('[data-slot="alert-dialog-content"]')!
+    assert.deepEqual([...dialog.querySelectorAll('bdi[dir="ltr"]')].map(el => el.textContent), ['li@example.test', 'https://ai.acme.com'])
+    assert.ok(f.confirmText().includes(i18n.t('settings.account.removeDesc')), value)
+    assert.equal(f.dataOption()?.getAttribute('aria-checked'), 'false')
+    assert.equal(dialog.querySelector('[aria-live]')?.textContent, i18n.t('settings.account.removeDataKept'))
+    await f.toggleDataOption()
+    assert.equal(dialog.querySelector('[aria-live]')?.textContent, i18n.t('settings.account.removeDataDeleted'))
+    assert.equal(f.confirm()?.textContent, i18n.t('settings.account.removeWithData'))
+    await f.toggleDataOption()
+  }
+  await f.toggleDataOption()
+  await React.act(async () => { await i18n.changeLanguage('en-US') })
+  assert.equal(f.confirm()?.textContent, 'Remove and delete local data')
+  await f.click(f.dismiss())
+  await removeOther()
+  assert.equal(f.confirm()?.textContent, 'Remove')
+  assert.equal(f.dataOption()?.getAttribute('aria-checked'), 'false')
+  assert.deepEqual(f.calls, [])
+  await f.click(f.confirm())
+  assert.deepEqual(f.calls, ['remove li'])
+  assert.deepEqual(f.navigations, [])
+})
+
+test('浏览器授权回原账号时按回执时的语言提示，保持当前工作台', async t => {
+  const i18n = await initTestI18n('de-DE', 'ar')
+  const f = await fixture(t, { realLanguage: true, currentId: 'li' })
+  await f.click(f.rows()[2])
+  await f.click(f.confirm())
+  await React.act(async () => { await i18n.changeLanguage('ar') })
+  await f.finishAs(account('li', '李四', 'private', 'https://ai.acme.com'))
+  assert.deepEqual(f.notices, [i18n.t('settings.account.sameAfterLogin')])
+  assert.match(f.notices[0]!, /المتصفح/)
+  assert.deepEqual(f.navigations, [])
+  assert.deepEqual(f.calls, ['switch wang', 'login https://ai.acme.com'])
+})
+
+test('浏览器返回同 ID、不同服务器时进入新工作台', async t => {
+  const f = await fixture(t)
+  await f.click(f.rows()[2])
+  await f.click(f.confirm())
+  await f.finishAs(account('zhang', '张三', 'private', 'https://ai.acme.com'))
+  assert.deepEqual(f.notices, [])
+  assert.deepEqual(f.navigations, [{ to: { pathname: '/', search: '?settings=account' }, replace: true }])
+  assert.ok(f.text().includes('https://ai.acme.com'))
+})
+
+test('等待退出时切换语言，稍后到达的失败标题也用当前语言', async t => {
+  const i18n = await initTestI18n('fr-FR', 'de-DE')
+  let fail!: (reason: Error) => void
+  const pending = new Promise<void>((_, reject) => { fail = reject })
+  const f = await fixture(t, { realLanguage: true, logout: () => pending })
+  await f.click(f.button(i18n.t('nav.logout')))
+  await f.click(f.confirm())
+  await React.act(async () => { await i18n.changeLanguage('de-DE') })
+  assert.ok(f.confirmText().includes(i18n.t('settings.account.logoutPending')))
+  assert.equal(f.confirm()?.disabled, true)
+  await React.act(async () => { fail(new Error('offline')) })
+  assert.deepEqual(f.errorTitles, ['Die Aktion für dieses Konto ist fehlgeschlagen.'])
+  assert.equal(f.confirm()?.disabled, false)
+  assert.deepEqual(f.navigations, [])
 })
 
 test('添加账号直接去登录页，不在设置里展开表单', async t => {

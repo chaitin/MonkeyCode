@@ -4,6 +4,7 @@
  * [POS]: 本机使用 BrowserPane，远程使用文件预览；远程不调用临时发布或本机会话浏览器。工具外框由 WorkbenchTools 提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { useTranslation } from 'react-i18next'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { CanvasNode, HtmlCanvasNode, ImageCanvasNode } from '@monkeyai/protocol'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
@@ -32,6 +33,7 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
   onClosePanel?(): void
   annotation?: BrowserAnnotationActions
 }) {
+  const { t, i18n } = useTranslation()
   const remote = windowTarget()?.transport === 'relay'
   const [footerPages, setFooterPages] = useState<Record<string, number>>({})
   const [contentRefresh, setContentRefresh] = useState(0)
@@ -96,29 +98,29 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
   if (remote) {
     if (node?.type === 'html') return <DesignArtifactPreview scope={scope} designPath={designPath} nodes={slides} focusedNodeId={node.id} revision={revision} deck={deck} active={active} />
     if (node?.type === 'image') return <div className="design-artifact-preview">
-      <div className="design-artifact-preview-toolbar"><button type="button" onClick={() => setContentRefresh(value => value + 1)}>刷新</button></div>
+      <div className="design-artifact-preview-toolbar"><button type="button" onClick={() => setContentRefresh(value => value + 1)}>{t('workspace.browser.reload')}</button></div>
       {active && <ArtifactImagePreview scope={scope} designPath={designPath} node={node} revision={`${revision}:${contentRefresh}`} />}
     </div>
-    return <div className="workspace-placeholder">从画布选择要预览的内容</div>
+    return <div className="workspace-placeholder">{t('desktopWorkbench.chooseItem')}</div>
   }
   const content = error
     ? <div className="workspace-placeholder" role="alert">
-      <p>无法预览此页面</p>
+      <p>{t('desktopWorkbench.unavailable')}</p>
       <small className="max-w-lg break-all">{error}</small>
-      <button type="button" className="text-sm underline" onClick={() => setContentRefresh(value => value + 1)}>重试预览</button>
+      <button type="button" className="text-sm underline" onClick={() => setContentRefresh(value => value + 1)}>{t('desktopWorkbench.retry')}</button>
     </div>
     : node?.type === 'image'
     ? <ArtifactImagePreview scope={scope} designPath={designPath} node={node} revision={`${revision}:${contentRefresh}`} />
     : displayed
     ? <SlidePreviewFrame identity={displayed.identity} content={displayed.published.content} width={displayed.node.contentWidth ?? displayed.node.width} height={displayed.node.contentHeight ?? displayed.node.height} />
     : undefined
-  const pages = deck && slides.length > 0 ? <ol className="design-artifact-preview-pages" aria-label="幻灯片列表">
+  const pages = deck && slides.length > 0 ? <ol className="design-artifact-preview-pages" aria-label={t('desktopWorkbench.slides')}>
     {slides.map((item, pageIndex) => <li key={item.id}>
       <button type="button" className={item.id === node?.id ? 'is-current' : undefined} aria-current={item.id === node?.id ? 'true' : undefined} onClick={() => setChosenId(item.id)}>
         <span>{footerPages[item.id] ?? pageIndex + 1}</span>
         <span className="design-artifact-preview-page-card">
           <SlidePageThumb sessionId={scope.sessionId} designPath={designPath} node={item} revision={revision} />
-          <small>{item.title || `幻灯片 ${pageIndex + 1}`}</small>
+          <small dir="auto">{item.title || t('desktopWorkbench.slide', { index: pageIndex + 1 })}</small>
         </span>
       </button>
     </li>)}
@@ -127,6 +129,7 @@ export function DesignBrowserSurface({ scope, designPath, nodes, focusedNodeId, 
 }
 
 function ArtifactImagePreview({ scope, designPath, node, revision }: { scope: WorkspaceScope; designPath: string; node: ImageCanvasNode; revision: string }) {
+  const { t } = useTranslation()
   const [url, setUrl] = useState<string>()
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -140,7 +143,7 @@ function ArtifactImagePreview({ scope, designPath, node, revision }: { scope: Wo
   }, [designPath, node.source, revision, scope.sessionId])
   return <div className="design-artifact-image-preview">{url && !failed
     ? <img src={url} alt={node.title ?? ''} draggable={false} onError={() => setFailed(true)} />
-    : <span>{failed ? '图片不可用' : '正在加载图片…'}</span>}</div>
+    : <span>{failed ? t('image.unavailable') : t('imageGeneration.loading')}</span>}</div>
 }
 
 interface SlideFrame {
@@ -151,6 +154,7 @@ interface SlideFrame {
 }
 
 function SlidePreviewFrame({ identity, content, width, height }: { identity: string; content: string; width?: number; height?: number }) {
+  const { t } = useTranslation()
   const frame = (): SlideFrame => ({ identity, content, width: width && width > 0 ? width : 1920, height: height && height > 0 ? height : 1080 })
   const container = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
@@ -194,7 +198,7 @@ function SlidePreviewFrame({ identity, content, width, height }: { identity: str
     setPending(candidate => candidate?.identity === item.identity ? undefined : candidate)
   }
   return <div ref={container} style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', background: '#f4f4f5' }}>
-    <iframe key={current.identity} title="幻灯片预览" srcDoc={current.content} sandbox="allow-scripts" allow="autoplay" referrerPolicy="no-referrer" style={style(current, true)} />
-    {pending && <iframe key={pending.identity} title="正在加载幻灯片" srcDoc={pending.content} sandbox="allow-scripts" allow="autoplay" referrerPolicy="no-referrer" style={style(pending, false)} onLoad={() => showPending(pending)} />}
+    <iframe key={current.identity} title={t('desktopWorkbench.slidePreview')} srcDoc={current.content} sandbox="allow-scripts" allow="autoplay" referrerPolicy="no-referrer" style={style(current, true)} />
+    {pending && <iframe key={pending.identity} title={t('desktopWorkbench.loadingSlide')} srcDoc={pending.content} sandbox="allow-scripts" allow="autoplay" referrerPolicy="no-referrer" style={style(pending, false)} onLoad={() => showPending(pending)} />}
   </div>
 }

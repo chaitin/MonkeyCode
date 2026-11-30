@@ -1,11 +1,17 @@
+/**
+ * [INPUT]: 接收素材像素尺寸、归一化裁剪区、物理手柄与指针位移。
+ * [OUTPUT]: 提供比例预设、完整画幅以及约束在素材内的裁剪计算。
+ * [POS]: 媒体工程裁剪编辑器的几何规则，坐标原点固定在原图左上角。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { CanvasCrop } from '@monkeyai/protocol'
 
 export const FULL_MEDIA_PROJECT_CROP: CanvasCrop = { x: 0, y: 0, width: 1, height: 1 }
 export const MEDIA_PROJECT_CROP_MIN = .05
 // 原版 Ry 比例目录；区域保存为素材内比例，比例按钮使用真实像素宽高。
 export const MEDIA_PROJECT_CROP_RATIOS = [
-  { label: '自由', value: null }, { label: '9:16', value: 9 / 16 }, { label: '16:9', value: 16 / 9 },
-  { label: '1:1', value: 1 }, { label: '4:3', value: 4 / 3 }, { label: '3:4', value: 3 / 4 },
+  { id: 'free', value: null }, { id: '9:16', value: 9 / 16 }, { id: '16:9', value: 16 / 9 },
+  { id: '1:1', value: 1 }, { id: '4:3', value: 4 / 3 }, { id: '3:4', value: 3 / 4 },
 ] as const
 export type MediaProjectCropHandle = 'center' | 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'w' | 'e'
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))

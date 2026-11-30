@@ -1,14 +1,15 @@
 /**
  * [INPUT]: 依赖真实计划编辑表单、可控模型目录和保存请求。
- * [OUTPUT]: 验证模型、有效期、源会话和附件复制的写入参数。
+ * [OUTPUT]: 验证模型、有效期与附件复制的写入参数。核对跨语言的间隔起点、远程草稿及重试。
  * [POS]: 工作台表单的协议回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import { act, createElement, Fragment } from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
 
 const inlineClock = () => Array.from(document.querySelectorAll<HTMLInputElement>('.schedule-time-field [role=spinbutton]'), el => el.value).join(':')
 const increaseHour = () => act(async () => {
@@ -79,6 +80,71 @@ function loadValidityEditor(scheduleRequest: (name: string, params: Record<strin
   })
   return loader.load(loader.source('pages/ScheduleEditor.tsx')).ScheduleEditor
 }
+
+test('远程计划的设备、阿拉伯时刻与保存冲突在十语切换中保留，重试沿用原修订', async t => {
+  const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
+  const languages = ['ja-JP','zh-CN','en-US','zh-TW','ko-KR','es-419','fr-FR','de-DE','ru-RU','ar']
+  const i18n = await initTestI18n(...languages)
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  t.after(async () => { await act(async () => root.unmount()); dom.close() })
+  const writes: Record<string, unknown>[] = []
+  const plan = {id:'remote-plan', revision:7, enabled:false, rule:'interval:30m', clock:'09:00', zone:'Asia/Tokyo',
+    name:'Tokyo · الصباح', prompt:'ورشة 東京', effort:'default', startDate:'2099-11-23'}
+  const deviceName = '東京 · Studio'
+  const source = createSourceLoader({'@/services/acp': {}})
+  const api = source.load(source.source('features/schedules/data.ts'))
+  const save = async (name:string, params:Record<string,unknown>) => {
+    assert.equal(name, 'save')
+    writes.push(params)
+    if (writes.length === 1) throw new Error('schedule_conflict')
+  }
+  const Editor = loadValidityEditor(save, {
+    'react-i18next': createRequire(import.meta.url)('react-i18next'),
+    '@/features/schedules/data': {...api, scheduleRequest:save},
+  })
+  await act(async () => root.render(createElement(Editor, {plan, deviceName, fields:true, intervals:true, close(){}, saved(){}})))
+  const hour = document.getElementById('schedule-start-hour') as HTMLInputElement
+  const paste = new window.Event('paste', {bubbles:true, cancelable:true})
+  Object.defineProperty(paste,'clipboardData',{value:{getData:()=>'١٣:٤٥'}})
+  await act(async () => { hour.dispatchEvent(paste) })
+  const submit = () => act(async () => document.querySelector<HTMLButtonElement>('button.schedule-primary')!.click())
+  await submit()
+  await act(async () => document.querySelector<HTMLButtonElement>('.schedule-validity-trigger')!.click())
+  const selectedDates = () => Array.from(document.querySelectorAll('.schedule-validity-grid [aria-pressed=true]'), el => el.getAttribute('data-date'))
+  const initialSelection = selectedDates()
+  assert.ok(initialSelection.includes(plan.startDate))
+  const firstDays: Record<string, number> = {
+    'ja-JP': 0, 'zh-CN': 1, 'en-US': 0, 'zh-TW': 0, 'ko-KR': 0,
+    'es-419': 1, 'fr-FR': 1, 'de-DE': 1, 'ru-RU': 1, ar: 6,
+  }
+  for (const lang of languages) {
+    await act(async () => { await i18n.changeLanguage(lang) })
+    const grid = document.querySelector('.schedule-validity-grid')!
+    const firstCell = new Date(grid.querySelector('button')!.getAttribute('data-date') + 'T12:00:00')
+    assert.equal(firstCell.getDay(), firstDays[lang], lang)
+    assert.equal(grid.querySelector('small')!.textContent, firstCell.toLocaleDateString(lang, { weekday: lang.startsWith('zh') ? 'narrow' : 'short' }))
+    assert.deepEqual(selectedDates(), initialSelection)
+    assert.equal(document.querySelector('[role=alert]')?.textContent, i18n.t('schedule.conflict'))
+    assert.equal(document.querySelector('.schedule-editor bdi')?.textContent, deviceName)
+    const zone = [...document.querySelectorAll('.schedule-editor bdi')].find(node => node.textContent === plan.zone)
+    assert.ok(zone?.parentElement?.textContent?.includes(i18n.t('schedule.timeZone')), lang)
+    assert.equal(document.querySelector<HTMLInputElement>('.schedule-task-title')?.value, plan.name)
+    assert.equal(document.querySelector('.schedule-clock-face')?.getAttribute('dir'), 'ltr')
+    const start = new Intl.DateTimeFormat(lang, {timeZone:'Asia/Tokyo', dateStyle:'long', timeStyle:'short'}).format(Date.UTC(2099,10,23,4,45))
+    const interval = document.querySelector<HTMLInputElement>('#schedule-interval-amount')!
+    assert.equal(interval.value, (30).toLocaleString(lang, { useGrouping: false }), lang)
+    assert.equal(interval.getAttribute('aria-valuenow'), '30')
+    assert.equal(document.querySelector('#schedule-interval-origin')?.textContent, i18n.t('schedule.intervalFrom', {start}), lang)
+    assert.deepEqual(Array.from(document.querySelectorAll('.schedule-clock-face input'), el => el.getAttribute('aria-valuenow')), ['13','45'])
+    assert.equal(hour.getAttribute('aria-valuetext'), new Intl.NumberFormat(lang,{style:'unit',unit:'hour',unitDisplay:'long'}).format(13))
+    assert.equal(writes.length,1)
+  }
+  await submit()
+  assert.deepEqual(writes[1], writes[0])
+  assert.equal(writes[1]?.revision,7)
+  const spec = writes[1]?.spec as typeof plan
+  assert.deepEqual([spec.rule,spec.name,spec.startDate,spec.clock,spec.zone], [plan.rule,plan.name,plan.startDate,'13:45',plan.zone])
+})
 
 test('错误旧规则和缺失执行时刻可重选，取消不写入，保存后只保留新规则', async t => {
   const dom=createMarkdownDom(), {createRoot}=await import('react-dom/client')
@@ -160,7 +226,17 @@ test('编辑间隔时预览与保存用相同单位，无效值不发请求', as
   const change=async(value:string)=>act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value')!.set!.call(input,value);input.dispatchEvent(new window.Event('input',{bubbles:true}))})
   assert.deepEqual([input.value,unit.textContent,previews.at(-1)],['2','schedule.hours','interval:2h'])
   await change('0'); assert.equal(save.disabled,true);assert.deepEqual(previews,['interval:2h'])
-  await change('15'); await act(async()=>unit.click()); await dom.settle()
+  for (const invalid of ['１００００', '١٫٥', '1e2']) {
+    await change(invalid)
+    assert.equal(input.getAttribute('aria-invalid'), 'true')
+    assert.equal(save.disabled, true)
+    assert.deepEqual(previews, ['interval:2h'])
+  }
+  await change('１４')
+  assert.equal(previews.at(-1), 'interval:14h')
+  await act(async () => input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+  assert.equal(previews.at(-1), 'interval:13h')
+  await change('١۵'); await act(async()=>unit.click()); await dom.settle()
   const options=[...document.querySelectorAll<HTMLElement>('.schedule-unit-menu [role=option]')]
   assert.deepEqual(options.map(el=>el.textContent),['schedule.minutes','schedule.hours'])
   assert.equal(options[1].getAttribute('aria-selected'),'true')

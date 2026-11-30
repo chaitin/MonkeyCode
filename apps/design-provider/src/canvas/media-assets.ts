@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖画布服务注入的会话、存储与操作上下文。
+ * [INPUT]: 依赖画布服务注入的会话、存储与操作上下文，以及新建序列的本地名称。
  * [OUTPUT]: GIF、音视频与工程素材导入；保留图片能力错误，非图片与安全 SVG 分支不依赖 sharp。
  * [POS]: 画布服务的具体协作者；上层保留调用接口，状态与持久化仍由原服务和 CanvasStore 持有。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -21,6 +21,8 @@ import { avoidContainerOverlap } from './source-placement.ts'
 import { MediaArtifactStore, isSafeSvg } from '../media/artifacts.ts'
 
 import { groupMembership, preferredContainerSize } from './media-layout.ts'
+import type { DesktopLocale } from '@monkeyai/protocol/desktop-locale'
+import { sequenceNames, sequenceClipTitle } from './sequence-names.ts'
 import { normalizeImportedImage } from './image-format.ts'
 import type { CanvasServiceContext } from './service-context.ts'
 
@@ -48,7 +50,9 @@ export class CanvasMediaAssets {
     return { frameCount: target.frameCount, durationMs: target.durationMs, width: target.width, height: target.height, loopCount: target.loopCount, maxDurationMs: 10_000, maxFrames: 120 }
   }
 
-  private async gifTimelineFrames(sessionId: string, target: Pick<Awaited<ReturnType<CanvasMediaAssets['gifTarget']>>, 'location' | 'width' | 'height' | 'frameCount' | 'delays' | 'durationMs'> & { path: string | Buffer }, startMs = 0) {
+  private async gifTimelineFrames(sessionId: string, target: Pick<Awaited<ReturnType<CanvasMediaAssets['gifTarget']>>, 'location' | 'width' | 'height' | 'frameCount' | 'delays' | 'durationMs'> & { path: string | Buffer }, startMs = 0, language?: DesktopLocale) {
+    const names = sequenceNames(language)
+    const ordinal = new Intl.NumberFormat(names.locale, { useGrouping: false })
     const selectionStart = Math.min(Math.round(startMs), Math.max(0, target.durationMs - 20))
     const selectionEnd = Math.min(target.durationMs, selectionStart + 10_000)
     const selectedDuration = selectionEnd - selectionStart
@@ -103,28 +107,29 @@ export class CanvasMediaAssets {
     for (const page of new Set(segments.map(segment => segment.page))) {
       const frame = raw.data.subarray(page * frameBytes, (page + 1) * frameBytes)
       const png = await (await imageProcessing.require())(frame, { raw: { width: outputWidth, height: outputHeight, channels: 4 } }).png().toBuffer()
-      const artifact = await artifacts.save(sessionId, { data: png, mimeType: 'image/png', model: 'local-gif-frames', prompt: 'GIF 分帧' })
+      const artifact = await artifacts.save(sessionId, { data: png, mimeType: 'image/png', model: 'local-gif-frames', prompt: names.extract })
       sourceByPage.set(page, this.context.canvases.importImage(target.location, artifact.sourcePath).source)
     }
 
-    const clips: VideoTimelineClip[] = []
+    const clips: Array<VideoTimelineClip & { title: string }> = []
     cursor = 0
     let rawCursor = 0
     for (const [index, segment] of segments.entries()) {
       rawCursor += segment.durationMs
       const durationMs = Math.max(20, Math.round(rawCursor / 10) * 10 - cursor)
-      clips.push({ id: randomUUID(), source: sourceByPage.get(segment.page)!, title: `帧 ${index + 1}`, startMs: cursor, durationMs })
+      clips.push({ id: randomUUID(), source: sourceByPage.get(segment.page)!, title: `${names.frame} ${ordinal.format(index + 1)}`, startMs: cursor, durationMs })
       cursor += durationMs
     }
     return { clips, durationMs: cursor, sampled: originalSelectedFrameCount > 120 }
   }
 
-  async expandGifTimeline(sessionId: string, input: { nodeId: string; startMs?: number }) {
+  async expandGifTimeline(sessionId: string, input: { nodeId: string; startMs?: number; language?: DesktopLocale }) {
     const target = await this.gifTarget(sessionId, input.nodeId)
-    if (target.node.locked || input.startMs !== undefined && (!Number.isFinite(input.startMs) || input.startMs < 0)) throw new CanvasError('invalid_canvas_gif_range')
-    const { clips, durationMs, sampled } = await this.gifTimelineFrames(sessionId, target, input.startMs)
+    if (target.node.locked) throw new CanvasError('canvas_node_locked')
+    if (input.startMs !== undefined && (!Number.isFinite(input.startMs) || input.startMs < 0)) throw new CanvasError('invalid_canvas_gif_range')
+    const { clips, durationMs, sampled } = await this.gifTimelineFrames(sessionId, target, input.startMs, input.language)
     const node: VideoCanvasNode = {
-      id: randomUUID(), type: 'video', ...groupMembership(target.node.groupId), title: `${target.node.title?.trim() || 'GIF'} · 时间轴`,
+      id: randomUUID(), type: 'video', ...groupMembership(target.node.groupId), title: `${target.node.title?.trim() || 'GIF'} · ${sequenceNames(input.language).timeline}`,
       x: target.node.x + target.node.width + 40, y: target.node.y, width: target.node.width, height: target.node.height,
       zIndex: Math.max(-1, ...target.document.nodes.map(item => item.zIndex)) + 1,
       durationMs, clips, loopCount: target.loopCount,
@@ -135,12 +140,13 @@ export class CanvasMediaAssets {
     return { operation, document, node, originalFrameCount: target.frameCount, frameCount: clips.length, durationMs, sampled }
   }
 
-  async appendVideoImage(sessionId: string, input: { nodeId: string; name: string; dataUrl: string; durationMs?: number }) {
-    const result = await this.appendVideoImages(sessionId, { nodeId: input.nodeId, images: [{ name: input.name, dataUrl: input.dataUrl }], durationMs: input.durationMs })
+  async appendVideoImage(sessionId: string, input: { nodeId: string; name: string; dataUrl: string; durationMs?: number; language?: DesktopLocale }) {
+    const result = await this.appendVideoImages(sessionId, { nodeId: input.nodeId, images: [{ name: input.name, dataUrl: input.dataUrl }], durationMs: input.durationMs, language: input.language })
     return { ...result, clip: result.node.clips!.at(-1)! }
   }
 
-  async appendVideoImages(sessionId: string, input: { nodeId: string; images: Array<{ imageNodeId?: string; name?: string; dataUrl?: string; expandGif?: boolean }>; durationMs?: number }) {
+  async appendVideoImages(sessionId: string, input: { nodeId: string; images: Array<{ imageNodeId?: string; name?: string; dataUrl?: string; expandGif?: boolean }>; durationMs?: number; language?: DesktopLocale }) {
+    const names = sequenceNames(input.language)
     const location = await this.context.location(sessionId)
     if (!input.nodeId || !Array.isArray(input.images) || !input.images.length || input.images.length > 20 || input.durationMs !== undefined && (!Number.isFinite(input.durationMs) || input.durationMs < 20 || input.durationMs > 60_000)) throw new CanvasError('invalid_canvas_video_clip')
     if (input.images.some(image => !image || typeof image !== 'object' || (typeof image.imageNodeId === 'string') === (typeof image.dataUrl === 'string') || image.name !== undefined && (typeof image.name !== 'string' || image.name.length > 255) || image.expandGif !== undefined && typeof image.expandGif !== 'boolean')) throw new CanvasError('invalid_canvas_video_clip')
@@ -161,7 +167,7 @@ export class CanvasMediaAssets {
       let source: string | undefined
       let bytes: Buffer | undefined
       let metadata: Metadata | undefined
-      let title = image.name?.trim() || '图片'
+      let title = image.name?.trim() || names.image
       if (image.imageNodeId) {
         const node = document.nodes.find((item): item is ImageCanvasNode => item.id === image.imageNodeId && item.type === 'image')
         if (!node || node.empty || node.locked || !node.source || node.groupId !== target.groupId) throw new CanvasError('invalid_canvas_video_clip')
@@ -185,14 +191,14 @@ export class CanvasMediaAssets {
         const frameCount = metadata.pages!, width = metadata.width!, height = metadata.pageHeight ?? metadata.height!
         if (frameCount > 500 || width * height * frameCount > 100_000_000) throw new CanvasError('canvas_gif_timeline_too_large')
         const delays = Array.from({ length: frameCount }, (_, index) => Math.max(20, Math.round(metadata!.delay?.[index] ?? 100)))
-        const frames = await this.gifTimelineFrames(sessionId, { location, path: bytes!, width, height, frameCount, delays, durationMs: delays.reduce((sum, delay) => sum + delay, 0) })
+        const frames = await this.gifTimelineFrames(sessionId, { location, path: bytes!, width, height, frameCount, delays, durationMs: delays.reduce((sum, delay) => sum + delay, 0) }, 0, input.language)
         if (!target.clips?.length && !added.length) loopCount = metadata.loop ?? 0
-        added.push(...frames.clips.map(clip => ({ ...clip, title: `${title} · ${clip.title}`.slice(0, 255) })))
+        added.push(...frames.clips.map(clip => ({ ...clip, title: sequenceClipTitle(title, clip.title) })))
       } else {
         if (metadata && ((metadata.pages ?? 1) > 1 || metadata.width! * metadata.height! > 20_000_000)) throw new CanvasError('invalid_canvas_video_clip')
         if (!source) {
           const output = await normalizeImportedImage(bytes!, metadata!)
-          const artifact = await new MediaArtifactStore(this.context.sessions).save(sessionId, { data: output.data, mimeType: output.mimeType, model: 'local-video-timeline', prompt: '图片序列' })
+          const artifact = await new MediaArtifactStore(this.context.sessions).save(sessionId, { data: output.data, mimeType: output.mimeType, model: 'local-video-timeline', prompt: names.sequence })
           source = this.context.canvases.importImage(location, artifact.sourcePath).source
         }
         added.push({ id: randomUUID(), source, title, startMs: 0, durationMs: frameDuration })
@@ -211,7 +217,7 @@ export class CanvasMediaAssets {
     })
   }
 
-  async exportVideoGif(sessionId: string, nodeId: string) {
+  async exportVideoGif(sessionId: string, nodeId: string, language?: DesktopLocale) {
     const location = await this.context.location(sessionId)
     const document = this.context.wrap(() => this.context.canvases.get(location))
     const node = document.nodes.find((item): item is VideoCanvasNode => item.id === nodeId && item.type === 'video')
@@ -241,7 +247,7 @@ export class CanvasMediaAssets {
     }
     if (!frames.length || frames.length > 200) throw new CanvasError('video_gif_too_many_frames')
     const data = await (await imageProcessing.require())(Buffer.concat(frames), { raw: { width, height: height * frames.length, channels: 4, pageHeight: height } }).gif({ delay: delays, loop: node.loopCount ?? 0 }).toBuffer()
-    const artifact = await new MediaArtifactStore(this.context.sessions).save(sessionId, { data, mimeType: 'image/gif', model: 'local-video-timeline', prompt: '视频时间轴导出 GIF' })
+    const artifact = await new MediaArtifactStore(this.context.sessions).save(sessionId, { data, mimeType: 'image/gif', model: 'local-video-timeline', prompt: sequenceNames(language).exportGif })
     const imported = this.context.canvases.importImage(location, artifact.sourcePath)
     return { source: imported.source, bytes: data.length, width, height }
   }

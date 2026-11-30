@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 读取图片标注几何、命中检测与导出绘制函数。
+ * [OUTPUT]: 校验图文标注的移动、分段擦除、文字墨迹位置与绘制。
+ * [POS]: 标注几何的独立回归，保留原图与输入标注。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { brushFromPoints, eraseMarkups, hitTestMarkup, markupTextBaseline, moveMarkup, paintImageMarkups, shapeFromDrag, textMarkupAt } from '../src/features/design-canvas/image-markups.ts'
@@ -33,7 +39,8 @@ test('marks can be hit, moved and painted without changing the source image', ()
   }
   paintImageMarkups(context, marks, 800, 600)
   assert.ok(calls.includes('stroke'))
-  assert.ok(calls.includes('fillText:新品'))
+  assert.ok(calls.includes('fillText:\u2068新品\u2069'))
+  assert.equal(label.kind === 'text' && label.text, '新品')
   assert.equal(shapeFromDrag('arrow', { x: 0.1, y: 0.1 }, { x: 0.1001, y: 0.1001 }, '#000000', 4, 800, 600), undefined)
 })
 

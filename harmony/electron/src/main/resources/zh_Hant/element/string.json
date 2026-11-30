@@ -1,0 +1,68 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "百智办公桌面工作區"
+    },
+    {
+      "name": "StatusBarEntryAbility_desc",
+      "value": "百智办公狀態列"
+    },
+    {
+      "name": "StatusBarEntryAbility_label",
+      "value": "百智办公"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "百智办公桌面工作區"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "百智办公"
+    },
+    {
+      "name": "BrowserAbility_desc",
+      "value": "瀏覽器視窗"
+    },
+    {
+      "name": "BrowserAbility_label",
+      "value": "瀏覽器視窗"
+    },
+    {
+      "name": "StatelessAbility_desc",
+      "value": "應用程式視窗"
+    },
+    {
+      "name": "StatelessAbility_label",
+      "value": "應用程式視窗"
+    },
+    {
+      "name": "TaskManagerAbility_desc",
+      "value": "工作管理員"
+    },
+    {
+      "name": "TaskManagerAbility_label",
+      "value": "工作管理員"
+    },
+    {
+      "name": "OpenNewWindow_label",
+      "value": "開啟新視窗"
+    },
+    {
+      "name": "privacy_hint",
+      "value": "請先閱讀完整的隱私權政策，同意後即可開始使用。"
+    },
+    {
+      "name": "privacy_agree",
+      "value": "同意並繼續"
+    },
+    {
+      "name": "privacy_disagree",
+      "value": "不同意並關閉"
+    },
+    {
+      "name": "privacy_document",
+      "value": "privacy_zh_TW.html"
+    }
+  ]
+}

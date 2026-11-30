@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 工具搜索纯索引、真实调用记录 JSON 和受控全文读取。
- * [OUTPUT]: 验证工具语义范围、结构化文字中的隐藏字段过滤、多层转义与重复文字定位、版本保护、全文并发和关闭取消。
+ * [OUTPUT]: 验证等价 Unicode 写法在原始记录中的位置、工具语义范围、结构化文字中的隐藏字段过滤、多层转义与重复文字定位、版本保护、全文并发和关闭取消。
  * [POS]: 工具调用搜索回归，不调用模型或真实文件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -186,4 +186,23 @@ test('late older full output cannot overwrite a new snapshot, and failures remai
   await new Promise<void>(resolve => { changed = resolve; failed.add(page([call('t', { output: '仍可搜索预览', outputTruncated: true })]), null) })
   assert.equal(failed.tools.error, 'FULL_OUTPUT_UNAVAILABLE')
   assert.equal(failed.hits('仍可搜索预览').length, 1)
+})
+
+test('canonical equivalents locate original spelling in nested serialized tool output', () => {
+  const text = '😀 "Cafe\u0301" / Café / 한 / [1].*'
+  const tool = call('t', { output: JSON.stringify({ file: text }) })
+  const record = JSON.stringify(tool, null, 2)
+  const history = new ConversationSearchHistory()
+  history.add(page([tool]), null)
+  for (const [query, originals] of [
+    ['CAFÉ', ['Cafe\u0301', 'Café']], ['cafe\u0301', ['Cafe\u0301', 'Café']], ['한', ['한']], ['[1].*', ['[1].*']],
+  ] as const) {
+    const hits = history.hits(query)
+    assert.deepEqual(hits.map(hit => hit.match), originals)
+    for (const hit of hits) {
+      const range = toolRecordRange(tool, record, { target: hit.tool!, query, start: hit.start, end: hit.end })
+      assert.ok(range)
+      assert.equal(record.slice(...range), hit.match)
+    }
+  }
 })

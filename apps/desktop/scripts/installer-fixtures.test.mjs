@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 Windows 夹具、两版安装配置、共享品牌宏、electron-builder 的语言表与 NSIS 模板。
+ * [INPUT]: 读取 Windows 夹具、两版安装文案、共享语言映射、electron-builder 的语言表与 NSIS 模板。
  * [OUTPUT]: 验证 .ps1 是带 BOM 的 UTF-8、没有不生效的 \u 转义，.nsi 的 Quit 前都显式设了退出码，产品名 LangString 覆盖打包的每种语言，
  *           安装扩展挂靠的上游钩子、宏、变量与插入顺序仍在；卸载失败的弹窗、版本核对的约定；核对后只追加安装目录的沙箱读取权限；
  *           两版安装器更新时换临时目录、装完还原。
@@ -62,9 +62,41 @@ test('共享产品名宏覆盖 electron-builder 的全部语言，简繁中文�
   const special = { zh_CN: 'SimpChinese', zh_TW: 'TradChinese', nb_NO: 'Norwegian', pt_BR: 'PortugueseBR' }
   const expected = langs.bundledLanguages.map(lang => special[lang] ?? (name => name === 'Spanish' ? 'SpanishInternational' : name)(langs.langIdToName[lang.slice(0, lang.indexOf('_'))])).map(name => name.toUpperCase())
   const source = readFileSync(join(directory, 'windows-branding.nsh'), 'utf8')
-  const defined = Object.fromEntries([...source.matchAll(/^\s*LangString monkeyaiName \$\{LANG_([A-Z]+)\} "([^"]+)"$/gm)].map(match => [match[1], match[2]]))
+  const rows = [...source.matchAll(/^\s*!insertmacro MonkeyAIWindowsLanguage \$\{LANG_([A-Z]+)\} "([^"]+)" \$\{COPY\}_(\w+)$/gm)]
+  const defined = Object.fromEntries(rows.map(match => [match[1], match[2]]))
   assert.deepEqual(Object.keys(defined).sort(), [...expected].sort())
   for (const [lang, name] of Object.entries(defined)) assert.equal(name, ['SIMPCHINESE', 'TRADCHINESE'].includes(lang) ? '${CHINESE_NAME}' : '${ENGLISH_NAME}', lang)
+  const localized = { SIMPCHINESE: 'zh', TRADCHINESE: 'tw', JAPANESE: 'ja', KOREAN: 'ko', SPANISHINTERNATIONAL: 'es', FRENCH: 'fr', GERMAN: 'de', RUSSIAN: 'ru', ARABIC: 'ar' }
+  for (const [, lang, , locale] of rows) assert.equal(locale, localized[lang] ?? 'en', lang)
+  assert.match(source, /LangString monkeyaiName \$\{LANGUAGE\} "\$\{DISPLAY_NAME\}"/)
+})
+
+test('标准版更新和 Win7 安装前检查的十语词条覆盖实际弹窗与运行时参数', () => {
+  for (const [folder, installer, catalog, prefix] of [
+    [directory, 'windows-installer.nsh', 'windows-update-copy.nsh', 'MonkeyAIUpdate'],
+    [resolve(directory, '../../desktop-win7/build'), 'installer.nsh', 'prerequisite-copy.nsh', 'MonkeyAICheck'],
+  ]) {
+    const entry = readFileSync(join(folder, installer), 'utf8')
+    const source = readFileSync(join(folder, catalog), 'utf8')
+    const used = new Set([...entry.matchAll(/\$\((\w+)\)/g)].map(match => match[1]).filter(key => key.startsWith(prefix)))
+    const catalogs = [...source.matchAll(new RegExp(`!macro ${prefix}_(\\w+) LANGUAGE\\n([\\s\\S]*?)!macroend`, 'g'))]
+    assert.equal(used.size, prefix === 'MonkeyAIUpdate' ? 16 : 13)
+    assert.deepEqual(catalogs.map(match => match[1]).sort(), ['ar', 'de', 'en', 'es', 'fr', 'ja', 'ko', 'ru', 'tw', 'zh'])
+    for (const [, locale, lines] of catalogs) {
+      const copy = Object.fromEntries([...lines.matchAll(/LangString (\w+) \$\{LANGUAGE\} "([^"]+)"/g)].map(match => [match[1], match[2]]))
+      assert.deepEqual(Object.keys(copy).sort(), [...used].sort(), locale)
+      if (prefix === 'MonkeyAIUpdate') {
+        assert(copy.MonkeyAIUpdateTitle.includes('$(monkeyaiName)'))
+        assert(copy.MonkeyAIUpdateStartingText.includes('$(monkeyaiName)'))
+        assert(copy.MonkeyAIUpdateIdentityFailedText.includes('$(monkeyaiName)'))
+      } else {
+        assert(copy.MonkeyAICheckShellFailed.includes('$MonkeyAiPowerShellExit'))
+        assert(copy.MonkeyAICheckDllUpdate.includes('KB3063858'))
+        assert(copy.MonkeyAICheckShellTimeout.includes('45'))
+        assert(copy.MonkeyAICheckShellVersion.includes('2.0'))
+      }
+    }
+  }
 })
 
 test('两版安装器按语言显示不同名称，快捷方式与卸载条目共用名称，安装标识保持独立', () => {
@@ -149,7 +181,9 @@ test('安装扩展：卸载程序运行失败才中止并照上游弹窗，期�
   const dialog = check.match(/MessageBox [^\n]+/)[0]
   assert.doesNotMatch(dialog, /\/SD/)
   assert.match(dialog, /\$R0/)
-  assert.match(extension, /StrCpy \$MonkeyAIUninstallFailedText "\$\(uninstallFailed\)"/)
+  assert.match(dialog, /\$\(MonkeyAIUpdateUninstallFailedText\)/)
+  const copy = readFileSync(join(directory, 'windows-update-copy.nsh'), 'utf8')
+  assert.match(copy, /LangString MonkeyAIUpdateUninstallFailedText \$\{LANGUAGE\} "\$\(uninstallFailed\)"/)
   assert.doesNotMatch(check, /\$appExe/)
   assert.match(extension, /!ifdef PRODUCT_FILENAME\s+!define \/redef MONKEYAI_PAYLOAD_ARGS `\$\{MONKEYAI_PAYLOAD_ARGS\} "--exe=\$\{PRODUCT_FILENAME\}\.exe"`/)
   assert.match(extension, /IntOp \$2 \$1 & \$\{MONKEYAI_EXPECTED_VERSION_LS_MASK\}/)

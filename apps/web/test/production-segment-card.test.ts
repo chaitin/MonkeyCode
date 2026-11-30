@@ -1,8 +1,16 @@
+/**
+ * [INPUT]: 分组卡片、旧片段数据和桌面基础词表。
+ * [OUTPUT]: 验证旧片段组只保留进入组内的入口。
+ * [POS]: 兼容历史片段组的桌面回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { before } from 'node:test'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 for (const populated of [false, true]) test(`group cards expose only navigation, never production callbacks: populated=${populated}`, async t => {
   const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')

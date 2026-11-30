@@ -1,11 +1,19 @@
 /**
- * [INPUT]: 依赖协议错误码、RPC 错误信封、设备授权原因、界面翻译函数与调用方可见的连接器目录。
- * [OUTPUT]: 根据图片错误执行端原因展示降级文案； 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及拒绝摘要，专家头像和知识库图标错误说明格式、大小、存储或服务端支持缺口。 目标控制与执行停止原因码提供可操作提示，只识别已知的行首引擎错误，不匹配正文中的码。 上游模型响应按 JSON 的 error/message 解包并保留原文，提示更换已失效的图片模型；运行时 model_unavailable 提示更换模型或刷新目录。
+ * [INPUT]: 依赖项目目录校验原因、协议错误码、RPC 错误信封、设备授权原因、界面翻译函数与调用方可见的连接器目录。
+ * [OUTPUT]: 翻译 GIF 展开与序列保存的执行端原因；根据图片错误执行端原因展示降级文案； 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及拒绝摘要，专家头像和知识库图标错误说明格式、大小、存储或服务端支持缺口。 目标控制与执行停止原因码提供可操作提示，只识别已知的行首引擎错误，不匹配正文中的码。 上游模型响应按 JSON 的 error/message 解包并保留原文，提示更换已失效的图片模型；运行时 model_unavailable 提示更换模型或刷新目录。
+ * 会话决定的回执待确认与已确定的问答分别提示重发原选择。
  * [POS]: 界面错误展示边界。设计素材准备失败时保留资源类型与 ID，翻译签发原因。知识库详情读取被拒时显示设备访问提示。会话通知和转录共用模型重试摘要，调用方保留诊断原文。
  * expertConnectorFailure 按目录名称解释专家必需连接器错误。内置知识库引向知识库设置。friendlyError 可用同一目录展示恢复回执。
+ * 登录子进程的已知原因使用登录词表，未知原因按原文插入。
+ * 桌面安全存储的原因码区分系统凭据存储、Linux 密钥环和 WSL 会话。
+ * 更新源配置错误、安装未就绪与数据位置变更按各自原因码展示。
+ * 音视频分离按失败发生时的语言区分源音轨、WAV 转换和无声视频写入。
+ * 分镜内容已变更时提示核对当前镜头清单。
+ * 引用备份、批注能力和分镜确认的原因在展示时翻译。提交回答失败时保留执行端返回的详情。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { ErrorCode, errorCode, imageCapabilityFailure, KNOWLEDGE_BASE_CONNECTOR_ID } from '@monkeyai/protocol'
+import { MediaExportError } from './media-export-error.ts'
+import { ErrorCode, errorCode, imageCapabilityFailure, KNOWLEDGE_BASE_CONNECTOR_ID, LOGIN_FAILURE_PREFIX } from '@monkeyai/protocol'
 
 /** Unwrap ACP's generic envelope and Electron's IPC prefix without showing stacks. */
 export function errorMessage(error: unknown): string {
@@ -143,8 +151,12 @@ const CODE_KEYS: Partial<Record<ErrorCode, string>> = {
   [ErrorCode.certificateUntrusted]: 'login.certificateUntrusted',
   [ErrorCode.unknownAccount]: 'errors.codes.unknown_account',
   [ErrorCode.credentialsLocked]: 'errors.codes.credentials_locked',
+  [ErrorCode.secureStorageUnavailable]: 'errors.codes.secure_storage_unavailable',
+  [ErrorCode.linuxSecureStorageUnavailable]: 'errors.codes.linux_secure_storage_unavailable',
+  [ErrorCode.wslSecureStorageUnavailable]: 'errors.codes.wsl_secure_storage_unavailable',
   [ErrorCode.credentialsUnreadable]: 'errors.codes.credentials_unreadable',
   [ErrorCode.updateNotAvailable]: 'errors.codes.update_not_available',
+  [ErrorCode.invalidUpdateSource]: 'errors.codes.invalid_update_source',
   [ErrorCode.updateNotReady]: 'errors.codes.update_not_ready',
   [ErrorCode.updateInProgress]: 'errors.codes.update_in_progress',
   [ErrorCode.dataMigrationPending]: 'errors.codes.data_migration_pending',
@@ -198,6 +210,31 @@ const CODE_KEYS: Partial<Record<ErrorCode, string>> = {
 
 /** 运行时 RPC 信封中的业务原因码也可经宿主 IPC 以错误消息传递。 */
 const REASON_KEYS: Record<string, string> = {
+  interaction_answer_pending: 'session.retryPendingAnswer',
+  interaction_answer_saved: 'session.retrySavedAnswer',
+  canvas_extract_start: 'videoEdit.extraction.startFailed',
+  canvas_extract_format: 'videoEdit.extraction.format',
+  canvas_extract_read: 'videoEdit.extraction.read',
+  canvas_extract_no_audio: 'videoEdit.extraction.noAudio',
+  canvas_extract_no_video: 'videoEdit.extraction.noVideo',
+  canvas_extract_range: 'videoEdit.extraction.range',
+  canvas_extract_decoder: 'videoEdit.extraction.decoder',
+  canvas_extract_wav: 'videoEdit.extraction.wav',
+  canvas_extract_no_samples: 'videoEdit.extraction.noSamples',
+  canvas_extract_silent: 'videoEdit.extraction.silentFailed',
+  production_session_expired: 'whiteboard.review.sessionExpired',
+  production_confirmation_retired: 'whiteboard.review.retired',
+  production_confirmation_changed: 'whiteboard.review.changed',
+  production_answer_unverified: 'whiteboard.review.unverified',
+  invalid_production_answer: 'whiteboard.review.invalidAnswer',
+  invalid_canvas_gif_target: 'videoEdit.importFrames.invalidGif',
+  invalid_canvas_gif_range: 'videoEdit.importFrames.invalidRange',
+  canvas_gif_timeline_too_large: 'videoEdit.importFrames.gifLarge',
+  invalid_canvas_gif_frames: 'videoEdit.importFrames.decodeFailed',
+  canvas_gif_expansion_required: 'videoEdit.importFrames.confirmFirst',
+  invalid_canvas_video_clips: 'videoEdit.importFrames.invalidSequence',
+  invalid_canvas_video_target: 'videoEdit.importFrames.invalidTarget',
+  canvas_video_timeline_changed: 'videoEdit.gif.changed',
   device_revoked: 'settings.devices.connectionNotAuthorized',
   design_forbidden: 'design.resourceFailure.permissions',
   design_unauthorized: 'design.resourceFailure.unauthorized',
@@ -205,6 +242,9 @@ const REASON_KEYS: Record<string, string> = {
   kb_avatar_too_large: 'settings.knowledgeBases.avatar.processedTooLarge',
   kb_avatar_unavailable: 'settings.knowledgeBases.avatar.serverUnavailable',
   kb_form_invalid: 'settings.knowledgeBases.avatar.invalidForm',
+  quote_recovery_storage_unavailable: 'quote.recoveryStorage',
+  quote_runtime_unsupported: 'quote.unavailable',
+  annotation_runtime_unsupported: 'webAnnotation.draftUnsupported',
   expert_avatar_invalid: 'settings.experts.avatar.invalidImage',
   expert_avatar_too_large: 'settings.experts.avatar.processedTooLarge',
   expert_avatar_unsupported: 'settings.experts.avatar.serverUnsupported',
@@ -224,6 +264,10 @@ const REASON_KEYS: Record<string, string> = {
   model_unavailable: 'errors.codes.model_unavailable',
   design_tool_unavailable: 'errors.codes.design_tool_unavailable',
   media_model_not_configured: 'errors.codes.media_model_not_configured',
+  project_folder_invalid: 'projects.errors.project_folder_invalid',
+  project_folder_exists: 'projects.errors.project_folder_exists',
+  project_name_invalid: 'projects.errors.project_name_invalid',
+  project_not_found: 'projects.notFound',
   project_folder_missing: 'errors.codes.project_folder_missing',
   workspace_missing: 'errors.codes.workspace_missing',
   invalid_cwd: 'errors.codes.invalid_cwd',
@@ -243,6 +287,7 @@ const REASON_KEYS: Record<string, string> = {
   tool_name_rejected: 'errors.codes.tool_name_rejected',
   // 画布写保护：HTML 正文乐观并发冲突、缺失基线，以及收纳组成员数上限
   canvas_revision_conflict: 'errors.codes.canvas_revision_conflict',
+  canvas_storyboard_history_conflict: 'canvasItem.storyboardConflict',
   design_state_revision_conflict: 'errors.codes.design_state_revision_conflict',
   canvas_html_content_conflict: 'errors.codes.canvas_html_content_conflict',
   invalid_canvas_html_expected_content: 'errors.codes.invalid_canvas_html_expected_content',
@@ -344,11 +389,28 @@ export function sessionErrorSummary(reason: string, t: TranslateError): string {
   return friendlyError(reason, t)
 }
 
+const loginReasons = new Set([
+  'network_error', 'oauth_discovery_failed', 'access_denied', 'user_mismatch', 'login_failed',
+  ErrorCode.runtimeUnavailable, ErrorCode.runtimeExited, 'runtime_killed', 'invalid_user', 'invalid_authorize_url',
+])
+
 export function friendlyError(error: unknown, t: TranslateError, connectors?: ConnectorNames): string {
+  if (error instanceof MediaExportError) return t(error.key, error.values)
   const imageFailure = imageCapabilityFailure(error) ?? imageCapabilityFailure((error as { data?: { imageFailure?: unknown } } | null)?.data?.imageFailure)
   if (imageFailure) return t(imageFailure.error === ErrorCode.imageVectorizationUnavailable ? 'imageProcessing.vectorization' : 'imageProcessing.' + imageFailure.reason)
   // 跨 IPC 与前端异常共用原因码映射；旧运行时的固定错误文本保留兼容入口。
   const message = errorMessage(error)
+  if (message === 'canvas_extract_copy_webm' || message === 'canvas_extract_copy_mp4') {
+    return t('videoEdit.extraction.copy', { format: message === 'canvas_extract_copy_webm' ? 'WebM' : 'MP4' })
+  }
+  if (message === 'production_confirmation_ambiguous') return t('whiteboard.review.ambiguous', { action: t('question.skip') })
+  if (message === 'production_answer_save_failed' && error instanceof Error) {
+    return t('whiteboard.review.saveFailed', { reason: friendlyError(errorMessage(error.cause), t, connectors) })
+  }
+  if (message.startsWith(LOGIN_FAILURE_PREFIX)) {
+    const reason = message.slice(LOGIN_FAILURE_PREFIX.length)
+    return loginReasons.has(reason) ? t('login.failures.' + reason) : t('login.failures.unknown', { reason })
+  }
   const connector = expertConnectorFailure(message, t, connectors)
   if (connector) return connector.message
   // 专家包在原因码外补充固定的依赖上下文；只识别合法技能名，并复用技能校验文案。

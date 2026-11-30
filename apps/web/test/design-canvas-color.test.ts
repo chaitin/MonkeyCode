@@ -1,9 +1,17 @@
-import { test } from 'node:test'
+/**
+ * [INPUT]: 加载真实画布组件、视频控件与桌面词表。
+ * [OUTPUT]: 验证调色、同名 LUT 区分、语言切换、GPU 失败及播放器交互。
+ * [POS]: 桌面画布媒体预览回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 const identityCube = 'LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1'
 
@@ -30,15 +38,15 @@ test('GPU grading downsamples preview uploads and rejects unsupported full-resol
   renderer.render(source, source.width, source.height, DEFAULT_COLOR_GRADING, 0, 1280)
   assert.deepEqual(uploads, [{ width: 1280, height: 720 }])
   assert.equal(canvas.width, 1280)
-  assert.throws(() => renderer.render(source, source.width, source.height, DEFAULT_COLOR_GRADING), /GPU 调色上限/)
+  assert.throws(() => renderer.render(source, source.width, source.height, DEFAULT_COLOR_GRADING), { reason: 'gpuSize' })
   assert.equal(uploads.length, 1, '不支持的导出不得分配画布或上传超限纹理')
   error = 1281
-  assert.throws(() => renderer.render(source, source.width, source.height, DEFAULT_COLOR_GRADING, 0, 1280), /上传失败/)
+  assert.throws(() => renderer.render(source, source.width, source.height, DEFAULT_COLOR_GRADING, 0, 1280), { reason: 'gpuFrame' })
 })
 
 test('built-in LUT presets match the color menu and stay distinct, finite looks', () => {
   const loader = createSourceLoader({})
-  const { LUT_PRESETS, presetLut } = loader.load(loader.source('features/design-canvas/color-grading.ts'))
+  const { LUT_PRESETS, presetLut, matchingLutPreset } = loader.load(loader.source('features/design-canvas/color-grading.ts'))
   assert.deepEqual([...LUT_PRESETS], ['人像·暖调', '人像·柔光', '风光·鲜艳', '自然·胶片', '旅拍·明亮', '经典·黑白', '现代·黑白', '杂志风', '柔光·黑白', '复古拍立得'])
   const sample = (name: string, r: number, g: number, b: number) => {
     const lut = presetLut(name)
@@ -50,6 +58,10 @@ test('built-in LUT presets match the color menu and stay distinct, finite looks'
   for (const name of LUT_PRESETS) {
     const lut = presetLut(name)
     assert.equal(lut.name, name)
+    assert.equal(matchingLutPreset(JSON.parse(JSON.stringify(lut))), name)
+    const other = { ...lut, data: lut.data.slice() }
+    other.data[other.data.length - 1] -= .01
+    assert.equal(matchingLutPreset(other), undefined, '同名文件只有像素映射也相同时才匹配内置预设')
     assert.equal(lut.size, 17)
     assert.equal(lut.data.length, 17 ** 3 * 3)
     assert.ok(lut.data.every((value: number) => value >= 0 && value <= 1))
@@ -94,6 +106,7 @@ test('color parameters are neutral by default and cube LUT parser preserves RGB 
 })
 
 test('color dialog previews all sliders, imports LUT, compares original, resets and only applies explicitly', async t => {
+  const language = await initTestI18n('zh-CN', 'ja-JP')
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   Object.defineProperties(window.HTMLVideoElement.prototype, { readyState: { configurable: true, get: () => 2 }, videoWidth: { configurable: true, get: () => 640 }, videoHeight: { configurable: true, get: () => 360 } })
@@ -133,7 +146,7 @@ test('color dialog previews all sliders, imports LUT, compares original, resets 
     await React.act(async () => button.click())
   }
   for (const group of COLOR_GROUPS) for (const control of group.controls) {
-    await change(control.label, 30)
+    await change(language.t('grading.controls.' + control.key), 30)
     assert.equal(renders.at(-1)[control.key], 30)
   }
   assert.deepEqual(node, original, '预览不能改写节点或原片')
@@ -210,12 +223,13 @@ test('color export processes frames, retains primary audio, respects trim and re
   assert.equal(renders[0][3], colorGrading)
   assert.deepEqual(renders[0].slice(1, 3), [160, 90])
   invalid = true
-  await assert.rejects(exportColorGradedVideo(blob, { colorGrading }), /不完整视频/)
+  await assert.rejects(exportColorGradedVideo(blob, { colorGrading }), { reason: 'exportCodec' })
   assert.equal(disposedInputs, 2)
   assert.equal(disposedRenderers, 2)
 })
 
 test('color dialog lists preset LUTs and applies the selected look without touching the source', async t => {
+  const language = await initTestI18n('zh-CN', 'fr-FR', 'ar')
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   Object.defineProperties(window.HTMLVideoElement.prototype, { readyState: { configurable: true, get: () => 2 }, videoWidth: { configurable: true, get: () => 640 }, videoHeight: { configurable: true, get: () => 360 } })
@@ -258,6 +272,21 @@ test('color dialog lists preset LUTs and applies the selected look without touch
   assert.equal(dialog.querySelector('[data-lut-value]')!.getAttribute('data-lut-value'), '人像·暖调')
   assert.equal(renders.at(-1).lut.name, '人像·暖调')
   assert.equal(renders.at(-1).lut.size, 17)
+  const selectedLut = renders.at(-1).lut
+  await React.act(async () => { await language.changeLanguage('fr-FR') })
+  assert.ok(dialog.textContent!.includes('Portrait chaleureux'))
+  assert.equal(renders.at(-1).lut, selectedLut)
+  const upload = dialog.querySelector<HTMLInputElement>('input[type=file]')!
+  const data = 'TITLE "人像·暖调"\n' + identityCube
+  Object.defineProperty(upload, 'files', { configurable: true, value: [{ name: 'same-name.cube', size: data.length, text: async () => data }] })
+  await React.act(async () => { upload.dispatchEvent(new window.Event('change', { bubbles: true })) })
+  assert.equal(dialog.querySelector('[data-lut-value]')?.getAttribute('data-lut-value'), 'imported')
+  await React.act(async () => { await language.changeLanguage('ar') })
+  assert.equal(renders.at(-1).lut.name, '人像·暖调')
+  assert.equal(renders.at(-1).lut.size, 2)
+  assert.ok(dialog.textContent!.includes('人像·暖调'))
+  assert.ok(dialog.textContent!.includes('بورتريه دافئ'))
+  await React.act(async () => { await language.changeLanguage('zh-CN') })
   assert.equal((dialog.querySelector('[aria-label="强度"]') as HTMLInputElement).disabled, false)
   assert.equal(node.source, 'assets/videos/clip.mp4')
   await click('无')
@@ -435,6 +464,7 @@ test('color dialog uses a persistent single-row timeline below the picture with 
 })
 
 test('color dialog retains draft and reports failures instead of silently applying', async t => {
+  const language = await initTestI18n('zh-CN', 'fr-FR')
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   Object.defineProperties(window.HTMLVideoElement.prototype, { readyState: { configurable: true, get: () => 2 }, videoWidth: { configurable: true, get: () => 640 }, videoHeight: { configurable: true, get: () => 360 } })
@@ -448,6 +478,9 @@ test('color dialog retains draft and reports failures instead of silently applyi
   Object.defineProperty(fileInput, 'files', { configurable: true, value: [{ name: 'invalid.cube', size: 10, text: async () => 'invalid' }] })
   await React.act(async () => fileInput.dispatchEvent(new window.Event('change', { bubbles: true })))
   assert.match(dialog.textContent!, /仅支持|无效/)
+  await React.act(async () => { await language.changeLanguage('fr-FR') })
+  assert.match(dialog.querySelector('.video-color-error')!.textContent!, /une seule LUT 3D/)
+  await React.act(async () => { await language.changeLanguage('zh-CN') })
   const apply = [...dialog.querySelectorAll('button')].find(button => button.textContent === '应用') as HTMLButtonElement
   assert.equal(apply.disabled, false)
   await React.act(async () => apply.click())

@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖账号索引、数据密钥封装、runtime-cli、系统默认协议应用与唤起接口、窗口显隐策略、公开品牌读取函数与内置 CA 验证。
- * [OUTPUT]: 提供账号状态、随账号目录保存的设备 ID、数据密钥与迁移清理检查、账号与品牌 IPC、校验绝对目录后用系统文件管理器打开、按请求及页面隔离的登录链接与取消、安全存储故障通知及登录失败文案。
+ * [INPUT]: 依赖跨进程登录失败原因、账号索引、数据密钥封装、runtime-cli、系统默认协议应用与唤起接口、窗口显隐策略、公开品牌读取函数与内置 CA 验证。
+ * [OUTPUT]: 提供账号状态、随账号目录保存的设备 ID、数据密钥与迁移清理检查、账号与品牌 IPC、校验绝对目录后用系统文件管理器打开、按请求及页面隔离的登录链接与取消、安全存储故障通知及登录失败原因。
  * [POS]: 串行协调宿主账号变更，记录向页面交付登录链接的耗时及系统唤起结果。已有密文但缺失密钥时拒绝初始化与迁移清理。通过回调通知 runtime，不反向导入运行时监督模块。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,7 +11,7 @@ import { dirname, isAbsolute, join } from 'node:path'
 import { app, BrowserWindow, shell, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import type { Account, AccountList, AuthStatus, AuthUser, ServerConfig } from '@monkeyai/host-bridge'
 import { canOpenDocumentInDefaultApp, isAccountId, readServerBranding, resolveAccountId } from '@monkeyai/host-bridge'
-import { CodedError, ErrorCode, errorCode } from '@monkeyai/protocol'
+import { CodedError, ErrorCode, errorCode, LOGIN_FAILURE_PREFIX } from '@monkeyai/protocol'
 import { openString, profileMachineId, readAuthFile, requireSecureStorage, sealString, type AuthFile, dropLegacyCredentials as dropLegacyCredentialsFile, readLegacyCredentials, type LegacyCredentials } from './credentials'
 import { captureMainFrame, flag, handle, mainFrameAlive, none, text, type MainFrameIdentity } from './ipc'
 import { resolveLocale, type Locale } from './locale'
@@ -213,35 +213,14 @@ function locale(): Locale {
   return resolveLocale(readPrefs().locale, app.getLocale())
 }
 
-/** 运行时与本机存储的登录失败原因按语言转成文案。 */
-function loginFailureText(lang: Locale, reason: string): string {
-  const known: Record<string, [string, string]> = {
-    network_error: ['无法连接服务器，请检查网络和服务器地址。', 'Cannot reach the server. Check your network and the server address.'],
-    oauth_discovery_failed: ['获取登录授权信息失败，请稍后重试；若持续失败，请检查服务器地址或联系管理员。', 'Could not retrieve sign-in authorization settings. Try again later; if this continues, check the server address or contact your administrator.'],
-    access_denied: ['授权被拒绝，登录没有完成。', 'Authorization was refused, so sign-in did not complete.'],
-    user_mismatch: ['登录的不是当前账号。', 'You signed in as a different user.'],
-    login_failed: ['登录失败，请重试。', 'Sign-in failed. Please try again.'],
-    [ErrorCode.runtimeUnavailable]: ['本机运行时不可用，无法登录。', 'The local runtime is unavailable, so sign-in cannot start.'],
-    [ErrorCode.runtimeExited]: ['本机运行时在登录时退出了，请重试。', 'The local runtime exited during sign-in. Please try again.'],
-    [ErrorCode.credentialsUnreadable]: ['无法读取本机凭据或数据密钥。请保留应用数据并联系支持。', 'Local credentials or the data key could not be read. Keep the app data and contact support.'],
-    runtime_killed: ['本机运行时在登录时被结束了，请重试。', 'The local runtime was killed during sign-in. Please try again.'],
-    invalid_user: ['运行时返回的登录结果不完整。', 'The runtime returned an incomplete sign-in result.'],
-    invalid_authorize_url: ['运行时给出的授权地址不合法。', 'The runtime returned an invalid authorization URL.'],
-  }
-  const pair = known[reason]
-  if (pair) return lang === 'zh-CN' ? pair[0] : pair[1]
-  return lang === 'zh-CN' ? `登录失败（${reason}）。` : `Sign-in failed (${reason}).`
-}
-
-/** 登录失败跨 IPC 只传 message：取消与超时保留错误码，运行时失败与本机数据不可读给出可读文案。 */
+/** Electron 只可靠传递 message。保留运行时登录上下文，页面按当前语言解释原因。 */
 function loginFailure(error: unknown): Error {
   const code = errorCode(error)
-  if (code === ErrorCode.loginCancelled || code === ErrorCode.loginTimeout) return error as Error
-  if (code === ErrorCode.credentialsUnreadable) return new Error(loginFailureText(locale(), code))
+  if (code === ErrorCode.loginCancelled || code === ErrorCode.loginTimeout || code === ErrorCode.credentialsUnreadable) return new CodedError(code)
   // 按 name 而不是 instanceof 识别 LoginError：测试替身与不同模块实例产生的错误也要能认出
   if (error instanceof Error && error.name === 'LoginError') {
     const reason = (error as LoginError).reason
-    return reason === ErrorCode.certificateUntrusted ? new CodedError(ErrorCode.certificateUntrusted) : new Error(loginFailureText(locale(), reason))
+    return reason === ErrorCode.certificateUntrusted ? new CodedError(ErrorCode.certificateUntrusted) : new Error(LOGIN_FAILURE_PREFIX + reason)
   }
   return error instanceof Error ? error : new Error(String(error))
 }

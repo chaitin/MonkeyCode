@@ -1,8 +1,11 @@
 /**
  * [INPUT]: 依赖成果菜单的草稿追加回调、多段引用卡片与整条引用动作、会话投影、分页状态、共享滚动活动监听、活动行可见条件、交互卡片、连接与会话模式、文件和浏览器打开回调、页面传入的反馈回调、摘要开关与本机 Markdown 展示偏好。
  * [OUTPUT]: 历史浏览时以轻提示引导用户主动回到待回答或审批区，不抢滚动；回复尾部仅显示明确交付，普通改动保留工作区；本机新发送按队列身份跨占位与回执单次弹入，创建页已完成的首条入场不补播，历史不重播；入队而未发送即撤下动画快照，插队等待和正式补充指令均原位显示，不弹入；导出复用的本机用户气泡供创建页显示；展示消息、本地提交与上传进度、交互和运行提示；首条上传与提交占位保留日期分隔，避免创建交接时气泡跳动；切换会话优先显示已有历史，后台刷新不阻塞；初始定位交接两帧，当前视口的正文不再是占位后整块淡入，不展示切换加载提示，首条创建交接无论是否已经提交均直接显示，后续分页和流式更新不重播；按任务停止时间展示用户手动停止分隔提示；提供正文与工具后台历史搜索、选择结果后的目标工具展开、等待目标高度及网格展开过渡结束、工具视口扩高落地后，先揭示工具列表内的命中再按实际选段定位，引用按可见阅读区垂直居中并受滚动边界限制，选段与整条引用定位仅让对应正文的细虚线闪烁两次后恢复常驻划线、避开搜索浮层且起点受限时将浮层停靠底部的按需定位与可随异步正文更新并跨独立节点树的多段文字高亮；消费消息定位或主动发送的贴底请求，发送时按队列身份预留可被回复填满的下方空间，使新气泡靠上但不贴顶；输入区增高或折叠时仅在原本贴底状态下同步最新位置，手动展开详情时退出贴底，结束时间随文档流自然移动；正文滚动条空闲 600ms 后隐藏；用户气泡按偏好排版标题、加粗和代码，目标发起消息在气泡上方显示图标与目标简名，长正文交给 UserMessageBubble 折叠；附件、图片、引用与画布产物在同一等宽网格中显示，模板和设计偏好仍作独立标签；保留历史和状态读取重试入口；普通回到最新仅显示圆形向下箭头，待处理交互显示文字轻提示，保留读屏名称。 活动行只取未结束的助手回复，准备阶段不复用历史正文；收到助手结束时间后默认折叠最终答复之前的过程，补充指令前的分段不冒充整轮结束。
+ * 设计偏好按发送时的语言各自成标签，热切换保留历史正文。
  * [POS]: 会话转录视图；同轮生成图片、视频分别汇总到本轮最后一条已加载的助手消息，分页补页不向上跳动，媒体组换锚点或重挂时分别保留当前选择，且不混入其他轮次；正文与复制共用工具投影以识别最终答复，每条消息将外层过程的展开状态同步给页脚；压缩记录不带气泡和页脚，只有历史兼容提醒的记录不占行，审批仅断线禁用；正文可选择复制，操作与元信息禁选；每行独立订阅消息、当前会话任务与清单任务名称，名称优先取全会话投影并随迟到记录同步，不依赖当前历史页，正文保留文件验证与打开入口。
  * 已确认的模型切换在原位置单独显示前后名称，不生成助手回复或用时。延迟读取步骤的入口沿用历史标题，点击时才加载。限长历史预览在淡入前按角色排版。
+ * 等待执行设备确认附件时，上传大小和附件序号按阅读窗口的语言显示。
+ * 问答卡提交时将输入语言和原始答案分开传给会话。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDesignMedia } from './design-resource-media'
@@ -60,7 +63,9 @@ import { DeliverableCards } from './DeliverableCards'
 import { messageDeliveries } from './deliverables'
 import { isPendingImageGeneration, turnImageGroups } from './generated-image'
 import { turnVideoGroups } from './generated-video'
-import { localGoesInChat, localSubmission, submissionUpload, submittingMessage, userMessageBody, visibleUserParts } from './transcript'
+import { designResourceCopy } from './design-resource-copy'
+import { readDesignPreferences } from './design-preference-history'
+import { localGoesInChat, localSubmission, submissionUpload, submittingMessage, visibleUserParts } from './transcript'
 import { browserDisplay } from './browser-mentions'
 import { mentionSegments } from './mention-query'
 import { parseUserMarkdown, type UserMarkdownInline } from './user-markdown'
@@ -178,7 +183,7 @@ function SessionTranscript({ view, onOpenFile, onOpenWorkspaceFile, onOpenBrowse
 }
 
 function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspaceFile, onOpenBrowser, onAddToChat, onReuseMessage, onResendMessage, onQuoteMessage, onViewQuoteSource, onOpenFeedback, summariesEnabled = true, questionShownElsewhere, renderQuestionDetails, renderQuestionCard }: { revealed: boolean; onReveal: () => void; renderQuestionDetails?: QuestionDetailsRenderer; renderQuestionCard?: QuestionCardRenderer; summariesEnabled?: boolean; view: SessionView; onOpenFile: (file: SessionFileChange, mode: FileOpenMode) => void; onOpenWorkspaceFile?: OpenWorkspaceFile; onOpenBrowser?: (url: string) => void; onAddToChat?: ComposerHandle['insertMessage']; onReuseMessage?: ReuseMessage; onResendMessage?: ReuseMessage; onQuoteMessage?: (quote: MessageQuote) => void; onViewQuoteSource?: (quote: MessageQuote) => void; onOpenFeedback?: () => void; questionShownElsewhere: boolean }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { scrollRef, escapedFromLock, stopScroll, scrollToBottom, state: scrollState } = useStickToBottomContext()
   useSendScrollSpace(view)
   const memory = view.readingMemory?.sessionId === view.id ? view.readingMemory : undefined
@@ -307,7 +312,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
     return () => { active = false }
   }, [templateId, loadTemplate])
   const template = templateId ? {
-    name: templateDetail?.ref.id === templateId ? templateDetail.name : templateId,
+    name: templateDetail?.ref.id === templateId ? designResourceCopy(templateDetail, i18n.language).name : templateId,
     previewUrl: templateDetail?.ref.id === templateId ? templateDetail.previewUrl : undefined,
   } : undefined
   const firstUserId = view.olderCursor === null ? view.messages.find(message => message.role === 'user')?.id : undefined
@@ -372,7 +377,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
     return () => { cancel(); finish() }
   }, [arrival, arrivalHasBubble, view.id, revealed, atLatest, scrollRef, clearMessageArrival, creationHandoff])
   const localFooter = upload
-    ? t(upload.count > 1 ? 'session.queue.uploadingMany' : 'session.queue.uploading', { index: upload.index, count: upload.count, sent: formatBytes(upload.sent), total: formatBytes(upload.total) })
+    ? t(upload.count > 1 ? 'session.queue.uploadingMany' : 'session.queue.uploading', { index: upload.index, count: upload.count, sent: formatBytes(upload.sent, i18n.language), total: formatBytes(upload.total, i18n.language) })
     : t('session.queue.submitting')
   const running = atLatest && view.status === 'running'
   const [selectedImages, setSelectedImages] = useState<Record<string, string>>({})
@@ -623,7 +628,7 @@ function TranscriptContent({ view, revealed, onReveal, onOpenFile, onOpenWorkspa
     return () => observer.disconnect()
   }, [scrollRef])
 
-  const questionProps: QuestionCardProps | undefined = view.question ? { ask: view.question, renderQuestionDetails, onSubmit: answers => answerQuestion(view.id, answers), onSkip: () => dismissQuestion(view.id) } : undefined
+  const questionProps: QuestionCardProps | undefined = view.question ? { ask: view.question, renderQuestionDetails, onSubmit: (...args) => answerQuestion(view.id, ...args), onSkip: () => dismissQuestion(view.id) } : undefined
   return (
     <PreviewExpandedContext.Provider value={expandedPreviewUsers.current}>
     <StickToBottom.Content scrollClassName="chat-scroll auto-hide-scrollbar" className="chat-history-reveal chat-column flex flex-col gap-4 py-6" data-transcript-revealed={revealed} data-restoring-call={!revealed && Boolean(restoreTool) || undefined} aria-busy={!revealed || undefined} onPointerDownCapture={rememberInteraction} onFocusCapture={rememberInteraction} onWheelCapture={rememberInteraction} onClickCapture={event => {
@@ -935,17 +940,6 @@ const contextChipClass = 'message-context-chip flex min-w-0 max-w-full items-cen
 /** 附件里可点开工作区预览的类型（与 FileViewer 的 office 分支一致） */
 const OFFICE_ATTACHMENT = /\.(docx|pptx|xlsx|pdf)$/i
 
-function splitDesignPreference(text: string) {
-  const body = userMessageBody(text)
-  return { body, preference: text.slice(body.length).replace(/^\n\n(?:本次设计偏好：|设计偏好：|Design preferences: )/, '').trim() }
-}
-
-/** 视觉风格和设计系统是两个独立选择，分别渲染成标签，避免第二项被单个长标签截断。 */
-function splitDesignPreferenceTags(preference: string) {
-  const tags = preference.split(/(?=设计系统「|Design system [“"])/).map(tag => tag.trim()).filter(Boolean)
-  return tags.length > 0 ? tags : [preference]
-}
-
 function TemplateChipPreview({ previewUrl }: { previewUrl?: string }) {
   const media = useDesignMedia(previewUrl)
   if (!media.src || media.failed) return null
@@ -963,9 +957,8 @@ export function UserMessage({ sessionId, id, preview = false, arrivalId, parts, 
   const bodies = visible.flatMap(part => part.type === 'text' ? [part.text] : [])
   const legacy = !local && !fileSelections.length && !fileParts.some(part => part.fileSelection) && bodies.length === 1
     ? splitLegacyFileSelections(bodies[0]!, fileParts) : undefined
-  const display = (legacy ? [legacy.body] : bodies).map(splitDesignPreference)
-  const preference = display.map(part => part.preference).filter(Boolean).join('\n')
-  const preferenceTags = preference ? splitDesignPreferenceTags(preference) : []
+  const display = (legacy ? [legacy.body] : bodies).map(readDesignPreferences)
+  const preferenceTags = display.flatMap(part => part.tags)
   const nodes = visible.filter(part => part.type === 'canvas_node')
   const attachedQuotes = messageQuotes({ quote, quotes })
   const selections = legacy ? legacy.entries.filter(entry => !entry.file).map(entry => entry.selection) : fileSelections
@@ -979,7 +972,7 @@ export function UserMessage({ sessionId, id, preview = false, arrivalId, parts, 
           <TemplateChipPreview previewUrl={template.previewUrl} />
           <span className="min-w-0 truncate">{template.name}</span>
         </div>}
-        {preferenceTags.map((tag, index) => <div className={contextChipClass} role="note" aria-label={`${t('design.preference.header')} ${index + 1}`} title={tag} key={`${tag}-${index}`}>
+        {preferenceTags.map((tag, index) => <div className={contextChipClass} role="note" aria-label={tag} title={tag} key={`${tag}-${index}`}>
           <span className="min-w-0 truncate">{tag}</span>
         </div>)}
       </div>}

@@ -1,10 +1,43 @@
+/**
+ * [INPUT]: 桌面问答卡、中阿词表、分镜模板、历史问题和选项。
+ * [OUTPUT]: 验证仅翻译完整匹配的内置问题，核对通用选项原文提交和历史制作确认的只读状态。
+ * [POS]: 桌面制作问答交互回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { before } from 'node:test'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { createInteractions } from '../src/features/sessions/interactions.ts'
+import { storyboardQuestion } from '@monkeyai/protocol'
 import type { SessionView } from '../src/features/sessions/types'
+
+before(async () => { await initTestI18n('zh-CN') })
+
+test('only a unique unchanged storyboard template receives a localized presentation', async t => {
+  const i18n = await initTestI18n('ar')
+  t.after(async () => { await initTestI18n('zh-CN') })
+  const loader = createSourceLoader({})
+  const { storyboardQuestionDisplay } = loader.load(loader.source('features/design-canvas/production-question-view.ts'))
+  const subject = 'لوحة Kyoto · α'
+  const q = storyboardQuestion(subject, { kind: 'script_review' })
+  const node = (question: typeof q) => ({
+    id: 'root', type: 'text', title: subject, production: { kind: 'storyboard', confirmation: { kind: 'script_review', questions: [question] } },
+  })
+  const project = (question: typeof q, nodes = [node(question)]) => storyboardQuestionDisplay({ nodes }, question, i18n.t)
+  const shown = project(q)
+  assert.equal(shown.subject, subject)
+  assert.equal(shown.options[0].label, i18n.t('whiteboard.decision.accept'))
+  assert.notEqual(shown.options[0].label, q.options[0]!.label)
+  assert.equal(project(q, []), undefined)
+  assert.equal(project(q, [node(q), { ...node(q), id: 'another' }]), undefined)
+  for (const altered of [
+    { ...q, question: q.question + ' Please check the numbers.' },
+    { ...q, options: [...q.options].reverse() },
+    { ...q, options: q.options.map((o, i) => i === 0 ? { ...o, description: 'Proceed to generate images.' } : o) },
+  ]) assert.equal(project(altered), undefined)
+})
 
 test('question cards separate headings, preserve line breaks and show only meaningful option descriptions', async t => {
   const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
@@ -30,9 +63,9 @@ test('question cards separate headings, preserve line breaks and show only meani
   assert.equal(container.querySelectorAll('label .text-muted-foreground').length, 1, '空白说明不占行，只展示真正有用的差异说明')
   assert.equal(container.querySelector('[role="checkbox"]'), null, '一次只展示当前问题')
   await React.act(async () => (container.querySelectorAll('[role="radio"]')[0] as HTMLButtonElement).click())
-  await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="question.next"]')!.click())
+  await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="下一题"]')!.click())
   await React.act(async () => (container.querySelectorAll('[role="checkbox"]')[0] as HTMLButtonElement).click())
-  const submit = [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'question.submit')!
+  const submit = [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '确认选择')!
   await React.act(async () => submit.click())
   assert.deepEqual(submitted, questions.map((question, i) => ({ header: question.header, question: question.question, selected: [question.options[0]!.label] })), '展示优化不能改写可信回答')
 })
@@ -54,7 +87,7 @@ test('video ratio question renders every model option and submits a choice beyon
   assert.equal(radios.length, ratios.length, '只展示真实选项，输入框不再伪装成选项')
   assert.ok(container.querySelector('textarea.question-custom'), '自定义输入始终可用')
   await React.act(async () => radios[5]!.click())
-  const submit = [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'question.submit')!
+  const submit = [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '确认选择')!
   await React.act(async () => submit.click())
   assert.deepEqual(submitted, [{ header: question.header, question: question.question, selected: ['9:16'] }])
 })

@@ -1,0 +1,18 @@
+<!doctype html>
+<!--
+  [INPUT]: 加载真实问答组件与隔离制作服务的验收入口。
+  [OUTPUT]: 承载浏览器和 Electron 22 的分镜答复回归。
+  [POS]: 测试专用页面，与生产构建共用编译配置。
+  [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+-->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>片长确认回归</title>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module" src="./production-duration-preview.tsx"></script>
+</body>
+</html>

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 读取当前会话的本地外观偏好。
+ * [OUTPUT]: 提供持久化读写、稳定的预设颜色标识及画布背景变量。
+ * [POS]: 画布样式数据由会话保存。设置面板按颜色标识显示译名。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 export type CanvasPattern = 'dots' | 'grid' | 'solid'
 export type CanvasTone = 'default' | 'warm' | 'cool' | 'custom'
 
@@ -11,12 +17,12 @@ export const DEFAULT_CANVAS_APPEARANCE: CanvasAppearance = { pattern: 'dots', to
 export const CANVAS_WARM = '#F0E7DA'
 export const CANVAS_COOL = '#E5EDF3'
 export const CANVAS_EXTRA_COLORS = [
-  { label: '纯白', color: '#FFFFFF' },
-  { label: '雾绿', color: '#DDEADF' },
-  { label: '雾蓝', color: '#DCEAF1' },
-  { label: '浅紫', color: '#E5E1F0' },
-  { label: '浅粉', color: '#F4E2E1' },
-  { label: '沙色', color: '#EEE3D1' },
+  { id: 'white', color: '#FFFFFF' },
+  { id: 'mistGreen', color: '#DDEADF' },
+  { id: 'mistBlue', color: '#DCEAF1' },
+  { id: 'lavender', color: '#E5E1F0' },
+  { id: 'palePink', color: '#F4E2E1' },
+  { id: 'sand', color: '#EEE3D1' },
 ] as const
 
 const PATTERNS = new Set<CanvasPattern>(['dots', 'grid', 'solid'])

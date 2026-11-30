@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实专家设置页、共享选择框、隔离的连接器目录与 Chromium 滚轮事件。
- * [OUTPUT]: 验证菜单四边位于导入弹窗内，并覆盖列表滚动、末项绑定、悬停箭头、键盘选择与重复映射禁用。
+ * [OUTPUT]: 验证菜单四边位于导入弹窗内，并覆盖十语知识库映射和确认后提交、列表滚动、末项绑定、悬停箭头、键盘选择与重复映射禁用。切换到阿语后从确认导入进入导入结果。
  * [POS]: 专家 ZIP 导入的浏览器回归；测试提供文件路径、预检结果与连接器目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -26,6 +26,11 @@ try {
     await page.evaluate(async () => {
       const { host } = await import('/src/services/host/index.ts')
       const { useSettings } = await import('/src/features/settings/store.ts')
+      host.accountRequest = async method => {
+        if (method !== '_monkeyai/kb/list') throw new Error(method)
+        return { result: { knowledge_bases: [{ id: 'kb-1', name: '技术文档', enabled: true }], total_count: 1 } }
+      }
+      window.importRequests = []
       host.pickFiles = async () => [{ name: 'expert.zip', uri: 'file:///expert.zip' }]
       const connectors = Array.from({ length: 80 }, (_, i) => ({
         id: '06c7d902-1c08-47c7-9010-' + String(i + 1).padStart(12, '0'),
@@ -34,11 +39,32 @@ try {
       const { config } = useSettings.getState()
       useSettings.setState({
         config: { ...config, server: { ...config.server, connectors } },
-        discoverExpert: async () => ({ name: '招聘专家', sha256: 'digest', prompt: '角色设定', connectors: ['招聘', '文档'], skills: [], rules: [], ignoredFields: [] }),
+        importExpert: async (_path, _digest, connectors, _avatar, _progress, books) => {
+          window.importRequests.push({ connectors, books })
+          return { skills: [], rules: [], expert: { resource: { name: '招聘专家' } } }
+        },
+        discoverExpert: async () => ({ name: '招聘专家', sha256: 'digest', prompt: '角色设定', knowledge_bases: ['docs'], connectors: ['招聘', '文档'], skills: [], rules: [], ignoredFields: [] }),
       })
     })
     await createExpert.click()
     await page.getByText('导入专家 ZIP 包', { exact: true }).click()
+    const chooseBooks = {
+      'zh-CN': '选择知识库', 'en-US': 'Choose knowledge bases', 'zh-TW': '選擇知識庫', 'ja-JP': 'ナレッジベースを選択',
+      'ko-KR': '지식 베이스 선택', 'es-419': 'Elegir bases de conocimiento', 'de-DE': 'Wissensdatenbanken auswählen',
+      'fr-FR': 'Choisir les bases de connaissances', 'ru-RU': 'Выбрать базы знаний', ar: 'اختيار قواعد المعرفة',
+    }
+    async function switchLanguage(locale) {
+      await page.evaluate(async locale => (await import('/src/shared/i18n/index.ts')).setLocale(locale), locale)
+    }
+    for (const [locale, name] of Object.entries(chooseBooks)) {
+      await switchLanguage(locale)
+      await page.getByRole('button', { name, exact: true }).click()
+      await page.getByRole('checkbox', { name: '技术文档' }).waitFor()
+      await page.waitForFunction(() => document.querySelector('[data-import-knowledge="0"] input') === document.activeElement)
+      assert.equal(await page.evaluate(() => window.importRequests.length), 0)
+    }
+    await page.getByRole('checkbox', { name: '技术文档' }).click()
+    await switchLanguage('zh-CN')
     await page.getByRole('button', { name: '选择连接器' }).click()
     const first = page.locator('#expert-import-connector-0')
     const second = page.locator('#expert-import-connector-1')
@@ -78,6 +104,17 @@ try {
     })
     await page.keyboard.press('Enter')
     assert.match(await second.innerText(), /连接器 79 · /, '键盘选中最后一个可用连接器')
+    assert.equal(await page.evaluate(() => window.importRequests.length), 0)
+    await switchLanguage('ko-KR')
+    await dialog.getByRole('button', { name: '가져오기 확인', exact: true }).waitFor()
+    await switchLanguage('ar')
+    await dialog.getByRole('button', { name: 'تأكيد الاستيراد', exact: true }).click()
+    await dialog.getByRole('region', { name: 'نتائج استيراد الخبير' }).waitFor()
+    await page.waitForFunction(() => window.importRequests.length === 1)
+    assert.deepEqual(await page.evaluate(() => window.importRequests[0]), {
+      books: { docs: 'kb-1' },
+      connectors: { 招聘: '06c7d902-1c08-47c7-9010-000000000080', 文档: '06c7d902-1c08-47c7-9010-000000000079' },
+    })
     await page.close()
   }
   console.log('专家连接器长列表在桌面和窄窗均可滚动并绑定末项')

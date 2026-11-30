@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享 UI、完整值复制按钮、Sonner 通知、工作区路径函数与宿主文件定位接口。
- * [OUTPUT]: 提供路径导航或紧凑文件标题；悬停或聚焦标题显示工作区相对路径，工作区外保留完整路径；标题旁复制完整路径并通知结果。
+ * [OUTPUT]: 提供路径导航或紧凑文件标题；悬停或聚焦标题显示工作区相对路径，工作区外保留完整路径；路径按原顺序呈现，复制结果使用完成时的语言。
  * [POS]: workspace 文件及改动页共用工具栏；读取和刷新动作由调用方注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,7 +20,7 @@ import { workspaceAbsolutePath, workspaceBreadcrumbs, workspaceRelativePath } fr
 function IconAction({ label, icon, onClick, disabled, busy }: { label: string; icon: ComponentProps<typeof HugeiconsIcon>['icon']; onClick(): void; disabled?: boolean; busy?: boolean }) {
   return <Tooltip>
     <TooltipTrigger render={<Button variant="ghost" size="icon-sm" className="workspace-toolbar-action" aria-label={label} aria-busy={busy || undefined} disabled={disabled} onClick={onClick} />}>
-      <HugeiconsIcon icon={icon} size={15} className={busy ? 'motion-safe:animate-spin' : undefined} />
+      <HugeiconsIcon icon={icon} size={15} className={busy ? 'motion-safe:animate-spin' : icon === ArrowLeft01Icon ? 'rtl:-scale-x-100' : undefined} />
     </TooltipTrigger>
     <TooltipContent side="bottom">{label}</TooltipContent>
   </Tooltip>
@@ -46,7 +46,7 @@ export function WorkspaceToolbar({ cwd, path = '', current = true, currentLabel,
   revealPath?: string
   copyPath?: string
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const absolutePath = workspaceAbsolutePath(copyPath ?? path, cwd)
   const displayPath = workspaceRelativePath(absolutePath, cwd) ?? absolutePath
   const parts = workspaceBreadcrumbs(path, cwd)
@@ -57,27 +57,27 @@ export function WorkspaceToolbar({ cwd, path = '', current = true, currentLabel,
     {onBack && <IconAction icon={ArrowLeft01Icon} label={backLabel || t('workspace.files.up')} disabled={backDisabled} onClick={onBack} />}
     <nav className="workspace-breadcrumb" aria-label={t('workspace.files.location')}>
       {compact ? <Tooltip>
-        <TooltipTrigger render={<span className="workspace-file-title" tabIndex={0} />}><span>{currentLabel || path.replaceAll('\\', '/').split('/').at(-1)}</span></TooltipTrigger>
-        <TooltipContent side="bottom" align="start" className="workspace-file-path-tooltip"><span className="min-w-0">{displayPath}</span></TooltipContent>
+        <TooltipTrigger render={<span className="workspace-file-title" tabIndex={0} />}><span><bdi>{currentLabel || path.replaceAll('\\', '/').split('/').at(-1)}</bdi></span></TooltipTrigger>
+        <TooltipContent side="bottom" align="start" className="workspace-file-path-tooltip"><bdi dir="ltr" className="min-w-0">{displayPath}</bdi></TooltipContent>
       </Tooltip> : visible ? <ol>
         {visible.map((part, index) => <li key={part.path}>
-          {index > 0 && <HugeiconsIcon icon={ArrowRight01Icon} size={10} className="workspace-breadcrumb-separator" aria-hidden="true" />}
+          {index > 0 && <HugeiconsIcon icon={ArrowRight01Icon} size={10} className="workspace-breadcrumb-separator rtl:-scale-x-100" aria-hidden="true" />}
           {current && part === parts!.at(-1)
-            ? <span className="workspace-breadcrumb-current" aria-current="page" title={workspaceAbsolutePath(part.path, cwd)}>{index === 0 && <HugeiconsIcon icon={Folder01Icon} size={14} />}<span>{currentLabel || part.label || t('workspace.title')}</span></span>
+            ? <span className="workspace-breadcrumb-current" aria-current="page" title={workspaceAbsolutePath(part.path, cwd)}>{index === 0 && <HugeiconsIcon icon={Folder01Icon} size={14} />}<span><bdi>{currentLabel || part.label || t('workspace.title')}</bdi></span></span>
             : <Button variant="ghost" size="xs" className="workspace-breadcrumb-link" title={workspaceAbsolutePath(part.path, cwd)} aria-label={folderLabel(part.label)} onClick={() => onNavigate(part.path)}>{index === 0 && <HugeiconsIcon icon={Folder01Icon} size={14} />}<span>{part.label || t('workspace.title')}</span></Button>}
           {index === 0 && hidden.length > 0 && <>
-            <HugeiconsIcon icon={ArrowRight01Icon} size={10} className="workspace-breadcrumb-separator" aria-hidden="true" />
+            <HugeiconsIcon icon={ArrowRight01Icon} size={10} className="workspace-breadcrumb-separator rtl:-scale-x-100" aria-hidden="true" />
             <DropdownMenu>
               <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" aria-label={t('workspace.files.ancestors')} />}><HugeiconsIcon icon={MoreHorizontalIcon} size={14} /></DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="max-w-80">
-                {hidden.map(ancestor => <DropdownMenuItem key={ancestor.path} onClick={() => onNavigate(ancestor.path)}><HugeiconsIcon icon={Folder01Icon} size={14} /><span className="truncate">{ancestor.path}</span></DropdownMenuItem>)}
+                {hidden.map(ancestor => <DropdownMenuItem key={ancestor.path} onClick={() => onNavigate(ancestor.path)}><HugeiconsIcon icon={Folder01Icon} size={14} /><bdi dir="ltr" className="truncate">{ancestor.path}</bdi></DropdownMenuItem>)}
               </DropdownMenuContent>
             </DropdownMenu>
           </>}
         </li>)}
-      </ol> : <span className="workspace-breadcrumb-current" title={path}><span>{path}</span></span>}
+      </ol> : <span className="workspace-breadcrumb-current" title={path}><bdi dir="ltr">{path}</bdi></span>}
       {copyPath !== undefined && <ToolCopyButton key={absolutePath} className="workspace-toolbar-action" tooltipSide="bottom" text={absolutePath} label={t('files.copyFullPath')}
-        onCopyResult={copied => { if (copied) toast.success(t('files.pathCopied')); else toast.error(t('files.reference.copyFailed')) }} />}
+        onCopyResult={copied => { if (copied) toast.success(i18n.t('files.pathCopied')); else toast.error(i18n.t('files.reference.copyFailed')) }} />}
     </nav>
     <div className="workspace-toolbar-actions">
       {actions}

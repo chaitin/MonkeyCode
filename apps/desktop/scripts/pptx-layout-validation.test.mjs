@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 排版判断源码、Office/PDF 替身与临时真实报告文件。
- * [OUTPUT]: 验证逐页文字/视觉检测、全稿问题汇总、失败不通过、本机渲染边界与导出回执自动推进后的三轮修复上限。
+ * [OUTPUT]: 验证十语 HTML 与原始 JSON 诊断、逐页文字/视觉检测、全稿问题汇总、失败不通过、本机渲染边界与导出回执自动推进后的三轮修复上限。
  * [POS]: PPTX 导出校验回归；真实渲染另由 pptx-export-smoke.mjs 覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,6 +12,9 @@ import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { createRequire } from 'node:module'
 import { EventEmitter } from 'node:events'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { renderCapability } from '../src/main/capabilities/render.ts'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -24,6 +27,7 @@ function load(name, dependencies = {}) {
   return module.exports
 }
 const checker = load('pptx-layout-check.ts')
+const reports = load('pptx-layout-report.ts', { './pptx-report-copy': load('pptx-report-copy.ts') })
 const imageOperations = load('../image-worker/operations.ts', { '../main/preview-image': load('preview-image.ts'), './protocol': load('../image-worker/protocol.ts') }).createImageOperations(async () => sharp)
 const text = (value = 'Editable title', x = 100, y = 100) => ({ text: value, x, y, width: 400, height: 60, lines: 1 })
 const layout = (texts = [text()], masks = []) => ({ width: 1920, height: 1080, texts, masks })
@@ -89,7 +93,10 @@ async function fixture(t, options = {}) {
   }
   const dependencies = {
     './image-worker': { desktopImages: () => ({ ensure: async () => { if (options.imageError) throw options.imageError }, request: imageOperations }) },
-    electron: { BrowserWindow, session: { fromPartition: () => ({ setPermissionRequestHandler() {}, webRequest: { onBeforeRequest(callback) { blocked.push(callback) } } }) } },
+    './prefs': { readPrefs: () => ({ locale: options.deviceLanguage ?? 'zh-CN' }) },
+    './locale': load('locale.ts'),
+    './pptx-layout-report': reports,
+    electron: { app: { getLocale: () => 'en-US' }, BrowserWindow, session: { fromPartition: () => ({ setPermissionRequestHandler() {}, webRequest: { onBeforeRequest(callback) { blocked.push(callback) } } }) } },
     './office-preview-server': { ensureOfficePreview: async () => {
       if (options.unavailable) throw new Error('unavailable')
       return { baseUrl: options.endpoint ?? 'http://127.0.0.1:32145', token: 'private-token' }
@@ -111,7 +118,8 @@ async function fixture(t, options = {}) {
     } },
   }
   const { validatePptxLayout } = load('pptx-layout-validation.ts', dependencies)
-  const run = () => validatePptxLayout({
+  const run = language => validatePptxLayout({
+    language,
     cwd, manifestFile, outputFile, neutralize: html => html.replace(/<script[^>]*>[\s\S]*?<\/script>/gi, ''),
     openSourcePage: async safeFile => {
       const index = Number(safeFile.match(/source-(\d+)\.html$/)?.[1])
@@ -159,6 +167,69 @@ test('unchanged pages pass, with an output fingerprint and a real comparison rep
   assert.match(report.outputDigest, /^[a-f0-9]{64}$/)
   assert.ok((await readFile(join(f.cwd, report.reportPath), 'utf8')).includes('3/3'))
 })
+test('十语静态报告保留同一 PPTX 摘要、原始诊断和两张对照图的归属', async t => {
+  const f = await fixture(t, { pageCount: 2, missing: [2], deviceLanguage: 'ja-JP' })
+  const titles = new Set()
+  const canonical = await f.run()
+  const baseline = await readFile(join(f.cwd, canonical.reportPath), 'utf8')
+  assert.match(baseline, /<html lang="ja-JP" dir="ltr">/)
+  for (const { value: lang } of require('@monkeyai/protocol/desktop-locale').DESKTOP_LOCALES) {
+    const current = await f.run(lang)
+    const file = join(f.cwd, current.reportPath)
+    const html = await readFile(file, 'utf8')
+    const data = JSON.parse(await readFile(join(dirname(file), 'report.json'), 'utf8'))
+    assert.deepEqual(data, { ...canonical, reportPath: current.reportPath })
+    assert.match(data.issues[0].message, /原稿 3 页，实际 PPTX 渲染 2 页/)
+    assert.ok(html.includes('<html lang="' + lang + '" dir="' + (lang === 'ar' ? 'rtl' : 'ltr') + '">'))
+    assert.ok(html.includes('<bdi dir="ltr">SHA-256: ' + data.outputDigest + '</bdi>'))
+    assert.equal((html.match(/<figure>/g) ?? []).length, 4)
+    for (const name of ['1-source.png', '1-pptx.png', '2-source.png', '2-pptx.png']) {
+      assert.ok(html.includes('src="' + name + '"'))
+      assert.ok((await readFile(join(dirname(file), name))).length > 0)
+    }
+    assert.doesNotMatch(html, /<script|undefined|\{(?:expected|actual|done|total|n|percent)\}/)
+    if (lang !== 'zh-CN') assert.ok(!html.includes(data.issues[0].message))
+    titles.add(html.match(/<title>([^<]+)<\/title>/)[1])
+  }
+  assert.equal(titles.size, 10)
+  assert.equal(await readFile(join(f.cwd, canonical.reportPath), 'utf8'), baseline)
+})
+
+test('执行设备的渲染服务只转发有效的报告语言，旧请求由宿主匹配设备偏好', async t => {
+  const requests = []
+  const service = renderCapability({
+    version: 'test', accountId: () => 'account', render: () => assert.fail(),
+    exportPptx: async (sessionId, request) => { requests.push({ sessionId, ...request }); return { workspacePath: 'presentation.pptx' } },
+  })
+  await service.start()
+  t.after(() => service.close())
+  const server = service.manifest().provides.mcp[0]
+  const client = new Client({ name: 'pptx-report-test', version: '1' })
+  await client.connect(new StreamableHTTPClientTransport(new URL(server.url), { requestInit: { headers: server.headers } }))
+  t.after(() => client.close())
+  for (const language of ['ar', 'xx', undefined]) {
+    const result = await client.callTool({ name: 'export_pptx', arguments: {
+      session_id: 'session', outputPath: 'presentation.pptx', manifestPath: 'slides.json', ...(language ? { language } : {}),
+    } })
+    assert.notEqual(result.isError, true)
+  }
+  assert.deepEqual(requests.map(request => request.language), ['ar', undefined, undefined])
+  assert.ok(requests.every(request => request.sessionId === 'session' && request.saveDialog === false))
+})
+
+test('报告按当地习惯显示缺字数和差异面积，修复请求保留原始数值', () => {
+  const findings = [{ slide: 1, severity: 'warning', code: 'visual_difference', value: 0.125 }, { slide: 1, severity: 'error', code: 'text_missing', value: 12345 }]
+  const issues = findings.map(reports.validationIssue)
+  assert.match(issues[0].message, /12\.5%/)
+  assert.match(issues[1].message, /12345 个文字字符/)
+  const report = { status: 'failed', checkedSlides: 1, totalSlides: 1, outputDigest: 'a'.repeat(64), issues }
+  for (const locale of ['ar', 'de-DE', 'fr-FR', 'ru-RU']) {
+    const html = reports.layoutReportHtml(locale, report, findings, [1])
+    assert.ok(html.includes(new Intl.NumberFormat(locale).format(12345)))
+    assert.ok(html.includes(new Intl.NumberFormat(locale, { style: 'percent', minimumFractionDigits: 1 }).format(0.125)))
+  }
+})
+
 test('a failed page does not prevent checking later pages or produce a false pass', async t => {
   const f = await fixture(t, { sourceFailure: 1, missing: [3] })
   const report = await f.run()

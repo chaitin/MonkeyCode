@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖画布服务注入的会话、存储与操作上下文。
- * [OUTPUT]: 标注缓存、真实预览与评审记录；图片不可用不能回退为原图。
+ * [OUTPUT]: 合成重试保留已改名的节点。提供标注缓存、真实预览与评审记录；图片不可用不能回退为原图。
  * [POS]: 画布服务的具体协作者；上层保留调用接口，状态与持久化仍由原服务和 CanvasStore 持有。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -160,7 +160,7 @@ export class CanvasPreviews {
         const cleanExisting = existing ? Object.fromEntries(Object.entries(existing).filter(([key]) => key !== 'compositeError')) as unknown as ImageCanvasNode : undefined
         compositeNode = cleanExisting ? {
           ...cleanExisting,
-          title: '合成海报',
+          title: existing?.compositeError && cleanExisting.title === '合成失败' ? '合成海报' : cleanExisting.title,
           source: image.source,
           preview: saved.relativePath,
           width: composite.width,
@@ -180,7 +180,7 @@ export class CanvasPreviews {
           compositeKey,
         }
         operations.push(existing
-          ? { type: 'node.update', nodeId: existing.id, patch: { type: 'image', title: '合成海报', source: image.source, preview: saved.relativePath, width: composite.width, height: composite.height, compositeKey, compositeError: null } }
+          ? { type: 'node.update', nodeId: existing.id, patch: { type: 'image', title: compositeNode.title, source: image.source, preview: saved.relativePath, width: composite.width, height: composite.height, compositeKey, compositeError: null } }
           : { type: 'node.create', node: compositeNode })
         outputPath = image.outputAbsolutePath
       }
@@ -202,7 +202,7 @@ export class CanvasPreviews {
       const existing = current.nodes.find((candidate): candidate is ImageCanvasNode => candidate.type === 'image' && candidate.compositeKey === compositeKey)
       const compositeNode: ImageCanvasNode = existing ? {
         ...existing,
-        title: '合成失败',
+        title: existing.title === '合成海报' ? '合成失败' : existing.title,
         width: input.width,
         height: input.height,
         compositeError: input.message,
@@ -220,7 +220,7 @@ export class CanvasPreviews {
         compositeError: input.message,
       }
       const operation = parseCanvasOperation(existing
-        ? { type: 'node.update', nodeId: existing.id, patch: { type: 'image', title: '合成失败', width: input.width, height: input.height, compositeError: input.message } }
+        ? { type: 'node.update', nodeId: existing.id, patch: { type: 'image', title: compositeNode.title, width: input.width, height: input.height, compositeError: input.message } }
         : { type: 'node.create', node: compositeNode })
       return { operation, document: this.context.canvases.apply(location, operation), compositeNode }
     })

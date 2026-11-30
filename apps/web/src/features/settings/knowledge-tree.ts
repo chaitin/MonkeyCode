@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖服务端目录摘要的 parent_id、node_type 与 position。
- * [OUTPUT]: 提供完整目录组树、保留祖先的筛选和路径查找。
+ * [OUTPUT]: 提供完整目录组树、保留祖先的筛选、批量选择共用的名称比较键和路径查找。
  * [POS]: 知识库目录纯数据层；跨页先汇总再组树，异常父节点降为根节点，避免隐藏资料或循环。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -29,11 +29,16 @@ export function buildKnowledgeTree(items: KnowledgeDocumentSummary[]): Knowledge
   return roots
 }
 
+/** 仅规范化比较值，目录名称和文件名保留服务端原文。 */
+export function knowledgeSearchText(value: string): string {
+  return value.normalize('NFC').toLowerCase()
+}
+
 export function filterKnowledgeTree(nodes: KnowledgeTreeNode[], query: string, status: KnowledgeDocumentStatus | ''): KnowledgeTreeNode[] {
-  const text = query.trim().toLocaleLowerCase()
+  const text = knowledgeSearchText(query.trim())
   if (!text && !status) return nodes
   return nodes.flatMap(node => {
-    const matched = [node.title, node.file_name].join(' ').toLocaleLowerCase().includes(text)
+    const matched = knowledgeSearchText([node.title, node.file_name].join(' ')).includes(text)
     const children = filterKnowledgeTree(node.children, node.node_type === 'folder' && matched ? '' : text, status)
     const visible = matched && (!status || (node.node_type !== 'folder' && node.status === status))
     return visible || children.length ? [{ ...node, children }] : []

@@ -1,17 +1,19 @@
 /**
- * [INPUT]: 依赖工程属性、绘制函数、隔离 DOM 和显式宿主替身。
- * [OUTPUT]: 验证布局变换、文字外观和导出绘制保持一致。
+ * [INPUT]: 依赖工程属性、绘制函数、桌面词表、隔离 DOM 和显式宿主替身。
+ * [OUTPUT]: 验证布局变换、文字外观、字体导入状态和导出绘制。
  * [POS]: 媒体工程属性回归；纯计算用例不读取真实宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import test from 'node:test'
+import test, { before } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import type { MediaProjectClip, MediaProjectMediaClip, MediaProjectTrack } from '@monkeyai/protocol'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 
+before(async () => { await initTestI18n('zh-CN') })
 const loader = createSourceLoader({
   '@/services/host': { windowTarget: () => null, host: {} },
   '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
@@ -61,6 +63,7 @@ test('文字预览与绘制包含斜体、描边、阴影和下划线，不钳�
 
 test('基础文字控件实际更新预览，撤销重做及保存保留样式', async t => {
   const dom = createMarkdownDom()
+  const locale = await initTestI18n('zh-CN', 'ar', 'fr-FR')
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const host = document.createElement('div')
   document.body.append(host)
@@ -94,6 +97,31 @@ test('基础文字控件实际更新预览，撤销重做及保存保留样式',
   const style = (saved[0]!.clips[0] as any).style
   assert.deepEqual([style.fontWeight, style.fontStyle, style.textDecoration, style.strokeWidth, style.shadowOffsetX, style.shadowBlur, style.x, style.y], [700, 'italic', 'underline', 4, 10, 8, .5, .8])
   assert.equal(clip.style.fontWeight, 400, '不改写传入的工程')
+  const fontFile = host.querySelector<HTMLInputElement>('input[aria-label="自定义字体文件"]')!
+  const upload = async (name: string) => {
+    Object.defineProperty(fontFile, 'files', { configurable: true, value: [new File(['font fixture'], name)] })
+    await React.act(async () => { fontFile.dispatchEvent(new window.Event('change', { bubbles: true })) })
+  }
+  const fontAlert = () => host.querySelector('.media-project-adjust-panel [role="alert"]')?.textContent
+  await upload('notes.txt')
+  assert.match(fontAlert()!, /TTF、OTF、WOFF/)
+  await React.act(async () => { await locale.changeLanguage('ar') })
+  assert.match(fontAlert()!, /اختر ملف خط/)
+  assert.equal(host.querySelector<HTMLTextAreaElement>('.media-project-adjust-text-preview')?.value, clip.text)
+  // 模拟能解码字体但没有 IndexedDB 的宿主，保留真实的导入、选择与工程保存路径。
+  const priorFace = Object.getOwnPropertyDescriptor(globalThis, 'FontFace')
+  Object.defineProperty(globalThis, 'FontFace', { configurable: true, value: class { async load() { return this } } })
+  t.after(() => { if (priorFace) Object.defineProperty(globalThis, 'FontFace', priorFace); else Reflect.deleteProperty(globalThis, 'FontFace') })
+  Object.defineProperty(document, 'fonts', { value: { add() {}, async load() {} } })
+  await upload('خط العرض.woff2')
+  assert.match(fontAlert()!, /تعذّر حفظه/)
+  await React.act(async () => { await locale.changeLanguage('fr-FR') })
+  assert.match(fontAlert()!, /n’a pas pu être enregistrée/)
+  assert.equal(host.querySelector('[aria-label="Police"]')?.textContent?.trim(), 'خط العرض')
+  await React.act(async () => { await locale.changeLanguage('zh-CN') })
+  await click('保存')
+  assert.equal((saved[0]!.clips[0] as any).style.fontFamily, 'خط العرض')
+  assert.equal((saved[0]!.clips[0] as any).text, clip.text)
 })
 
 test('adjust tabs only expose properties supported by the selected clip type', () => {
@@ -130,6 +158,7 @@ test('visual layout matches contain, cover and stretch with separate clip transf
 })
 
 test('type-specific controls update clip drafts, reset grading and disable locked track edits', async t => {
+  const locale = await initTestI18n('zh-CN', 'ar', 'fr-FR')
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const host = document.createElement('div')
@@ -150,9 +179,16 @@ test('type-specific controls update clip drafts, reset grading and disable locke
   assert.equal((clip as MediaProjectMediaClip).transform?.x, .75, '像素偏移按实际工程尺寸换算，不写坏旧比例坐标')
   await change('X 缩放', '150')
   assert.equal((clip as MediaProjectMediaClip).transform?.scaleX, 1.5)
-  await React.act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '右对齐')!.click())
+  const before = structuredClone(clip)
+  await React.act(async () => { await locale.changeLanguage('ar') })
+  assert.deepEqual(clip, before)
+  assert.equal(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent, 'التحويل')
+  await React.act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'محاذاة إلى اليمين')!.click())
   await render()
   assert.equal((clip as MediaProjectMediaClip).transform?.x, .25, '对齐使用素材适配后尺寸和缩放')
+  await React.act(async () => { await locale.changeLanguage('fr-FR') })
+  assert.equal(host.querySelector('button[aria-label="Mode de fusion"]')?.textContent?.trim(), 'Normal')
+  await React.act(async () => { await locale.changeLanguage('zh-CN') })
   await change('圆角', '80')
   assert.equal((clip as MediaProjectMediaClip).transform?.borderRadius, 80)
   await change('不透明度', '40')

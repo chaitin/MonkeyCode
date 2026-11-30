@@ -1,7 +1,9 @@
 /**
  * [INPUT]: 依赖跨进程错误的字符串和结构化 code 字段。
- * [OUTPUT]: 提供 ErrorCode、CodedError 和错误识别函数，含证书校验失败、PPTX 保存快照失效与运行时安装包下载错误。
+ * [OUTPUT]: 提供 ErrorCode、CodedError 和错误识别函数，含网页批注的页面遮挡、目标失效、保存忙碌及操作失败、证书校验失败、PPTX 保存快照失效与运行时安装包下载错误。
  * [POS]: 宿主、界面与运行时共享的错误语义；界面按代码选择文案。
+ * 桌面安全存储的原因码区分系统凭据存储、Linux 密钥环和 WSL 会话。
+ * 桌面更新源无效时仅返回原因码，界面按当前语言解释地址要求。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 // 跨进程边界的错误码，只有一处定义。
@@ -13,6 +15,10 @@ export const ErrorCode = {
   annotationInvalid: 'annotation_invalid',
   annotationInvalidImage: 'annotation_invalid_image',
   annotationUseRegion: 'annotation_use_region',
+  annotationPageObscured: 'annotation_page_obscured',
+  annotationTargetGone: 'annotation_target_gone',
+  annotationSavingBusy: 'annotation_saving_busy',
+  annotationPageOperationFailed: 'annotation_page_operation_failed',
   annotationPageUnavailable: 'annotation_page_unavailable',
   annotationCaptureChanged: 'annotation_capture_changed',
   annotationCaptureTooLarge: 'annotation_capture_too_large',
@@ -122,11 +128,15 @@ export const ErrorCode = {
   accountSignedOut: 'account_signed_out',
   accountIdConflict: 'account_id_conflict', // 同一账号 ID 已属于另一个用户
   profileUnavailable: 'profile_unavailable',
+  secureStorageUnavailable: 'secure_storage_unavailable',
+  linuxSecureStorageUnavailable: 'linux_secure_storage_unavailable',
+  wslSecureStorageUnavailable: 'wsl_secure_storage_unavailable',
   credentialsLocked: 'credentials_locked', // 系统密钥库不可用或数据密钥不匹配
   credentialsUnreadable: 'credentials_unreadable', // 本机凭据文件损坏
 
   // 更新
   updateNotAvailable: 'update_not_available',
+  invalidUpdateSource: 'invalid_update_source',
   updateNotReady: 'update_not_ready',
   updateInProgress: 'update_in_progress', // 更新正在安装、即将退出：这时不能再排定数据位置迁移
   updateSessionEnding: 'update_session_ending', // Windows 会话正在结束（关机、注销）：这次不启动安装器，过一阵还在运行就能再装
@@ -211,6 +221,9 @@ export const ErrorCode = {
 } as const
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode]
+
+/** 登录子进程的失败原因跨越 Electron IPC 后仍保留登录上下文。 */
+export const LOGIN_FAILURE_PREFIX = 'login_failed: '
 
 const CODES = new Set<string>(Object.values(ErrorCode))
 

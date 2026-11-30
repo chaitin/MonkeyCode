@@ -4,13 +4,15 @@
  * [POS]: 媒体功能回归；纯计算用例不读取真实宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import test from 'node:test'
+import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import * as React from 'react'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 const calls: Array<{ tool: string; args: Record<string, unknown> }> = []
 let failingPath = ''
@@ -349,12 +351,13 @@ test('media dialog hides what the project cannot accept and keeps the upload car
 })
 
 test('failed batch items stay selected while successful items are imported only once', async t => {
+  const i18n = await initTestI18n('zh-CN', 'fr-FR', 'ar')
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
-  t.after(async () => { failingPath = ''; await React.act(async () => root.unmount()); dom.close() })
+  t.after(async () => { failingPath = ''; await React.act(async () => root.unmount()); await i18n.changeLanguage('zh-CN'); dom.close() })
   calls.length = 0
   failingPath = 'media/broken.png'
   const imported: any[] = []
@@ -363,14 +366,24 @@ test('failed batch items stay selected while successful items are imported only 
   const button = (text: string) => [...container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent?.includes(text))!
   await React.act(async () => button('文件夹 · media').click())
   await React.act(async () => { button('frame.PNG').click(); button('broken.png').click() })
-  await React.act(async () => button('确认').click())
+  await React.act(async () => button('导入所选素材').click())
   assert.equal(imported.length, 1)
   assert.match(container.querySelector('[role="alert"]')!.textContent ?? '', /broken.png.*素材不可读/)
   assert.equal(closed, 0)
   assert.equal(container.querySelector('[aria-label="选择素材 frame.PNG"]')!.getAttribute('aria-checked'), 'false')
   assert.equal(container.querySelector('[aria-label="选择素材 broken.png"]')!.getAttribute('aria-checked'), 'true')
+  const failedItem = container.querySelector<HTMLElement>('[aria-label="选择素材 broken.png"]')!
+  const alert = container.querySelector('[role="alert"]')!
+  await React.act(async () => { failedItem.focus(); await i18n.changeLanguage('fr-FR') })
+  assert.equal(document.activeElement, failedItem)
+  assert.match(alert.textContent!, /Impossible d’importer cette ressource/)
+  assert.equal(alert.querySelector('details bdi')?.textContent, '素材不可读')
+  await React.act(async () => { await i18n.changeLanguage('ar') })
+  assert.equal(failedItem.getAttribute('aria-label'), 'تحديد «broken.png»')
+  assert.equal(failedItem.getAttribute('aria-checked'), 'true')
+  assert.equal(alert.querySelector('bdi')?.textContent, 'broken.png')
   failingPath = ''
-  await React.act(async () => button('确认').click())
+  await React.act(async () => button('استيراد العناصر المحددة').click())
   assert.equal(imported.length, 2)
   assert.equal(calls.filter(call => call.args.sourcePath === 'media/frame.PNG').length, 1)
   assert.equal(closed, 1)
@@ -442,7 +455,7 @@ test('project file metadata reader validates duration and can be cancelled', asy
   const invalid = readProjectFileDuration('https://media.example/bad.wav', 'audio', new AbortController().signal)
   Object.defineProperty(media!, 'duration', { value: Infinity })
   media!.dispatchEvent(new window.Event('loadedmetadata'))
-  await assert.rejects(invalid, /无法读取素材时长/)
+  await assert.rejects(invalid, { reason: 'noDuration' })
   const controller = new AbortController()
   const cancelled = readProjectFileDuration('https://media.example/clip.wav', 'audio', controller.signal)
   controller.abort()
@@ -497,7 +510,7 @@ test('library cards audition audio and preview video, one at a time', async t =>
   const audio = container.querySelector('audio')!
   assert.equal(audio.getAttribute('src'), 'https://media.example/music.wav')
   assert.equal(play('试听 旁白.wav').getAttribute('aria-pressed'), 'true')
-  assert.equal(play('试听 旁白.wav').getAttribute('data-tooltip'), '停止试听')
+  assert.equal(play('试听 旁白.wav').getAttribute('data-tooltip'), '停止试听 旁白.wav')
   assert.ok(card('试听 旁白.wav').classList.contains('is-playing'))
   assert.ok(progress(), '播放中封面底边显示进度')
   Object.defineProperty(audio, 'duration', { value: 10 })
@@ -536,7 +549,7 @@ test('workspace files import directly without needing any canvas media nodes', a
   assert.doesNotMatch(container.textContent ?? '', /notes\.txt|link\.png/)
   await React.act(async () => button('frame.PNG').click())
   assert.equal(calls.length, 0, '勾选素材不会提前导入')
-  await React.act(async () => button('确认').click())
+  await React.act(async () => button('导入所选素材').click())
   assert.equal(container.querySelector('.media-project-media-dialog'), null)
   assert.deepEqual(calls, [{ tool: 'canvas_import_project_source', args: { sessionId: 's', nodeId: 'project-1', kind: 'image', sourcePath: 'media/frame.PNG' } }])
   assert.equal(added.length, 0, '导入工作区文件不自动添加时间轴片段')
@@ -566,7 +579,7 @@ test('workspace files import directly without needing any canvas media nodes', a
   await React.act(async () => (container.querySelector('[aria-label="返回上级文件夹"]') as HTMLButtonElement).click())
   assert.match(container.textContent ?? '', /文件夹 · media/)
   assert.match(container.querySelector('.media-project-media-footer')!.textContent ?? '', /已选 1 项/)
-  await React.act(async () => button('确认').click())
+  await React.act(async () => button('导入所选素材').click())
   assert.equal(added.length, 1, '导入音频也不自动添加时间轴片段')
   assert.ok(container.querySelector('[aria-label="添加 music.wav 到时间线"]'))
   await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="添加 music.wav 到时间线"]')!.click())

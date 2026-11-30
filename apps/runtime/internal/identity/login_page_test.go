@@ -1,5 +1,5 @@
 // [INPUT]: 依赖回调页渲染、Authorize 与控制面 HTTP 替身。
-// [OUTPUT]: 验证中英文入口、错误转义及 state 校验对桌面唤起的限制。
+// [OUTPUT]: 验证十语入口与书写方向、错误转义及 state 校验对桌面唤起的限制。
 // [POS]: 浏览器回调边界回归；不调用操作系统的协议处理器。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package identity
@@ -17,10 +17,20 @@ import (
 )
 
 func TestLoginPageDesktopReturn(t *testing.T) {
-	for _, lang := range []string{"zh-CN", "en-US", "unknown"} {
+	for _, lang := range []string{"zh-CN", "en-US", "zh-TW", "ja-JP", "ko-KR", "es-419", "fr-FR", "de-DE", "ru-RU", "ar", "unknown"} {
 		t.Run(lang, func(t *testing.T) {
 			pages := loginPages(lang)
 			page := pages.success(desktopOpenURL)
+			wantLang, dir := lang, "ltr"
+			if lang == "unknown" {
+				wantLang = "zh-CN"
+			}
+			if lang == "ar" {
+				dir = "rtl"
+			}
+			if !strings.Contains(page, `lang="`+wantLang+`" dir="`+dir+`"`) {
+				t.Fatalf("wrong document language or direction for %q", lang)
+			}
 			for _, want := range []string{`href="` + desktopOpenURL + `"`, pages.openDesktop, html.EscapeString(pages.desktopBody), html.EscapeString(pages.desktopHint)} {
 				if !strings.Contains(page, want) {
 					t.Errorf("missing desktop return content: %s", want)

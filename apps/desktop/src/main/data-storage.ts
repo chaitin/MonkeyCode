@@ -16,6 +16,7 @@ import type { DataLocationPlan, DataLocationStatus, DataLocationUsage } from '@m
 import { CodedError, ErrorCode } from '@monkeyai/protocol'
 import { dataKeysReadable } from './accounts'
 import {
+  describeDataError,
   checkTarget,
   chooseTarget,
   freeSpace,
@@ -94,14 +95,6 @@ function storedRecord(): LocationRecord | null {
   return record
 }
 
-function describe(error: unknown): string {
-  const parts: string[] = []
-  for (let current: unknown = error; current && parts.length < 4; current = (current as { cause?: unknown }).cause) {
-    parts.push(current instanceof Error ? current.message : String(current))
-  }
-  return parts.join(' <- ')
-}
-
 function targetContext(): TargetContext {
   const reserved = reservedLocations({ exe: app.getPath('exe'), temp: app.getPath('temp'), platform: process.platform, locationFile: options.locationFile, recoveryDir: options.recoveryDir })
   return { currentDir: currentDir(), defaultDir: options.defaultDir, folderName: app.getName(), reserved }
@@ -166,7 +159,7 @@ async function restrictToCurrentUser(dir: string): Promise<void> {
     if (!sid || !/^S-1-[0-9-]+$/.test(sid)) throw new Error(`unexpected whoami output: ${stdout.trim()}`)
     await execFileAsync('icacls', [dir, '/inheritance:r', '/grant:r', `*${sid}:(OI)(CI)F`, '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F'], { windowsHide: true })
   } catch (error) {
-    log('warn', `could not restrict access to ${dir}: ${describe(error)}`)
+    log('warn', `could not restrict access to ${dir}: ${describeDataError(error)}`)
   }
 }
 
@@ -224,7 +217,7 @@ async function apply(token: string, deleteSource: boolean, startFresh: boolean):
     applying = false
     if (createdTarget) await rmdir(choice.target).catch(() => {})
     if (stored?.cleanup?.length) cleanupTimer = setTimeout(() => { void runCleanup() }, options.cleanupDelayMs ?? CLEANUP_DELAY_MS)
-    log('error', `could not write the location record: ${describe(error)}`)
+    log('error', `could not write the location record: ${describeDataError(error)}`)
     throw new CodedError(ErrorCode.dataLocationRecord, error)
   }
   log('info', `migration scheduled: ${mode} ${currentDir()} -> ${choice.target}`)
@@ -272,8 +265,8 @@ async function runCleanup(): Promise<void> {
         done.add(taskKey(task))
         log('info', `removed old data at ${task.dir}`)
       } catch (error) {
-        failed.set(taskKey(task), describe(error))
-        log('error', `could not remove old data at ${task.dir}: ${describe(error)}`)
+        failed.set(taskKey(task), describeDataError(error))
+        log('error', `could not remove old data at ${task.dir}: ${describeDataError(error)}`)
       }
     }
     // 删除可能持续好几分钟，期间记录可能被改过（比如用户又确认了一次迁移）：在最新的记录上合并结果
@@ -283,7 +276,7 @@ async function runCleanup(): Promise<void> {
     const remaining = latestTasks.filter((task) => !done.has(taskKey(task))).map((task) => (failed.has(taskKey(task)) ? { ...task, error: failed.get(taskKey(task)) } : task))
     writeLocationRecord(options.locationFile, remaining.length ? { ...rest, cleanup: remaining } : rest)
   } catch (error) {
-    log('error', `old data cleanup stopped: ${describe(error)}`)
+    log('error', `old data cleanup stopped: ${describeDataError(error)}`)
   } finally {
     cleanupRunning = false
   }
@@ -310,7 +303,7 @@ async function tidyDiscard(): Promise<void> {
       if (task.created && !samePath(task.dir, options.defaultDir)) await rmdir(task.dir).catch(() => {})
       done.add(task.dir)
     } catch (error) {
-      log('warn', `could not remove failed migration leftovers at ${task.dir}: ${describe(error)}`)
+      log('warn', `could not remove failed migration leftovers at ${task.dir}: ${describeDataError(error)}`)
     }
   }
   const latest = storedRecord()
@@ -328,7 +321,7 @@ export function setupDataStorage(next: DataStorageOptions): void {
     try {
       stored = storedRecord()
     } catch (error) {
-      log('warn', `location record unreadable: ${describe(error)}`)
+      log('warn', `location record unreadable: ${describeDataError(error)}`)
     }
     // 迁移已经切到这里、只差删掉未完成标识时中断（标识删不掉、或刚好断电）：只有确认那次迁移已经提交——
     // 数据目录标识（复制、核对、挪到位都做完才写）在，并且和位置记录对得上——才删这个标识；没复制完的副本不能就这样变成有效数据
@@ -338,7 +331,7 @@ export function setupDataStorage(next: DataStorageOptions): void {
       try {
         rmSync(join(dir, INCOMPLETE_FILE), { force: true })
       } catch (error) {
-        log('warn', `could not remove the stale incomplete mark: ${describe(error)}`)
+        log('warn', `could not remove the stale incomplete mark: ${describeDataError(error)}`)
       }
     }
     // 默认位置的老数据没有标识：补上，之后迁移和“直接使用已有数据”都认得出来。没复制完的副本不补，免得它被认成完整数据。
@@ -347,14 +340,14 @@ export function setupDataStorage(next: DataStorageOptions): void {
       try {
         writeMarker(dir, stored?.dataId)
       } catch (error) {
-        log('warn', `could not write data marker: ${describe(error)}`)
+        log('warn', `could not write data marker: ${describeDataError(error)}`)
       }
     }
-    void removeTree(join(dir, MIGRATION_DIR)).catch((error) => log('warn', `could not remove migration leftovers: ${describe(error)}`))
+    void removeTree(join(dir, MIGRATION_DIR)).catch((error) => log('warn', `could not remove migration leftovers: ${describeDataError(error)}`))
     // 恢复用的临时目录正常启动后就没用了；当前数据在它里面时（从恢复界面指到了这里）不能删
     if (holdsCurrentData(next.recoveryDir)) log('warn', `the data folder is inside the recovery folder; keeping ${next.recoveryDir}`)
     else void removeTree(next.recoveryDir).catch(() => {})
-    void tidyDiscard().catch((error) => log('warn', `could not tidy failed migration targets: ${describe(error)}`))
+    void tidyDiscard().catch((error) => log('warn', `could not tidy failed migration targets: ${describeDataError(error)}`))
     if (stored?.cleanup?.length) cleanupTimer = setTimeout(() => { void runCleanup() }, next.cleanupDelayMs ?? CLEANUP_DELAY_MS)
   }
 

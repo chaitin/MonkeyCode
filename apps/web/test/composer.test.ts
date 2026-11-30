@@ -289,7 +289,7 @@ test('Enter submits new tasks and existing conversations while respecting compos
     assert.equal(sent.includes(text), false)
     assert.equal(composer.input().props.value, text)
     const action = newSession ? 'home.start' : 'session.send'
-    assert.equal(composer.button(action).props.title, action + ' · Enter')
+    assert.equal(composer.button(action).props.title, action + ' · composer.enterKey')
     assert.equal(composer.key(), true)
     await tick()
     assert.equal(sent.at(-1), text)

@@ -1,19 +1,21 @@
 /**
  * [INPUT]: 依赖真实输入框、工作台、首页和会话页及活动动效样式，以及隔离的模型与运行时夹具。
  * [OUTPUT]: goal 参数通过真实首页、会话和 ACP 控制装配目标设置、暂停、编辑与清除，目标输入沿用运行时的 u-goal- 消息标识；uncertain 展示部分用量及默认折叠的验收记录，数据为隔离夹具，不连接真实模型；提供控件、home、session、session-creation、design-session 场景；reply-fold 提供已结束回复的过程默认折叠预览；recall 演示三条输入的方向键浏览与编辑保护，发送只追加本机示例消息，attachment 可附普通文件；media-models 提供媒体分类目录，idle 提供空闲会话；session-creation 用同一首条消息核对交接位置并通过预览事件完成创建；devices 支持 platform 宿主平台、device-name 长名称、single-device 单设备、device-list-failure 目录失败、开关、别名保存、many-devices 密集列表与 installer=ready（按目标架构返回安装包），保留主题、语言、侧栏和 background 偏好恢复。 budgeted、budget-complete、budget-uncertain 提供预算用量夹具；blocked 提供用量缺失停止原因与恢复操作，long-objective 验证多段长目标的单行摘要与下方滚动正文；device-config 走目标代理读取独立配置，device-offline 模拟首次连接失败。goal-settings 提供默认预算配置预览，未自定义或留空恢复 2 亿 Token。
+ * mention-files 提供带索引截断的目录与文件。lang 接受十种正式语言标签。resource-locale 暴露本窗口的消息读取与语言入口，兼容构建可复用同一组交互验收。
  * [POS]: test 的浏览器验收入口；select-scope 接入正式文字选择边界，供真实对话历史与输入隔离回归；long-history 注入 120 轮含表格、长回复与代码块的历史，供真实输入性能回归。工作区目录默认返回完整空目录协议，tool-surfaces 提供隔离示例文件用于四工具壁纸验收；真实页面只替换数据与宿主，背景验收在隔离浏览器中持久化。
- * account-recovery 使用 Web 宿主与正式 Providers，供浏览器在设置里触发账号恢复通知。
+ * account-recovery 使用正式 Providers，支持连接故障、账号过期和恢复。devices 的账号目录返回空云电脑清单，可分别指定本机和远程执行设备。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createElement, Fragment, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createMemoryRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
-import { createBrowserHost } from '@monkeyai/host-bridge'
+import { createBrowserHost, type AccountRequestMethod } from '@monkeyai/host-bridge'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import { DESIGN_CANVAS_SCHEMA_VERSION, DESIGN_CAPABILITY_ID, DESIGN_UI_MCP_NAME, type SessionGoal, type ModelListing, type DeviceTarget, type RemoteDevice, type RemoteServiceStatus, type ModelThinking, type SessionPermissionMode } from '@monkeyai/protocol'
 import type { SessionView } from '../src/features/sessions/types'
 import { installPreviewCapability, installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
+import { isDesktopLocale } from '@monkeyai/protocol/desktop-locale'
 import '../src/app/styles.css'
 import '../src/shared/ui/activity.css'
 import { applyWindowChrome } from '../src/app/window-chrome'
@@ -43,6 +45,10 @@ installPreviewRuntime(request => {
   if (request.method.includes('/billing/')) return { data: null, error: 'unsupported' }
   if (request.method === '_monkeyai/projects/list') return []
   if (request.method === '_monkeyai/workspace/changes') return { git: true, files: [] }
+  if (params.has('mention-files') && request.method === '_monkeyai/workspace/search') {
+    const matches = [{ path: 'reports', kind: 'directory' }, { path: 'reports/Q4-版本.pdf', kind: 'file' }]
+    return { entries: matches.filter(entry => entry.path.startsWith(request.params.query)), indexed: 12345, truncated: true }
+  }
   if (request.method === '_monkeyai/workspace/list') return { path: request.params.path ?? '', entries: params.has('tool-surfaces') ? [{ name: '.gitignore', path: '.gitignore', kind: 'file' }] : [], nextOffset: null }
   if (params.has('tool-surfaces') && request.method === '_monkeyai/workspace/read') return { path: request.params.path, kind: 'text', content: 'node_modules/\ndist/\n.cache/\n.env.local\n' }
   if (request.method === 'skill/list') return { skills: [] }
@@ -62,6 +68,16 @@ window.monkeyai = { ...createBrowserHost(), kind: params.has('account-recovery')
 }
 let previewUserId = 'me'
 if (params.has('devices')) {
+  // 设备列表先用账号目录区分云电脑与自有设备。本场景只提供自有设备。
+  const accountRequest = window.monkeyai.accountRequest
+  window.monkeyai.accountRequest = async <T>(method: AccountRequestMethod, input: unknown) => {
+    if (method === '_monkeyai/environments/list') {
+      const { page, page_size } = input as { page: number; page_size: number }
+      return { result: { data: { items: [], page, page_size } } as T }
+    }
+    if (method === '_monkeyai/environments/specifications') return { result: { data: { revision: 1, items: [] } } as T }
+    return accountRequest<T>(method, input)
+  }
   const common = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002' }
   previewUserId = common.userId
   const local: DeviceTarget = { ...common, machineId: '10000000-0000-4000-8000-000000000003', transport: 'local', name: 'MacBook Pro' }
@@ -114,7 +130,8 @@ const { initializeWindowTarget } = await import('../src/services/host')
 applyWindowChrome(window.monkeyai)
 await initializeWindowTarget()
 const { initI18n } = await import('../src/shared/i18n')
-await initI18n(params.get('lang') === 'en' ? 'en-US' : 'zh-CN')
+const language = params.get('lang')
+await initI18n(language === 'en' ? 'en-US' : isDesktopLocale(language) ? language : 'zh-CN')
 if (params.has('dark')) document.documentElement.classList.add('dark')
 // 预览不挂 ThemeProvider，主题色和明暗一样直接写到根元素上；认不出的参数退回墨色，偏好里也记一份
 const { ACCENTS, usePrefs: previewPrefs } = await import('../src/shared/prefs/store')
@@ -186,6 +203,13 @@ let routes = [{ path: '/', element: createElement(Preview) }]
 let initialEntries = ['/']
 if (scene === 'home' || scene === 'session' || scene === 'session-creation' || scene === 'design-session') {
   const { useSessions } = await import('../src/features/sessions/store')
+  if (params.has('resource-locale')) {
+    const { setLocale } = await import('../src/shared/i18n')
+    const { userMessageDraft } = await import('../src/features/sessions/transcript')
+    const { searchText } = await import('../src/features/sessions/conversation-search')
+    const { messageQuote } = await import('../src/features/sessions/MessageQuote')
+    Object.assign(window, { resourceLocalePreview: { useSessions, setLocale, userMessageDraft, searchText, messageQuote } })
+  }
   const { useProjects } = await import('../src/features/projects/store')
   const { usePrefs } = await import('../src/shared/prefs/store')
   const view: SessionView = {
@@ -437,9 +461,10 @@ const { Toaster } = params.has('background') ? await import('@monkeyai/ui/compon
 const root = createRoot(document.getElementById('root')!)
 if (params.has('account-recovery')) {
   const { Providers } = await import('../src/app/providers')
-  const setRecovery = (accountRecovery: 'retry' | '') =>
+  const setRecovery = (accountRecovery: 'retry' | 'sign_in' | '') =>
     useSettings.setState(state => ({ config: { ...state.config!, accountRecovery } }))
   window.addEventListener('preview:account-offline', () => setRecovery('retry'))
+  window.addEventListener('preview:account-expired', () => setRecovery('sign_in'))
   useSettings.setState({ syncNow: async () => setRecovery('') })
   root.render(createElement(Providers, { children: content }))
 } else {

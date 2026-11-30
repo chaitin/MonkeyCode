@@ -1,9 +1,17 @@
+/**
+ * [INPUT]: 中文桌面词表、历史制作记录与真实问答详情组件。
+ * [OUTPUT]: 验证旧首帧及付费确认展示停用说明，并保留原有连续性记录。
+ * [POS]: 桌面历史问答回归，渲染和重绘均不能恢复旧生成能力。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { before } from 'node:test'
 import * as React from 'react'
 import type { CanvasDocument, ProductionJob, TextCanvasNode } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 async function fixture(t: { after(fn: () => Promise<void>): void }, payment = false) {
   const dom = createMarkdownDom()

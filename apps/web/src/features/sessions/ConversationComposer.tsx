@@ -3,10 +3,14 @@
  * [OUTPUT]: 提供 ConversationComposer、ComposerHandle 与活动类型；Windows Ctrl+Enter 换行，Escape 按界面层级退出；运行且草稿无正文、无附件时，主按钮显示实心方块停止态；有补充草稿时保留排队发送与状态行停止入口。运行中且输入框为空时，Enter 逐条把待发送消息插进本轮；等待用户选择而禁用输入时仍可停止当前轮；选中容器标签可叉掉，只把该容器 id 交给页面取消选中。所有输入框（创建任务、普通会话、画布外观）都把添加附件放进底部加号菜单，不再有顶部回形针；顶部内容行只在有附件、类型标签、画布选区或编辑提示时出现，否则正文直接从卡片顶部开始。创建任务的卡片底边左侧是项目、右侧是带文字的执行权限，键盘提示只留给读屏；已有对话的权限仍是工具栏里的单击切换图标，键盘提示留在卡片外；思考深度和上下文用量由页面注入的模型入口承载，输入框只保留 /compact。批注修改经页面回到原始网页，队列预览只读；批注按稳定身份保留预览，文件地址更新不关闭弹窗，迟到保存不覆盖已替换附件。引用、文件、图片与选中画布产物共用一个等宽单行附件网格，单色类型图标在左、标题居中省略、移除在右；完整描述和文件大小保留在悬停提示中，图片点击图标时读取并放大，多附件在两行限高区域内滚动。 支持 /goal、加号菜单中的目标入口与目标启动后才从输入框背后露出的窄背板；设置目标时在正文开头显示蓝色目标标识与退出按钮，独立聊天不改为目标工作；专家与设计风格、设计系统相邻，已启动标签保持原有位置和模式名称。
  * 完整的浏览器引用可在本输入框剪贴及随原生编辑多步撤销、重做；离开本草稿只传可读文字。
  * 显式编辑重发把原消息引用合并到草稿；不能完整回填时不单独插入正文。
+ * 排队编辑只修改用户正文，保存时附回原先提交的设计偏好。
  * [POS]: 模型选择统一由 modelControl 注入，不再提供独立媒体入口。资源总数由页面注入并传给加号菜单。会话输入区入口；首页与会话都是两行，类型、画布选区与附件共用顶部内容区，编辑排队消息时隐藏实时选区，叉掉不改草稿，页面标记展开区域。
  * 空草稿按 ↑ 浏览输入历史，↑/↓ 选择更早或更新的输入；越过最新条目恢复浏览前空稿。输入、附件增删、点击定位、移走光标和失焦结束浏览，之后方向键只移动光标；输入法与候选菜单优先。输入区关联键盘提示，历史位置变化由礼貌播报区通知；浏览期间通过 data-history-browsing 保持提示可见，并优先于展开提示。
+ * 批注截图数、条数和总字数的提示共用协议上限，执行设备缺少批注能力时保留草稿。
+ * 输入区按草稿原文决定文字方向；快捷键说明区分加入队列、补充当前回复和暂停目标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { readDesignPreferences } from './design-preference-history'
 import { useEffect, useId, useImperativeHandle, useRef, useState, useSyncExternalStore, type CSSProperties, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -389,7 +393,10 @@ function ComposerBody({
       const count = others.filter(value => value.browserAnnotation).length
       const itemCount = others.reduce((sum, value) => sum + (value.browserAnnotation?.items.length ?? 0), 0) + file.browserAnnotation.items.length
       const textCount = [...others, file].reduce((sum, value) => sum + (value.browserAnnotation?.items.reduce((n, item) => n + Array.from(item.text).length, 0) ?? 0), 0)
-      if (count >= BROWSER_ANNOTATION_LIMITS.screenshots || itemCount > BROWSER_ANNOTATION_LIMITS.items || textCount > BROWSER_ANNOTATION_LIMITS.totalText) { showError(new Error('单条消息最多 8 张截图、32 条批注和 16000 字')); return false }
+      if (count >= BROWSER_ANNOTATION_LIMITS.screenshots || itemCount > BROWSER_ANNOTATION_LIMITS.items || textCount > BROWSER_ANNOTATION_LIMITS.totalText) {
+        showError(t('webAnnotation.messageLimit', { screenshots: BROWSER_ANNOTATION_LIMITS.screenshots, items: BROWSER_ANNOTATION_LIMITS.items, characters: BROWSER_ANNOTATION_LIMITS.totalText }))
+        return false
+      }
       updateDraft({ ...current, files: [...others, file] })
       return true
     },
@@ -435,11 +442,16 @@ function ComposerBody({
       try {
         const current = await onBeginQueuedEdit(message.id, editId)
         if (!mounted.current) { await onCancelQueuedEdit(message.id, editId); return }
-        updateDraft({ text: current.text, files: [], ...messageQuoteFields(messageQuotes(current)), editing: { id: current.id, editId, original: currentDraft.current, attachments: [...current.attachments], ...messageQuoteFields(messageQuotes(current)) } })
+        const parsed = readDesignPreferences(current.text)
+        // 独立的风格确认本身就是整条消息；只有附在正文后的偏好才需分开保存。
+        const hasPreferenceBlock = parsed.tags.length > 0 && (parsed.body.length > 0 || current.text.startsWith('\n\n'))
+        const body = hasPreferenceBlock ? parsed.body : current.text
+        const preferenceSuffix = current.text.slice(body.length)
+        updateDraft({ text: body, files: [], ...messageQuoteFields(messageQuotes(current)), editing: { id: current.id, editId, ...(preferenceSuffix ? { preferenceSuffix } : {}), original: currentDraft.current, attachments: [...current.attachments], ...messageQuoteFields(messageQuotes(current)) } })
         acceptedEdit.current = editId
         setEditReady(true)
         setDismissedSlash(null)
-        focusInput(current.text)
+        focusInput(body)
       } catch (error) {
         // 开始编辑未获确认时保留原稿；只释放本次请求，不能释放后来开始的编辑。
         await onCancelQueuedEdit(message.id, editId).catch(() => {})
@@ -534,7 +546,7 @@ function ComposerBody({
   // 已交出的 id 记在 ref 里：队列快照回来之前再按 Enter 不会重发同一条。
   // 下一条必须在按键当下重新算，渲染时算好的值不会跟着 ref 更新。
   const queuedHandled = useRef<ReadonlySet<string>>(new Set())
-  const queuedReady = !newSession && Boolean(running) && !disabled && !submitting && !picking && !draft.editing && !goalArmed && !fileSelections.length && !selectedQuotes.length && !draft.text.trim() && !draft.files.length
+  const queuedReady = Boolean(onSendQueued) && !newSession && Boolean(running) && !disabled && !submitting && !picking && !draft.editing && !goalArmed && !fileSelections.length && !selectedQuotes.length && !draft.text.trim() && !draft.files.length
   const nextQueued = () => queuedReady ? sendableQueuedMessages(queue).find(message => !queuedHandled.current.has(message.id)) : undefined
   const canSendQueued = queuedReady && sendableQueuedMessages(queue).some(message => !queuedHandled.current.has(message.id))
   const recallEnabled = !newSession && !disabled && !configuring && !submitting && !picking && !draft.editing && !skillMenuOpen && !mentionMenuOpen
@@ -556,7 +568,7 @@ function ComposerBody({
       if (!enabled) return
     }
     const sent = currentDraft.current
-    if ([...sent.files, ...(sent.editing?.attachments ?? [])].some(file => file.browserAnnotation) && !annotationsAvailable) { showError(new Error('当前运行时不支持批注，请更新后重试；草稿已保留')); return }
+    if ([...sent.files, ...(sent.editing?.attachments ?? [])].some(file => file.browserAnnotation) && !annotationsAvailable) { showError(new Error('annotation_runtime_unsupported')); return }
     if ((sent.fileSelections?.length || messageQuotes(sent).length) && (goalArmed || /^\s*\/(?:goal|compact)(?:\s|$)/u.test(sent.text))) { showError(new Error(t('quote.noCommand'))); return }
     const goalMatch = !sent.editing && /^\s*\/goal(?:\s+([\s\S]*))?$/u.exec(sent.text)
     const goalText = goalMatch ? (goalMatch[1] ?? '').trim() : sent.text.trim()
@@ -607,7 +619,7 @@ function ComposerBody({
     }
     if (sent.editing) {
       try {
-        const args = [sent.editing.id, sent.text.trim(), sent.files, sent.editing.attachments.map(file => file.path), sent.editing.editId!] as const
+        const args = [sent.editing.id, sent.text.trim() + (sent.editing.preferenceSuffix ?? ''), sent.files, sent.editing.attachments.map(file => file.path), sent.editing.editId!] as const
         if (messageQuotes(sent).length || messageQuotes(sent.editing).length) await onSaveQueuedMessage!(...args, sent.quotes ?? sent.quote ?? null)
         else await onSaveQueuedMessage!(...args)
         // 账号切换会清空草稿；迟到的保存不能把上个账号的原稿重新写回来。
@@ -761,12 +773,16 @@ function ComposerBody({
       void submit()
     }
   }
-  const shortcut = 'Enter'
+  const shortcut = t('composer.enterKey')
+  const escapeKey = t('composer.escapeKey')
+  const sendLabel = t(goalArmed ? 'goal.start' : draft.editing ? 'common.save' : newSession ? 'home.start' : running ? 'session.queue.add' : 'session.send')
+  const stopTitle = expanded ? stopLabel : stopLabel + ' · ' + escapeKey
+  const queueHint = stopAction && !controlsDisabled ? t('session.queue.hint', { action: stopLabel }) : t('session.queue.add') + ' · ' + shortcut
   const keyboardHint = browsing ? t(browsing.index === 0 ? 'composer.historyNewestHint' : 'composer.historyHint', { index: browsing.index + 1, count: browsing.entries.length })
-    : expanded ? `Esc ${t('composer.collapseInput')}`
+    : expanded ? t('composer.collapseInput') + ' · ' + escapeKey
     : draft.editing ? t('session.queue.editHint')
-    : canRecall ? t('composer.recallHint')
-    : canSendQueued ? t('session.queue.sendNextHint') : running ? t('session.queue.hint') : t('composer.keyboardHint', { shortcut })
+    : canSendQueued ? t('session.queue.sendNextHint') : canRecall ? t('composer.recallHint')
+    : running ? queueHint : t('composer.keyboardHint', { shortcut })
   const currentActivity = activity ?? (running ? 'running' : newSession && submitting ? 'creating' : configuring ? 'configuring' : undefined)
   const activeWork = currentActivity === 'preparing' || currentActivity === 'uploading' || currentActivity === 'submitting' || currentActivity === 'running' || currentActivity === 'creating' || currentActivity === 'configuring' || currentActivity === 'compacting'
   const canvasNodes = draft.editing ? [] : selectedCanvasNodes
@@ -865,7 +881,7 @@ function ComposerBody({
           <span className={'composer-activity-label' + (activeWork && currentActivity !== 'running' ? ' activity-shine' : '')}>{t('composer.activity.' + currentActivity)}</span>
         </div>}</div>
         {running && stopAction && !goalControl?.executing && !showStop && <Button type="button" variant="ghost" size="xs" className="composer-stop" disabled={controlsDisabled}
-          aria-label={stopLabel} title={stopLabel + (expanded ? '' : ' · Esc')} onClick={() => void stopAction!().catch(showError)}>
+          aria-label={stopLabel} title={stopTitle} onClick={() => void stopAction!().catch(showError)}>
           <HugeiconsIcon icon={StopIcon} size={12} aria-hidden="true" />{stopLabel}
         </Button>}
       </div>}
@@ -897,6 +913,7 @@ function ComposerBody({
               <InputGroupTextarea
                 ref={input}
                 className="composer-input"
+                dir={draft.text ? 'auto' : undefined}
                 rows={inputRows}
                 maxLength={planEditor ? 8000 : undefined}
                 style={{ '--composer-input-rows': inputRows, height: 'auto' } as CSSProperties}
@@ -984,8 +1001,8 @@ function ComposerBody({
                   size="icon-sm"
                   className="composer-send"
                   disabled={showStop ? controlsDisabled : !canSend}
-                  aria-label={showStop ? stopLabel : t(goalArmed ? 'goal.start' : draft.editing ? 'common.save' : newSession ? 'home.start' : running ? 'session.queue.add' : 'session.send')}
-                  title={showStop ? stopLabel + (expanded ? '' : ' · Esc') : t(goalArmed ? 'goal.start' : draft.editing ? 'common.save' : newSession ? 'home.start' : running ? 'session.queue.add' : 'session.send') + ' · ' + shortcut}
+                  aria-label={showStop ? stopLabel : sendLabel}
+                  title={showStop ? stopTitle : sendLabel + ' · ' + shortcut}
                   onClick={showStop ? () => void stopAction!().catch(showError) : () => void submit()}
                 >
                   {showStop ? <span className="composer-stop-icon" aria-hidden="true" /> : !newSession && (submitting || configuring) ? <Spinner className="size-4" /> : <HugeiconsIcon icon={draft.editing ? Tick02Icon : ArrowUp02Icon} size={19} strokeWidth={2} />}

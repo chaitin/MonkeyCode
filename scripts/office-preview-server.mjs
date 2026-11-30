@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 docserver 源码、固定 Rust、zig 与宿主 LLVM/交叉编译工具。
- * [OUTPUT]: 编译现代 Office 服务（Linux 统一按 glibc 2.28 链接）并暂存字体；提供共享的 LLVM 工具路径发现。
+ * [OUTPUT]: 编译并原子替换随包 Office 服务（Linux 按 glibc 2.28 链接），暂存字体，并提供共享的 LLVM 工具路径发现。
  * [POS]: 现代 Office 构建入口；Win7 仅复用工具路径发现，使用独立编译参数。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -22,7 +22,8 @@
 //     前置：brew install zig / apt 装 zig；cargo install cargo-zigbuild。
 //   - Windows 主机：原生 MSVC；macOS 上的两种 Mac 架构：直接 `cargo build [--target <triple>]`。
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -212,7 +213,12 @@ export function buildOfficePreview(project, { os, arch }) {
   const name = os === 'win' ? 'office-preview-server.exe' : 'office-preview-server'
   // cargo-zigbuild 与 --target 的输出都在按三元组建名的目录里；不带 glibc 后缀
   const built = targeted ? join(crate, 'target', triple, 'release', name) : join(crate, 'target', 'release', name)
-  copyFileSync(built, out)
+  // macOS 可能仍缓存旧可执行文件的签名。先复制到新 inode，再一次替换已发布的路径。
+  const pending = out + '.' + randomUUID() + '.tmp'
+  try {
+    copyFileSync(built, pending)
+    renameSync(pending, out)
+  } finally { rmSync(pending, { force: true }) }
   stageOfficePreviewFont(project, { os, arch })
   console.log(`done: ${(statSync(out).size / 1024 / 1024).toFixed(1)} MB`)
   return out

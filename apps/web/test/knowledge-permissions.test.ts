@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实权限规则、账号客户端、文档/授权表单与隔离 DOM。缺省图标客户端保持隔离且不读取图片。
- * [OUTPUT]: 验证权限与管理隔离、原版本提交、根分组继承、UTF-8 搜索边界及搜索/折叠/冲突保留草稿。
+ * [OUTPUT]: 验证权限与管理隔离、原版本提交、根分组继承、搜索边界，以及十语切换后冲突、批量失败与授权草稿的状态。
  * [POS]: 知识库协作权限回归；选择操作限定当前展开的菜单，所有账号与 HTTP 写入均由替身承接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,9 +8,10 @@ import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
 import * as knowledge from '../../../packages/protocol/src/knowledge-bases.ts'
+import { DESKTOP_LOCALES } from '../../../packages/protocol/src/desktop-locale.ts'
 import { ROOT_GROUP_ID, type GroupSummary } from '../../../packages/protocol/src/resources.ts'
 import type { GroupNode } from '../src/features/settings/resource-groups.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
@@ -23,9 +24,9 @@ const group = { id: 'team', name: 'Product' }
 const search: { searchUsers(query: string): Promise<typeof user[]>; searchGroups(query: string, limit?: number): Promise<GroupSummary[]> } = {
   searchUsers: async () => [user], searchGroups: async () => [{ id: ROOT_GROUP_ID, name: 'Root' }, group],
 }
-const loader = createSourceLoader({
+const dependencies = {
   './shared': { RefreshResources: () => null },
-  '@monkeyai/protocol': { ...knowledge, ROOT_GROUP_ID }, 'react-i18next': fakeTranslation(),
+  '@monkeyai/protocol': { ...knowledge, ROOT_GROUP_ID },
   '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
   '@/shared/markdown/Markdown': { Markdown: ({ text }: { text: string }) => React.createElement('div', null, text) },
   '@/services/knowledge-bases': {}, '@/features/settings/store': { useSettings: (selector: (s: typeof search) => unknown) => selector(search) },
@@ -34,7 +35,8 @@ const loader = createSourceLoader({
   '@/shared/notify-error': { notifyError() {} },
   '@/shared/errors': { errorMessage: (error: unknown) => error instanceof Error ? error.message : String(error), friendlyError: (error: unknown) => error instanceof Error ? error.message : String(error) },
   sonner: { toast: { success() {}, error() {} } },
-})
+}
+const loader = createSourceLoader({ ...dependencies, 'react-i18next': fakeTranslation() })
 const { knowledgePermissions, knowledgeGrantInput } = loader.load(loader.source('features/settings/knowledge-permissions.ts'))
 const readonly = { effective_access_level: 'read_only', can_read: true, can_write_content: false, can_manage_permissions: false, can_manage_knowledge_base: false, can_delete_knowledge_base: false }
 const readwrite = { ...readonly, effective_access_level: 'read_write', can_write_content: true }
@@ -126,7 +128,10 @@ test('document conflict preserves draft and its read revision; revocation disabl
 })
 
 test('batch operations keep original versions after directory polling and partial failure', { timeout: UI_TEST_TIMEOUT }, async () => {
-  const { KnowledgeBatchDialog } = loader.load(loader.source('pages/settings/sections/KnowledgeBatchDialog.tsx'))
+  const languages = DESKTOP_LOCALES.map(item => item.value)
+  const locale = await initTestI18n(...languages)
+  const live = createSourceLoader(dependencies)
+  const { KnowledgeBatchDialog } = live.load(live.source('pages/settings/sections/KnowledgeBatchDialog.tsx'))
   const writes: Record<string, unknown>[] = []
   const client = { batchDocuments: async (_id: string, input: Record<string, unknown>) => {
     writes.push(input); return { succeeded: ['second'], failed: [{ id: 'doc', reason: 'document_revision_conflict' }] }
@@ -137,11 +142,54 @@ test('batch operations keep original versions after directory polling and partia
   try {
     await React.act(async () => { root.render(React.createElement(KnowledgeBatchDialog, props)) })
     await React.act(async () => { root.render(React.createElement(KnowledgeBatchDialog, { ...props, tree: nodes.map(node => ({ ...node, revision: 99 })) })) })
-    await submit(); await submit()
+    await submit()
+    for (const language of languages) {
+      await React.act(async () => { await locale.changeLanguage(language) })
+      const summary = document.querySelector('[role=alert] p')?.textContent
+      assert.equal(summary, locale.t('settings.knowledgeBases.batchPartial', { succeeded: 1, failed: 1 }))
+      const one = new Intl.NumberFormat(language).format(1)
+      assert.ok(summary?.includes(one))
+      const confirmation = locale.t('settings.knowledgeBases.batchDeleteHint', { count: 1 })
+      assert.ok(document.body.textContent?.includes(confirmation))
+      assert.ok(confirmation.includes(one))
+      if (language === 'en-US') assert.doesNotMatch(confirmation, /1 items\b/)
+      assert.ok(document.querySelector('.knowledge-operation-failures')?.textContent?.includes(locale.t('settings.knowledgeBases.operationConflict')))
+      assert.equal(writes.length, 1)
+    }
+    await submit()
     assert.deepEqual(writes[0].expected_revisions, { doc: 7, second: 4 })
     assert.deepEqual(writes[1].expected_revisions, { doc: 7 })
     assert.deepEqual(writes[1].ids, ['doc'])
-    assert.match(document.body.textContent!, /settings.knowledgeBases.versionConflict/)
+  } finally { await React.act(async () => root.unmount()); container.remove() }
+})
+
+test('共享权限冲突随窗口语言显示，切换时保留已选授权和原 ETag', { timeout: UI_TEST_TIMEOUT }, async () => {
+  const languages = DESKTOP_LOCALES.map(locale => locale.value)
+  const locale = await initTestI18n(...languages)
+  const live = createSourceLoader(dependencies)
+  const { KnowledgePermissionsDialog } = live.load(live.source('pages/settings/sections/KnowledgePermissionsDialog.tsx'))
+  let reads = 0
+  const writes: unknown[][] = []
+  let rejectSave!: (reason: Error) => void
+  const client = {
+    permissions: async () => { reads++; return { grants: [{ id: 'grant', user_id: user.id, user, access_level: 'read_write' }], etag: '"7"', revision: 7 } },
+    savePermissions: (...args: unknown[]) => { writes.push(args); return new Promise((_resolve, reject) => { rejectSave = reject }) },
+  }
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
+  try {
+    await React.act(async () => { root.render(React.createElement(KnowledgePermissionsDialog, { client, id: 'kb', name: 'KB', userId: 'me', onClose() {}, onSaved() {} })) })
+    await click(locale.t('settings.knowledgeBases.subjectPermission', { name: user.name }))
+    await click(locale.t('settings.knowledgeBases.access.read_only'))
+    await submit()
+    await React.act(async () => { await locale.changeLanguage('ar'); rejectSave(new Error('kb_permissions_conflict')) })
+    for (const language of languages) {
+      await React.act(async () => { await locale.changeLanguage(language) })
+      assert.equal(document.querySelector('[role=alert] p')?.textContent, locale.t('settings.knowledgeBases.permissionsConflict'))
+      const label = locale.t('settings.knowledgeBases.subjectPermission', { name: user.name })
+      assert.ok(document.querySelector(`[aria-label="${label}"]`)?.textContent?.includes(locale.t('settings.knowledgeBases.access.read_only')))
+    }
+    assert.equal(reads, 1)
+    assert.deepEqual(writes, [['kb', [{ user_id: user.id, access_level: 'read_only' }], '"7"']])
   } finally { await React.act(async () => root.unmount()); container.remove() }
 })
 
@@ -342,7 +390,10 @@ test('existing root-group access can be changed or removed without creating dupl
 })
 
 test('removing a user grant keeps root-group access visible and saves only the root grant', { timeout: UI_TEST_TIMEOUT }, async () => {
-  const { KnowledgePermissionsDialog } = loader.load(loader.source('pages/settings/sections/KnowledgePermissionsDialog.tsx'))
+  const languages = DESKTOP_LOCALES.map(locale => locale.value)
+  const locale = await initTestI18n(...languages)
+  const live = createSourceLoader(dependencies)
+  const { KnowledgePermissionsDialog } = live.load(live.source('pages/settings/sections/KnowledgePermissionsDialog.tsx'))
   const writes: unknown[][] = []
   const client = {
     permissions: async () => ({ revision: 7, etag: '"7"', grants: [
@@ -354,11 +405,29 @@ test('removing a user grant keeps root-group access visible and saves only the r
   const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
   try {
     await React.act(async () => { root.render(React.createElement(KnowledgePermissionsDialog, { client, id: 'kb', name: 'KB', userId: 'me', onClose() {}, onSaved() {} })) })
-    const permission = () => document.querySelector('[aria-label="settings.knowledgeBases.subjectPermission name=Alice"]')!
-    assert.match(permission().getAttribute('title') ?? '', /read_write/, 'root-group access also applies to individually listed users')
-    await click('settings.knowledgeBases.subjectPermission name=Alice')
-    await click('settings.knowledgeBases.inheritedRootAccess')
-    assert.match(permission().textContent!, /inheritedRootAccess/)
+    const prefix = 'settings.knowledgeBases.'
+    function permission() {
+      const label = locale.t(prefix + 'subjectPermission', { name: user.name })
+      return document.querySelector<HTMLElement>(`[aria-label="${label}"]`)!
+    }
+    function checkInheritance() {
+      const level = locale.t(prefix + 'access.read_write')
+      const expected = locale.t(prefix + 'inheritedRootAccessHint', { level })
+      const hint = document.getElementById(permission().getAttribute('aria-describedby')!)
+      assert.ok(hint && permission().closest('.knowledge-permissions-row')?.contains(hint))
+      assert.equal(hint.textContent, expected)
+      assert.equal(permission().title, expected)
+    }
+    for (const language of languages) {
+      await React.act(async () => { await locale.changeLanguage(language) })
+      checkInheritance()
+      assert.equal(permission().textContent, locale.t(prefix + 'access.read_only'))
+    }
+    await click(permission().getAttribute('aria-label')!)
+    await click(locale.t(prefix + 'inheritedRootAccess'))
+    checkInheritance()
+    assert.equal(permission().textContent, locale.t(prefix + 'inheritedRootAccess'))
+    assert.equal(writes.length, 0)
     await submit()
     assert.deepEqual(writes, [['kb', [{ all_users: true, access_level: 'read_write' }], '"7"']])
   } finally { await React.act(async () => root.unmount()); container.remove() }

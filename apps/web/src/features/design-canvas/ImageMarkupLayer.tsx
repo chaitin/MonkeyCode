@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+/**
+ * [INPUT]: 读取图片标注、画布坐标转换、工具状态与桌面词表。
+ * [OUTPUT]: 提供图片标注图层和工具栏，提交笔画、形状与用户文字。
+ * [POS]: 图层按原图坐标显示标注。语言切换只更新控件和输入提示。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { useTranslation } from 'react-i18next'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { ColorField } from '@/shared/ui/ColorField'
 import { InlineSlider } from '@monkeyai/ui/components/range-slider-inline'
 import type { CanvasPoint, ImageCanvasNode, ImageMarkup } from '@monkeyai/protocol'
 import { applyMarkupStyle, brushFromPoints, eraseMarkups, hitTestHandle, hitTestMarkup, markupBounds, markupHandles, markupSizePx, markupStrokePixels, markupTextInk, moveMarkup, newMarkupId, resizeMarkup, shapeFromDrag, textMarkupAt, type MarkupHandle, type MarkupTool } from './image-markups.ts'
 
-const MARKUP_SHAPES: Array<{ id: Extract<MarkupTool, 'rectangle' | 'ellipse' | 'line' | 'arrow'>; label: string }> = [
-  { id: 'rectangle', label: '矩形' },
-  { id: 'ellipse', label: '椭圆' },
-  { id: 'line', label: '直线' },
-  { id: 'arrow', label: '箭头' },
-]
+const MARKUP_SHAPES = ['rectangle', 'ellipse', 'line', 'arrow'] as const
 
 function MarkupIcon({ name }: { name: 'brush' | 'shapes' | 'text' | 'rectangle' | 'ellipse' | 'line' | 'arrow' | 'erase' }) {
   return <svg className="design-markup-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -24,7 +26,7 @@ function MarkupIcon({ name }: { name: 'brush' | 'shapes' | 'text' | 'rectangle' 
     {name === 'arrow' && <path d="M3 12.5 13 3.5M8.2 3.5H13V8.3" />}
   </svg>
 }
-const isShapeTool = (tool: MarkupTool): tool is typeof MARKUP_SHAPES[number]['id'] => MARKUP_SHAPES.some(shape => shape.id === tool)
+const isShapeTool = (tool: MarkupTool): tool is typeof MARKUP_SHAPES[number] => MARKUP_SHAPES.some(shape => shape === tool)
 
 interface DragState {
   pointerId: number
@@ -55,6 +57,8 @@ export function ImageMarkupLayer({ node, scale, draftEpoch = 0, interactive, too
   onSelect(id: string | null): void
   onCommit(markups: ImageMarkup[], selectId?: string | null): void
 }) {
+  const { t } = useTranslation()
+  const placeholder = t('imageEdit.markup.placeholder')
   const [draft, setDraft] = useState<ImageMarkup | null>(null)
   const [erasePreview, setErasePreview] = useState<ImageMarkup[] | null>(null)
   const [eraseCursor, setEraseCursor] = useState<CanvasPoint | null>(null)
@@ -213,8 +217,8 @@ export function ImageMarkupLayer({ node, scale, draftEpoch = 0, interactive, too
   const editing = editor ? visible.find(mark => mark.id === editor.id) : undefined
   const editorBox = editor && editing?.kind === 'text'
     ? editing
-    : editor ? textMarkupAt(editor.point, editorText || '文字', color, size, node.width, node.height, editor.id) : undefined
-  return <div className={'design-canvas-markups' + (interactive ? ' is-editing' : '') + (interactive && tool !== 'select' && tool !== 'text' ? ' is-drawing' : '') + (interactive && tool === 'text' ? ' is-text' : '')} aria-label="图片标注" onPointerDown={onPointerDown} onDoubleClick={event => {
+    : editor ? textMarkupAt(editor.point, editorText || placeholder, color, size, node.width, node.height, editor.id) : undefined
+  return <div className={'design-canvas-markups' + (interactive ? ' is-editing' : '') + (interactive && tool !== 'select' && tool !== 'text' ? ' is-drawing' : '') + (interactive && tool === 'text' ? ' is-text' : '')} dir="ltr" aria-label={t('imageEdit.markup.layer')} onPointerDown={onPointerDown} onDoubleClick={event => {
     if (!interactive) return
     event.preventDefault(); event.stopPropagation()
     const point = pointAt(event)
@@ -243,8 +247,9 @@ export function ImageMarkupLayer({ node, scale, draftEpoch = 0, interactive, too
     </svg>
     {visible.filter(mark => mark.kind === 'text' && mark.id !== editor?.id).map(mark => mark.kind === 'text' ? <MarkupText key={mark.id} mark={mark} width={node.width} height={node.height} /> : null)}
     {interactive && editor && editorBox?.kind === 'text' && <div className="design-canvas-markup-editor" style={textFrame(editorBox, node.width, node.height)} onPointerDown={event => { event.stopPropagation(); editorRef.current?.focus() }}>
-      <textarea ref={editorRef} className="design-canvas-markup-editor-field" aria-label="标注文字" rows={1} maxLength={200} value={editorText} placeholder="输入文字" style={textField(editorBox, node.height, editorText || '输入文字')} onPointerDown={event => event.stopPropagation()} onChange={event => setEditorText(event.target.value)} onBlur={commitEditor} onKeyDown={event => {
+      <textarea ref={editorRef} className="design-canvas-markup-editor-field" dir="auto" aria-label={t('imageEdit.markup.field')} rows={1} maxLength={200} value={editorText} placeholder={placeholder} style={textField(editorBox, node.height, editorText || placeholder)} onPointerDown={event => event.stopPropagation()} onChange={event => setEditorText(event.target.value)} onBlur={commitEditor} onKeyDown={event => {
         event.stopPropagation()
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
         if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.blur() }
         if (event.key === 'Escape') { event.preventDefault(); cancelEditor.current = true; setEditor(null); if (!editor.original) onSelect(null) }
       }} />
@@ -270,7 +275,7 @@ function textField(mark: { color: string; fontSize: number; fontWeight: number }
 }
 
 function MarkupText({ mark, width, height }: { mark: Extract<ImageMarkup, { kind: 'text' }>; width: number; height: number }) {
-  return <div className="design-canvas-markup-text" style={textFrame(mark, width, height)}><span style={textField(mark, height, mark.text)}>{mark.text}</span></div>
+  return <div className="design-canvas-markup-text" style={textFrame(mark, width, height)}><span dir="auto" style={textField(mark, height, mark.text)}>{mark.text}</span></div>
 }
 
 function MarkupSelection({ mark, width, height, scale }: { mark: ImageMarkup; width: number; height: number; scale: number }) {
@@ -299,40 +304,81 @@ export function ImageMarkupToolbar({ tool, color, size, sizingText, disabled, ca
   onClear(): void
   onDone(): void
 }) {
+  const { t } = useTranslation()
+  const label = (key: string) => t('imageEdit.markup.' + key)
   return <>
-    <button type="button" className={tool === 'brush' ? 'is-active' : undefined} aria-pressed={tool === 'brush'} disabled={disabled} onClick={() => onTool('brush')}><MarkupIcon name="brush" />画笔</button>
+    <button type="button" className={tool === 'brush' ? 'is-active' : undefined} aria-pressed={tool === 'brush'} disabled={disabled} onClick={() => onTool('brush')}><MarkupIcon name="brush" />{label('brush')}</button>
     <ShapeToolButton tool={tool} disabled={disabled} onTool={onTool} />
-    <button type="button" className={tool === 'text' ? 'is-active' : undefined} aria-pressed={tool === 'text'} disabled={disabled} onClick={() => onTool('text')}><MarkupIcon name="text" />文字</button>
-    <button type="button" className={tool === 'erase' ? 'is-active' : undefined} aria-pressed={tool === 'erase'} disabled={disabled} title="擦掉经过的笔画、图形和文字" onClick={() => onTool('erase')}><MarkupIcon name="erase" />橡皮</button>
+    <button type="button" className={tool === 'text' ? 'is-active' : undefined} aria-pressed={tool === 'text'} disabled={disabled} onClick={() => onTool('text')}><MarkupIcon name="text" />{label('text')}</button>
+    <button type="button" className={tool === 'erase' ? 'is-active' : undefined} aria-pressed={tool === 'erase'} disabled={disabled} title={label('eraseHint')} onClick={() => onTool('erase')}><MarkupIcon name="erase" />{label('erase')}</button>
     <span className="design-canvas-image-toolbar-divider" />
-    <ColorField compact label="标注颜色" value={color} disabled={disabled} onChange={onColor} onCommit={onColorCommit} />
-    <InlineSlider compact key={sizingText ? 'text' : 'stroke'} className="design-markup-size" label={sizingText ? '字号' : '粗细'} aria-label={sizingText ? '标注字号' : '标注粗细'} min={sizingText ? 12 : 2} max={sizingText ? 96 : 64} step={1} value={size} format={value => `${Math.round(value)}px`} snapToStops={false} disabled={disabled} onValueChange={onSize} onValueCommit={onSizeCommit} />
-    <button type="button" disabled={disabled || !canDelete} onClick={onDelete}>删除</button>
-    <button type="button" disabled={disabled || !canClear} onClick={onClear}>清空</button>
-    <button type="button" className="is-exit" onClick={onDone}>完成</button>
+    <ColorField compact label={label('color')} value={color} disabled={disabled} onChange={onColor} onCommit={onColorCommit} />
+    <InlineSlider compact key={sizingText ? 'text' : 'stroke'} className="design-markup-size" label={label(sizingText ? 'font' : 'stroke')} aria-label={label(sizingText ? 'fontLabel' : 'strokeLabel')} min={sizingText ? 12 : 2} max={sizingText ? 96 : 64} step={1} value={size} format={value => t('videoEdit.watermark.pixels', { size: Math.round(value) })} snapToStops={false} disabled={disabled} onValueChange={onSize} onValueCommit={onSizeCommit} />
+    <button type="button" disabled={disabled || !canDelete} onClick={onDelete}>{t('canvasItem.delete')}</button>
+    <button type="button" disabled={disabled || !canClear} onClick={onClear}>{label('clear')}</button>
+    <button type="button" className="is-exit" onClick={onDone}>{label('done')}</button>
   </>
 }
 
 function ShapeToolButton({ tool, disabled, onTool }: { tool: MarkupTool; disabled?: boolean; onTool(tool: MarkupTool): void }) {
+  const { t, i18n } = useTranslation()
+  const label = (key: string) => t('imageEdit.markup.' + key)
+  const menu = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const closeTimer = useRef<number>(undefined)
+  const focusMenu = useRef(false)
   const [open, setOpen] = useState(false)
   const [menuStyle, setMenuStyle] = useState<CSSProperties>()
   const active = isShapeTool(tool)
-  const place = () => {
-    const rect = button.current?.getBoundingClientRect()
-    if (!rect) return
-    const below = window.innerHeight - rect.bottom > 160
-    setMenuStyle(below
-      ? { left: rect.left, top: rect.bottom + 6 }
-      : { left: rect.left, top: rect.top - 6, transform: 'translateY(-100%)' })
+  const focusShape = () => {
+    const first = menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? menu.current?.querySelector('button')
+    first?.focus()
   }
-  const show = () => { window.clearTimeout(closeTimer.current); place(); setOpen(true) }
-  const hide = () => { closeTimer.current = window.setTimeout(() => setOpen(false), 140) }
+  useLayoutEffect(() => {
+    if (!open) return
+    const place = () => {
+      const rect = button.current?.getBoundingClientRect()
+      const popup = menu.current?.getBoundingClientRect()
+      if (!rect || !popup) return
+      const anchor = i18n.dir() === 'rtl' ? rect.right - popup.width : rect.left
+      const left = Math.max(4, Math.min(anchor, window.innerWidth - popup.width - 4))
+      const below = window.innerHeight - rect.bottom >= popup.height + 6
+      setMenuStyle({ left, top: below ? rect.bottom + 6 : Math.max(4, rect.top - popup.height - 6) })
+    }
+    place()
+    if (focusMenu.current) {
+      focusMenu.current = false
+      focusShape()
+    }
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [open, i18n, i18n.language])
+  useEffect(() => () => window.clearTimeout(closeTimer.current), [])
+  const show = () => { window.clearTimeout(closeTimer.current); setOpen(true) }
+  const hide = () => { closeTimer.current = window.setTimeout(() => { if (!menu.current?.contains(document.activeElement)) setOpen(false) }, 140) }
   return <>
-    <button ref={button} type="button" className={active ? 'is-active' : undefined} aria-pressed={active} aria-expanded={open} aria-haspopup="menu" disabled={disabled} title="悬停选择矩形、椭圆、直线或箭头" onPointerEnter={show} onPointerLeave={hide} onClick={() => onTool(active ? tool : 'rectangle')}><MarkupIcon name="shapes" />图形</button>
-    {open && createPortal(<div className="design-markup-shape-menu" role="menu" aria-label="基础图形" style={menuStyle} onPointerEnter={show} onPointerLeave={hide} onPointerDown={event => event.stopPropagation()}>
-      {MARKUP_SHAPES.map(shape => <button key={shape.id} type="button" role="menuitemradio" aria-label={shape.label} title={shape.label} aria-checked={tool === shape.id} className={tool === shape.id ? 'is-active' : undefined} onClick={() => { onTool(shape.id); setOpen(false) }}><MarkupIcon name={shape.id} /></button>)}
+    <button ref={button} type="button" className={active ? 'is-active' : undefined} aria-pressed={active} aria-expanded={open} aria-haspopup="menu" disabled={disabled} title={label('chooseShape')} onPointerEnter={show} onPointerLeave={hide} onKeyDown={event => {
+      if (event.key !== 'ArrowDown') return
+      event.preventDefault()
+      if (open) focusShape()
+      else { focusMenu.current = true; show() }
+    }} onClick={() => onTool(active ? tool : 'rectangle')}><MarkupIcon name="shapes" />{label('shapes')}</button>
+    {open && createPortal(<div ref={menu} className="design-markup-shape-menu" role="menu" aria-label={label('basic')} style={menuStyle} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false) }} onKeyDown={event => {
+      if (event.key === 'Escape') {
+        event.preventDefault(); event.stopPropagation(); setOpen(false); button.current?.focus()
+        return
+      }
+      if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+      event.preventDefault(); event.stopPropagation()
+      const items = Array.from(event.currentTarget.querySelectorAll('button'))
+      const step = (event.key === 'ArrowRight') === (i18n.dir() === 'ltr') ? 1 : -1
+      items[(items.indexOf(document.activeElement as HTMLButtonElement) + step + items.length) % items.length]?.focus()
+    }} onPointerEnter={show} onPointerLeave={hide} onPointerDown={event => event.stopPropagation()}>
+      {MARKUP_SHAPES.map(shape => <button key={shape} type="button" role="menuitemradio" aria-label={label(shape)} title={label(shape)} aria-checked={tool === shape} className={tool === shape ? 'is-active' : undefined} onClick={event => { onTool(shape); setOpen(false); if (event.detail === 0) button.current?.focus() }}><MarkupIcon name={shape} /></button>)}
     </div>, document.body)}
   </>
 }

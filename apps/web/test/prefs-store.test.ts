@@ -16,7 +16,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/shared/prefs/store.
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText
 
-function fixture(saved: Record<string, unknown>, failWrites = false) {
+function fixture(saved: Record<string, unknown> | Promise<Record<string, unknown>>, failWrites = false) {
   const writes: unknown[] = []
   const listeners: ((prefs: Record<string, unknown>) => void)[] = []
   const host = { getPrefs: async () => saved, setPrefs: async (patch: unknown) => { if (failWrites) throw new Error('disk_full'); writes.push(patch) }, onPrefsChanged: (listener: (prefs: Record<string, unknown>) => void) => { listeners.push(listener); return () => {} } }
@@ -35,6 +35,19 @@ test('saved themes agree with native appearance and invalid values default to fo
     assert.equal(state.sidebarOpen, false)
     assert.equal(state.hydrated, true)
   }
+})
+
+test('其他窗口在启动期间切换语言时，迟到的旧偏好不会覆盖广播', async () => {
+  let finish!: (state: Record<string, unknown>) => void
+  const f = fixture(new Promise(resolve => { finish = resolve }))
+  const reading = f.store.getState().hydrate()
+  f.listeners[0]!({ locale: 'ja-JP' })
+  f.listeners[0]!({ locale: 'ar' })
+  finish({ locale: 'zh-CN' })
+  await reading
+  assert.equal(f.store.getState().locale, 'ar')
+  assert.equal(f.store.getState().hydrated, true)
+  assert.deepEqual(f.writes, [])
 })
 
 test('design chat side accepts four edges and height stays in range', async () => {

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 读取文稿角色、来源快照、分镜与视频任务。
+ * [OUTPUT]: 验证可见动作、制作提示和原请求恢复。
+ * [POS]: 制作流程的纯规则回归，根据稳定动作词条核对角色。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { isProductionRecord, type CanvasDocument, type TextCanvasNode } from '@monkeyai/protocol'
@@ -28,18 +34,18 @@ test('video-plan prompt carries the clicked group job through every read despite
 })
 
 test('generic manuscript keeps the full script-to-storyboard creative entry', () => {
-  assert.deepEqual(productionManuscriptAction(document.nodes[0] as TextCanvasNode), { label: '生成剧本与分镜' })
+  assert.deepEqual(productionManuscriptAction(document.nodes[0] as TextCanvasNode), 'whiteboard.generateScript')
 })
 test('workflow script and visual-setting manuscripts keep role-specific labels without resuming a saved operation', () => {
-  for (const [id, label] of [['script', '生成视觉设定与分镜'], ['assets', '生成分镜'], ['operation', '生成剧本与分镜']]) {
+  for (const [id, label] of [['script', 'whiteboard.generateVisuals'], ['assets', 'whiteboard.generateStoryboard'], ['operation', 'whiteboard.generateScript']]) {
     const action = productionManuscriptAction(document.nodes.find(node => node.id === id) as TextCanvasNode)
-    assert.equal(action?.label, label)
+    assert.equal(action, label)
   }
 })
 test('an edited script creates from its new content rather than an old adopted snapshot', () => {
   const changed = { ...text('script', 'script'), content: '用户修改后的新剧本' }
   const action = productionManuscriptAction(changed)
-  assert.equal(action?.label, '生成视觉设定与分镜')
+  assert.equal(action, 'whiteboard.generateVisuals')
 })
 
 test('an individual storyboard has no creation entry', () => {
@@ -52,21 +58,21 @@ test('group video plans have no creation entry even after renaming or editing', 
   operation.production!.jobs.push({ id: 'plan', nodeId: plan.id, title: '视频制作方案', kind: 'plan', status: 'completed', dependsOn: ['shot'], storyboardGroupId: 'group' })
   current.nodes.push(plan)
   assert.equal(productionManuscriptAction(plan, current), undefined)
-  assert.deepEqual(productionManuscriptAction({ ...plan, id: 'ordinary-note' }, current), { label: '生成剧本与分镜' })
+  assert.deepEqual(productionManuscriptAction({ ...plan, id: 'ordinary-note' }, current), 'whiteboard.generateScript')
   delete operation.production!.jobs.at(-1)!.storyboardGroupId
-  assert.deepEqual(productionManuscriptAction(plan, current), { label: '生成剧本与分镜' })
+  assert.deepEqual(productionManuscriptAction(plan, current), 'whiteboard.generateScript')
 })
 
 test('an independent script can create downstream content without being forced back through script writing', () => {
-  assert.deepEqual(productionManuscriptAction(text('independent', 'script')), { label: '生成视觉设定与分镜' })
+  assert.deepEqual(productionManuscriptAction(text('independent', 'script')), 'whiteboard.generateVisuals')
 })
 test('source manuscripts never turn a saved operation into a resume entry', () => {
   const idea = { ...text('idea'), content: root.production!.source.content }
   const internal = { ...structuredClone(root), sourceNodeId: idea.id }
   const current = { ...document, nodes: [idea, internal] }
-  assert.deepEqual(productionManuscriptAction(idea), { label: '生成剧本与分镜' })
+  assert.deepEqual(productionManuscriptAction(idea), 'whiteboard.generateScript')
   const changed = { ...idea, content: '改写后的全新想法' }
-  assert.deepEqual(productionManuscriptAction(changed), { label: '生成剧本与分镜' })
+  assert.deepEqual(productionManuscriptAction(changed), 'whiteboard.generateScript')
   assert.equal(current.nodes.some(node => node.id === internal.id), true)
 })
 

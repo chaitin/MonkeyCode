@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Office 预览宿主源码、Electron 视图替身与文件传输替身；界面缩放控制器在独立测试与真实内核烟测覆盖。
- * [OUTPUT]: 验证缓存和上传流程、视图隔离、撤销、主题与数量上限。
+ * [OUTPUT]: 验证缓存和上传、视图隔离、撤销、当前预览热切语言、主题与数量上限。
  * [POS]: 桌面 Office 预览的宿主边界回归；子进程监督由独立测试覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -59,6 +59,12 @@ function httpMock() {
 
 function fixture() {
   const views = []
+  let locale = 'ja-JP'
+  const prefsListeners = new Set()
+  const changeLocale = tag => {
+    locale = tag
+    for (const listener of prefsListeners) listener({ locale }, { locale })
+  }
   class WebContentsView {
     constructor(options) {
       this.options = options
@@ -70,18 +76,23 @@ function fixture() {
       views.push(this)
       const view = this
       this.emulated = []
+      this.scripts = []
+      this.loads = []
       this.webContents = {
         isDestroyed: () => view.destroyed,
         isFocused: () => view.activeFocus === true,
         setWindowOpenHandler: handler => { view.windowOpen = handler },
         on: (name, listener) => { view.listeners[name] = listener },
-        loadURL: async () => {},
+        once: (name, listener) => { view.listeners[name] = listener },
+        loadURL: async url => { view.url = url; view.loads.push(url); view.listeners['did-finish-load']?.() },
+        getURL: () => view.url || '',
+        executeJavaScript: async code => { view.scripts.push(code) },
         focus: () => {
           view.focused++
           view.activeFocus = true
           if (view.owner) view.owner.webContents.focused = false
         },
-        close: () => { view.destroyed = true },
+        close: () => { view.destroyed = true; view.listeners.destroyed?.() },
         capturePage: async () => ({ isEmpty: () => false, toJPEG: () => Buffer.from('jpeg') }),
         debugger: {
           isAttached: () => false,
@@ -123,6 +134,10 @@ function fixture() {
     './office-preview-cache': cache,
     './hotkeys': { forwardHotkey: () => false },
     './ui-scale': { followUiScale() {} },
+    './prefs': {
+      readPrefs: () => ({ locale }),
+      onPrefsChanged: listener => { prefsListeners.add(listener); return () => prefsListeners.delete(listener) },
+    },
     'node:http': http.client,
     'node:https': http.client,
   })
@@ -150,10 +165,46 @@ function fixture() {
     return platform.registerWindow(window)
   }
   const srcFile = () => { const path = join(dir, 'cached.bin'); writeFileSync(path, 'cached-bytes'); return path }
-  return { module, views, owner, runtimeCalls, stat, link, endpoint, http, cache, dir, srcFile, partitions }
+  return { module, views, owner, runtimeCalls, stat, link, endpoint, http, cache, dir, srcFile, partitions, changeLocale, prefsListeners }
 }
 
 const scope = { accountId: 'account-a', sessionId: 'session-a' }
+
+test('the standalone viewer ships complete copy for every desktop locale', async () => {
+  const { DESKTOP_LOCALES } = require('@monkeyai/host-bridge')
+  const resource = readFileSync(new URL('../../../vendor/docserver/office-preview-server/static/preview-locale.js', import.meta.url), 'utf8')
+  const { previewMessages } = await import('data:text/javascript;charset=utf-8,' + encodeURIComponent(resource))
+  assert.deepEqual(Object.keys(previewMessages).sort(), DESKTOP_LOCALES.map(item => item.value).sort())
+  const keys = Object.keys(previewMessages['en-US']).sort()
+  for (const copy of Object.values(previewMessages)) {
+    assert.deepEqual(Object.keys(copy).sort(), keys)
+    for (const key of keys) {
+      assert.ok(copy[key].trim())
+      assert.deepEqual(copy[key].match(/{\w+}/g)?.sort() ?? [], previewMessages['en-US'][key].match(/{\w+}/g)?.sort() ?? [])
+    }
+  }
+})
+
+test('desktop language reaches only the active preview document without another download or conversion', async () => {
+  const f = fixture(), host = new f.module.OfficePreviewHost(), owner = f.owner()
+  const { url } = await host.create(owner, scope, '/a.docx')
+  const [view] = f.views
+  assert.deepEqual(view.loads, [url + '#ja-JP'])
+  f.changeLocale('ar')
+  assert.match(view.scripts.at(-1), /detail: "ar"/)
+  const count = view.scripts.length
+  view.url = url.replace('?', '/doc?')
+  f.changeLocale('ko-KR')
+  assert.equal(view.scripts.length, count)
+  view.url = url
+  view.listeners['did-finish-load']()
+  assert.match(view.scripts.at(-1), /detail: "ko-KR"/)
+  assert.equal(view.loads.length, 1)
+  assert.equal(f.http.gets.length, 1)
+  assert.equal(f.http.posts.length, 1)
+  host.revoke(owner, url)
+  assert.equal(f.prefsListeners.size, 0)
+})
 
 test('remote Office sources use device-scoped cache entries and never call the local runtime', async () => {
   const f = fixture(), host = new f.module.OfficePreviewHost(), owner = f.owner()

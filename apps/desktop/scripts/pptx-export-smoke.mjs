@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖真实 Electron、桌面 PPTX 页面适配器、共享可编辑导出器及临时 HTML 样稿。
- * [OUTPUT]: 验证真实 PPTX 校验和批次修复；报告丢失/复检失败不丢资源依赖，未变产物直接预览，资源变化仍重导出。
+ * [INPUT]: 依赖真实 Electron、桌面 PPTX 页面适配器、共享可编辑导出器、真实图片归一化操作及临时 HTML 样稿。
+ * [OUTPUT]: 验证真实 PPTX 校验、十种生成语言的离线报告、跨语言缓存与批次修复；报告丢失/复检失败不丢资源依赖，未变产物直接预览，资源变化仍重导出。
  * [POS]: 可编辑交付文件的真实 Electron 冒烟；只使用临时工作区和 profile。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -55,11 +55,26 @@ new Function('require', 'exports', 'module', ${JSON.stringify(cacheCompiled)})(i
 const checkerModule = { exports: {} };
 new Function('require', 'exports', 'module', ${JSON.stringify(checkCompiled)})(projectRequire, checkerModule.exports, checkerModule);
 const validationModule = { exports: {} };
-const validationDependencies = { electron: { ...electron, BrowserWindow: CountingWindow }, './office-preview-server': { ensureOfficePreview: async () => previewEndpoint }, './pptx-layout-check': checkerModule.exports };
+// ---- 本用例验证文件内容与版式，图片操作使用与正式 worker 相同的像素实现 ----
+function imageModule(file, dependencies = {}) {
+  const compiler = projectRequire('typescript');
+  const source = require('node:fs').readFileSync(join(${JSON.stringify(desktopPath)}, 'src', file), 'utf8');
+  const code = compiler.transpileModule(source, { compilerOptions: { module: compiler.ModuleKind.CommonJS, target: compiler.ScriptTarget.ES2022 } }).outputText;
+  const fixture = { exports: {} };
+  new Function('require', 'exports', 'module', code)(id => id in dependencies ? dependencies[id] : projectRequire(id), fixture.exports, fixture);
+  return fixture.exports;
+}
+const imageRequest = imageModule('image-worker/operations.ts', {
+  '../main/preview-image': imageModule('main/preview-image.ts'),
+  './protocol': imageModule('image-worker/protocol.ts'),
+}).createImageOperations(async () => projectRequire('sharp'));
+const images = { ensure: async () => assert.equal((await imageRequest({ type: 'probe' })).state, 'passed'), request: imageRequest };
+const report = imageModule('main/pptx-layout-report.ts', { './pptx-report-copy': imageModule('main/pptx-report-copy.ts') });
+const validationDependencies = { './pptx-layout-report': report, './prefs': { readPrefs: () => ({ locale: 'ja-JP' }) }, './locale': imageModule('main/locale.ts'), './image-worker': { desktopImages: () => images }, electron: { ...electron, BrowserWindow: CountingWindow }, './office-preview-server': { ensureOfficePreview: async () => previewEndpoint }, './pptx-layout-check': checkerModule.exports };
 new Function('require', 'exports', 'module', ${JSON.stringify(validationCompiled)})(id => id in validationDependencies ? validationDependencies[id] : projectRequire(id), validationModule.exports, validationModule);
 const dependencies = {
   electron: { ...electron, BrowserWindow: CountingWindow, app: { isPackaged: false, getAppPath: () => ${JSON.stringify(desktopPath)}, getVersion: () => app.getVersion() } },
-  '@monkeyai/protocol': { ErrorCode: { invalidPath: 'invalid_path', editableExportEngineUnavailable: 'editable_export_engine_unavailable' } },
+  '@monkeyai/protocol': projectRequire('@monkeyai/protocol'),
   './ipc': { trustedWindow: () => ({}) }, './pptx-delivery-cache': cacheModule.exports, './pptx-layout-validation': { validatePptxLayout: input => { layoutChecks++; return failLayoutCheck ? Promise.reject(new Error('report-writing failure')) : validationModule.exports.validatePptxLayout(input); } },
 };
 function loadHost() {
@@ -91,6 +106,31 @@ function slideXml(bytes) {
   return slides;
 }
 
+async function inspectReport(reportFile, validation, language) {
+  const preview = new electron.BrowserWindow({ show: false, width: 540, webPreferences: { sandbox: true, contextIsolation: true, partition: 'pptx-report-offline' } });
+  try {
+    const networkRequests = [];
+    preview.webContents.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, done) => {
+      networkRequests.push(details.url);
+      done({ cancel: true });
+    });
+    await preview.loadFile(reportFile);
+    const reportView = await preview.webContents.executeJavaScript(\`({
+      lang: document.documentElement.lang, direction: getComputedStyle(document.documentElement).direction,
+      title: document.title, widthFits: document.documentElement.scrollWidth <= innerWidth,
+      images: [...document.images].map(img => [img.getAttribute('src'), img.complete && img.naturalWidth > 0]),
+      digest: document.querySelector('bdi').textContent
+    })\`);
+    assert.deepEqual(networkRequests, []);
+    assert.equal(reportView.lang, language);
+    assert.equal(reportView.direction, language === 'ar' ? 'rtl' : 'ltr');
+    assert.ok(reportView.title.length > 0);
+    if (language === 'ar') assert.ok(reportView.title.includes('تخطيط'));
+    assert.ok(reportView.widthFits);
+    assert.equal(reportView.digest, 'SHA-256: ' + validation.outputDigest);
+    assert.deepEqual(reportView.images, ['1-source.png', '1-pptx.png', '2-source.png', '2-pptx.png'].map(src => [src, true]));
+  } finally { preview.destroy(); }
+}
 app.whenReady().then(async () => {
   app.dock?.hide();
   await startPreview();
@@ -101,7 +141,7 @@ app.whenReady().then(async () => {
   for (let index = 1; index <= 2; index++) {
     const artifact = join(dir, 'slide-' + index);
     await fs.mkdir(artifact);
-    await fs.writeFile(join(artifact, 'index.html'), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../theme.css"><style>html,body{margin:0;width:1920px;height:1080px;background:white}.slide{width:1920px;height:1080px;position:relative}h1,p{position:absolute;margin:0;left:100px;font-family:Arial}h1{top:100px;font-size:64px}p{top:240px;font-size:32px}</style><section class="slide"><img src="../logo.svg" width="40" height="40"><h1>Editable slide ' + index + '</h1><p>Native text remains editable. 可编辑正文，保留中文。</p></section>');
+    await fs.writeFile(join(artifact, 'index.html'), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../theme.css"><style>html,body{margin:0;width:1920px;height:1080px;background:white}.slide{width:1920px;height:1080px;position:relative}h1,p{position:absolute;margin:0;left:100px;font-family:Arial}h1{top:100px;font-size:64px}p{top:240px;font-size:32px}</style><section class="slide"><img src="../logo.svg" width="40" height="40"><h1>Editable slide ' + index + '</h1><p>Native text remains editable. 可编辑正文，保留中文。</p><div style="position:absolute;right:0;bottom:0;width:160px;height:80px;background:#2a6dbc"></div></section>');
     slides.push({ slide_index: index, artifact_path: artifact });
   }
   const manifestPath = '.monkeyai/design/deck/slide-manifest.json';
@@ -110,12 +150,18 @@ app.whenReady().then(async () => {
   const manifest = JSON.stringify({ workspace: dir, slides });
   await fs.writeFile(manifestFile, manifest);
   const request = { manifestPath, outputPath: 'presentation.pptx', fileName: 'slides.pptx', saveDialog: false };
-  const result = await host.exportSlideDeck({}, dir, request);
+  const result = await host.exportSlideDeck({}, dir, { ...request, language: 'ar' });
   assert.equal(result.slideCount, 2);
   assert.equal(result.reused, false);
   assert.equal(result.validation.checkedSlides, 2, JSON.stringify(result.validation));
   assert.ok(['passed', 'warning'].includes(result.validation.status), JSON.stringify(result.validation));
-  assert.match(await fs.readFile(join(dir, result.validation.reportPath), 'utf8'), /实际可编辑 PPTX 渲染/);
+  const reportFile = join(dir, result.validation.reportPath);
+  await inspectReport(reportFile, result.validation, 'ar');
+  const sourceImage = electron.nativeImage.createFromPath(join(require('node:path').dirname(reportFile), '1-source.png'));
+  assert.deepEqual(sourceImage.getSize(), { width: 960, height: 540 });
+  const corner = sourceImage.crop({ x: 945, y: 525, width: 1, height: 1 }).toBitmap();
+  assert.ok(Math.abs(corner[1] - 109) < 5, '右下角的色块必须出现在原稿对照图中');
+
   assert.equal(exportPasses, 1, '一次整稿请求只能执行一次 PPTX 导出');
   const original = await fs.readFile(result.workspacePath);
   const xmlSlides = slideXml(original);
@@ -131,6 +177,8 @@ app.whenReady().then(async () => {
   await fs.writeFile(join(dir, 'slide-1/preview.png'), 'new thumbnail');
   for (const current of [host, loadHost()]) {
     const reused = await current.exportSlideDeck({}, dir, request);
+    assert.equal(reused.validation.reportPath, result.validation.reportPath);
+    assert.match(await fs.readFile(reportFile, 'utf8'), /lang="ar" dir="rtl"/);
     assert.equal(reused.reused, true, '未改内容及重载后必须复用');
     assert.equal((await current.exportSlideDeck({}, dir, { ...request, reuseExisting: true })).reused, true, '下载也复用同一交付文件');
     assert.equal(renderWindows, firstWindows, '复用不能启动离屏渲染器');
@@ -158,6 +206,7 @@ app.whenReady().then(async () => {
   const batch = await host.exportSlideDeck({}, dir, request);
   assert.equal(exportPasses, beforeBatch + 1, '全部页面修改完成后，只重新导出整稿一次');
   assert.equal(batch.validation.checkedSlides, 2);
+  assert.match(await fs.readFile(join(dir, batch.validation.reportPath), 'utf8'), /lang="ja-JP" dir="ltr"/);
   assert.ok(['passed', 'warning'].includes(batch.validation.status), JSON.stringify(batch.validation));
   const afterRepairWindows = renderWindows, afterRepairChecks = layoutChecks;
   const afterRepairStat = await fs.stat(result.workspacePath);
@@ -223,8 +272,25 @@ app.whenReady().then(async () => {
   assert.ok(['passed', 'warning'].includes(resourceRecovered.validation.status));
   assert.equal(exportPasses, beforeRecovery, '服务恢复后只复检已有新产物');
   await fs.unlink(result.workspacePath);
-  assert.equal((await host.exportSlideDeck({}, dir, request)).reused, false, '交付文件丢失时重新生成');
-  console.log('可编辑 PPTX 冒烟通过：真实 Electron 与 Office 服务逐页检查可编辑产物，复用文件及报告；多页批量修改期间不导出，统一请求仅导出一次；检查异常仍保留可预览文件及资源依赖，CSS/图片修改不预览旧稿');
+  const lastExport = await host.exportSlideDeck({}, dir, request);
+  assert.equal(lastExport.reused, false, '交付文件丢失时重新生成');
+  const finalBytes = await fs.readFile(lastExport.workspacePath);
+  const passes = exportPasses;
+  let lastReport = lastExport.validation;
+  const { DESKTOP_LOCALES } = projectRequire('@monkeyai/protocol/desktop-locale');
+  for (const { value: language } of DESKTOP_LOCALES) {
+    // ---- 在临时夹具中移开旧报告，主动复检同一份真实 PPTX ----
+    const oldReport = join(dir, lastReport.reportPath);
+    await fs.rename(oldReport, oldReport + '.snapshot');
+    const current = await host.exportSlideDeck({}, dir, { ...request, language });
+    assert.equal(current.reused, true);
+    assert.deepEqual(current.validation, { ...lastExport.validation, reportPath: current.validation.reportPath });
+    await inspectReport(join(dir, current.validation.reportPath), current.validation, language);
+    lastReport = current.validation;
+  }
+  assert.equal(exportPasses, passes);
+  assert.deepEqual(await fs.readFile(lastExport.workspacePath), finalBytes);
+  console.log('可编辑 PPTX 冒烟通过：真实 Electron 与 Office 服务逐页检查可编辑产物，十语报告在断网窄窗显示全部对照图，逐语复检共用同一份文件；多页批量修改期间不导出，统一请求仅导出一次；检查异常仍保留可预览文件及资源依赖，CSS/图片修改不预览旧稿');
 }).then(() => { previewProcess?.kill(); app.exit(0); }).catch(error => { console.error(error); previewProcess?.kill(); app.exit(1); });
 `)
 

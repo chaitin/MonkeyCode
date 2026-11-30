@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 真实 Electron、生产批注浮层、偏好写入与原生主题同步。
- * [OUTPUT]: 验证浅色/深色/命名/系统主题、八种预设及自定义按钮色、悬停/禁用、文字对比度、原生控件、草稿和焦点保留，保存浮层截图。
+ * [INPUT]: 真实 Electron、生产批注浮层、设备语言和原生主题偏好写入。
+ * [OUTPUT]: 验证浅色/深色/命名/系统主题、八种预设及自定义按钮色、悬停/禁用、文字对比度、十语编辑器/工具条/原生编号切换、草稿和焦点保留，保存浮层截图。
  * [POS]: 仅使用临时 profile 和固定页面；--legacy 使用 Electron 22，不替代 Win7 实机。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -68,14 +68,14 @@ await build({
         const offPrefs = onPrefsChanged(prefs => { void applyAppTheme(prefs) })
         const updatePrefs = async patch => { const prefs = writePrefsPatch(patch); await applyAppTheme(prefs); return nativeTheme.shouldUseDarkColors }
         const surfaces = {}
-        for (const kind of ['editor', 'toolbar', 'marker']) surfaces[kind] = new AnnotationSurface(win.id, kind, () => {}, win.webContents)
+        for (const kind of ['editor', 'toolbar', 'marker']) surfaces[kind] = new AnnotationSurface(win.id, kind, () => {}, () => readPrefs().locale, win.webContents)
         await surfaces.editor.show({ x: 40, y: 30, width: 336, height: 410 }, {
           text: '检查主题配色', editing: true, anchor: 'theme-test', properties: {
             tag: 'button', textEditable: true, changes: [],
             values: { text: '开始游戏', color: 'rgb(233, 252, 255)', 'background-color': 'rgba(0, 0, 0, 0)', opacity: '1', 'font-family': 'Arial', 'font-size': '14.5px', width: '156px', height: '40px' }
           }
         })
-        await surfaces.toolbar.show({ x: 40, y: 450, width: 490, height: 140 }, { count: 1, error: '示例错误提示' })
+        await surfaces.toolbar.show({ x: 40, y: 450, width: 356, height: 140 }, { count: 1, error: '示例错误提示' })
         await surfaces.marker.show({ x: 390, y: 30, width: 44, height: 44 }, { number: 1 })
         globalThis.themeSmoke = { win, surfaces, updatePrefs, nativeTheme, offPrefs }
       })
@@ -131,6 +131,20 @@ try {
   await click('editor', '#options')
   await waitFor(() => read('editor', '!document.querySelector("#editor-menu").hidden'))
   await click('editor', '[data-property="text"]')
+  const { annotationCopy } = require('../src/main/browser/annotation-copy.ts')
+  for (const [locale, copy] of Object.entries(annotationCopy)) {
+    await app.evaluate((_electron, locale) => globalThis.themeSmoke.updatePrefs({ locale }), locale)
+    for (const kind of ['editor', 'toolbar', 'marker']) {
+      await waitFor(() => read(kind, 'document.documentElement.lang'), value => value === locale)
+      assert.equal(await read(kind, 'document.documentElement.dir'), locale === 'ar' ? 'rtl' : 'ltr')
+    }
+    assert.equal(await read('toolbar', 'document.getElementById("send").textContent'), copy.send)
+    assert.equal(await read('editor', 'document.querySelector("[data-property=width]").getAttribute("aria-label")'), copy.fields.width)
+    assert.equal(await read('marker', 'document.getElementById("marker-number").getAttribute("aria-label")'), copy.markerNumber.replace('{{number}}', '1'))
+    assert.deepEqual(await read('editor', '({open:!document.querySelector("#editor-menu").hidden,text:document.querySelector("#text").value,value:document.querySelector("[data-property=text]").value,focused:document.activeElement.dataset.property})'), { open: true, text: '检查主题配色', value: '开始游戏', focused: 'text' })
+    assert.equal(await read('toolbar', '[...document.querySelectorAll("nav button")].filter(b=>b.offsetWidth).every(b=>{const r=b.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth})'), true, locale + ' 工具条按钮应可点击')
+  }
+  await app.evaluate(() => globalThis.themeSmoke.updatePrefs({ locale: 'zh-CN' }))
   const results = []
   for (const theme of ['light', 'dark', 'century-blue', 'textured-gray', 'system', 'light']) {
     const dark = await app.evaluate((_electron, theme) => globalThis.themeSmoke.updatePrefs({ theme }), theme)

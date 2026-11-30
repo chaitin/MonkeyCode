@@ -1,18 +1,21 @@
 /**
- * [INPUT]: 依赖存储分区源码、DOM 替身、翻译替身与宿主数据位置接口替身。
+ * [INPUT]: 依赖存储分区、十语随包词表、隔离 DOM 与可记录调用的宿主数据位置接口。
  * [OUTPUT]: 验证平台与能力共同筛选设置、存储分区只在 Windows 上列出，以及位置与状态展示（含按平台的凭据提示）、迁移确认只回传计划 token、迁移与重新开始两种方式、删除旧数据选项和环境变量锁定。
- * [POS]: 验证远程窗口隔离本机存储，缺少应用设置宿主时深链回退到设备配置。迁移执行由桌面端测试覆盖。
+ * [POS]: 覆盖无错误码的旧位置记录、本机入口、迁移确认时切换语言、链接日志路径及远程窗口隔离。迁移执行由桌面端测试覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
+import type { i18n as I18n } from 'i18next'
+import { useTranslation } from 'react-i18next'
 import type { DataLocationPlan, DataLocationStatus, HostPlatform } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
+import { DESKTOP_LOCALES } from '../../../packages/protocol/src/desktop-locale.ts'
 import { settingsSections } from '../src/features/settings/sections.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
 
 test('平台与能力共同筛选设置：Win7 保留存储，关闭浏览器控制', () => {
   const legacy = settingsSections('win32', { browserControl: false }).map(section => section.id)
@@ -26,7 +29,7 @@ type Props = { children?: React.ReactNode; open?: boolean; onClick?: () => void;
 const box = ({ children }: Props) => React.createElement('div', null, children)
 const RadioContext = React.createContext<{ value?: string; onValueChange?: (value: string) => void }>({})
 
-async function mount(t: { after: (fn: () => Promise<void>) => void }, status: DataLocationStatus, options: { kind?: 'electron' | 'browser'; platform?: string; plan?: DataLocationPlan; remote?: boolean } = {}) {
+async function mount(t: { after: (fn: () => Promise<void>) => void }, status: DataLocationStatus, options: { kind?: 'electron' | 'browser'; platform?: string; plan?: DataLocationPlan; remote?: boolean; locale?: I18n } = {}) {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const applied: unknown[][] = []
@@ -43,7 +46,7 @@ async function mount(t: { after: (fn: () => Promise<void>) => void }, status: Da
     },
   }
   const loader = createSourceLoader({
-    'react-i18next': fakeTranslation(),
+    'react-i18next': options.locale ? { useTranslation: () => useTranslation(undefined, { i18n: options.locale }) } : fakeTranslation(),
     '@/services/host': { host, windowTarget: () => options.remote ? { transport: 'relay' } : null },
     '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
     '../shared': { PathRow: ({ label, path }: { label: string; path: string }) => React.createElement('div', null, `${label}=${path || '-'}`) },
@@ -109,6 +112,30 @@ test('storage shows where the data lives, how much space it uses and what happen
   assert.ok(button('settings.storage.change'))
 })
 
+test('旧位置记录没有失败原因时，设置保留原数据说明', async (t) => {
+  const { code: _code, ...lastResult } = custom.lastResult!
+  const { container } = await mount(t, { ...custom, lastResult })
+  assert.match(container.textContent ?? '', /settings\.storage\.lastFailed reason=errors\.unknown/)
+})
+
+test('无法切到所选目录的结果在十语设置中均说明原数据位置', async t => {
+  const locale = await initTestI18n(...DESKTOP_LOCALES.map(item => item.value))
+  const lastResult = { ...custom.lastResult!, code: ErrorCode.dataLocationUnavailable }
+  const { container, applied } = await mount(t, { ...custom, lastResult, cleanup: null }, { platform: 'win32', locale })
+  const messages = new Set<string>()
+  for (const { value } of DESKTOP_LOCALES) {
+    await React.act(async () => { await locale.changeLanguage(value) })
+    const reason = locale.t('errors.codes.data_location_unavailable')
+    const message = locale.t('settings.storage.lastFailed', { reason })
+    assert.ok(container.textContent?.includes(message), value)
+    assert.ok(message.includes(reason), value)
+    assert.ok(!message.includes(locale.t('errors.codes.data_location_copy_failed')), value)
+    messages.add(message)
+  }
+  assert.equal(messages.size, 10)
+  assert.deepEqual(applied, [])
+})
+
 test('on Windows the kept-old-data notice does not send the user to a keychain', async (t) => {
   const { container } = await mount(t, custom, { platform: 'win32' })
   const text = container.textContent ?? ''
@@ -158,6 +185,39 @@ test('starting fresh keeps the current data where it is and never deletes it', a
   assert.match(container.textContent ?? '', /settings\.storage\.freshDesc dir=D:\\MonkeyAI/, '说清楚当前数据留在哪里')
   await click(button('settings.storage.confirmSwitch'))
   assert.deepEqual(applied, [['token-1', { deleteSource: false, startFresh: true }]])
+})
+
+test('迁移确认切换十语保留目标和删除选择，改为重新开始只在确认后提交', async t => {
+  const locale = await initTestI18n(...DESKTOP_LOCALES.map(item => item.value))
+  const plan: DataLocationPlan = { token: 'storage-plan', target: 'E:\\ملفات العمل\\MonkeyAI', mode: 'copy', bytes: 2300, freeBytes: 4000, copyFits: true }
+  const skipped = 1234
+  const source = 'D:\\旧项目\\MonkeyAI'
+  const status = { ...custom, dir: source, cleanup: null, lastResult: { ok: true, from: source, to: plan.target, finishedAt: new Date().toISOString(), skippedLinks: skipped } }
+  const { container, button, applied, click } = await mount(t, status, { platform: 'win32', plan, locale })
+  await click(button(locale.t('settings.storage.change')))
+  const dialog = container.querySelector<HTMLElement>('[role="dialog"]')!
+  const remove = dialog.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+  await click(remove)
+  for (const { value } of DESKTOP_LOCALES) {
+    await React.act(async () => { await locale.changeLanguage(value) })
+    const log = container.querySelector('code[dir="ltr"]')
+    assert.equal(log?.textContent, 'logs/data-migration.log', value)
+    assert.ok(log?.parentElement?.textContent?.includes(new Intl.NumberFormat(value).format(skipped)), value)
+    assert.equal(dialog.querySelector('code[dir="ltr"]')?.textContent, plan.target)
+    assert.ok(dialog.textContent?.includes(source))
+    assert.ok(button(locale.t('settings.storage.confirmMove')))
+    assert.equal(dialog.querySelector<HTMLInputElement>('input[value="move"]')?.checked, true)
+    assert.equal(remove.checked, true)
+    assert.deepEqual(applied, [])
+  }
+  assert.ok(dialog.textContent?.includes('نسخ البيانات الحالية إلى المجلد الجديد'))
+  await click(dialog.querySelector<HTMLInputElement>('input[value="fresh"]')!)
+  await React.act(async () => { await locale.changeLanguage('ko-KR') })
+  assert.equal(dialog.querySelector<HTMLInputElement>('input[value="fresh"]')?.checked, true)
+  assert.equal(dialog.querySelector('input[type="checkbox"]'), null)
+  assert.deepEqual(applied, [])
+  await click(button('위치를 바꾸고 다시 시작'))
+  assert.deepEqual(applied, [['storage-plan', { deleteSource: false, startFresh: true }]])
 })
 
 test('when the current data does not fit, only starting fresh is offered', async (t) => {

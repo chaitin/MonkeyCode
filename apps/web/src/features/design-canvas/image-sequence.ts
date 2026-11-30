@@ -1,7 +1,23 @@
+/**
+ * [INPUT]: 读取画布图片节点、序列帧和导出画幅配置。
+ * [OUTPUT]: 提供多图拖入的拒绝原因、排序、帧时长、画幅及播放位置的计算和保存冲突原因。
+ * [POS]: 序列编辑和预览共用毫秒、像素与归一化裁剪位置；界面负责翻译。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { VIDEO_SEQUENCE_MAX_EDGE, type CanvasNode, type ImageCanvasNode, type VideoCanvasNode, type VideoTimelineClip, type VideoSequenceCanvas } from '@monkeyai/protocol'
+
+export class SequenceEditError extends Error {
+  readonly reason: 'locked' | 'changed'
+
+  constructor(reason: 'locked' | 'changed') {
+    super(reason)
+    this.reason = reason
+  }
+}
 
 export const IMAGE_SEQUENCE_FRAME_MS = 100
 export const IMAGE_SEQUENCE_MAX_FRAMES = 120
+export const GIF_INTERVAL_MS = 10_000
 
 export interface ImageSequenceInput {
   imageNodeId?: string
@@ -10,10 +26,12 @@ export interface ImageSequenceInput {
   expandGif?: boolean
 }
 
-export function imageSequenceTargetReason(node: VideoCanvasNode, blocked: boolean): string | undefined {
-  if (blocked) return '目标容器已锁定或正在处理，请稍后添加图片'
-  if (node.source) return '已有视频不能直接添加图片，请使用视频工程混剪'
-  if ((node.clips?.length ?? 0) >= IMAGE_SEQUENCE_MAX_FRAMES) return '图片序列最多支持 120 帧'
+export type SequenceDropIssue = 'locked' | 'hasVideo' | 'full'
+
+export function imageSequenceTargetReason(node: VideoCanvasNode, blocked: boolean): SequenceDropIssue | undefined {
+  if (blocked) return 'locked'
+  if (node.source) return 'hasVideo'
+  if ((node.clips?.length ?? 0) >= IMAGE_SEQUENCE_MAX_FRAMES) return 'full'
 }
 
 export function imageSequenceDropTarget(nodes: CanvasNode[], memberIds: string[], point: { x: number; y: number }, groupId?: string): VideoCanvasNode | undefined {

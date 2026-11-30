@@ -2,6 +2,7 @@
  * [INPUT]: 依赖操作恢复快照、会话入口、草稿、当前 ACP 连接及工作台提供的连接器目录。
  * [OUTPUT]: 将需要查看的提交收为一行，展开后提供恢复操作。存储异常直接显示重试与诊断入口。
  * [POS]: 已登录工作台的恢复入口；恢复输入只填写草稿并保留全部独立引用，不覆盖仅含引用的新草稿，用户自行发送。
+ * 无法在当前执行端恢复引用时保留原因码，由当前窗口显示升级提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useState, useSyncExternalStore } from 'react'
@@ -62,7 +63,7 @@ export function OperationRecovery({ connectors }: { connectors?: readonly Pick<A
     const remoteDraft = drafts.sessions?.[entry.sessionId]
     if (remoteDraft && (remoteDraft.text || remoteDraft.files.length || messageQuotes(remoteDraft).length)) throw new Error(ErrorCode.recoveryDraftExists)
     const quotes = messageQuotes(entry.context)
-    if (quotes.length && !supportsMessageQuotes(quotes.length, quotes.some(q => q.attachments?.length))) throw new Error(t('quote.unavailable'))
+    if (quotes.length && !supportsMessageQuotes(quotes.length, quotes.some(q => q.attachments?.length))) throw new Error('quote_runtime_unsupported')
     const current = getDraft(key)
     if (current.text || current.files.length || messageQuotes(current).length || current.editing) throw new Error(ErrorCode.recoveryDraftExists)
     const draft = { text: entry.context.text, files: entry.context.attachments, ...messageQuoteFields(messageQuotes(entry.context)) }

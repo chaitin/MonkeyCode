@@ -1,37 +1,44 @@
 /**
- * [INPUT]: 当前文档的单个元素锚点和可信属性表单的有界值。
- * [OUTPUT]: 属性回显、可暂停恢复的未保存预览、当前空文本预览判定及普通文字变更说明。
+ * [INPUT]: 当前文档的单个元素锚点、可信属性表单的有界值和保存时的界面语言。
+ * [OUTPUT]: 属性回显、可暂停恢复的未保存预览、当前空文本预览判定及按保存时语言生成的属性变更说明。
  * [POS]: 不读取整页结构；只允许固定文本/样式字段，不执行 HTML、脚本或资源地址。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-export interface AnnotationPropertyField { key: string; label: string; kind: 'text' | 'color' | 'number' | 'font' | 'weight'; unit?: string; min?: number; max?: number; group?: string }
+import { annotationCopy, annotationFieldLabel } from './annotation-copy'
+import type { Locale } from '../locale'
+
+export interface AnnotationPropertyField { key: string; kind: 'text' | 'color' | 'number' | 'font' | 'weight'; unit?: string; min?: number; max?: number; group?: string }
 export interface AnnotationProperties {
   tag: string
   textEditable: boolean
   values: Record<string, string>
-  changes: { key: string; label: string; before: string; after: string }[]
+  changes: { key: string; before: string; after: string }[]
 }
 export const ANNOTATION_PROPERTY_FIELDS: AnnotationPropertyField[] = [
-  { key: 'text', label: '文本', kind: 'text' },
-  { key: 'color', label: '文本颜色', kind: 'color' },
-  { key: 'background-color', label: '背景', kind: 'color' },
-  { key: 'opacity', label: '不透明度', kind: 'number', min: 0, max: 1 },
-  { key: 'font-family', label: '字体', kind: 'font' },
-  { key: 'font-size', label: '字号', kind: 'number', unit: 'px', min: 0, max: 4096 },
-  { key: 'font-weight', label: '字重', kind: 'weight' },
-  { key: 'border-radius', label: '边框圆角半径', kind: 'number', unit: 'px', min: 0, max: 16384 },
-  { key: 'border-color', label: '边框颜色', kind: 'color' },
-  { key: 'border-width', label: '边框宽度', kind: 'number', unit: 'px', min: 0, max: 4096 },
-  { key: 'width', label: '宽度', kind: 'number', unit: 'px', min: 0, max: 16384 },
-  { key: 'height', label: '高度', kind: 'number', unit: 'px', min: 0, max: 16384 },
-  ...['padding', 'margin'].flatMap(group => ['top', 'right', 'bottom', 'left'].map((side, index): AnnotationPropertyField => ({
-    key: group + '-' + side, label: (group === 'padding' ? '内边距' : '外边距') + ['上', '右', '下', '左'][index],
+  { key: 'text', kind: 'text' },
+  { key: 'color', kind: 'color' },
+  { key: 'background-color', kind: 'color' },
+  { key: 'opacity', kind: 'number', min: 0, max: 1 },
+  { key: 'font-family', kind: 'font' },
+  { key: 'font-size', kind: 'number', unit: 'px', min: 0, max: 4096 },
+  { key: 'font-weight', kind: 'weight' },
+  { key: 'border-radius', kind: 'number', unit: 'px', min: 0, max: 16384 },
+  { key: 'border-color', kind: 'color' },
+  { key: 'border-width', kind: 'number', unit: 'px', min: 0, max: 4096 },
+  { key: 'width', kind: 'number', unit: 'px', min: 0, max: 16384 },
+  { key: 'height', kind: 'number', unit: 'px', min: 0, max: 16384 },
+  ...['padding', 'margin'].flatMap(group => ['top', 'right', 'bottom', 'left'].map((side): AnnotationPropertyField => ({
+    key: group + '-' + side,
     kind: 'number', unit: 'px', min: group === 'padding' ? 0 : -16384, max: 16384, group,
   }))),
 ]
-export function annotationPropertyText(text: string, properties?: AnnotationProperties | null): string {
-  const changes = properties?.changes.map(change => change.label + '：' + (change.before || '（空）') + ' → ' + (change.after || '（空）')) ?? []
-  return [text.trim(), changes.length ? '属性调整：\n' + changes.join('\n') : ''].filter(Boolean).join('\n\n')
+export function annotationPropertyText(text: string, properties: AnnotationProperties | null | undefined, locale: Locale): string {
+  const copy = annotationCopy[locale]
+  const separator = locale.startsWith('zh') || locale === 'ja-JP' ? '：' : locale === 'fr-FR' ? '\u00a0: ' : ': '
+  const changes = properties?.changes.map(change =>
+    annotationFieldLabel(change.key, copy) + separator + (change.before || copy.empty) + ' → ' + (change.after || copy.empty)
+  ) ?? []
+  return [text.trim(), changes.length ? copy.changedProperties + '\n' + changes.join('\n') : ''].filter(Boolean).join('\n\n')
 }
 
 // 此函数序列化进入隔离世界；所有依赖显式传入，批注正文不作为参数。
@@ -99,26 +106,26 @@ export function annotationPropertyRuntime(resolve: (anchor: string) => Element |
     if (!current) return null
     return {
       tag: current.element.localName, textEditable: textEditable(current.element), values: values(current.element),
-      changes: fields.filter(field => current.patch.has(field.key)).map(field => ({ key: field.key, label: field.label, before: current.original[field.key], after: current.patch.get(field.key)! })),
+      changes: fields.filter(field => current.patch.has(field.key)).map(field => ({ key: field.key, before: current.original[field.key], after: current.patch.get(field.key)! })),
     }
   }
   const update = (anchor: string, updates: Record<string, string>) => {
     const current = entry(anchor)
-    if (!current || !updates || Object.keys(updates).length > fields.length) throw new Error('当前选区不支持编辑属性')
+    if (!current || !updates || Object.keys(updates).length > fields.length) throw new Error('annotation_properties_unavailable')
     const patch = new Map(current.patch)
     for (const [key, raw] of Object.entries(updates)) {
       const field = fields.find(item => item.key === key)
-      if (!field || typeof raw !== 'string' || raw.length > (key === 'text' ? 2000 : 200)) throw new Error('属性值无效')
+      if (!field || typeof raw !== 'string' || raw.length > (key === 'text' ? 2000 : 200)) throw new Error('annotation_invalid_property')
       let value = key === 'text' ? raw : raw.trim()
       if (key === 'text') {
-        if (!textEditable(current.element)) throw new Error('包含子元素或表单的内容不能直接替换文本')
+        if (!textEditable(current.element)) throw new Error('annotation_text_not_editable')
       } else if (!value) { patch.delete(key); continue }
       else if (field.kind === 'number') {
         const match = value.match(/^(-?(?:\d+(?:\.\d*)?|\.\d+))(px|%)?$/)
-        if (!match || !Number.isFinite(Number(match[1])) || Number(match[1]) < (field.min ?? 0) || Number(match[1]) > (field.max ?? 16384) || !field.unit && match[2]) throw new Error('请填写有效的' + field.label)
+        if (!match || !Number.isFinite(Number(match[1])) || Number(match[1]) < (field.min ?? 0) || Number(match[1]) > (field.max ?? 16384) || !field.unit && match[2]) throw new Error('annotation_invalid_property')
         value = String(Number(match[1])) + (match[2] ?? field.unit ?? '')
       }
-      if (key !== 'text' && (!CSS.supports(key, value) || /url\s*\(|[;{}]/i.test(value))) throw new Error('请填写有效的' + field.label)
+      if (key !== 'text' && (!CSS.supports(key, value) || /url\s*\(|[;{}]/i.test(value))) throw new Error('annotation_invalid_property')
       const original = current.original[key]
       if (value === original) patch.delete(key)
       else patch.set(key, value)

@@ -4,14 +4,16 @@
  * [POS]: 页面设计预览回归；真实工具组合复用公共工作区，外部读取与原生视图由替身隔离。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { test } from 'node:test'
+import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import * as React from 'react'
 import * as icons from '@hugeicons/core-free-icons'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 const scope = { accountId: 'account', sessionId: 'session' }
 const nodes = [{ id: 'page', type: 'html', title: '首页', entry: 'artifacts/page/index.html' }]
@@ -24,7 +26,7 @@ test('HTML preview defaults to page keyboard input and enables slide keys only e
   const loader = createSourceLoader({
     '@hugeicons/core-free-icons': icons,
     '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
-    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
     '@monkeyai/ui/components/spinner': { Spinner: () => null },
     '@/entities/design-canvas/html-artifact': { presentPrototypeMedia: (content: string) => content },
     '@/services/host': { windowTarget: () => null, host: { kind: 'electron', htmlPreview: {
@@ -104,7 +106,7 @@ test('browser preview displays full-resolution images through protected file lin
   assert.equal(container.querySelector('img')?.getAttribute('src'), 'http://127.0.0.1/files/original.png')
   assert.deepEqual(requests, [{ method: '_monkeyai/workspace/link', path: '.monkeyai/design/1/assets/images/poster.png' }])
   await React.act(async () => { container.querySelector('img')!.dispatchEvent(new window.Event('error')) })
-  assert.match(container.textContent ?? '', /图片不可用/)
+  assert.match(container.textContent ?? '', /无法预览/)
 })
 
 test('multiple previewable containers without a target show the default browser page', async t => {
@@ -147,7 +149,7 @@ test('web prototype, PPTX and video tasks are selectable and respect the disable
   const choices: Array<{ primary: string; category?: string }> = []
   const loader = createSourceLoader({
     '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
-    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/button': { Button: 'button' },
@@ -226,7 +228,7 @@ test('选中设计类型后分类按钮留在原位，案例高度按真实留�
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const loader = createSourceLoader({
-    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@/features/sessions/store': { useSessions: () => null },
@@ -259,7 +261,7 @@ test('video task loads video templates from the catalog', async t => {
   }
   const loader = createSourceLoader({
     '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
-    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/button': { Button: 'button' },
@@ -286,7 +288,7 @@ test('prototype, PPTX, and video templates play preview video on hover and autop
   const item = { ref: { id: 'animated', kind: 'template' }, name: '动画网页', description: '', previewUrl: 'https://example.test/poster.png', previewVideoUrl: 'https://example.test/preview.mp4' }
   const loader = createSourceLoader({
     '@/services/design': { designCall: async (name: string, args: { url: string }) => name === 'design_resource_media' ? { url: `${args.url}?token=t`, expiresAt: '' } : ({}), onDesignNotification: () => () => {} },
-    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/button': { Button: 'button' },
@@ -335,7 +337,7 @@ test('design preview pauses without remounting so browser tabs survive panel clo
     '@/services/design': { onDesignNotification: () => () => {} },
     '@/services/host': { windowTarget: () => null, host: { browser: {} } },
     '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
-    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    'react-i18next': { useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }) },
     '@/features/workspace/useContextPanel': {},
     '@/services/terminal/index.ts': { clientTerminals: { subscribe: () => () => {}, snapshot: () => null } },
     '@/features/workspace/BrowserPane': { BrowserPane: () => null },
@@ -646,6 +648,7 @@ test('deck preview follows the slide footer, not a misleading title number', asy
 })
 
 test('HTML slide preview identifies editable PPTX source and loads bounded artifact assets', async t => {
+  const locale = await initTestI18n('zh-CN', 'ar')
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const requested: string[] = []
@@ -668,7 +671,7 @@ test('HTML slide preview identifies editable PPTX source and loads bounded artif
   await React.act(async () => root.render(React.createElement(DesignArtifactPreview, {
     scope, designPath: '.monkeyai/design/1', nodes, deck: true, revision: 1,
   })))
-  assert.match(container.textContent ?? '', /可编辑 PPTX 的 HTML 页面来源/)
+  assert.match(container.textContent ?? '', /可编辑 PPTX 的 HTML 源页面/)
   assert.equal(container.querySelectorAll('.design-artifact-preview-pages button').length, nodes.length)
   assert.equal(container.querySelector('.design-artifact-preview-pages button')?.textContent, `1${nodes[0]?.title}`)
   const preview = container.querySelector('[data-testid="html-preview"]')?.textContent ?? ''
@@ -678,6 +681,16 @@ test('HTML slide preview identifies editable PPTX source and loads bounded artif
   assert.deepEqual(requested.filter(path => path.endsWith('index.html')), ['.monkeyai/design/1/artifacts/page/index.html', '.monkeyai/design/1/artifacts/page/index.html'])
   assert.deepEqual(requested.filter(path => path.endsWith('photo.png')), ['.monkeyai/design/1/artifacts/page/assets/photo.png', '.monkeyai/design/1/artifacts/page/assets/photo.png'])
   assert.equal(container.querySelector('.design-artifact-preview-pages iframe')?.getAttribute('srcdoc')?.includes('data:image/png;base64,AA=='), true)
+  const loaded = requested.slice()
+  const frame = container.querySelector('[data-testid="html-preview"]')
+  await React.act(async () => { await locale.changeLanguage('ar') })
+  assert.equal(container.querySelector('ol')?.getAttribute('aria-label'), 'قائمة الشرائح')
+  assert.equal(container.querySelector('.design-artifact-preview-page-card small')?.textContent, nodes[0]?.title)
+  assert.equal(container.querySelector('[data-testid="html-preview"]'), frame)
+  assert.equal(frame?.textContent, preview)
+  assert.deepEqual(requested, loaded)
+  await React.act(async () => { await locale.changeLanguage('zh-CN') })
+
 })
 
 test('slide list appears only when a deck has pages', async t => {

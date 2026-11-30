@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖当前服务器品牌、宿主更新操作与平台、useUpdateStatus、弹窗状态与发行日志渲染。
+ * [INPUT]: 依赖当前服务器品牌、宿主更新状态与安装策略、窗口语言、共享字节格式和发行日志渲染。
  * [OUTPUT]: 导出 UpdateDialog，展示检查、下载、安装及日志，并保存跳过与提醒偏好；安装复检与调度期间禁止关闭和重复操作。
  * [POS]: 全局更新弹窗；边缘样式沿用公共弹窗主题，手动入口和宿主提醒共用，更新状态不写入设置路由。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -19,10 +19,11 @@ import { useUpdateDialog } from './dialog-store'
 import { AutoDownloadOption } from './AutoDownloadOption'
 import { unavailableMessage } from './unavailable'
 import './update-dialog.css'
-import { friendlyError } from '@/shared/errors'
+import { errorMessage, friendlyError } from '@/shared/errors'
+import { formatBytes } from '@/shared/bytes'
 
 export function UpdateDialog() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { productName } = useBranding()
   const { status, check } = useUpdateStatus()
   const { open, mode, show, close } = useUpdateDialog()
@@ -53,7 +54,7 @@ export function UpdateDialog() {
     let active = true
     setHistory(null)
     void host.getReleaseHistory().then(notes => { if (active) setHistory(notes) })
-      .catch(error => { if (active) { setHistory([]); setError(friendlyError(error, t)) } })
+      .catch(error => { if (active) { setHistory([]); setError(errorMessage(error)) } })
     return () => { active = false }
   }, [open, mode])
 
@@ -85,7 +86,7 @@ export function UpdateDialog() {
     choosing.current = true
     setBusy(true)
     setError('')
-    try { await action(); close() } catch (error) { setError(friendlyError(error, t)) }
+    try { await action(); close() } catch (error) { setError(errorMessage(error)) }
     finally { choosing.current = false; setBusy(false) }
   }
   const dismiss = () => {
@@ -96,18 +97,20 @@ export function UpdateDialog() {
   const download = () => {
     if (!status.version) return
     setError('')
-    void host.downloadUpdate(status.version).catch(error => setError(friendlyError(error, t)))
+    void host.downloadUpdate(status.version).catch(error => setError(errorMessage(error)))
   }
   const install = () => {
     setError('')
-    void host.installUpdate().catch(error => setError(friendlyError(error, t)))
+    void host.installUpdate().catch(error => setError(errorMessage(error)))
   }
   const description = hasRelease && !notesOnly
     ? t('settings.updates.versionChange', { current: currentVersion || '—', version: status.version })
     : t('settings.updates.currentVersion', { version: currentVersion || '—' })
   const percent = Math.round(status.progress?.percent ?? 0)
+  const percentLabel = (percent / 100).toLocaleString(i18n.language, { style: 'percent' })
   const unavailable = notesOnly ? undefined : unavailableMessage(status, host.platform)
-  const size = status.progress?.total ? `${(status.progress.transferred / 1048576).toFixed(1)} / ${(status.progress.total / 1048576).toFixed(1)} MB` : ''
+  const progress = status.progress
+  const installLabel = t('settings.updates.install')
 
   return (
     <Dialog open={open} onOpenChange={(next, event) => {
@@ -119,7 +122,7 @@ export function UpdateDialog() {
           <BrandLogo alt="" className="size-14 shrink-0 rounded-xl" />
           <div className="min-w-0 space-y-1.5">
             <DialogTitle className="text-lg font-semibold">{title}</DialogTitle>
-            <DialogDescription className="text-xs">{description}</DialogDescription>
+            <DialogDescription className="text-xs">{hasRelease && !notesOnly ? <bdi dir="ltr">{description}</bdi> : description}</DialogDescription>
           </div>
         </div>
 
@@ -144,28 +147,33 @@ export function UpdateDialog() {
 
         {downloading && (
           <div className="space-y-2 px-6 pb-5">
-            <div className="flex items-center justify-between text-xs text-muted-foreground"><span>{size || t('settings.updates.preparing')}</span><span className="tabular-nums">{percent}%</span></div>
-            <progress aria-label={t('settings.updates.progress')} className="update-progress h-1.5 w-full" max={100} value={percent} />
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              {progress?.total ? <span dir="ltr"><bdi>{formatBytes(progress.transferred, i18n.language)}</bdi> / <bdi>{formatBytes(progress.total, i18n.language)}</bdi></span> : <span>{t('settings.updates.preparing')}</span>}
+              <bdi className="tabular-nums">{percentLabel}</bdi>
+            </div>
+            <progress aria-label={t('settings.updates.progress')} aria-valuetext={percentLabel} className="update-progress h-1.5 w-full" max={100} value={percent} />
             <p className="text-xs text-muted-foreground">{t('settings.updates.backgroundHint')}</p>
           </div>
         )}
-        {ready && <p className="px-6 pb-5 text-sm text-muted-foreground">{t(status.installOnQuit ? 'settings.updates.readyOnQuitHint' : 'settings.updates.readyHint', { productName })}</p>}
+        {ready && <p className="px-6 pb-5 text-sm text-muted-foreground">{status.installOnQuit
+          ? t('settings.updates.readyOnQuitHint', { productName })
+          : t('settings.updates.readyHint', { action: installLabel })}</p>}
         {ready && status.requiresElevation && <p className="px-6 pb-4 text-xs text-muted-foreground">{t('settings.updates.elevation')}</p>}
         {canDownload && <div className="px-6 pb-5"><AutoDownloadOption enabled={status.autoDownload ?? false} disabled={busy} onError={setError} /></div>}
         {(error || (!notesOnly && status.state === 'error')) && (
-          <p role="alert" className="max-h-24 overflow-y-auto px-6 pb-4 text-sm break-words text-destructive">{error || t('settings.updates.error', { message: status.message ? friendlyError(status.message, t) : '' })}</p>
+          <p role="alert" className="max-h-24 overflow-y-auto px-6 pb-4 text-sm break-words text-destructive">{error ? friendlyError(error, t) : status.message ? t('settings.updates.error', { message: friendlyError(status.message, t) }) : t('settings.updates.errorTitle')}</p>
         )}
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t bg-muted/20 px-6 py-4">
           {canDownload ? (
             <>
-              <Button variant="ghost" size="sm" className="mr-auto text-muted-foreground" disabled={busy} onClick={() => void choose(() => host.skipUpdate(status.version!))}>{t('settings.updates.skip')}</Button>
+              <Button variant="ghost" size="sm" className="me-auto text-muted-foreground" disabled={busy} onClick={() => void choose(() => host.skipUpdate(status.version!))}>{t('settings.updates.skip')}</Button>
               <Button variant="outline" size="sm" disabled={busy} title={t('settings.updates.remindHint')} onClick={dismiss}>{t('settings.updates.remind')}</Button>
               <Button ref={primary} size="sm" disabled={busy} onClick={download}>{t(status.state === 'error' ? 'settings.updates.retryDownload' : 'settings.updates.download')}</Button>
             </>
           ) : ready ? (
             <>
               <Button variant="outline" size="sm" disabled={busy} onClick={dismiss}>{t('settings.updates.installLater')}</Button>
-              <Button ref={primary} size="sm" disabled={busy} onClick={install}>{t('settings.updates.install')}</Button>
+              <Button ref={primary} size="sm" disabled={busy} onClick={install}>{installLabel}</Button>
             </>
           ) : !notesOnly && !installing && status.state === 'error' ? (
             <>

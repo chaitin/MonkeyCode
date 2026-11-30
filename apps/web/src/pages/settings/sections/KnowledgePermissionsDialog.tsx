@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖知识库授权快照、账号接收者搜索、共用分组树、共享表单与紧凑授权样式。
- * [OUTPUT]: 用户列表与可折叠分组树编辑完整授权草稿；显示已知继承权限，按 UTF-8 字节校验搜索，按原 ETag 保存。
- * [POS]: 个人知识库创建者的授权入口；根分组与普通分组均可授权，服务端拒绝时保留草稿。
+ * [OUTPUT]: 用户列表与可折叠分组树编辑完整授权草稿；逐行展示已知继承权限，并向权限选择器提供对应的读屏说明，按 UTF-8 字节校验搜索，按原 ETag 保存。
+ * [POS]: 个人知识库创建者的授权入口；根分组与普通分组均可授权，服务端拒绝时保留草稿。共享冲突按当前窗口语言显示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -106,6 +106,8 @@ export function KnowledgePermissionsDialog({ client, id, name, userId, onClose, 
     const level = grants.get(key)?.access_level ?? 'none'
     const inherited = inheritedAccess(grant)
     const inheritKey = grant.user_id ? 'inheritedRootAccess' : 'inheritedAccess'
+    const inheritedHint = inherited ? t('settings.knowledgeBases.' + inheritKey + 'Hint', { level: t('settings.knowledgeBases.access.' + inherited) }) : undefined
+    const hintId = inherited ? treeId + '-inherited-' + encodeURIComponent(key) : undefined
     return <div className="knowledge-permissions-row" data-group={listing || undefined}>
       {listing ? <>
         {branch ? <button type="button" className="knowledge-permissions-disclosure" aria-expanded={branch.expanded} aria-controls={`${treeId}-${grant.group_id ?? ROOT_GROUP_ID}`} aria-label={t(`settings.knowledgeBases.${branch.expanded ? 'collapseGroup' : 'expandGroup'}`, { name })} onClick={branch.toggle}>
@@ -113,9 +115,13 @@ export function KnowledgePermissionsDialog({ client, id, name, userId, onClose, 
         </button> : <span className="knowledge-permissions-disclosure" aria-hidden="true" />}
         <HugeiconsIcon icon={Folder01Icon} size={16} className="shrink-0 text-muted-foreground" aria-hidden="true" />
       </> : <span className="knowledge-permissions-avatar" data-group={Boolean(grant.group_id || grant.all_users) || undefined} aria-hidden="true">{Array.from(name)[0]?.toLocaleUpperCase()}</span>}
-      <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium" title={name}>{name}</p>{grant.user?.email && <p className="truncate text-xs text-muted-foreground" title={grant.user.email}>{grant.user.email}</p>}</div>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium" title={name}><bdi>{name}</bdi></p>
+        {grant.user?.email && <p className="truncate text-xs text-muted-foreground" title={grant.user.email}><bdi>{grant.user.email}</bdi></p>}
+        {inheritedHint && <p className="text-xs text-muted-foreground" id={hintId}>{inheritedHint}</p>}
+      </div>
       <Select value={level} onValueChange={value => change(grant, value)}>
-        <SelectTrigger className="knowledge-permissions-access" data-unshared={level === 'none' || undefined} title={inherited ? t('settings.knowledgeBases.' + inheritKey + 'Hint', { level: t('settings.knowledgeBases.access.' + inherited) }) : undefined} aria-label={t('settings.knowledgeBases.subjectPermission', { name })}>
+        <SelectTrigger className="knowledge-permissions-access" data-unshared={level === 'none' || undefined} title={inheritedHint} aria-describedby={hintId} aria-label={t('settings.knowledgeBases.subjectPermission', { name })}>
           <SelectValue>{t(level === 'none' ? inherited ? 'settings.knowledgeBases.' + inheritKey : 'settings.knowledgeBases.unshared' : 'settings.knowledgeBases.access.' + level)}</SelectValue>
         </SelectTrigger>
         <SelectContent align="end">{['read_only', 'read_write', 'none'].map(value => <SelectItem key={value} value={value}>{t(value === 'none' ? inherited ? 'settings.knowledgeBases.' + inheritKey : 'settings.knowledgeBases.stopSharing' : 'settings.knowledgeBases.access.' + value)}</SelectItem>)}</SelectContent>
@@ -135,10 +141,8 @@ export function KnowledgePermissionsDialog({ client, id, name, userId, onClose, 
   return <ResourceDialog title={t('settings.knowledgeBases.permissionsTitle', { name })}
     className="knowledge-permissions-dialog" onClose={onClose} onSaved={onSaved}
     loading={state.loading} error={state.error} reload={state.refresh} reloadOnFailure={() => false} valid={Boolean(state.data)}
-    onSave={async () => {
-      try { await client.savePermissions(id, draft.map(knowledgeGrantInput), state.data!.etag) }
-      catch (error) { throw new Error(knowledgeWriteError(error, t)) }
-    }}>
+    formatFailure={knowledgeWriteError}
+    onSave={() => client.savePermissions(id, draft.map(knowledgeGrantInput), state.data!.etag)}>
     <div className="knowledge-permissions-content">
       <div className="knowledge-permissions-toolbar">
         <InputGroup className="knowledge-permissions-search" data-search-field>

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖账号索引、主进程监督器与宿主替身。
  * [OUTPUT]: 验证绝对目录打开与文件拒绝、账号切换、凭据生命周期、登录链接交付耗时与主 frame 隔离、浏览器唤起日志脱敏与失败回退、登录失败文案及迁移后的密钥确认。
- * [POS]: 桌面账号边界测试。验证账号目录删除或保留时的设备 ID 和跨账号隔离。
+ * [POS]: 桌面账号边界测试。用隔离目录核对退出、默认移除与删除本机数据后重登的设备 ID，并核对其他账号与外部项目。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { modernPlatformFixture } from './modern-platform-fixture.mjs'
@@ -402,11 +402,22 @@ test('account validation accepts new UUIDs and old IDs but rejects traversal and
 test('account removal with local data stops its runtime, revokes its credentials and deletes the profile', async t => {
   const f = fixture(t)
   await f.login(oldServer)
+  const target = f.accounts.profileDir(userId)
+  const managed = join(target, 'workspaces', 'chat-test')
+  mkdirSync(managed, { recursive: true })
+  writeFileSync(join(managed, '计划.md'), 'managed workspace')
+  const external = join(f.dir, 'project-outside-profile')
+  mkdirSync(external)
+  writeFileSync(join(external, '计划.md'), 'external project')
+  writeFileSync(join(target, 'projects.json'), JSON.stringify([{ id: 'external', name: 'Project', cwd: external, createdAt: '2026-01-01T00:00:00Z' }]))
   f.setUser({ id: otherId, name: 'User' })
   await f.login(newServer)
   const oldDevice = f.accounts.accountMachineId(userId)
   const otherDevice = f.accounts.accountMachineId(otherId)
   assert.notEqual(oldDevice, otherDevice)
+  const otherDraft = join(f.accounts.profileDir(otherId), 'drafts.json')
+  const otherBook = JSON.stringify({ sessions: {}, newSessions: { default: { text: '保留此草稿', files: [] } } })
+  writeFileSync(otherDraft, otherBook)
   let stopped = false
   f.accounts.setBeforeAccountUpdate(async id => {
     assert.equal(id, userId)
@@ -420,6 +431,9 @@ test('account removal with local data stops its runtime, revokes its credentials
   assert.deepEqual(removals, [[userId, true]], 'the hosts are told the data goes too')
   assert.deepEqual(f.logouts, [{ profileDir: f.accounts.profileDir(userId), dataKey: f.logins[0].dataKey, server: oldServer.url }])
   assert.equal(existsSync(f.accounts.profileDir(userId)), false)
+  assert.equal(existsSync(join(managed, '计划.md')), false)
+  assert.equal(readFileSync(join(external, '计划.md'), 'utf8'), 'external project')
+  assert.equal(readFileSync(otherDraft, 'utf8'), otherBook)
   assert.equal(f.readIndex().currentId, otherId)
   f.accounts.reloadAccounts()
   f.setUser({ id: userId, name: 'User' })
@@ -438,9 +452,16 @@ test('account removal keeps the profile by default: credentials go, the data key
   const f = fixture(t)
   await f.login(oldServer)
   const history = join(f.dir, 'profiles', userId, 'runtime', 'history.json')
+  const draft = join(f.accounts.profileDir(userId), 'drafts.json')
+  const book = JSON.stringify({ sessions: {}, newSessions: { default: { text: 'نسخة محفوظة', files: [] } } })
+  writeFileSync(draft, book)
   writeFileSync(history, '{"preserved":true}')
   const dataKey = f.accounts.getDataKey(userId)
   const machineId = f.accounts.accountMachineId(userId)
+  await f.handlers.get('auth:logout')({})
+  assert.equal(readFileSync(draft, 'utf8'), book)
+  await f.login(oldServer)
+  const logoutsBeforeRemoval = f.logouts.length
   let stopped = false
   f.accounts.setBeforeAccountUpdate(async () => { stopped = true })
   const removals = []
@@ -453,7 +474,7 @@ test('account removal keeps the profile by default: credentials go, the data key
   assert.equal(readFileSync(history, 'utf8'), '{"preserved":true}', 'runtime data stays on disk')
   const auth = f.readAuth(userId)
   assert.equal(auth.loggedIn, false)
-  assert.deepEqual(f.logouts, [{ profileDir: f.accounts.profileDir(userId), dataKey, server: oldServer.url }], 'the runtime credentials are revoked with the data key')
+  assert.deepEqual(f.logouts.slice(logoutsBeforeRemoval), [{ profileDir: f.accounts.profileDir(userId), dataKey, server: oldServer.url }], 'the runtime credentials are revoked with the data key')
   assert.equal(existsSync(f.runtimeCredentials(userId)), false, 'the runtime copy goes too')
   assert.equal(f.accounts.getDataKey(userId), dataKey, 'the data key survives so the kept data stays readable')
   f.accounts.reloadAccounts()
@@ -461,6 +482,7 @@ test('account removal keeps the profile by default: credentials go, the data key
   assert.equal(f.accounts.accountMachineId(userId), machineId)
   assert.equal(again.account.id, userId)
   assert.equal(readFileSync(history, 'utf8'), '{"preserved":true}')
+  assert.equal(readFileSync(draft, 'utf8'), book)
   assert.equal(f.accounts.getDataKey(userId), dataKey)
   // 第二个参数只认布尔，省略按保留
   assert.throws(() => f.handlers.get('accounts:remove')({}, userId, 'yes'), /invalid_request/)
@@ -560,9 +582,11 @@ test('unavailable secure storage prevents login and new data keys but still perm
   const f = fixture(t)
   f.seed(userId)
   const original = f.readAuth(userId)
+  const storageCode = f.credentials.isWsl() ? ErrorCode.wslSecureStorageUnavailable
+    : process.platform === 'linux' ? ErrorCode.linuxSecureStorageUnavailable : ErrorCode.secureStorageUnavailable
   f.setStorageAvailable(false)
-  await assert.rejects(f.login(newServer), /系统安全存储不可用/)
-  assert.throws(() => f.accounts.getDataKey(userId), /系统安全存储不可用/)
+  await assert.rejects(f.login(newServer), {code: storageCode})
+  assert.throws(() => f.accounts.getDataKey(userId), {code: storageCode})
   assert.deepEqual(f.readAuth(userId), original)
   t.mock.method(console, 'warn', () => {})
   await f.handlers.get('auth:logout')({})
@@ -578,16 +602,18 @@ test('only an explicit login requests storage help; background key retries stay 
   f.seed(userId)
   let notices = 0
   f.accounts.setLoginStorageUnavailableHandler(() => { notices++ })
+  const storageCode = f.credentials.isWsl() ? ErrorCode.wslSecureStorageUnavailable
+    : process.platform === 'linux' ? ErrorCode.linuxSecureStorageUnavailable : ErrorCode.secureStorageUnavailable
   f.setStorageAvailable(false)
-  await assert.rejects(f.login(newServer), /系统安全存储不可用/)
+  await assert.rejects(f.login(newServer), {code: storageCode})
   assert.equal(notices, 1)
   // runtime 的每次后台连接都调用 getDataKey；关闭指引后继续重试也不能重新弹窗。
   for (let attempt = 0; attempt < 3; attempt++) {
-    assert.throws(() => f.accounts.getDataKey(userId), /系统安全存储不可用/)
-    assert.throws(() => f.credentials.sealString('fixture-key'), /系统安全存储不可用/)
+    assert.throws(() => f.accounts.getDataKey(userId), {code: storageCode})
+    assert.throws(() => f.credentials.sealString('fixture-key'), {code: storageCode})
   }
   assert.equal(notices, 1)
-  await assert.rejects(f.login(newServer), /系统安全存储不可用/)
+  await assert.rejects(f.login(newServer), {code: storageCode})
   assert.equal(notices, 2, 'an explicit retry can reopen the guide')
   f.setStorageAvailable(true)
   await f.login(newServer)
@@ -617,24 +643,15 @@ test('logout lets the running runtime revoke first; otherwise the logout subcomm
   assert.equal(existsSync(f.runtimeCredentials(userId)), false)
 })
 
-test('runtime and storage login failures become readable text; cancel and timeout keep their codes', async t => {
+test('登录失败跨 IPC 保留恢复原因，取消、超时与本机凭据错误使用稳定错误码', async t => {
   const f = fixture(t)
-  const failure = reason => { f.setLoginFailure(new (class LoginError extends Error { constructor() { super(reason); this.name = 'LoginError'; this.reason = reason } })()) }
-  failure('network_error')
-  await assert.rejects(f.login(oldServer), /无法连接服务器/)
-  f.setLocale('en-US')
-  await assert.rejects(f.login(oldServer), /Cannot reach the server/)
-  failure('oauth_discovery_failed')
-  await assert.rejects(f.login(oldServer), /Could not retrieve sign-in authorization settings/)
-  f.setLocale('zh-CN')
-  await assert.rejects(f.login(oldServer), /获取登录授权信息失败/)
-  f.setLocale('en-US')
-  failure('me_500')
-  await assert.rejects(f.login(oldServer), /Sign-in failed \(me_500\)/)
+  for (const [language,reason] of [['zh-CN','network_error'],['en-US','network_error'],['ja-JP','oauth_discovery_failed'],['ar','me_500']]) {
+    f.setLocale(language)
+    f.setLoginFailure(Object.assign(new Error(reason), {name:'LoginError',reason}))
+    await assert.rejects(f.login(oldServer), {message:'login_failed: '+reason})
+  }
   f.setLoginFailure(new CodedError(ErrorCode.credentialsUnreadable))
-  await assert.rejects(f.login(oldServer), /Keep the app data and contact support/)
-  f.setLocale('zh-CN')
-  await assert.rejects(f.login(oldServer), /保留应用数据并联系支持/)
+  await assert.rejects(f.login(oldServer), {code:ErrorCode.credentialsUnreadable})
   f.setLoginFailure(new CodedError(ErrorCode.loginTimeout))
   await assert.rejects(f.login(oldServer), error => error.message === 'login_timeout')
   f.setLoginFailure(new CodedError(ErrorCode.loginCancelled))

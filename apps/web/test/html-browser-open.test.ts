@@ -139,7 +139,7 @@ test('点击 HTML 交付进入现有可批注浏览器，并能返回源码', as
   await f.click('.deliverable-link')
   assert.equal(f.navigations.at(-1)?.url, 'file:///work/index.html')
   assert.deepEqual(f.view().panels, ['browser'], '用浏览器承接文件入口，不额外留下临时文件面板')
-  const annotate = f.mount.querySelector<HTMLButtonElement>('button[aria-label="批注"]')
+  const annotate = f.mount.querySelector<HTMLButtonElement>('button[aria-label="webAnnotation.toggleOn"]')
   assert.ok(annotate)
   assert.equal(annotate.disabled, false)
   await React.act(async () => annotate.click())

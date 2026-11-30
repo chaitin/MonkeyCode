@@ -7,7 +7,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createSourceLoader } from './helpers/load-source.ts'
-import { creditEntriesQuery, creditStatus, defaultBillingFilters, formatCreditBalance, formatCredits } from '../src/features/billing/format.ts'
+import { creditEntriesQuery, creditStatus, defaultBillingFilters, formatBillingDate, formatCreditBalance, formatCredits } from '../src/features/billing/format.ts'
 import { nextBillingRefresh } from '../src/features/billing/refresh.ts'
 import type { BillingState } from '../src/features/billing/store.ts'
 import type { BillingOverview, BillingResult, CreditEntriesPage } from '@monkeyai/protocol'
@@ -46,6 +46,19 @@ test('balance display rounds to two decimals with exact carries and localized gr
     assert.deepEqual(formatCreditBalance(value, 'en-US'), { comparison: '', integer, fraction }, value)
   }
   assert.deepEqual(formatCreditBalance('11495.628588', 'de-DE'), { comparison: '', integer: '11.495', fraction: ',63' })
+})
+
+test('云电脑六位小数、超大估价和微额余额使用当地数字及正负号方向', () => {
+  const locale = 'ar-EG'
+  const integer = new Intl.NumberFormat(locale)
+  const signed = new Intl.NumberFormat(locale, { signDisplay: 'always' })
+  assert.equal(formatCredits('999999999999999999.000001', locale), integer.format(999999999999999999n) + '٫٠٠٠٠٠١')
+  assert.equal(formatCredits('0.0012', locale, true), signed.format(0) + '٫٠٠١٢')
+  assert.deepEqual(formatCreditBalance('-0.000001', locale), {
+    comparison: '>', integer: integer.format(-0).replace('-', '−'), fraction: '٫٠١',
+  })
+  assert.equal(formatCredits('1000000000000000000.500001', 'de-DE'), '1.000.000.000.000.000.000,500001')
+  assert.equal(formatBillingDate('unconfirmed', locale, true), 'unconfirmed')
 })
 
 test('nonzero balances below 0.01 preserve their sign and never appear as zero', () => {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实首页、会话预览、长技能目录与本机 Chromium。
- * [OUTPUT]: 验证技能菜单遵守内容区边界，改窗、滚动和展开后完整可见；键盘翻选不带动页面，鼠标与回车可选择；文件候选沿用定位。
+ * [OUTPUT]: 验证技能菜单遵守内容区边界，改窗、滚动和展开后完整可见；键盘翻选不带动页面，鼠标与回车可选择；十语下核对目标模式、草稿、进入目录、插入文件与索引数量。
  * [POS]: 输入框候选定位的浏览器回归；隔离账号和工作区，截图写临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,7 @@ import { existsSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { DESKTOP_LOCALES, desktopLanguageDirection } from '../../../packages/protocol/src/desktop-locale.ts'
 import { listenViteServer } from './helpers/vite-server.mjs'
 
 const { chromium } = createRequire(import.meta.url)('playwright')
@@ -121,6 +122,45 @@ try {
       }
       await input.fill('')
     }
+  }
+  await page.setViewportSize({ width: 1280, height: 480 })
+  await page.goto(url + '/test/session-controls-preview.html?scene=session&idle&goal&resource-locale&mention-files')
+  await input.waitFor()
+  for (const { value: locale } of DESKTOP_LOCALES) {
+    assert.ok(await page.evaluate(language => window.resourceLocalePreview.setLocale(language), locale), locale)
+    await input.fill('/goal')
+    await menu.locator('[aria-selected="true"]').waitFor()
+    await verify(locale + '-goal')
+    const direction = desktopLanguageDirection(locale)
+    const placement = await menu.evaluate(node => {
+      const box = node.getBoundingClientRect()
+      const parent = node.offsetParent.getBoundingClientRect()
+      return { left: box.left - parent.left, right: parent.right - box.right, direction: getComputedStyle(node).direction }
+    })
+    assert.equal(placement.direction, direction, locale)
+    assert.ok(Math.abs((direction === 'rtl' ? placement.right : placement.left) - 10) <= 2, locale + ' 菜单应贴合输入区文字起始边')
+    await input.press('Enter')
+    await page.locator('[data-goal-armed="true"]').waitFor()
+    assert.equal(await input.inputValue(), '', locale)
+    await input.fill('Review 版本 2')
+    await input.press('Escape')
+    assert.equal(await page.locator('[data-goal-armed="true"]').count(), 0, locale)
+    assert.equal(await input.inputValue(), 'Review 版本 2', locale)
+    const { default: pack } = await import('../src/shared/i18n/locales/' + locale + '.ts')
+    const copy = pack.composer.mention
+    await input.fill('@reports')
+    const heading = menu.locator('.composer-skill-menu-heading')
+    await heading.getByText(copy.folderHint, { exact: true }).waitFor()
+    const formatted = new Intl.NumberFormat(locale).format(12345)
+    assert.equal(await menu.locator('.composer-mention-footer').textContent(), copy.truncated.replace('{{count, number}}', formatted))
+    await input.press('Enter')
+    assert.equal(await input.inputValue(), '@reports/', locale)
+    await heading.getByText(copy.pickHint, { exact: true }).waitFor()
+    await input.press('Enter')
+    assert.equal(await input.inputValue(), '@reports/Q4-版本.pdf ', locale)
+    await input.fill('@absent')
+    await menu.getByText(copy.empty, { exact: true }).waitFor()
+    assert.equal(await heading.textContent(), copy.title, locale)
   }
   assert.deepEqual(errors, [])
   console.log(`通过：长技能列表在首页/会话、深浅色、矮窗/窄窗、展开态和改窗后完整可见；键盘翻选不带动页面。截图：${output}`)

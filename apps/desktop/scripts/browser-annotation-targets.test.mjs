@@ -85,6 +85,7 @@ function sessionFixture() {
   const runtime = { setActive() {}, cancelPick() {}, track: async () => {}, propertyAction: async () => {}, pick: () => new Promise(() => {}) }
   class Surface { async show() {} hide() {} bounds() {} }
   const { BrowserAnnotationSession } = load('annotation-session', {
+    './annotation-copy': load('annotation-copy'),
     '@monkeyai/protocol': protocol, '../../platform': {}, './annotation-runtime': { annotationRuntime: async () => runtime },
     './annotation-surface': { AnnotationSurface: Surface }, './annotation-properties': { annotationPropertyText: text => text },
     './annotations': { captureBrowserAnnotation: async () => ({ ...capture, target: { kind: 'region' } }), annotationCaptureAnchor: () => 'a' },
@@ -94,7 +95,7 @@ function sessionFixture() {
   const session = new BrowserAnnotationSession(owner, {}, { focus() {} }, async value => value, event => {
     events.push(event)
     if (event.requestId) queueMicrotask(() => { void session.command({ type: 'result', requestId: event.requestId }) })
-  }, () => {})
+  }, () => {}, () => 'zh-CN')
   session.active = true
   return { session, capture, target, events }
 }

@@ -12,7 +12,7 @@
 //	       "credentials":"saved"|"unsaved"，表示它有没有写进凭据文件（宿主只在 saved 时删自己的旧副本）。stdin 关闭或 SIGTERM 即收尾。
 //	       同一 profile 同时只有一个 serve：profile 里的 runtime.lock 由操作系统持有（进程没了就释放），
 //	       被占用时 stdout 报 {"event":"error","reason":"profile_locked","pid"} 并以 1 退出
-//	login  --server <url> [--profile-dir <dir>] [--no-browser] [--desktop-return <url>] [--lang zh-CN|en-US] [--user <id>]
+//	login  --server <url> [--profile-dir <dir>] [--no-browser] [--desktop-return <url>] [--lang <locale>] [--user <id>]
 //	       stdin 第一行收 {"type":"init","dataKey"?}；stdout 先报 {"event":"authorize","url"}。
 //	       给了 --profile-dir（旧直接 CLI，init 里必须有 dataKey）就直接落盘，之后不看 stdin，取消靠信号；
 //	       没给（desktop 托管：登录的是谁决定 profile）则宿主要一直拿着 stdin（关闭即取消），拿到用户后报
@@ -146,7 +146,7 @@ func login(args []string) int {
 	profileDir := flags.String("profile-dir", os.Getenv("MONKEYAI_PROFILE_DIR"), "profile directory; leave it empty to let the host choose one after the user is known")
 	noBrowser := flags.Bool("no-browser", false, "do not open the system browser; the host or the user opens the authorize URL from stdout")
 	desktopReturn := flags.String("desktop-return", "", "desktop return URL: fixed modern or legacy application link")
-	lang := flags.String("lang", "zh-CN", "language of the browser landing page: zh-CN or en-US")
+	lang := flags.String("lang", "zh-CN", "desktop display language for the browser landing page")
 	expectUser := flags.String("user", "", "the account that must sign in (re-login); any other user fails with user_mismatch")
 	expectServerID := flags.String("server-id", "", "expected standalone control plane identity")
 	stateDir := flags.String("state-dir", "", "standalone installation directory")

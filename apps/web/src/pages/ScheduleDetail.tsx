@@ -1,19 +1,28 @@
+/**
+ * [INPUT]: 读取计划、执行记录、时区与界面语言。
+ * [OUTPUT]: 展示定时任务的计划详情、下次执行日期与上次执行结果。
+ * [POS]: 计划列表与周历共用此弹窗，日期使用计划的时区。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { File01Icon } from '@hugeicons/core-free-icons'
 import { Dialog, DialogContent, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { dateText, nextRunText, runStatus, type Plan, type Run } from '@/features/schedules/data'
+import { wallTimeText } from '@/features/schedules/time-text'
 import { labelColorStyle } from '@/features/schedules/label-color'
 import { instructionSteps } from '@/features/schedules/instruction-steps'
 import './schedule-detail.css'
 import { ScheduleDetailAttachments } from './ScheduleDetailAttachments'
 
-// 日期戳只要「11月 / 26」两行，不带「日」这类单位字。
-function stampParts(next: number, zone: string) {
-  const parts = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', timeZone: zone || undefined }).formatToParts(new Date(next))
-  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find(part => part.type === type)?.value ?? ''
-  return { month: value('month') + '月', day: value('day') }
+// 日期戳分两行显示，月份名称和数字都按界面语言排印，日期取计划时区。
+function stampParts(next: number, zone: string, locale: string) {
+  const options = { timeZone: zone || undefined }
+  return {
+    month: new Intl.DateTimeFormat(locale, { ...options, month: 'short' }).format(next),
+    day: new Intl.DateTimeFormat(locale, { ...options, day: 'numeric' }).formatToParts(next).find(part => part.type === 'day')?.value,
+  }
 }
 
 type Props = {
@@ -32,12 +41,16 @@ export function ScheduleDetail({ plan, name, repeat, status, controls, toggle, l
   const next = plan && status === 'active' && plan.next > 0 ? plan.next : 0
   const zone = plan?.zone || ''
   const steps = plan && instructionSteps(plan.prompt, Boolean(plan.originSession))
-  const stamp = next ? stampParts(next, zone) : null
+  const stamp = next ? stampParts(next, zone, i18n.language) : null
   const lastStatus = lastRun?.notStarted && lastRun.status === 'running' ? 'starting'
     : lastRun?.notStarted && lastRun.status === 'failed' ? 'notRun' : lastRun ? runStatus(lastRun) : 'none'
-  const rule = plan && [repeat, plan.rule?.startsWith('interval:')
-    ? t('schedule.intervalFrom', { date: plan.startDate, clock: plan.clock })
-    : !plan.originSession && plan.clock, plan.zone, plan.originSession && t('schedule.fromChat')].filter(Boolean).join(' · ')
+  let timing = ''
+  if (plan?.rule?.startsWith('interval:') && plan.startDate) {
+    timing = t('schedule.intervalFrom', { start: wallTimeText(plan.clock, i18n.language, plan.startDate) })
+  } else if (plan?.clock && !plan.originSession && /^(daily|weekdays|[0-6])$/.test(plan.rule)) {
+    timing = wallTimeText(plan.clock, i18n.language)
+  }
+  const rule = plan && [repeat, timing, plan.zone, plan.originSession && t('schedule.fromChat')].filter(Boolean).join(' · ')
   return <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
     <DialogContent
       className="schedule-detail-dialog"
@@ -63,7 +76,7 @@ export function ScheduleDetail({ plan, name, repeat, status, controls, toggle, l
                 {stamp && <span className="sd-date-stamp" aria-hidden="true"><span>{stamp.month}</span><strong>{stamp.day}</strong></span>}
                 <div className="sd-next-text">
                   <small>{t('schedule.next')}</small>
-                  <strong>{next ? nextRunText(next, i18n.language, zone) : t('schedule.noNext')}</strong>
+                  <strong>{next ? nextRunText(next, i18n.language, zone, t) : t('schedule.noNext')}</strong>
                   <p>{rule}</p>
                 </div>
               </div>
@@ -74,7 +87,7 @@ export function ScheduleDetail({ plan, name, repeat, status, controls, toggle, l
             <p className="sd-last-run" data-status={lastStatus}>
               <i aria-hidden="true"/>
               {lastRun
-                ? <>{t(lastRun.notStarted ? 'schedule.recent' : 'schedule.lastRun')} <b>{t('schedule.' + lastStatus)}</b> <em>· {dateText(lastRun.due, i18n.language, zone || undefined)}</em>
+                ? <>{t(lastRun.notStarted ? 'schedule.recent' : 'schedule.lastRun')} <b>{t('schedule.' + lastStatus)}</b> <em>· {dateText(lastRun.due, i18n.language, zone || undefined, 'short')}</em>
                   {lastStatus === 'notRun' && <> · {t(['schedule.' + (lastRun.detail || lastRun.status), 'schedule.' + lastRun.status])}</>}</>
                 : t('schedule.noRunRecord')}
             </p>

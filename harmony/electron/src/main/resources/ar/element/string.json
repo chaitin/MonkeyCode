@@ -1,0 +1,68 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "مساحة عمل MonkeyAI لسطح المكتب"
+    },
+    {
+      "name": "StatusBarEntryAbility_desc",
+      "value": "شريط حالة MonkeyAI"
+    },
+    {
+      "name": "StatusBarEntryAbility_label",
+      "value": "MonkeyAI"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "مساحة عمل MonkeyAI لسطح المكتب"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "MonkeyAI"
+    },
+    {
+      "name": "BrowserAbility_desc",
+      "value": "نافذة المتصفح"
+    },
+    {
+      "name": "BrowserAbility_label",
+      "value": "نافذة المتصفح"
+    },
+    {
+      "name": "StatelessAbility_desc",
+      "value": "نافذة التطبيق"
+    },
+    {
+      "name": "StatelessAbility_label",
+      "value": "نافذة التطبيق"
+    },
+    {
+      "name": "TaskManagerAbility_desc",
+      "value": "مدير المهام"
+    },
+    {
+      "name": "TaskManagerAbility_label",
+      "value": "مدير المهام"
+    },
+    {
+      "name": "OpenNewWindow_label",
+      "value": "فتح نافذة جديدة"
+    },
+    {
+      "name": "privacy_hint",
+      "value": "يرجى قراءة سياسة الخصوصية كاملة قبل المتابعة."
+    },
+    {
+      "name": "privacy_agree",
+      "value": "الموافقة والمتابعة"
+    },
+    {
+      "name": "privacy_disagree",
+      "value": "الرفض والإغلاق"
+    },
+    {
+      "name": "privacy_document",
+      "value": "privacy_ar.html"
+    }
+  ]
+}

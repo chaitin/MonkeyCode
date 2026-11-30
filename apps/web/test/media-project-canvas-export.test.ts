@@ -84,7 +84,7 @@ test('88-second extracted WAV uploads unchanged with import limits and a small r
   assert.equal(requests[0].format, 'wav')
   assert.deepEqual(Buffer.concat(received), bytes)
   requests.length = 0
-  await assert.rejects(withCanvasMediaFile('canvas_import_audio', 's', new Blob([Buffer.alloc(30 * 1024 * 1024 + 1)]), 'audio/wav', new AbortController().signal, async () => {}), /30 MB/)
+  await assert.rejects(withCanvasMediaFile('canvas_import_audio', 's', new Blob([Buffer.alloc(30 * 1024 * 1024 + 1)]), 'audio/wav', new AbortController().signal, async () => {}), { key: 'mediaExport.errors.importSize', values: { mib: 30 } })
   assert.equal(requests.length, 0, '超出本地导入限制时不开始上传')
 })
 
@@ -133,7 +133,7 @@ test('already cancelled or empty exports do not start a transfer', async () => {
   const upload = setup(async () => assert.fail('不能开始传输'))
   const controller = new AbortController(); controller.abort()
   await assert.rejects(upload('s', new Blob(['media']), 'mp4', controller.signal, async () => {}), { name: 'AbortError' })
-  await assert.rejects(upload('s', new Blob([]), 'mp4', new AbortController().signal, async () => {}), /为空/)
+  await assert.rejects(upload('s', new Blob([]), 'mp4', new AbortController().signal, async () => {}), { key: 'mediaExport.errors.emptyFile' })
 })
 
 

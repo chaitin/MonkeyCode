@@ -1,8 +1,14 @@
+/*
+ * [INPUT]: 调色对话框、预览、参数和当前窗口文字方向。
+ * [OUTPUT]: 提供预览与参数面板布局、窄窗换行和技术详情样式。
+ * [POS]: 视频调色工具的局部布局，播放器共用操作控件的独立样式。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 .video-color-dialog[data-slot='dialog-content'] { display: flex; flex-direction: column; gap: 0; width: min(1120px, calc(100vw - 48px)); max-width: none; height: min(760px, calc(100svh - var(--titlebar-height, 0px) - 48px)); max-height: none; padding: 0; overflow: hidden; border-radius: 14px; background: var(--background); color: var(--foreground); box-shadow: var(--shadow-dialog); }
 .video-color-header { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 16px; height: 56px; padding: 0 20px; }
 .video-color-header > div { min-width: 0; }
 .video-color-header [data-slot='dialog-title'] { overflow: hidden; font-size: var(--text-sm); font-weight: var(--weight-demibold); text-overflow: ellipsis; white-space: nowrap; }
-.video-color-header [data-slot='dialog-title'] span { margin-left: 8px; color: var(--muted-foreground); font-size: var(--text-xs); font-weight: var(--weight-regular); }
+.video-color-header [data-slot='dialog-title'] span { margin-inline-start: 8px; color: var(--muted-foreground); font-size: var(--text-xs); font-weight: var(--weight-regular); }
 .video-color-header > button { display: grid; flex: none; width: var(--control-height-sm); height: var(--control-height-sm); place-items: center; border-radius: 7px; cursor: pointer; }
 .video-color-header > button:hover { background: var(--muted); }
 .video-color-body { display: grid; flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr) 280px; }
@@ -41,7 +47,7 @@
 .video-color-footer > button:hover, .video-color-footer > button[aria-pressed='true'] { background: var(--muted); }
 .video-color-footer > button.is-primary:hover:not(:disabled) { background: var(--primary-hover); }
 .video-color-footer > button.is-primary { background: var(--primary); color: var(--primary-foreground); }
-.video-color-error { flex: 1; min-width: 0; padding-right: 8px; color: var(--muted-foreground); font-size: var(--text-xs); }
+.video-color-error { flex: 1; min-width: 0; overflow-wrap: anywhere; padding-inline-end: 8px; color: var(--muted-foreground); font-size: var(--text-xs); }
 .video-color-error[role='alert'] { color: var(--destructive); }
 .video-color-dialog button:disabled { opacity: .4; cursor: default; }
 .video-color-dialog button:focus-visible, .video-color-dialog input:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }

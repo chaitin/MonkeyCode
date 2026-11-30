@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖画布分组函数、DOM 与宿主替身。
- * [OUTPUT]: 验证分组、拖放、选区与父视口恢复。
+ * [OUTPUT]: 验证分组、拖放与视口恢复，以及分镜冲突时的历史和版本保护。
  * [POS]: 画布分组交互回归；设备目标由宿主替身明确提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { before } from 'node:test'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import * as React from 'react'
@@ -16,7 +16,9 @@ import { MAX_CANVAS_GROUP_MEMBERS } from '@monkeyai/protocol'
 import { applyCanvasOperation } from '../../design-provider/src/canvas/store.ts'
 import { arrangeCanvasGroup, canvasGroupDropTarget, canvasGroupLeaveTarget, canvasScopeNodes, canvasSelectedContentNodes, canvasSelectionWithoutContentNode, createCanvasGroup, groupBreadcrumbAvoidance, groupBreadcrumbChromeEdges, moveCanvasNodesToGroup, removeCanvasNodesFromGroup, ungroupCanvasNodes } from '../src/features/design-canvas/canvas-groups.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 const shot = (id: string, x = 0, overrides: Partial<TextCanvasNode> = {}): TextCanvasNode => ({ id, type: 'text', title: `分镜 ${id}`, content: `## ${id}\n本镜动作`, textRole: 'storyboard', contentFormat: 'markdown', x, y: 0, width: 500, height: 400, zIndex: 1, fontFamily: 'Arial', fontSize: 20, fontWeight: 400, color: '#111111', textAlign: 'left', lineHeight: 1.6, letterSpacing: 0, ...overrides })
 const documentOf = (nodes: CanvasNode[]): CanvasDocument => ({ schemaVersion: 1, id: 'canvas', title: '分镜', nodes, createdAt: 1, updatedAt: 1 })
@@ -245,7 +247,12 @@ test('storyboard deletion undo and redo restore the ledger with monotonic revisi
   external.jobs.find(job => job.id === 'b')!.title = '其他任务修改过的镜头'
   external.revision++
   f.external({ type: 'node.update', nodeId: root.id, patch: { type: 'text', production: external } })
-  await assert.rejects(store.undo('s'), /分镜已被其他操作修改/)
+  const before = f.useDesignCanvas.getState()
+  const writes = f.calls.filter(call => call.name === 'canvas_apply').length
+  await assert.rejects(store.undo('s'), { message: 'canvas_storyboard_history_conflict' })
+  assert.equal(f.calls.filter(call => call.name === 'canvas_apply').length, writes)
+  assert.strictEqual(f.useDesignCanvas.getState().past.s, before.past.s)
+  assert.strictEqual(f.useDesignCanvas.getState().future.s, before.future.s)
   assert.deepEqual(current(), external)
   f.useDesignCanvas.getState().reset()
 })
@@ -689,7 +696,7 @@ test('real canvas groups from the context menu, navigates isolated content, rest
   assert.equal(container.querySelector('[aria-label="分组导航"]'), null, '忙碌的分组单击也只选中')
   assert.deepEqual(f.useDesignCanvas.getState().selected.s.nodeIds, [group.id])
   await menu(group.id)
-  for (const label of ['取消分组', '删除', '复制']) assert.equal(action(label).disabled, true, '成员忙碌时保护整个组')
+  for (const label of ['取消分组', '删除', '创建副本']) assert.equal(action(label).disabled, true, '成员忙碌时保护整个组')
   assert.equal(action('进入分组').disabled, false)
   await React.act(async () => f.useDesignCanvas.setState({ processing: {} }))
   await menu(group.id)

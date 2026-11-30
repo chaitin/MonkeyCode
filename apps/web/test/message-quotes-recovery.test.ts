@@ -102,7 +102,6 @@ async function recovery(t: TestContext, options: { local?: Draft; remote?: Compo
     } }) },
     './store': { useSessions: { getState: () => ({ notificationScope: { accountId: 'account' }, open: async (sessionId: string) => { calls.push(['open', sessionId]) } }) } },
     './drafts': { sessionDraftKey: () => 'account:s:s', getDraft: () => local, saveDraft: (_key: string, draft: Draft) => { local = draft; calls.push(['draft', draft]) } },
-    '@/shared/errors': { friendlyError: (error: string) => error },
     '@monkeyai/ui/components/alert': { Alert: ({ children }: { children: React.ReactNode }) => React.createElement('div', {}, children), AlertDescription: ({ children }: { children: React.ReactNode }) => React.createElement('div', {}, children) },
     '@monkeyai/ui/components/button': { Button: ({ children, variant: _variant, size: _size, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string; size?: string }) => React.createElement('button', props, children) },
   })

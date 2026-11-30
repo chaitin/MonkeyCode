@@ -10,7 +10,7 @@ import * as React from 'react'
 import { videoParameterAllowed, videoParameterConstraint } from '@monkeyai/protocol'
 import { MEDIA_MODEL_PRESETS, userVideoConfig } from '../src/features/settings/media-models.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 
 test('every media preset has valid mode defaults and only management fields are submitted', () => {
   assert.equal(MEDIA_MODEL_PRESETS.filter(preset => preset.kind === 'image').length, 4)
@@ -53,6 +53,7 @@ test('video constraints intersect mode rules and preserve zero-based integer ste
 })
 
 test('Seedance canvas submits 30 seconds, explicit audio false, and more than nine references without a prompt', async t => {
+  await initTestI18n('zh-CN')
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const loader = createSourceLoader({

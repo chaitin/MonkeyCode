@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖计划工作台、运行记录与确认弹窗。
- * [OUTPUT]: 验证删除和人工核查只提交用户确认的轮次。
+ * [OUTPUT]: 验证跨日记录的列表、读屏与确认时区，核查只提交原轮次，远程任务删除固定设备和修订。
  * [POS]: 工作台运行记录操作回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,10 +8,113 @@ import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {act, createElement, type ReactNode} from 'react'
 import {createMarkdownDom} from './helpers/markdown-dom.ts'
-import {createSourceLoader, fakeTranslation} from './helpers/load-source.ts'
+import {createSourceLoader, fakeTranslation, initTestI18n} from './helpers/load-source.ts'
 
 const dataLoader = createSourceLoader({'@/services/acp': {}})
 const scheduleData = dataLoader.load(dataLoader.source('features/schedules/data.ts'))
+
+test('同一轮运行在两个时区分属两天，切换语言后仍按打开弹窗时的时区核查', async t => {
+  const previousZone = process.env.TZ
+  process.env.TZ = 'America/Los_Angeles'
+  t.after(() => { if (previousZone === undefined) delete process.env.TZ; else process.env.TZ = previousZone })
+  const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  t.after(async () => { await act(async () => root.unmount()); dom.close() })
+  const languages = ['en-US','ja-JP','ar','zh-CN','zh-TW','ko-KR','es-419','fr-FR','de-DE','ru-RU']
+  const i18n = await initTestI18n(...languages)
+  const plan = { id:'tokyo', name:'東京 · القاهرة', zone:'Asia/Tokyo' }
+  const due = Date.UTC(2026, 0, 2, 7, 30)
+  const run = { id:'january-run', plan:plan.id, name:plan.name, due, status:'unknown', removable:false }
+  const q = new URLSearchParams('tab=runs')
+  const writes: unknown[] = []
+  const wrapper = ({children}: {children?:ReactNode}) => createElement('div', {}, children)
+  const loader = createSourceLoader({
+    '@monkeyai/ui/components/sidebar': {useSidebar:()=>({open:true})},
+    'react-router': {useParams:()=>({}), useSearchParams:()=>[q], useLocation:()=>({search:'?'+q}), useNavigate:()=>()=>{}},
+    '@hugeicons/react': {HugeiconsIcon:()=>null}, '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/dialog': {Dialog:wrapper,DialogContent:wrapper,DialogTitle:'h2',DialogDescription:'p'},
+    './ScheduleEditor': {},
+    '@/features/sessions/store': {useSessions:(select:(v:object)=>unknown)=>select({ready:true})},
+    '@/services/host': {host:{},windowTarget:()=>null}, '@/services/acp': {supportsScheduleCalendar:()=>true},
+    '@/features/schedules/data': {...scheduleData,
+      useScheduleData:()=>({supported:true, data:{plans:q.has('plan') ? [plan] : [], runs:[run]}, refresh:async()=>{}}),
+      scheduleRequest:async (method:string, params:unknown)=>{writes.push([method,params])}},
+  })
+  const {SchedulesPage} = loader.load(loader.source('pages/SchedulesPage.tsx'))
+  const render = () => act(async () => root.render(createElement(SchedulesPage)))
+  const review = () => document.querySelector<HTMLButtonElement>('.schedule-record-row .schedule-create')!
+  const time = (lang: string, timeZone: string) => new Intl.DateTimeFormat(lang, {
+    timeZone, month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZoneName:'short',
+  }).format(due)
+  const row = () => document.querySelector('time')!
+  const dialog = () => document.querySelector('.schedule-confirm')!.parentElement!
+  await render()
+  assert.equal(row().dateTime, '2026-01-02T07:30:00.000Z')
+  assert.match(row().textContent!, /Jan 1.*11:30.*PM.*PST/)
+  assert.ok(review().getAttribute('aria-label')!.includes(row().textContent!))
+  q.set('plan', plan.id)
+  await render()
+  assert.match(row().textContent!, /Jan 2.*4:30.*PM/)
+  assert.ok(review().getAttribute('aria-label')!.includes(row().textContent!))
+  await act(async () => review().click())
+  q.delete('plan')
+  await render()
+  for (const lang of languages) {
+    await act(async () => { await i18n.changeLanguage(lang) })
+    assert.equal(row().textContent, time(lang, 'America/Los_Angeles'), lang)
+    assert.ok(dialog().querySelector('p')!.textContent!.includes(time(lang, 'Asia/Tokyo')), lang)
+    assert.ok(dialog().querySelector('p')!.textContent!.includes(plan.name))
+  }
+  assert.deepEqual(writes, [])
+  await act(async () => dialog().querySelector<HTMLButtonElement>('button:last-child')!.click())
+  assert.deepEqual(writes, [['review',{id:run.id}]])
+})
+
+test('远程删除确认随十语更新，保留目标设备、任务名称和打开时的修订', async t => {
+  const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')
+  const languages = ['de-DE','zh-CN','en-US','zh-TW','ja-JP','ko-KR','es-419','fr-FR','ru-RU','ar']
+  const i18n = await initTestI18n(...languages)
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  t.after(async () => { await act(async () => root.unmount()); dom.close() })
+  const target = {transport:'relay', name:'Studio — القاهرة', machineId:'studio-07'}
+  const plan = {id:'p1',name:'週報 / الإثنين',prompt:'weekly notes',revision:7,enabled:true,next:Date.now()+3_600_000,rule:'weekdays'}
+  const calls: unknown[] = []
+  const wrap = ({children}: {children?:ReactNode}) => createElement('div',{},children)
+  const loader = createSourceLoader({
+    '@monkeyai/ui/components/sidebar': {useSidebar:()=>({open:true})},
+    '@hugeicons/react': {HugeiconsIcon:()=>null}, '@hugeicons/core-free-icons': {},
+    '@monkeyai/ui/components/dropdown-menu': {DropdownMenu:wrap,DropdownMenuTrigger:'button',DropdownMenuContent:wrap,DropdownMenuItem:'button'},
+    '@monkeyai/ui/components/dialog': {Dialog:wrap,DialogContent:wrap,DialogTitle:'h2',DialogDescription:'p'},
+    'react-router': {useLocation:()=>({key:'detail'}),useNavigate:()=>()=>{},useParams:()=>({planId:plan.id}),useSearchParams:()=>[new URLSearchParams()]},
+    './ScheduleEditor': {}, './ScheduleDetail': {ScheduleDetail:({controls}:{controls:ReactNode})=>controls},
+    '@/features/sessions/store': {useSessions:(select:(v:object)=>unknown)=>select({ready:true})},
+    '@/services/host': {host:{},windowTarget:()=>target},
+    '@/services/acp': {supportsScheduleCalendar:()=>true},
+    '@/features/schedules/data': {...scheduleData,useScheduleData:()=>({supported:true,data:{plans:[plan],runs:[]},refresh:async()=>{}}),
+      scheduleRequest:async (method:string,params:unknown)=>{calls.push([method,params])}},
+  })
+  const {SchedulesPage} = loader.load(loader.source('pages/SchedulesPage.tsx'))
+  await act(async () => root.render(createElement(SchedulesPage)))
+  const ask = () => act(async () => document.querySelector<HTMLButtonElement>('.schedule-menu-danger')!.click())
+  await ask()
+  plan.revision = 8
+  for (const language of languages) {
+    await act(async () => { await i18n.changeLanguage(language) })
+    const confirmation = document.querySelector('.schedule-confirm')?.parentElement
+    assert.equal(confirmation?.querySelector('bdi')?.textContent, target.name)
+    assert.ok(confirmation?.textContent?.includes(plan.name),language)
+    assert.ok(confirmation?.textContent?.includes(i18n.t('settings.devices.executionDevice')),language)
+    assert.ok(confirmation?.textContent?.includes(i18n.t('schedule.confirmDelete',{name:'\u2068'+plan.name+'\u2069'})),language)
+    assert.deepEqual(calls,[])
+  }
+  await act(async () => document.querySelector<HTMLButtonElement>('.schedule-confirm button:last-child')!.click())
+  assert.deepEqual(calls,[['remove',{id:'p1',revision:7}]])
+  target.name = '  '
+  await ask()
+  assert.equal(document.querySelector('.schedule-confirm')?.parentElement?.querySelector('bdi')?.textContent,target.machineId)
+  await act(async () => document.querySelector<HTMLButtonElement>('.schedule-confirm button')!.click())
+  assert.equal(calls.length,1)
+})
 
 test('周历进入对应计划详情，删记录不删安排，手动运行不占格', async t => {
   const dom = createMarkdownDom(), {createRoot} = await import('react-dom/client')

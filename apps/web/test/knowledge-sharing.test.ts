@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实知识库分区与共享弹窗、隔离 DOM，以及账号和请求替身。
- * [OUTPUT]: 验证创建者授权、撤销与失败重试，摘要刷新、账号隔离及执行设备离线时的账号路由。
+ * [OUTPUT]: 验证创建者授权、撤销与失败重试，专家部分共享后十语切换时保留原始知识库名和授权范围，摘要刷新、账号隔离及执行设备离线时的账号路由。
  * [POS]: 知识库复用资源共享的交互回归；不向真实账号写入授权。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,7 +11,8 @@ import { create } from 'zustand'
 import * as knowledge from '../../../packages/protocol/src/knowledge-bases.ts'
 import { ROOT_GROUP_ID } from '../../../packages/protocol/src/resources.ts'
 import type { ShareTargets, ShareableResourceType } from '@monkeyai/protocol'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { DESKTOP_LOCALES } from '@monkeyai/protocol/desktop-locale'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
@@ -162,4 +163,56 @@ test('knowledge owners share with users and groups; recipients remain read-only 
     await React.act(async () => { root.unmount() })
     container.remove()
   }
+})
+
+test('专家共享后切换语言会更新知识库列表，撤销只影响选中的分组', async t => {
+  const locales = DESKTOP_LOCALES.map(locale => locale.value)
+  const i18n = await initTestI18n(...locales)
+  const names = ['Roadmap · 2026', '手册 A', 'دليل']
+  const group = { id: 'research', name: 'Research' }
+  const writes: unknown[][] = []
+  const useSettings = create(() => ({
+    getRecipients: async () => ({ users: [], groups: [] }),
+    searchGroups: async () => [group],
+    shareResource: async (...args: unknown[]) => {
+      writes.push(args)
+      return { unshared_knowledge_bases: names.map((name, i) => ({ id: String(i), name, reason: 'cannot_manage_visibility' })) }
+    },
+  }))
+  const loader = createSourceLoader({
+    '@/entities/account/store': { useAuth: create(() => ({ account: { user: { id: 'owner' } } })) },
+    '@/features/settings/store': { useSettings }, sonner: { toast: { success() {} } },
+    '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
+  })
+  const { ResourceSharingDialog } = loader.load(loader.source('pages/settings/sections/ResourceSharingDialog.tsx'))
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove() })
+  await React.act(async () => root.render(React.createElement(ResourceSharingDialog, { resource: { id: 'expert', name: 'Review', kind: 'expert' }, onClose() {} })))
+  const dialog = document.querySelector('[role=dialog]')!
+  async function click(label: string) {
+    const button = [...dialog.querySelectorAll<HTMLElement>('button, [role=checkbox]')].find(el => el.getAttribute('aria-label') === label || el.textContent === label)
+    assert.ok(button, label)
+    await React.act(async () => button.click())
+  }
+  const prefix = 'settings.resources.sharing.'
+  await click(i18n.t(prefix + 'groups'))
+  await click('Research (research)')
+  await click(i18n.t(prefix + 'shareSelected', { count: 1 }))
+  for (const locale of locales) {
+    await React.act(async () => { await i18n.changeLanguage(locale) })
+    const books = new Intl.ListFormat(locale).format(names)
+    const notice = [...dialog.querySelectorAll('[role=status]')].find(el => el.textContent?.includes(books))
+    assert.equal(notice?.textContent, i18n.t('settings.experts.shareSkippedKnowledge', { names: books }), locale)
+    if (locale === 'fr-FR') assert.match(notice!.textContent!, /L’expert a été partagé/)
+    if (locale === 'es-419') assert.match(notice!.textContent!, /Se compartió el experto/)
+    if (locale === 'ru-RU') assert.match(notice!.textContent!, /Доступ к эксперту предоставлен/)
+    if (locale === 'ar') assert.ok(dialog.querySelector('button[aria-label^="إيقاف المشاركة مع"]'))
+    const total = i18n.t(prefix + 'sharedUsersAndGroups', { users: 12345, groups: 1234 })
+    for (const n of [12345, 1234]) assert.ok(total.includes(new Intl.NumberFormat(locale).format(n)), locale)
+  }
+  assert.deepEqual(writes, [['expert', 'expert', { group_ids: ['research'] }]])
+  await click(i18n.t(prefix + 'revokeUser', { name: 'Research (research)' }))
+  assert.deepEqual(writes[1], ['expert', 'expert', { group_ids: ['research'] }, true])
+  assert.ok(!dialog.textContent?.includes(names[0]))
 })

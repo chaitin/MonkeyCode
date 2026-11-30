@@ -1,17 +1,20 @@
 /**
  * [INPUT]: 依赖画布组件、工程状态和 DOM 指针事件。
- * [OUTPUT]: 验证素材拖入工程、保留原节点和撤销行为。
+ * [OUTPUT]: 验证拖动中切换界面语言仍导入原素材。验证素材拖入工程、保留原节点和撤销行为。
  * [POS]: 媒体工程交互回归；设计图片状态不阻断非图片轨道编辑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import { before, test } from 'node:test'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import type { CanvasDocument, CanvasNode, MediaProjectCanvasNode } from '@monkeyai/protocol'
 import { applyCanvasOperation } from '../../design-provider/src/canvas/store.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+let i18n: Awaited<ReturnType<typeof initTestI18n>>
+before(async () => { i18n = await initTestI18n('zh-CN', 'ar') })
 
 const base = { x: 800, y: 0, width: 100, height: 100, zIndex: 1 }
 const image: CanvasNode = { ...base, id: 'image', type: 'image', source: 'assets/images/frame.png' }
@@ -85,7 +88,7 @@ test('real canvas pointer drags import media into the project without moving ori
   })
   const projectElement = () => container.querySelector('[data-canvas-node="project"]')!
   const exportJobs = loader.load(loader.source('features/design-canvas/media-project-export-jobs.ts')).useMediaProjectExportJobs as typeof import('../src/features/design-canvas/media-project-export-jobs.ts').useMediaProjectExportJobs
-  await React.act(async () => exportJobs.setState({ jobs: { [JSON.stringify(['s', 'project'])]: { id: 'export', sessionId: 's', nodeId: 'project', title: '工程', destination: 'local', format: 'mp4', width: 1280, height: 720, status: 'running', progress: { phase: 'rendering', progress: .42 } } } }))
+  await React.act(async () => exportJobs.setState({ jobs: { [JSON.stringify(['s', 'project'])]: { id: 'export', sessionId: 's', nodeId: 'project', projectKind: 'video', title: '工程', destination: 'local', format: 'mp4', width: 1280, height: 720, status: 'running', progress: { phase: 'rendering', progress: .42 } } } }))
   const exportStatus = projectElement().querySelector('.media-project-export-status')!
   assert.ok(exportStatus.closest('.media-project-node-heading'))
   assert.equal(exportStatus.closest('.design-canvas-node-content'), null, '导出状态必须在内容层外，不能覆盖或拦截预览')
@@ -118,7 +121,11 @@ test('real canvas pointer drags import media into the project without moving ori
   await start()
   assert.ok(projectElement().classList.contains('is-media-project-drop-target'))
   assert.match(projectElement().textContent!, /松手添加到视频工程/)
+  await React.act(async () => { await i18n.changeLanguage('ar') })
+  assert.equal(projectElement().querySelector('.media-project-drop-hint')?.textContent, i18n.t('canvasAssets.tools.dropVideo'))
+  assert.ok(projectElement().classList.contains('is-media-project-drop-target'))
   await pointer(viewport, 'pointerup', 150, 130)
+  await React.act(async () => { await i18n.changeLanguage('zh-CN') })
   assert.equal(latestProject().tracks[0].clips[0].kind, 'image')
   assert.equal(latestProject().durationMs, 3000)
   assert.deepEqual(persisted.nodes.find(node => node.id === 'image'), image, '原素材位置与归属不变')

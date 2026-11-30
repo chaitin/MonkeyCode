@@ -1,12 +1,19 @@
+/**
+ * [INPUT]: 使用真实桌面词表、可控媒体事件和指针输入。
+ * [OUTPUT]: 验证截帧弹窗的播放、键盘与指针定位、语言切换及确认行为。
+ * [POS]: 桌面视频时间轴的交互回归。测试读取显示值与实际提交的毫秒数。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import type { VideoCanvasNode } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 
 async function setup(t: TestContext, patch: Partial<VideoCanvasNode> = {}, actualDuration = 6) {
+  const i18n = await initTestI18n('zh-CN', 'ar', 'fr-FR')
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const loader = createSourceLoader({
@@ -60,8 +67,8 @@ async function setup(t: TestContext, patch: Partial<VideoCanvasNode> = {}, actua
   })
   const click = async (element: HTMLButtonElement) => React.act(async () => element.click())
   const metadata = async () => React.act(async () => video.dispatchEvent(new window.Event('loadedmetadata')))
-  const playhead = () => Number(find('截图时间').getAttribute('aria-valuenow'))
-  return { host, root, opener, video, timeline, find, button, key, pointer, click, metadata, playhead, render,
+  const playhead = () => Number(find('截帧时间').getAttribute('aria-valuenow'))
+  return { host, root, i18n, opener, video, timeline, find, button, key, pointer, click, metadata, playhead, render,
     confirmed: () => confirmed, closed: () => closed, rejectPlay: () => { rejectPlay = true } }
 }
 
@@ -82,7 +89,7 @@ test('frame dialog picks the playhead time with the timeline and without trim ha
   await f.pointer(f.timeline, 'pointermove', 500)
   assert.equal(f.playhead(), 3000, '释放指针后不再跟随移动')
 
-  const head = f.find('截图时间')
+  const head = f.find('截帧时间')
   await f.pointer(head, 'pointerdown', 500)
   assert.equal(f.playhead(), 3000, '抓住播放头时不能跳动')
   await f.pointer(head, 'pointermove', 700)
@@ -165,4 +172,21 @@ test('frame dialog reconciles the real duration, zooms the timeline and disables
   await React.act(async () => f.video.dispatchEvent(new window.Event('error')))
   assert.equal(f.button('截帧').disabled, true)
   assert.match(f.host.querySelector('[role="alert"]')?.textContent ?? '', /视频加载失败/)
+})
+
+test('截帧失败后切换语言会更新恢复提示，播放头仍指向原帧', async t => {
+  const f = await setup(t, { trimStartMs: 1200 })
+  await f.metadata()
+  const head = f.find('截帧时间')
+  await f.key(head, 'ArrowRight')
+  f.rejectPlay()
+  await f.click(f.find('播放视频'))
+  assert.match(f.host.querySelector('[role="alert"]')!.textContent!, /预览播放失败/)
+  await React.act(async () => { await f.i18n.changeLanguage('fr-FR') })
+  assert.equal(f.host.querySelector('[role="alert"]')!.textContent, f.i18n.t('videoEdit.playFailed'))
+  assert.equal(f.find(f.i18n.t('videoEdit.frameTime')), head)
+  assert.equal(f.host.querySelector('video'), f.video)
+  assert.match(head.getAttribute('aria-valuetext')!, /1,30/)
+  await f.click(f.button(f.i18n.t('videoEdit.frame')))
+  assert.equal(f.confirmed(), 1300)
 })

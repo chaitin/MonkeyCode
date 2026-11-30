@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 billing 的 OpenEnum 保留服务端返回的其他附件 MIME 类型。
+ * [OUTPUT]: 提供反馈请求、回执、图片校验、正文码点上限及附件数量和字节上限。
+ * [POS]: 客户端与运行时共用的反馈提交契约。草稿、截图和提示文案由界面持有。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { OpenEnum } from './billing'
 
 // 用户反馈：取值与上限和服务端 POST /api/v1/feedback 一致。客户端先按同样的规则拦下，

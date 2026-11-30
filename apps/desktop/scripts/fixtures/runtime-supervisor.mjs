@@ -146,6 +146,8 @@ export function updaterFixture(t, f) {
     electron, 'electron-updater': { autoUpdater: updater },
     './windows-updater': { WindowsUpdater: class { constructor() { return updater } } },
     './mac-updater': {},
+    './locale': loadModule(join(desktop, 'locale.ts')),
+    './update-copy': loadModule(join(desktop, 'update-copy.ts')),
     'node:fs': { existsSync: file => file.endsWith('app-update.yml'), readFileSync: () => 'provider: generic\nurl: https://updates.example.test/win/x64\n' },
     './prefs': { readPrefs: () => ({}), writePrefsPatch() {} },
     './ipc': loadModule(join(desktop, 'ipc.ts'), { electron }),

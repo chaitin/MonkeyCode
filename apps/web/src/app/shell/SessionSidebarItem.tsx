@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖会话投影、共享设计准入订阅、当前专家头像、提醒选择器、路由及父侧栏传入的选择和菜单动作。
+ * [INPUT]: 依赖会话投影、窗口语言、共享设计准入订阅、当前专家头像、提醒选择器、路由及父侧栏传入的选择和菜单动作。
  * [OUTPUT]: 提供会话行、可批量选择判定、随设计协商更新的只读提示、归档时间、运行圆点及按类型区分的悬停与读屏说明；父侧栏协调菜单状态，悬停不关闭菜单；窗口化列表保留完整位置和数量。
  * 标题使用 SidebarTitle，按实际距离加减速滚动，并将关系样式限定到标题节点。
  * 会话菜单向主内容展开。
@@ -60,7 +60,7 @@ export function SessionSidebarItem({ session: s, listPosition, listSize, pathnam
   const archived = isArchived(s)
   const label = sessionLabel(s, t('nav.newSession'))
   const statusLabel = completedWithCommands ? t('status.completedWithCommands') : status ? t(`status.${status}`) : undefined
-  const archivedTime = archived ? archivedListTimeLabel(s.archivedAt || s.updatedAt, t) : null
+  const archivedTime = archived ? archivedListTimeLabel(s.archivedAt || s.updatedAt, t, i18n.language) : null
   return (
     <SidebarMenuItem
       className="sidebar-session"

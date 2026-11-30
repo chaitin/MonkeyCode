@@ -61,10 +61,10 @@ test('WSL without a desktop selects libsecret before startup, including launches
     f.api.configureSecureStorage(f.probe())
     assert.equal(f.switches.get('password-store'), 'gnome-libsecret')
     f.setAvailable(false)
-    assert.throws(() => f.api.requireSecureStorage(), /WSL.*D-Bus.*托盘/)
+    assert.throws(() => f.api.requireSecureStorage(), { code: 'wsl_secure_storage_unavailable' })
     f.setAvailable(true)
     f.setBackend('basic_text')
-    assert.throws(() => f.api.sealString('fixture-data-key'), /系统安全存储不可用/)
+    assert.throws(() => f.api.sealString('fixture-data-key'), { code: 'wsl_secure_storage_unavailable' })
   }
 })
 
@@ -88,7 +88,7 @@ test('storage setup preserves explicit backends, desktop sessions and non-WSL pl
     f.api.configureSecureStorage(f.probe())
     assert.equal(f.switches.size, 0, '没有桌面标识也没有运行中的密钥库时不动后端')
     f.setAvailable(false)
-    assert.throws(() => f.api.requireSecureStorage(), error => !error.message.includes('WSL'))
+    assert.throws(() => f.api.requireSecureStorage(), { code: platform === 'linux' ? 'linux_secure_storage_unavailable' : 'secure_storage_unavailable' })
   }
 })
 
@@ -147,12 +147,12 @@ test('running keyrings are read from process names of the current user only', t 
 test('data key writes fail closed without secure storage, including Linux basic_text and unknown backends', t => {
   const f = fixture(t)
   f.setAvailable(false)
-  assert.throws(() => f.api.sealString('fixture-data-key'), /系统安全存储不可用/)
-  assert.throws(() => f.api.requireSecureStorage(), /系统安全存储不可用/)
+  assert.throws(() => f.api.sealString('fixture-data-key'), { code: 'linux_secure_storage_unavailable' })
+  assert.throws(() => f.api.requireSecureStorage(), { code: 'linux_secure_storage_unavailable' })
   f.setAvailable(true)
   for (const backend of ['basic_text', 'unknown']) {
     f.setBackend(backend)
-    assert.throws(() => f.api.sealString('fixture-data-key'), /系统安全存储不可用/)
+    assert.throws(() => f.api.sealString('fixture-data-key'), { code: 'linux_secure_storage_unavailable' })
     assert.equal(f.api.openString({ cipher: 'none', data: Buffer.from('fixture-data-key').toString('base64') }), null)
   }
   assert.deepEqual(readdirSync(f.dir), [])

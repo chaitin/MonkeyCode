@@ -1,4 +1,4 @@
-// [INPUT]: 消息引用版本与多段能力、ACP 初始化参数、连接身份和各子系统的能力声明。
+// [INPUT]: 消息引用版本、随包计划样例清单、ACP 初始化参数、连接身份和各子系统的能力声明。
 // [OUTPUT]: 声明显式交付版本；协商当前连接的读取、写入和头像保存、ZIP 导入支持；区分 runtime 能力与服务端可用性，并声明 Goal 模式、云电脑计划读写和旧会话提醒读取能力。
 // [POS]: App 的握手边界；methods.go 注册入口，业务请求继续核对权限。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -10,6 +10,7 @@ import (
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/access"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+	"github.com/chaitin/MonkeyAI/runtime/internal/schedule"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
@@ -54,7 +55,11 @@ func (a *App) registerInitialize() {
 		a.clients.SetCapability(conn, capability)
 		meta := map[string]any{"fileSelections": 1, "browserAnnotations": map[string]any{"version": 1}, "capabilities": a.capabilityMeta(), "resourceSupport": map[string]any{"expertAvatar": 1}, "goalMode": map[string]any{"version": 1}, "messageQuotes": map[string]any{"version": 1, "multiple": true, "attachments": true, "fileVersions": 1, "maxQuotes": store.MaxMessageQuotes}, "deliverables": map[string]any{"version": 1}}
 		if a.schedules != nil && !capability && a.scheduleClient(conn) {
-			meta["schedules"] = map[string]any{"version": 1, "httpReads": access.FromContext(ctx) != nil, "calendar": true, "planFields": true, "customColors": true, "attachments": true, "copyAttachments": true, "onboardingSamples": true, "intervals": true, "timeRanges": true, "mediaModels": true}
+			meta["schedules"] = map[string]any{
+				"version": 1, "httpReads": access.FromContext(ctx) != nil, "calendar": true, "planFields": true,
+				"customColors": true, "attachments": true, "copyAttachments": true, "onboardingSamples": true,
+				"onboardingSampleFiles": schedule.OnboardingSampleNames(), "intervals": true, "timeRanges": true, "mediaModels": true,
+			}
 		}
 		if access.FromContext(ctx) == nil {
 			meta["resourceSupport"].(map[string]any)["expertImportAvatar"] = 1

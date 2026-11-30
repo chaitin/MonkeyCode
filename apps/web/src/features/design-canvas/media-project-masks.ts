@@ -1,6 +1,12 @@
+/**
+ * [INPUT]: 读取工程蒙版和原素材尺寸。
+ * [OUTPUT]: 提供形状清单、初始控制点、边缘扩展和蒙版栅格化。
+ * [POS]: 预览和导出按原素材坐标合成蒙版，界面按形状标识取词。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { MediaProjectMask } from '@monkeyai/protocol'
 
-export const MEDIA_PROJECT_MASK_SHAPES = [{ value: 'rectangle', label: '矩形' }, { value: 'ellipse', label: '椭圆' }, { value: 'polygon', label: '多边形' }] as const
+export const MEDIA_PROJECT_MASK_SHAPES = ['rectangle', 'ellipse', 'polygon'] as const
 export function createMediaProjectMask(shape: MediaProjectMask['shape'], id = crypto.randomUUID()): MediaProjectMask {
   const points = shape === 'rectangle' ? [{ x: .25, y: .25 }, { x: .75, y: .75 }] : shape === 'ellipse' ? [{ x: .5, y: .5 }, { x: .75, y: .75 }] : [{ x: .5, y: .2 }, { x: .8, y: .5 }, { x: .5, y: .8 }, { x: .2, y: .5 }]
   return { id, shape, points, feathering: 0, expansion: 0, opacity: 1, inverted: false }

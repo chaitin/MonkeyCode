@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖真实画布、文件协调器、隔离 DOM 与可控 ACP 和文件读取。
- * [OUTPUT]: 验证图片加载、超限文件回退、远程正文分流和节点编辑状态。
+ * [OUTPUT]: 验证跨语言重载同一文件、引用素材错误、超限文件回退、远程正文分流和节点编辑状态。
  * [POS]: 画布资源消费回归；远程大图不得进入 ACP 消息通道。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { test, type TestContext } from 'node:test'
+import { before, test, type TestContext } from 'node:test'
 import { randomUUID } from 'node:crypto'
 import type { ClientContext } from '@agentclientprotocol/sdk'
 import type { HostFiles } from '@monkeyai/host-bridge'
@@ -15,9 +15,11 @@ import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { COMPOSER_HEIGHT, CANVAS_EDGE, composerMaxHeight, editorViewportInsets } from '../src/features/design-canvas/composer-geometry.ts'
 import { fitSessionView, fitWebPageView } from '../src/features/design-canvas/navigation-geometry.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 const poster: ImageCanvasNode = { id: 'poster', type: 'image', title: '合成海报', source: 'assets/images/composite.png', x: 0, y: 0, width: 1080, height: 1440, zIndex: 1 }
 
@@ -195,6 +197,8 @@ test('HTML canvas nodes report the missing referenced image instead of a missing
 })
 
 test('HTML canvas asset failures retain their underlying request error and recover on reload', async t => {
+  const i18n = await initTestI18n('zh-CN', 'ja-JP', 'ar')
+  t.after(async () => { await i18n.changeLanguage('zh-CN') })
   const page: CanvasNode = { id: 'page', type: 'html', entry: 'artifacts/page/index.html', x: 0, y: 0, width: 1440, height: 900, zIndex: 0 }
   let fail = true
   const f = await fixture(t, page, async (_method, args) => {
@@ -202,17 +206,29 @@ test('HTML canvas asset failures retain their underlying request error and recov
       if (fail) throw { message: 'Invalid params', data: { reason: 'workspace_missing' } }
       return { path: args.path, kind: 'image', imageUrl: 'data:image/png;base64,aGVsbG8=' }
     }
-    return { path: args.path, kind: 'html', content: '<img src="assets/hero.png">' }
+    return { path: args.path, kind: 'html', content: '<img src="assets/شعار-京都.png">' }
   })
   const alert = f.container.querySelector('[role="alert"]')?.textContent ?? ''
   assert.match(alert, /图片资源读取失败/)
   assert.match(alert, /workspace_missing/)
-  assert.ok(alert.includes('.monkeyai/design/s/artifacts/page/assets/hero.png'))
+  assert.ok(alert.includes('.monkeyai/design/s/artifacts/page/assets/شعار-京都.png'))
   assert.doesNotMatch(alert, /Invalid params|生成文件不存在或读取失败/)
-  fail = false
   const version = f.state.documents.s.updatedAt
   const retry = [...f.container.querySelectorAll('button')].find(button => button.textContent === '重新加载')!
   assert.ok(retry)
+  retry.focus()
+  const reads = f.requests.length
+  await React.act(async () => { await i18n.changeLanguage('ja-JP') })
+  assert.match(f.container.querySelector('[role="alert"]')!.textContent!, /参照先の画像/)
+  await React.act(async () => { await i18n.changeLanguage('ar') })
+  const localized = f.container.querySelector('[role="alert"]')!.textContent!
+  assert.match(localized, /تعذّرت قراءة الصورة/)
+  assert.match(localized, /السبب: .*workspace_missing/u)
+  assert.ok(localized.includes('\u2068.monkeyai/design/s/artifacts/page/assets/شعار-京都.png\u2069'))
+  assert.equal(document.activeElement, retry)
+  assert.equal(retry.textContent, i18n.t('routeError.reload'))
+  assert.equal(f.requests.length, reads)
+  fail = false
   await React.act(async () => retry.click())
   assert.equal(f.state.documents.s.updatedAt, version)
   assert.equal(f.container.querySelector('[role="alert"]'), null)

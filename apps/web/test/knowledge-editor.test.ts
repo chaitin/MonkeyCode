@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 Tiptap 编辑器、知识库表单与隔离 DOM，账号写入使用内存替身。缺省图标客户端保持隔离且不读取图片。
- * [OUTPUT]: 验证 Markdown 往返、视图切换、保存首错焦点、快捷键、撤销、草稿退出、目录及路由离开确认、专注模式与保存期间禁用。
+ * [OUTPUT]: 验证 Markdown 往返、视图切换、焦点、草稿与离开保护，以及导入中的十语错误、精确用量、保存载荷和异步入队回执。
  * [POS]: 知识库正文编辑回归；不连接真实账号或改写服务端文档。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,8 +10,9 @@ import * as React from 'react'
 import type { Editor } from '@tiptap/react'
 import { createRequire } from 'node:module'
 import * as protocol from '../../../packages/protocol/src/knowledge-bases.ts'
+import { DESKTOP_LOCALES } from '../../../packages/protocol/src/desktop-locale.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
 import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
 const { Editor: TiptapEditor } = createRequire(import.meta.url)('@tiptap/react')
@@ -113,6 +114,64 @@ test('unsupported Markdown stays untouched in source and can return to visual ed
     assert.equal(document.querySelector('.tiptap h1')!.textContent, '修订')
     assert.deepEqual(changes, ['# 修订\n\n正常正文'])
   } finally { await React.act(async () => root.unmount()); container.remove() }
+})
+
+test('文件先读入草稿，切换十语后仍按原版本保存并显示当前语言的入队回执', { timeout: UI_TEST_TIMEOUT }, async t => {
+  const i18n = await initTestI18n(...DESKTOP_LOCALES.map(item => item.value))
+  const services = createSourceLoader({ '@monkeyai/protocol': protocol, './account': {} })
+  const messages: string[] = []
+  const local = createSourceLoader({
+    ...dependencies, 'react-i18next': createRequire(import.meta.url)('react-i18next'),
+    '@/services/knowledge-bases': services.load(services.source('services/knowledge-bases.ts')),
+    sonner: { toast: { success: (message: string) => messages.push(message) } },
+  })
+  const Editor = local.load(local.source('pages/settings/sections/KnowledgeDocumentEditor.tsx')).KnowledgeDocumentEditor
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove() })
+  const writes: Array<{ id: string; doc: string; input: protocol.KnowledgeDocumentInput }> = []
+  let finishSave!: (result: { id: string; status: string }) => void
+  const client = {
+    document: async () => ({ revision: 7, title: '旧标题', content: '原文', source_type: 'file', file_name: 'previous.txt' }),
+    saveDocument(id: string, input: protocol.KnowledgeDocumentInput, doc: string) {
+      writes.push({ id, doc, input })
+      return new Promise(resolve => { finishSave = resolve })
+    },
+  }
+  await React.act(async () => root.render(React.createElement(Editor, { client, id: 'kb', documentId: 'doc', versioned: true, onSaved() {}, onClose() {} })))
+  await dom.settle()
+  const control = container.querySelector<HTMLInputElement>('input[type=file]')!
+  async function selectFile(file: File) {
+    Object.defineProperty(control, 'files', { configurable: true, value: [file] })
+    await React.act(async () => { control.dispatchEvent(new window.Event('change', { bubbles: true })) })
+  }
+  const title = container.querySelector<HTMLTextAreaElement>('#kb-doc-title')!
+  const body = container.querySelector<HTMLTextAreaElement>('#kb-doc-content')!
+  const name = 'أرشيف — café.TXT', text = '索引 / فهرس\n'.repeat(150)
+  await selectFile(new File([text], name))
+  await selectFile(new File([new Uint8Array([0xff])], 'broken.md'))
+  for (const { value: language } of DESKTOP_LOCALES) {
+    await React.act(async () => { await i18n.changeLanguage(language) })
+    assert.equal(title.value, name)
+    assert.equal(body.value, text)
+    assert.equal(container.querySelector('[role=alert]')?.textContent, i18n.t('settings.knowledgeBases.fileErrors.text'))
+    const usage = container.querySelector('#kb-doc-usage')!.textContent!
+    assert.ok(usage.includes(new TextEncoder().encode(text).length.toLocaleString(language)), language)
+    assert.ok(usage.includes(protocol.KNOWLEDGE_DOCUMENT_MAX_BYTES.toLocaleString(language)), language)
+  }
+  assert.equal(writes.length, 0)
+  await selectFile(new File([text], name))
+  assert.equal(container.querySelector('[role=alert]'), null)
+  await React.act(async () => { container.querySelector('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })) })
+  await React.act(async () => { await i18n.changeLanguage('fr-FR'); finishSave({ id: 'doc', status: 'pending' }) })
+  assert.deepEqual(writes, [{ id: 'kb', doc: 'doc', input: { title: name, content: text, source_type: 'file',
+    file_name: name, mime_type: 'text/plain', size_bytes: new TextEncoder().encode(text).length, expected_revision: 7 } }])
+  assert.deepEqual(messages, ['Document enregistré et en attente d’indexation'])
+  await selectFile(new File([text], 'renamed.txt'))
+  await React.act(async () => { container.querySelector('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })) })
+  await React.act(async () => finishSave({ id: 'doc', status: 'pending' }))
+  assert.equal(writes[1].input.content, text)
+  assert.equal(writes[1].input.file_name, 'renamed.txt')
+  assert.equal(messages[1], 'Document enregistré')
 })
 
 test('knowledge editing freezes content while saving, preserves failed draft and confirms discard', { timeout: UI_TEST_TIMEOUT }, async () => {

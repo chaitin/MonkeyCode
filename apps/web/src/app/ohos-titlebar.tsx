@@ -1,10 +1,13 @@
 /**
- * [INPUT]: 依赖 ohos-titlebar-api 的窗口控制通道。
+ * [INPUT]: 依赖 ohos-titlebar-api 的窗口控制通道和当前界面语言的窗口操作词表。
  * [OUTPUT]: 导出 OhosTitlebar，OpenHarmony 上的自绘窗口标题条。
  * [POS]: app 顶部；替代被隐藏的系统标题栏，提供拖动区与三键。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { isDesktopLocale } from '@monkeyai/host-bridge'
+import { windowCopy } from './window-copy'
 import { ohosTitlebar } from './ohos-titlebar-api'
 
 /**
@@ -17,6 +20,8 @@ import { ohosTitlebar } from './ohos-titlebar-api'
  * 拖动结束后要全局收 mouseup：指针可能已经移出窗口，组件本身收不到。
  */
 export function OhosTitlebar() {
+  const { i18n } = useTranslation()
+  const copy = windowCopy[isDesktopLocale(i18n.language) ? i18n.language : 'zh-CN']
   const api = ohosTitlebar()
   const [maximized, setMaximized] = useState(false)
 
@@ -63,7 +68,7 @@ export function OhosTitlebar() {
   return (
     <div className="app-titlebar" onMouseDown={onMouseDown}>
       <div className="app-titlebar-buttons">
-        <button type="button" className="app-titlebar-button" aria-label="最小化" title="最小化" onClick={() => api.minimize()}>
+        <button type="button" className="app-titlebar-button" aria-label={copy.minimize} title={copy.minimize} onClick={() => api.minimize()}>
           <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
             <path d="M0 5h10" stroke="currentColor" strokeWidth="1" />
           </svg>
@@ -71,8 +76,8 @@ export function OhosTitlebar() {
         <button
           type="button"
           className="app-titlebar-button"
-          aria-label={maximized ? '还原' : '最大化'}
-          title={maximized ? '还原' : '最大化'}
+          aria-label={maximized ? copy.restore : copy.maximize}
+          title={maximized ? copy.restore : copy.maximize}
           onClick={() => api.toggleMaximize()}
         >
           {maximized ? (
@@ -89,8 +94,8 @@ export function OhosTitlebar() {
         <button
           type="button"
           className="app-titlebar-button app-titlebar-button--close"
-          aria-label="关闭"
-          title="关闭"
+          aria-label={copy.close}
+          title={copy.close}
           onClick={() => api.close()}
         >
           <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>

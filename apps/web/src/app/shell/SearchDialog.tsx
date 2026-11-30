@@ -2,6 +2,8 @@
  * [INPUT]: 依赖会话与项目 store、会话分组规则、路由导航与搜索弹窗开关。
  * [OUTPUT]: 提供 SearchDialog：按名字和路径搜会话与项目，↑↓ 选、回车打开，Esc 关闭。
  * [POS]: 侧栏放大镜和 ⌘K 共用的搜索弹窗，挂在 AppShell；只负责找和打开，不动侧栏的展开与筛选状态。
+ * 搜索比较统一为 NFC 小写，命中高亮使用原文的字素边界。
+ * 无关键词时单独说明最近会话为空，输入关键词后说明项目与会话均未匹配。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react'
@@ -20,6 +22,8 @@ import './search-dialog.css'
 
 /** 一次最多列这么多会话：再多也看不过来，继续输入缩小范围更快 */
 const LIMIT = 50
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+const searchText = (value: string) => value.normalize('NFC').toLowerCase()
 
 type Option = { kind: 'project'; project: Project } | { kind: 'session'; session: SessionSummary }
 
@@ -49,7 +53,7 @@ function SearchPanel({ input, onClose }: { input: RefObject<HTMLInputElement | n
   const [active, setActive] = useState(0)
   const listId = useId()
   const list = useRef<HTMLDivElement>(null)
-  const q = query.trim().toLowerCase()
+  const q = searchText(query.trim())
   const results = useMemo(() => search(sessions, projects, q, t('nav.newSession')), [sessions, projects, q, t])
   const projectNames = useMemo(() => new Map(projects.map((project) => [project.id, project.name])), [projects])
   const groupLabel: Record<TimeGroupKey, string> = { today: t('nav.today'), yesterday: t('nav.yesterday'), week: t('nav.week'), older: t('nav.older') }
@@ -85,21 +89,21 @@ function SearchPanel({ input, onClose }: { input: RefObject<HTMLInputElement | n
       return (
         <button type="button" key={'p:' + project.id} {...common} title={project.cwd}>
           <HugeiconsIcon icon={project.missing ? Alert02Icon : FolderOpenIcon} size={15} strokeWidth={1.5} />
-          <span className="search-dialog-title"><Highlight text={project.name} query={q} /></span>
-          <span className="search-dialog-meta"><Highlight text={project.cwd} query={q} /></span>
+          <span className="search-dialog-title" dir="auto"><Highlight text={project.name} query={q} /></span>
+          <span className="search-dialog-meta" dir="ltr"><Highlight text={project.cwd} query={q} /></span>
         </button>
       )
     }
     const { session } = option
     const label = sessionLabel(session, t('nav.newSession'))
     // 标题没命中、是路径命中的，把目录名摆出来，不然看不出为什么搜到它
-    const meta = (session.projectId && projectNames.get(session.projectId)) || (q && !label.toLowerCase().includes(q) ? folderName(session.cwd) : '')
+    const meta = (session.projectId && projectNames.get(session.projectId)) || (q && !searchText(label).includes(q) ? folderName(session.cwd) : '')
     const archived = isArchived(session)
     return (
       <button type="button" key={'s:' + session.id} {...common} title={session.cwd} data-archived={archived || undefined}>
         <HugeiconsIcon icon={session.design ? AiBeautifyIcon : BubbleChatIcon} size={15} strokeWidth={1.6} />
-        <span className="search-dialog-title"><Highlight text={label} query={q} /></span>
-        {meta && <span className="search-dialog-meta"><Highlight text={meta} query={q} /></span>}
+        <span className="search-dialog-title" dir="auto"><Highlight text={label} query={q} /></span>
+        {meta && <span className="search-dialog-meta" dir="auto"><Highlight text={meta} query={q} /></span>}
         {archived && <span className="search-dialog-tag">{t('search.archived')}</span>}
       </button>
     )
@@ -111,6 +115,7 @@ function SearchPanel({ input, onClose }: { input: RefObject<HTMLInputElement | n
         <HugeiconsIcon icon={Search01Icon} size={17} />
         <input
           ref={input}
+          dir="auto"
           role="combobox"
           aria-expanded="true"
           aria-controls={listId}
@@ -141,7 +146,7 @@ function SearchPanel({ input, onClose }: { input: RefObject<HTMLInputElement | n
             {section.options.map(row)}
           </div>
         ))}
-        {options.length === 0 && <p className="search-dialog-empty">{t(q ? 'search.noMatch' : 'nav.noSessions')}</p>}
+        {options.length === 0 && <p className="search-dialog-empty">{t(q ? 'search.noMatch' : 'search.noRecent')}</p>}
         {results.more > 0 && <p className="search-dialog-more">{t('search.more', { count: results.more })}</p>}
       </div>
       <div className="search-dialog-footer" aria-hidden="true">
@@ -158,7 +163,7 @@ function SearchPanel({ input, onClose }: { input: RefObject<HTMLInputElement | n
  * 一样的时间段；子代理的子会话不进侧栏，这里也不列。默认工作区的路径是应用自己建的目录，不拿来匹配。
  */
 function search(sessions: SessionSummary[], projects: Project[], q: string, fallback: string, now = Date.now()) {
-  const hit = (text: string) => text.toLowerCase().includes(q)
+  const hit = (text: string) => searchText(text).includes(q)
   const found = sessions
     .filter((s) => !s.parent && (q ? hit(sessionLabel(s, fallback)) || (!s.isDefaultWorkspace && hit(s.cwd)) : !isArchived(s)))
     .sort(byRecent)
@@ -178,9 +183,23 @@ function search(sessions: SessionSummary[], projects: Project[], q: string, fall
 
 const folderName = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? cwd
 
-/** 把命中的那一段标出来；q 已经是小写 */
+/** 规范化会改变长度。用字素边界把命中位置映回标题或路径，保留磁盘上的原始拼写。 */
 function Highlight({ text, query }: { text: string; query: string }) {
-  const at = query ? text.toLowerCase().indexOf(query) : -1
+  const at = query ? searchText(text).indexOf(query) : -1
   if (at < 0) return text
-  return <>{text.slice(0, at)}<mark>{text.slice(at, at + query.length)}</mark>{text.slice(at + query.length)}</>
+  let start = at
+  let end = at + query.length
+  if (/[^\p{ASCII}]/u.test(text)) {
+    let offset = 0
+    for (const { index, segment } of graphemes.segment(text)) {
+      const next = offset + searchText(segment).length
+      if (offset <= at && at < next) start = index
+      if (next >= at + query.length) {
+        end = index + segment.length
+        break
+      }
+      offset = next
+    }
+  }
+  return <>{text.slice(0, start)}<mark>{text.slice(start, end)}</mark>{text.slice(end)}</>
 }

@@ -8,19 +8,21 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
+import { DESKTOP_LOCALES } from '@monkeyai/protocol/desktop-locale'
 import { BrowserControlError, browserOrigin } from '@monkeyai/protocol/browser'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
 
-function fixture() {
-  let prefs = { locale: 'zh-CN' }, allowed = true, url = 'https://example.com/login'
+function fixture(locale = 'zh-CN') {
+  let prefs = { locale }, allowed = true, url = 'https://example.com/login'
   const prompts = [], handlers = new Map()
   const dependencies = {
     electron: { app: { getLocale: () => 'en-US' }, dialog: { showMessageBox: options => new Promise(resolve => prompts.push({ options, resolve })) } },
     '@monkeyai/protocol/browser': { browserOrigin, BrowserControlError },
     '../prefs': { readPrefs: () => structuredClone(prefs), writePrefsPatch: patch => { prefs = { ...prefs, ...patch } } },
     '../locale': { resolveLocale: value => value },
+    './permission-copy': require('../src/main/browser/permission-copy.ts'),
   }
   const source = readFileSync(new URL('../src/main/browser/permissions.ts', import.meta.url), 'utf8')
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
@@ -60,6 +62,37 @@ test('首次询问并记住网站选择；账号、网站与媒体类型分别�
   assert.equal(f.check('media', { mediaType: 'audio' }), true)
   f.forget('a')
   assert.deepEqual(f.saved(), {})
+})
+
+test('阿拉伯语询问列出实际请求的摄像头和麦克风，默认仍为拒绝', async () => {
+  const f = fixture('ar')
+  const request = f.request('media', { mediaTypes: ['audio', 'video'] })
+  const { options, resolve } = f.prompts[0]
+  assert.match(options.message, /https:\/\/example\.com/)
+  assert.match(options.detail, /الميكروفون/)
+  assert.match(options.detail, /الكاميرا/)
+  assert.equal(options.buttons[options.defaultId], 'رفض')
+  resolve({ response: options.cancelId })
+  assert.equal(await request, false)
+})
+
+test('两版桌面宿主会询问的网站权限在十种语言中均有显示名', () => {
+  const { permissionPrompt } = require('../src/main/browser/permission-copy.ts')
+  const permissions = new Set(['media:audio', 'media:video', 'media:unknown'])
+  for (const host of ['desktop', 'desktop-win7']) {
+    const types = readFileSync(new URL('../../' + host + '/node_modules/electron/electron.d.ts', import.meta.url), 'utf8')
+    const union = types.match(/setPermissionRequestHandler\(handler:[^\n]*?permission: (.*?), callback:/)?.[1]
+    assert.ok(union, host)
+    for (const [, name] of union.matchAll(/'([^']+)'/g)) permissions.add(name)
+  }
+  // 媒体按设备分别询问。其余三项由宿主自动处理。
+  for (const name of ['media', 'fullscreen', 'pointerLock', 'clipboard-sanitized-write']) permissions.delete(name)
+  for (const { value: locale } of DESKTOP_LOCALES) {
+    for (const name of permissions) {
+      const { detail } = permissionPrompt(locale, 'https://example.com', [name])
+      assert.notEqual(detail.split('\n')[0], name, locale + ' ' + name)
+    }
+  }
 })
 
 test('同一次权限申请合并询问，拒绝后不再反复弹窗', async () => {

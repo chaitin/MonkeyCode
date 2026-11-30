@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Node 文件与路径 API、TypeScript 编译器，以及调用方提供的依赖替身。
- * [OUTPUT]: 提供 createSourceLoader 与 fakeTranslation，供测试加载源码和替换翻译，PNG 与 WebP 资源保留文件名。
+ * [OUTPUT]: 提供源码加载、真实离线词表及 含阅读方向的翻译替身，PNG 与 WebP 资源保留文件名。
  * [POS]: test/helpers 的源码加载入口；source 将源码相对路径转换为本机文件路径。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -57,15 +57,33 @@ export function createSourceLoader(dependencies: Record<string, unknown>) {
   return { load, source: (relative: string) => resolve(root, relative) }
 }
 
+/** 需要核对实际文案或切换语言的交互测试，使用与桌面相同的离线词表。 */
+export async function initTestI18n(...locales: string[]) {
+  const require = createRequire(import.meta.url)
+  const instance: typeof import('i18next').default = require('i18next').createInstance()
+  const resources = Object.fromEntries(locales.map(locale => {
+    const pack = require('../../src/shared/i18n/locales/' + locale + '.ts').default
+    if (locale !== 'zh-CN' && locale !== 'en-US') return [locale, { shell: pack }]
+    const suffix = locale === 'zh-CN' ? 'Zh' : 'En'
+    return [locale, { shell: { ...pack,
+      branding: require('../../src/shared/i18n/locales/branding.ts')['branding' + suffix],
+      schedule: require('../../src/shared/i18n/locales/schedules.ts')['schedule' + suffix],
+    } }]
+  }))
+  await instance.use(require('react-i18next').initReactI18next).init({
+    lng: locales[0], defaultNS: 'shell', resources, interpolation: { escapeValue: false },
+  })
+  return instance
+}
+
 /** react-i18next 替身：返回 key，并把 {{name}} 插值替换成传入的值，便于断言；界面语言默认 zh-CN，服务端资源按它挑选翻译 */
 export function fakeTranslation(language = 'zh-CN') {
+  const t = (key: string, values: Record<string, unknown> = {}) => {
+    const pairs = Object.entries(values).map(([name, value]) => `${name}=${String(value)}`)
+    return pairs.length ? `${key} ${pairs.join(' ')}` : key
+  }
   return {
-    useTranslation: () => ({
-      t: (key: string, values: Record<string, unknown> = {}) => {
-        const pairs = Object.entries(values).map(([name, value]) => `${name}=${String(value)}`)
-        return pairs.length ? `${key} ${pairs.join(' ')}` : key
-      },
-      i18n: { language, dir: () => language === 'ar' ? 'rtl' : 'ltr' },
-    }),
+    Trans: ({ i18nKey }: { i18nKey: string }) => i18nKey,
+    useTranslation: () => ({ t, i18n: { language, t, dir: () => language === 'ar' ? 'rtl' : 'ltr' } }),
   }
 }

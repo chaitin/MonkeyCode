@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 使用真实桌面词表、可控媒体事件和指针输入。
+ * [OUTPUT]: 验证剪辑弹窗的播放、键盘与指针定位、语言切换及确认行为。
+ * [POS]: 桌面视频时间轴的交互回归。测试读取显示值与实际提交的毫秒数。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -5,7 +11,7 @@ import { readFileSync } from 'node:fs'
 import * as React from 'react'
 import type { VideoCanvasNode } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 
 test('video dialogs stay within the canvas grid and portalled audio dialogs stay within the host viewport', () => {
   const css = readFileSync(new URL('../src/features/design-canvas/design-canvas.css', import.meta.url), 'utf8')
@@ -25,6 +31,7 @@ test('video dialogs stay within the canvas grid and portalled audio dialogs stay
 })
 
 async function setup(t: TestContext, patch: Partial<VideoCanvasNode> = {}, actualDuration = 6) {
+  const i18n = await initTestI18n('zh-CN', 'ar', 'fr-FR')
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const loader = createSourceLoader({
@@ -85,8 +92,8 @@ async function setup(t: TestContext, patch: Partial<VideoCanvasNode> = {}, actua
     })
     await key(input, 'Enter')
   }
-  const boundary = (edge: '开始' | '结束') => Number(find(`裁剪${edge}边界`).getAttribute('aria-valuenow'))
-  return { host, root, opener, video, timeline, find, button, key, pointer, click, metadata, edit, boundary,
+  const boundary = (edge: '开始' | '结束') => Number(find(edge === '开始' ? '剪辑起点' : '剪辑终点').getAttribute('aria-valuenow'))
+  return { host, root, i18n, opener, video, timeline, find, button, key, pointer, click, metadata, edit, boundary,
     confirmed: () => confirmed, closed: () => closed, rejectPlay: () => { rejectPlay = true } }
 }
 
@@ -94,7 +101,7 @@ test('trim uses visible wide handles with relative dragging, constrained boundar
   const f = await setup(t, { trimStartMs: 1000, trimEndMs: 4000 })
   assert.equal(f.button('确认剪辑').disabled, true, '元数据加载前不保存可能过期的范围')
   await f.metadata()
-  const start = f.find('裁剪开始边界'), end = f.find('裁剪结束边界')
+  const start = f.find('剪辑起点'), end = f.find('剪辑终点')
   assert.ok(start.classList.contains('video-trim-handle'))
   assert.ok(end.classList.contains('video-trim-handle'))
   assert.equal(f.host.querySelectorAll('.video-trim-mask').length, 2)
@@ -145,7 +152,7 @@ test('trim keeps only time fields and duration, scrubs the full source and edits
   assert.equal(f.boundary('结束'), 2450, '输入越界时维持最短选区')
   await f.edit('开始时间', '')
   assert.equal(f.boundary('开始'), 2350, '空输入恢复原值，不跳到零')
-  assert.equal(f.host.querySelector('.video-trim-duration strong')?.textContent, '0.10 秒', '保留时长随输入更新')
+  assert.equal(f.host.querySelector('.video-trim-duration strong')?.textContent, new Intl.NumberFormat('zh-CN', { style: 'unit', unit: 'second', minimumFractionDigits: 2 }).format(0.1), '保留时长随输入更新')
   assert.equal(f.confirmed(), undefined, '所有编辑都是草稿')
   await f.click(f.button('确认剪辑'))
   assert.deepEqual(f.confirmed(), [2350, 2450])
@@ -229,4 +236,23 @@ test('trim reconciles actual source duration, bounds ruler density and disables 
   await React.act(async () => f.video.dispatchEvent(new window.Event('error')))
   assert.equal(f.button('确认剪辑').disabled, true)
   assert.match(f.host.querySelector('[role="alert"]')?.textContent ?? '', /视频加载失败/)
+})
+
+test('切换阿语后保留正在拖动的剪辑手柄与实际毫秒数', async t => {
+  const f = await setup(t, { trimStartMs: 1000, trimEndMs: 4000 })
+  await f.metadata()
+  const end = f.find('剪辑终点')
+  await f.pointer(end, 'pointerdown', 500)
+  await React.act(async () => { await f.i18n.changeLanguage('ar') })
+  assert.equal(f.find(f.i18n.t('videoEdit.endHandle')), end)
+  assert.equal(document.activeElement, end)
+  assert.equal(f.timeline.parentElement?.dir, 'ltr')
+  await f.pointer(end, 'pointermove', 550)
+  await f.pointer(end, 'pointerup', 550)
+  await f.key(end, 'ArrowLeft', true)
+  assert.equal(end.getAttribute('aria-valuenow'), '4490')
+  const format = new Intl.NumberFormat('ar', { style: 'unit', unit: 'second', minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  assert.equal(end.getAttribute('aria-valuetext'), format.format(4.49))
+  await f.click(f.button(f.i18n.t('videoEdit.applyTrim')))
+  assert.deepEqual(f.confirmed(), [1000, 4490])
 })

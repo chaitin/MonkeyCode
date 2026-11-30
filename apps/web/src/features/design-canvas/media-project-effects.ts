@@ -1,48 +1,51 @@
+/**
+ * [INPUT]: 依赖媒体效果参数、调色模型、蒙版及色键。
+ * [OUTPUT]: 提供按稳定标识分组的效果目录、目标判定、效果参数编辑及渲染输入转换。
+ * [POS]: 媒体工程的效果规则连接预览与导出；轨道锁限制编辑。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { MEDIA_PROJECT_EFFECT_PARAMETERS, type MediaProjectClip, type MediaProjectChromaKey, type MediaProjectMask, type MediaProjectEffect, type MediaProjectEffectKind, type MediaProjectEffectParameter, type MediaProjectMediaClip, type MediaProjectTrack, type VideoColorGrading } from '@monkeyai/protocol'
 import { COLOR_GROUPS, DEFAULT_COLOR_GRADING, hasColorGrading } from './color-grading'
 import type { MediaProjectEffectUniforms } from './color-grading-renderer'
 
 export interface MediaProjectEffectEntry {
   kind: MediaProjectEffectKind
-  label: string
-  description: string
   /** 缩略图里用作背景的两色渐变，让卡片在没有真实帧时也能表达效果方向。 */
   swatch: [string, string]
 }
 
 export interface MediaProjectEffectGroup {
-  title: string
-  description: string
+  id: 'basic' | 'style' | 'detail' | 'motion' | 'light'
   effects: MediaProjectEffectEntry[]
 }
 
 export const MEDIA_PROJECT_EFFECT_GROUPS: MediaProjectEffectGroup[] = [
-  { title: '基础', description: '画面明暗与色彩', effects: [
-    { kind: 'brightness', label: '亮度', description: '整体提亮或压暗画面', swatch: ['#2b2f36', '#e8eef7'] },
-    { kind: 'contrast', label: '对比度', description: '增强明暗层次', swatch: ['#101318', '#f4f6fa'] },
-    { kind: 'saturation', label: '饱和度', description: '增减色彩浓度', swatch: ['#6b7280', '#e05b7a'] },
-    { kind: 'warm', label: '暖色', description: '偏暖的阳光色调', swatch: ['#f0a35e', '#f6d9a8'] },
-    { kind: 'cool', label: '冷色', description: '偏冷的清透色调', swatch: ['#5aa6d8', '#bfe3f2'] },
+  { id: 'basic', effects: [
+    { kind: 'brightness', swatch: ['#2b2f36', '#e8eef7'] },
+    { kind: 'contrast', swatch: ['#101318', '#f4f6fa'] },
+    { kind: 'saturation', swatch: ['#6b7280', '#e05b7a'] },
+    { kind: 'warm', swatch: ['#f0a35e', '#f6d9a8'] },
+    { kind: 'cool', swatch: ['#5aa6d8', '#bfe3f2'] },
   ] },
-  { title: '风格', description: '整体色调倾向', effects: [
-    { kind: 'vintage', label: '复古', description: '褪色胶片质感', swatch: ['#8a6f52', '#d9c9a8'] },
-    { kind: 'mono', label: '黑白', description: '去掉全部色彩', swatch: ['#1a1a1a', '#ededed'] },
-    { kind: 'invert', label: '反转', description: '颜色整体取反', swatch: ['#0f0f0f', '#f2f2f2'] },
+  { id: 'style', effects: [
+    { kind: 'vintage', swatch: ['#8a6f52', '#d9c9a8'] },
+    { kind: 'mono', swatch: ['#1a1a1a', '#ededed'] },
+    { kind: 'invert', swatch: ['#0f0f0f', '#f2f2f2'] },
   ] },
-  { title: '模糊与锐化', description: '清晰度与质感', effects: [
-    { kind: 'blur', label: '模糊', description: '柔化画面细节', swatch: ['#4d5560', '#aab4c2'] },
-    { kind: 'sharpen', label: '锐化', description: '强化边缘细节', swatch: ['#3d4450', '#cfd6e0'] },
-    { kind: 'grain', label: '颗粒', description: '叠加胶片颗粒', swatch: ['#2a2a2a', '#9a9a9a'] },
-    { kind: 'vignette', label: '暗角', description: '四周压暗突出主体', swatch: ['#0b0d11', '#4a5260'] },
-    { kind: 'glow', label: '辉光', description: '亮部溢出柔光', swatch: ['#ffd9a0', '#fff6e2'] },
+  { id: 'detail', effects: [
+    { kind: 'blur', swatch: ['#4d5560', '#aab4c2'] },
+    { kind: 'sharpen', swatch: ['#3d4450', '#cfd6e0'] },
+    { kind: 'grain', swatch: ['#2a2a2a', '#9a9a9a'] },
+    { kind: 'vignette', swatch: ['#0b0d11', '#4a5260'] },
+    { kind: 'glow', swatch: ['#ffd9a0', '#fff6e2'] },
   ] },
-  { title: '动态模糊', description: '运动拖影', effects: [
-    { kind: 'motion-blur', label: '运动模糊', description: '模拟快门拖影', swatch: ['#232a35', '#7f8ea3'] },
-    { kind: 'radial-blur', label: '径向模糊', description: '由中心向外拖影', swatch: ['#2d3340', '#93a2b8'] },
+  { id: 'motion', effects: [
+    { kind: 'motion-blur', swatch: ['#232a35', '#7f8ea3'] },
+    { kind: 'radial-blur', swatch: ['#2d3340', '#93a2b8'] },
   ] },
-  { title: '光效', description: '镜头与投影', effects: [
-    { kind: 'chromatic', label: '色差', description: '红蓝通道偏移', swatch: ['#ff5d73', '#5db4ff'] },
-    { kind: 'shadow', label: '投影', description: '为透明区域添加投影', swatch: ['#111318', '#6b7484'] },
+  { id: 'light', effects: [
+    { kind: 'chromatic', swatch: ['#ff5d73', '#5db4ff'] },
+    { kind: 'shadow', swatch: ['#111318', '#6b7484'] },
   ] },
 ]
 

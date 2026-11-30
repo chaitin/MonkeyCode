@@ -113,11 +113,12 @@ export function useHideWorkspaceChat() {
 
 /** 对话栏页头最右侧的关闭按钮。只有旁边开着工具时才出现，避免关完回不来。 */
 export function WorkspaceChatClose() {
+  const { t } = useTranslation()
   const hidden = useWorkspaceChatHidden()
   const toolsOpen = useContext(ToolsOpen)
   const hide = useHideWorkspaceChat()
   if (hidden || !toolsOpen || !hide) return null
-  return <button type="button" className="workspace-chat-close" aria-label="关闭对话" title="关闭对话" onClick={hide}>
+  return <button type="button" className="workspace-chat-close" aria-label={t('workbench.closeConversation')} title={t('workbench.closeConversation')} onClick={hide}>
     <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3.5 3.5 7 7m0-7-7 7" /></svg>
   </button>
 }

@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖 Node 文件 API 的原生路径解析与原子替换、随机临时文件名、Electron 图标缩放、XDG 目录约定和进程环境。
- * [OUTPUT]: 导出入口检测、.desktop 内容生成（按需带 --password-store）、旧入口补中文名、安装函数与原生提示；写入保留链接和已有权限位。
+ * [INPUT]: 依赖 Node 文件 API 的原生路径解析与原子替换、随机临时文件名、Electron 图标缩放、安装包共用的十语桌面入口文案、XDG 目录约定和进程环境。
+ * [OUTPUT]: 导出入口检测、.desktop 内容生成（按需带 --password-store）、旧入口文案迁移、安装函数与原生提示；写入保留链接和已有权限位。
  * [POS]: Linux Wayland 的窗口图标来源；AppImage 不自带系统菜单入口，合成器按 app_id 找不到图标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,6 +12,7 @@ import { basename, dirname, isAbsolute, join, sep } from 'node:path'
 import { dialog, nativeImage, type BrowserWindow } from 'electron'
 import { ErrorCode } from '@monkeyai/protocol'
 import type { LinuxDesktopEntryStatus } from '@monkeyai/host-bridge'
+import { linux } from '../../resources/linux-desktop-entry.json'
 import type { Locale } from './locale'
 import { readPrefs, writePrefsPatch } from './prefs'
 import { resourcesDir } from './paths'
@@ -29,12 +30,13 @@ const ICON_NAME = 'monkeyai'
 const WM_CLASS = 'monkeyai'
 // 记下已经问过的那份可执行文件；换了 AppImage（文件名跟着版本走）就是新的情况，可以再问一次
 const DISMISS_KEY = 'linuxDesktopEntryDismissed'
-// 中文桌面显示的名字：XDG 按 lang_COUNTRY → lang 回退，Name[zh] 覆盖简繁；与 electron-builder.yml 里 deb 那份一致
-const NAME_ZH = 'Name[zh]=百智办公'
-// 老入口补过中文名就记下来：之后用户删掉这一行是有意的，不再加回
+// 安装包与用户级入口共用 XDG 键；地区匹配由桌面环境完成。
+const entryCopy = { ...linux.desktop.entry, Comment: linux.description }
 const LOCALIZED_KEY = 'linuxDesktopEntryLocalized'
-// .desktop 的 Comment 是应用菜单里的副标题，按 XDG 规范给 zh_CN 一份本地化文本
-const COMMENT = { en: 'MonkeyAI - Enterprise AI Workbench', zh: '百智办公 · 企业 AI 办公工作台' }
+// 第一版保存 true，只补过中文名。第二版增加工作台简介。
+const ENTRY_COPY_VERSION = 2
+const OLD_COMMENT = 'MonkeyAI - Enterprise AI Workbench'
+const OLD_CHINESE_COMMENT = '百智办公 · 企业 AI 办公工作台'
 // hicolor 的尺寸档位；源图是 1024 的 icon.png，按档位缩放，避免 16px 时拿大图硬缩。
 // 最高 256 档与打包产物一致（electron-builder.yml 的 linux.icon 用 256 源图）。
 const ICON_SIZES = [16, 24, 32, 48, 64, 128, 256] as const
@@ -70,9 +72,7 @@ export function desktopEntryContents(executable: string, passwordStore: string |
     '[Desktop Entry]',
     'Type=Application',
     'Name=MonkeyAI',
-    NAME_ZH,
-    `Comment=${COMMENT.en}`,
-    `Comment[zh_CN]=${COMMENT.zh}`,
+    ...Object.entries(entryCopy).map(([key, value]) => `${key}=${value}`),
     // 路径可能带空格，按 spec 加引号；后端参数只接受固定取值，%U 交给应用处理
     `Exec=${exec}`,
     `Icon=${ICON_NAME}`,
@@ -84,24 +84,32 @@ export function desktopEntryContents(executable: string, passwordStore: string |
   ].join('\n')
 }
 
-/**
- * 中文名是后来加的：老入口只缺这一行时补在 [Desktop Entry] 主组的 Name= 后面，其它内容（含用户可能改成软链接的 Exec）不动。
- * 按规范认键：等号两边可以有空格，首行可以是注释；认不出主组的文件原样返回，宁可不补也不能写坏。
- */
-export function localizedDesktopEntry(contents: string): string {
-  const lines = contents.split('\n')
-  const group = lines.findIndex((line) => /^\[Desktop Entry\]\s*$/.test(line))
+/** 只迁移主组中的产品文案。自定义简介、启动命令和动作组按原文保留。 */
+export function localizedDesktopEntry(contents: string, addChineseName = true): string {
+  const newline = contents.includes('\r\n') ? '\r\n' : '\n'
+  const lines = contents.split(newline)
+  const group = lines.findIndex(line => /^\[Desktop Entry\]\s*$/.test(line))
   if (group < 0) return contents
-  // 只看主组：[Desktop Action …] 里的 Name[zh] 是动作名，不算应用已有中文名
-  let at = group + 1
-  for (let index = group + 1; index < lines.length; index++) {
-    const line = lines[index] ?? ''
-    if (line.startsWith('[')) break
-    if (/^Name\[zh\]\s*=/.test(line)) return contents
-    if (at === group + 1 && /^Name\s*=/.test(line)) at = index + 1
+  const keys = new Map<string, { index: number; value: string }>()
+  for (let i = group + 1; i < lines.length && !lines[i].startsWith('['); i++) {
+    const field = /^([^#=\s]+)\s*=(.*)$/.exec(lines[i])
+    if (field) keys.set(field[1], { index: i, value: field[2].trim() })
   }
-  lines.splice(at, 0, NAME_ZH)
-  return lines.join('\n')
+  const comment = keys.get('Comment')
+  if (comment?.value === OLD_COMMENT) {
+    const oldChinese = keys.get('Comment[zh_CN]')
+    if (oldChinese?.value === OLD_CHINESE_COMMENT) {
+      lines[oldChinese.index] = `Comment[zh_CN]=${entryCopy['Comment[zh]']}`
+    }
+    const translations = Object.entries(entryCopy)
+      .filter(([key]) => key.startsWith('Comment[') && !keys.has(key))
+      .map(([key, value]) => `${key}=${value}`)
+    lines[comment.index] = [`Comment=${entryCopy.Comment}`, ...translations].join(newline)
+  }
+  if (addChineseName && !keys.has('Name[zh]')) {
+    lines.splice((keys.get('Name')?.index ?? group) + 1, 0, `Name[zh]=${entryCopy['Name[zh]']}`)
+  }
+  return lines.join(newline)
 }
 
 /** 从已有的入口里读出 --password-store 的取值；没有或读不出来返回 null */
@@ -175,8 +183,57 @@ export interface DesktopEntryDialog {
   dismiss: string
 }
 
-const DIALOG_TEXT: Record<Locale, Record<DesktopEntryAction, { message: string; detail: string; confirm: string }> & { title: string; later: string; dismiss: string }> = {
+const DIALOG_TEXT: Record<Locale, Record<DesktopEntryAction, { message: string; detail: string; confirm: string }> & { title: string; later: string; dismiss: string; failed: string; ok: string }> = {
+  'zh-TW': {
+    title: "百智办公圖示", later: "稍後", dismiss: "不再提示",
+    create: { message: "要在應用程式選單中加入百智办公嗎？", detail: "在 Wayland 上，建立 .desktop 項目後，Dock 才會顯示正確的百智办公圖示。建立後請重新啟動應用程式。", confirm: "建立" },
+    update: { message: "要更新應用程式選單中的百智办公項目嗎？", detail: "目前的選單項目指向另一份百智办公檔案，會啟動舊版。更新後將開啟目前這個版本。", confirm: "更新" },
+    failed: "無法寫入應用程式選單項目。請前往「設定 → 外觀」重試。", ok: "確定",
+  },
+  'ja-JP': {
+    title: "MonkeyAI のアイコン", later: "後で", dismiss: "今後は表示しない",
+    create: { message: "アプリケーションメニューに MonkeyAI を追加しますか？", detail: "Wayland でドックに正しいアイコンを表示するには .desktop ファイルが必要です。作成後、アプリを再起動してください。", confirm: "作成" },
+    update: { message: "アプリケーションメニューの MonkeyAI の登録内容を更新しますか？", detail: "現在の項目は別のファイルを指しているため、メニューから起動すると旧バージョンが開きます。更新すると、このバージョンが開くようになります。", confirm: "更新" },
+    failed: "メニュー項目を書き込めませんでした。「設定 → 外観」からもう一度お試しください。", ok: "OK",
+  },
+  'ko-KR': {
+    title: "MonkeyAI 아이콘", later: "나중에", dismiss: "다시 묻지 않기",
+    create: { message: "애플리케이션 메뉴에 MonkeyAI를 추가할까요?", detail: "Wayland에서 독에 올바른 아이콘을 표시하려면 .desktop 항목이 필요합니다. 만든 후 앱을 다시 시작하세요.", confirm: "만들기" },
+    update: { message: "애플리케이션 메뉴의 MonkeyAI 항목을 업데이트할까요?", detail: "현재 항목이 다른 파일을 가리켜 메뉴에서 앱을 열면 이전 버전이 실행됩니다. 업데이트하면 현재 버전이 열립니다.", confirm: "업데이트" },
+    failed: "애플리케이션 메뉴 항목을 저장할 수 없습니다. 설정 → 화면 설정에서 다시 시도하세요.", ok: "확인",
+  },
+  'es-419': {
+    title: "Ícono de MonkeyAI", later: "Más tarde", dismiss: "No volver a preguntar",
+    create: { message: "¿Agregar MonkeyAI al menú de aplicaciones?", detail: "En Wayland, el panel necesita una entrada .desktop para mostrar el ícono correcto. Reinicia la aplicación después de crearla.", confirm: "Crear" },
+    update: { message: "¿Actualizar la entrada de MonkeyAI en el menú de aplicaciones?", detail: "La entrada actual abre otro archivo de MonkeyAI e inicia una versión anterior. Actualízala para abrir esta versión desde el menú.", confirm: "Actualizar" },
+    failed: "No se pudo guardar la entrada del menú de aplicaciones. Vuelve a intentarlo desde Configuración → Apariencia.", ok: "Aceptar",
+  },
+  'fr-FR': {
+    title: "Icône de MonkeyAI", later: "Plus tard", dismiss: "Ne plus demander",
+    create: { message: "Ajouter MonkeyAI au menu des applications ?", detail: "Sous Wayland, une entrée .desktop est nécessaire pour afficher la bonne icône dans le dock. Redémarrez l’application après sa création.", confirm: "Créer" },
+    update: { message: "Mettre à jour l’entrée de MonkeyAI dans le menu des applications ?", detail: "L’entrée actuelle pointe vers un autre fichier et lance une ancienne version de MonkeyAI. Après la mise à jour, elle lancera cette version.", confirm: "Mettre à jour" },
+    failed: "Impossible d’enregistrer l’entrée du menu des applications. Réessayez depuis Paramètres → Apparence.", ok: "OK",
+  },
+  'de-DE': {
+    title: "MonkeyAI-Symbol", later: "Später", dismiss: "Nicht erneut fragen",
+    create: { message: "MonkeyAI zum Anwendungsmenü hinzufügen?", detail: "Unter Wayland benötigt das Dock einen .desktop-Eintrag, um das richtige Symbol anzuzeigen. Starte die App nach dem Erstellen neu.", confirm: "Erstellen" },
+    update: { message: "MonkeyAI-Eintrag im Anwendungsmenü aktualisieren?", detail: "Der vorhandene Eintrag verweist auf eine andere Datei und startet eine ältere Version von MonkeyAI. Nach der Aktualisierung öffnet er diese Version.", confirm: "Aktualisieren" },
+    failed: "Der Menüeintrag konnte nicht gespeichert werden. Versuche es unter Einstellungen → Darstellung erneut.", ok: "OK",
+  },
+  'ru-RU': {
+    title: "Значок MonkeyAI", later: "Позже", dismiss: "Больше не спрашивать",
+    create: { message: "Добавить MonkeyAI в меню приложений?", detail: "В Wayland для правильного отображения значка на панели нужен файл .desktop. После его создания перезапустите приложение.", confirm: "Создать" },
+    update: { message: "Обновить ярлык MonkeyAI в меню приложений?", detail: "Текущий ярлык указывает на другой файл и запускает прежнюю версию MonkeyAI. После обновления он будет открывать эту версию.", confirm: "Обновить" },
+    failed: "Не удалось сохранить ярлык в меню приложений. Попробуйте ещё раз в разделе «Настройки → Оформление».", ok: "ОК",
+  },
+  'ar': {
+    title: "أيقونة MonkeyAI", later: "لاحقًا", dismiss: "عدم السؤال مجددًا",
+    create: { message: "هل تريد إضافة MonkeyAI إلى قائمة التطبيقات؟", detail: "في Wayland، يلزم وجود ملف ‎.desktop لعرض الأيقونة الصحيحة في شريط التطبيقات. أعِد تشغيل التطبيق بعد إنشاء الملف.", confirm: "إنشاء" },
+    update: { message: "هل تريد تحديث اختصار MonkeyAI في قائمة التطبيقات؟", detail: "يشير الاختصار الحالي إلى ملف آخر ويفتح إصدارًا أقدم من MonkeyAI. بعد تحديثه سيفتح هذا الإصدار.", confirm: "تحديث" },
+    failed: "تعذّر حفظ اختصار قائمة التطبيقات. حاول مجددًا من «الإعدادات ← المظهر».", ok: "موافق",
+  },
   'zh-CN': {
+    failed: '应用菜单入口写入失败，可以在「设置 → 外观」里重试。', ok: '确定',
     title: '百智办公图标',
     later: '稍后',
     dismiss: '不再提示',
@@ -192,6 +249,7 @@ const DIALOG_TEXT: Record<Locale, Record<DesktopEntryAction, { message: string; 
     },
   },
   'en-US': {
+    failed: 'Could not write the application menu entry. Retry from Settings → Appearance.', ok: 'OK',
     title: 'MonkeyAI icon',
     later: 'Later',
     dismiss: 'Don’t ask again',
@@ -332,30 +390,31 @@ export async function installLinuxDesktopEntry(run: RunCommand = runQuietly, pas
   return linuxDesktopEntryStatus(process.env, process.platform, homedir(), passwordStore)
 }
 
-/** 入口已指向当前 AppImage 但还是没有中文名的旧格式：静默补上，不弹窗；成功后只做这一次，读写失败下次启动再试 */
-function refreshDesktopEntryName(path: string, run: RunCommand, env: NodeJS.ProcessEnv): void {
-  if (readPrefs()[LOCALIZED_KEY] === true) return
+/** 入口已指向当前 AppImage 时，按版本迁移产品文案；读写失败后下次启动再试 */
+function refreshDesktopEntryCopy(path: string, run: RunCommand, env: NodeJS.ProcessEnv): void {
+  const previous = readPrefs()[LOCALIZED_KEY]
+  if (previous === ENTRY_COPY_VERSION) return
   try {
-    // 用符号链接托管的入口不碰：静默补名会改到链接指向的源文件，那是用户自己维护的
+    // 用符号链接托管的入口不碰：静默迁移会改到链接指向的源文件，那是用户自己维护的
     if (lstatSync(path).isSymbolicLink()) return
     const contents = readFileSync(path, 'utf8')
-    const next = localizedDesktopEntry(contents)
+    const next = localizedDesktopEntry(contents, previous !== true)
     if (next !== contents) {
       replaceFile(path, next)
       run('update-desktop-database', [join(xdgDataHome(env, homedir()), 'applications')])
-      writeLog('info', 'main', `added the localized name to the desktop entry at ${path}`)
+      writeLog('info', 'main', `updated the desktop entry translations at ${path}`)
     }
   } catch (error) {
     // 权限之类的失败不算补过：入口照常可用，下次启动再试
     writeLog('warn', 'main', `could not refresh the desktop entry: ${String(error)}`)
     return
   }
-  // 补过就记下：之后用户删掉中文名是有意的；换新 AppImage 时走「更新入口」整份重写
-  writePrefsPatch({ [LOCALIZED_KEY]: true })
+  // 记录文案版本，后续保留用户对入口的编辑。
+  writePrefsPatch({ [LOCALIZED_KEY]: ENTRY_COPY_VERSION })
 }
 
 /**
- * 启动时提示一次：缺入口或入口指向旧的 AppImage 时出现；入口已是当前的只补中文名。调用方在窗口可见后再调。
+ * 启动时提示一次：缺入口或入口指向旧的 AppImage 时出现；入口已是当前的只迁移文案。调用方在窗口可见后再调。
  * “不再提示”按具体可执行文件记：换了一份 AppImage 就是新的情况，不再被之前的勾选压掉。
  */
 export async function promptLinuxDesktopEntry(
@@ -368,7 +427,7 @@ export async function promptLinuxDesktopEntry(
   const status = linuxDesktopEntryStatus(env, process.platform, homedir(), passwordStore)
   if (!status.applicable) return
   if (status.current) {
-    refreshDesktopEntryName(status.path, options.run ?? runQuietly, env)
+    refreshDesktopEntryCopy(status.path, options.run ?? runQuietly, env)
     return
   }
   if (readPrefs()[DISMISS_KEY] === env.APPIMAGE) return
@@ -393,10 +452,7 @@ export async function promptLinuxDesktopEntry(
     await installLinuxDesktopEntry(options.run, passwordStore)
   } catch (error) {
     writeLog('error', 'main', `could not install the desktop entry: ${String(error)}`)
-    const failed = locale === 'zh-CN'
-      ? { message: '应用菜单入口写入失败，可以在「设置 → 外观」里重试。' }
-      : { message: 'Could not write the application menu entry. Retry from Settings → Appearance.' }
-    const failureOptions: Electron.MessageBoxOptions = { type: 'error', title: text.title, message: failed.message, buttons: ['OK'], noLink: true }
+    const failureOptions: Electron.MessageBoxOptions = { type: 'error', title: text.title, message: DIALOG_TEXT[locale].failed, buttons: [DIALOG_TEXT[locale].ok], noLink: true }
     await dialog.showMessageBox(failureOptions)
   }
 }

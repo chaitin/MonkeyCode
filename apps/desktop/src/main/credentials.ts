@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron safeStorage、系统环境和本机 auth.json。
- * [OUTPUT]: 提供账号设备 ID 校验、数据密钥封装、旧凭据迁移、启动时的密钥库后端选择、环境检测及安全存储前置检查。
+ * [OUTPUT]: 提供账号设备 ID 校验、数据密钥封装、旧凭据迁移和密钥库后端选择。缺少安全存储时按系统返回恢复原因码。
  * [POS]: 桌面账号与运行时之间的数据密钥边界；OAuth 凭据由 runtime 保管。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -84,12 +84,9 @@ export function isSecureStorageAvailable(): boolean {
 
 export function requireSecureStorage(): void {
   if (isSecureStorageAvailable()) return
-  if (isWsl()) {
-    throw new Error('系统安全存储不可用。请打开托盘菜单中的「安全存储设置」查看安装与解锁步骤。WSL 需要让密钥库与应用在同一 D-Bus 会话中运行，配置后从托盘退出并重新启动。')
-  }
-  throw new Error(process.platform === 'linux'
-    ? '系统安全存储不可用，请打开托盘菜单中的「安全存储设置」，按指引安装或解锁 GNOME Keyring / KWallet 后重启应用。'
-    : '系统安全存储不可用，请解锁系统钥匙串或凭据存储后重启应用。')
+  if (isWsl()) throw new CodedError(ErrorCode.wslSecureStorageUnavailable)
+  if (process.platform === 'linux') throw new CodedError(ErrorCode.linuxSecureStorageUnavailable)
+  throw new CodedError(ErrorCode.secureStorageUnavailable)
 }
 
 export function sealString(value: string): Sealed {

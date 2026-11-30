@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前账号、设置仓库的接收者查询与共享写入、共用分组树及共享弹窗控件。
- * [OUTPUT]: 提供资源向用户或分组共享、查看接收者和撤销授权的弹窗。
+ * [OUTPUT]: 提供资源向用户或分组共享、查看接收者和撤销授权的弹窗。按窗口语言列出未随专家共享的知识库。
  * [POS]: 各资源分区共用的共享入口；区分用户与分组授权，写入时阻止重复提交和关闭，失败保留选择并折叠原始报错。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -58,7 +58,7 @@ function SharingError({ title, detail, onRetry, busy }: { title: string; detail:
 }
 
 export function ResourceSharingDialog({ resource, onClose }: { resource: { kind: ShareableResourceType; id: string; name: string }; onClose: () => void }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const userId = useAuth((s) => s.account?.user.id)
   const searchGroups = useSettings((s) => s.searchGroups)
   const [targetType, setTargetType] = useState<Recipient['type']>('user')
@@ -235,7 +235,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
       return (
         <li key={recipientKey(group)}>
           {recipientRow(group, { inherited })}
-          {children.length > 0 && <ul className="ml-5 border-l pl-1">{renderTree(children, inherited || shared)}</ul>}
+          {children.length > 0 && <ul className="ms-5 border-s ps-1">{renderTree(children, inherited || shared)}</ul>}
         </li>
       )
     })
@@ -251,7 +251,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
       }}
     >
       <DialogContent showCloseButton={false} initialFocus={searchInput} className="flex flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
-        <DialogHeader className="px-6 pt-6 pb-4 pr-12">
+        <DialogHeader className="px-6 pt-6 pb-4 pe-12">
           <DialogTitle>{t('settings.resources.sharing.title', { name: resource.name })}</DialogTitle>
           <DialogDescription>
             {t('settings.resources.sharing.description')}
@@ -261,7 +261,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
             {resource.kind === 'expert' && <span className="mt-2 block">{t('settings.resources.sharing.expertHint')}</span>}
           </DialogDescription>
         </DialogHeader>
-        <DialogClose render={<Button variant="ghost" size="icon-sm" className="absolute top-4 right-4" disabled={busy} aria-label={t('settings.resources.sharing.close')} />}>
+        <DialogClose render={<Button variant="ghost" size="icon-sm" className="absolute top-4 end-4" disabled={busy} aria-label={t('settings.resources.sharing.close')} />}>
           <HugeiconsIcon icon={Cancel01Icon} size={16} />
         </DialogClose>
         <div className="min-h-0 min-w-0 space-y-5 overflow-y-auto overscroll-contain px-6 pt-1 pb-5">
@@ -366,7 +366,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
           <section className="space-y-3">
             <h3 className="text-sm font-medium">
               {t('settings.resources.sharing.recipients')}
-              {ready && <span className="ml-2 text-muted-foreground">{recipients.length}</span>}
+              {ready && <span className="ms-2 text-muted-foreground">{recipients.length.toLocaleString(i18n.language)}</span>}
             </h3>
             {!ready && !loadError && (
               <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -415,7 +415,7 @@ export function ResourceSharingDialog({ resource, onClose }: { resource: { kind:
               ))}
           </section>
           {recipients.some(item => item.type === 'group') && <p className="text-xs text-muted-foreground">{t('settings.resources.sharing.revokeHint')}</p>}
-          {unsharedBooks.length > 0 && <p role="status" className="text-sm">{t('settings.experts.shareSkippedKnowledge', { names: unsharedBooks.join('、') })}</p>}
+          {unsharedBooks.length > 0 && <p role="status" className="text-sm">{t('settings.experts.shareSkippedKnowledge', { names: new Intl.ListFormat(i18n.language).format(unsharedBooks) })}</p>}
           {actionError && (
             <SharingError title={t('settings.resources.sharing.actionFailed')} detail={actionError} />
           )}

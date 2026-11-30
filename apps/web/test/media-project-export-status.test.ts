@@ -5,12 +5,16 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import { before, test } from 'node:test'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import type { MediaProjectExportJob } from '../src/features/design-canvas/media-project-export-jobs.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { DESKTOP_LOCALES } from '@monkeyai/protocol/desktop-locale'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+
+let language: Awaited<ReturnType<typeof initTestI18n>>
+before(async () => { language = await initTestI18n(...DESKTOP_LOCALES.map(locale => locale.value)) })
 
 async function setup(t: test.TestContext, width = 640, remote = false) {
   const dom = createMarkdownDom(), actions: string[] = []
@@ -31,7 +35,7 @@ async function setup(t: test.TestContext, width = 640, remote = false) {
   const { createRoot } = createRequire(import.meta.url)('react-dom/client'), root = createRoot(host)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   await React.act(async () => root.render(React.createElement('div', { 'data-canvas-node': 'p', onPointerDown: () => { canvasPresses++ } }, React.createElement('div', { className: 'media-project-node-heading' }, React.createElement(MediaProjectExportStatus, { sessionId: 's', nodeId: 'p', availableWidth: width, onLocateResult: (id: string) => actions.push(id) })), React.createElement('div', { className: 'media-project-player' }, '预览画面'))))
-  const base: MediaProjectExportJob = { id: 'job', sessionId: 's', nodeId: 'p', title: '雨夜短片', destination: 'canvas', format: 'mp4', width: 1920, height: 1080, status: 'running', progress: { phase: 'rendering', progress: .67 } }
+  const base: MediaProjectExportJob = { id: 'job', sessionId: 's', nodeId: 'p', projectKind: 'video', title: '雨夜短片', destination: 'canvas', format: 'mp4', width: 1920, height: 1080, status: 'running', progress: { phase: 'rendering', progress: .67 } }
   const setJob = async (patch: Partial<MediaProjectExportJob> = {}) => React.act(async () => api.useMediaProjectExportJobs.setState({ jobs: { [api.mediaProjectExportKey('s', 'p')]: { ...base, ...patch } } }))
   const click = async (text: string) => {
     const target = [...document.querySelectorAll<HTMLElement>('button,[role="menuitem"]')].find(element => element.textContent === text || element.getAttribute('aria-label')?.includes(text))!
@@ -110,19 +114,60 @@ test('failure keeps a readable cause and retry/dismiss actions', async t => {
 
 test('completion provides explicit file and canvas result actions without auto-navigation', async t => {
   const h = await setup(t)
-  await h.setJob({ status: 'succeeded', destination: 'local', completionLabel: '已保存到本地', filePath: '/tmp/export.mp4' })
+  await h.setJob({ status: 'succeeded', destination: 'local', completion: 'saved', filePath: '/tmp/export.mp4' })
   assert.deepEqual(h.actions, [])
   await h.click('查看导出任务'); await h.click('打开文件位置')
   assert.deepEqual(h.actions, ['/tmp/export.mp4'])
-  await h.setJob({ status: 'succeeded', completionLabel: '已添加到画布', resultNodeId: 'result' })
+  await h.setJob({ status: 'succeeded', completion: 'added', resultNodeId: 'result' })
   await h.click('查看导出任务'); await h.click('定位导出结果')
   assert.deepEqual(h.actions, ['/tmp/export.mp4', 'result'])
 })
 
 test('remote windows omit the unavailable native reveal action after saving a local result', async t => {
   const h = await setup(t, 640, true)
-  await h.setJob({ status: 'succeeded', destination: 'local', completionLabel: '已保存到本地', filePath: '/tmp/export.mp4' })
+  await h.setJob({ status: 'succeeded', destination: 'local', completion: 'saved', filePath: '/tmp/export.mp4' })
   await h.click('查看导出任务')
   assert.doesNotMatch(document.body.textContent ?? '', /打开文件位置/)
   assert.deepEqual(h.actions, [])
+})
+
+test('切换语言即时翻译同一个后台任务的进度和保存结果', async t => {
+  const h = await setup(t)
+  await h.setJob()
+  const progress = h.host.querySelector('[role="progressbar"]')!
+  try {
+    await React.act(async () => { await language.changeLanguage('fr-FR') })
+    assert.equal(progress.getAttribute('aria-label'), 'Progression de l’exportation des médias en arrière-plan')
+    assert.equal(progress.getAttribute('aria-valuetext'), 'Exportation en cours ' + (.67).toLocaleString('fr-FR', { style: 'percent' }))
+    await h.setJob({ status: 'succeeded', completion: 'downloading', destination: 'local' })
+    assert.ok(h.host.textContent?.includes('Téléchargement lancé'))
+    await React.act(async () => { await language.changeLanguage('ar') })
+    assert.ok(h.host.textContent?.includes('بدأ تنزيل الملف'))
+    assert.deepEqual(h.actions, [])
+  } finally {
+    await React.act(async () => { await language.changeLanguage('zh-CN') })
+  }
+})
+
+test('同一个读取失败的片段在十语中保留原文件名和 HTTP 状态，切换语言不会重试', async t => {
+  const h = await setup(t)
+  const name = 'Café 🎬 · لقطة (07).webm'
+  await h.setJob({ status: 'failed', errorKey: 'mediaExport.errors.readClip', errorValues: { name, status: 404 } })
+  await h.click('查看导出任务')
+  const notices = new Set()
+  try {
+    for (const { value } of DESKTOP_LOCALES) {
+      await React.act(async () => { await language.changeLanguage(value) })
+      const message = document.querySelector('[role="alert"]')?.textContent
+      assert.ok(message, value)
+      assert.ok(message.includes(name) && message.includes('HTTP 404'), value)
+      assert.equal(h.host.querySelector('button')?.title, message)
+      if (value === 'ar') assert.ok(message.includes('\u2068' + name + '\u2069'))
+      notices.add(message)
+    }
+    assert.equal(notices.size, DESKTOP_LOCALES.length)
+    assert.deepEqual(h.actions, [])
+  } finally {
+    await React.act(async () => { await language.changeLanguage('zh-CN') })
+  }
 })

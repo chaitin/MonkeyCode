@@ -26,31 +26,7 @@ type loginPageText struct {
 	openDesktop  string
 	desktopHint  string
 	errorTitle   string
-	errorBody    func(reason string) string
-}
-
-func loginPages(lang string) loginPageText {
-	if lang == "en-US" {
-		return loginPageText{
-			lang: lang, successTitle: "Authorization complete",
-			successBody: "Return to MonkeyAI to finish signing in. You can then close this tab.",
-			desktopBody: "Choose “Open MonkeyAI” in your browser’s prompt to continue in the app.",
-			openDesktop: "Open MonkeyAI",
-			desktopHint: "No prompt? Click the button above, or open MonkeyAI manually.",
-			errorTitle:  "Sign-in failed",
-			errorBody:   func(reason string) string { return reason + ". Return to MonkeyAI and try again." },
-		}
-	}
-	return loginPageText{
-		lang: "zh-CN", successTitle: "授权完成",
-		successBody: "请回到百智办公继续登录，完成后可以关闭此页面。",
-		// 浏览器弹窗里的应用名由各系统的注册信息决定（macOS / Linux 中文系统是百智办公，Windows 是 MonkeyAI），文案不写死
-		desktopBody: "请在浏览器弹出的提示中确认打开桌面应用。",
-		openDesktop: "打开百智办公",
-		desktopHint: "没有弹出提示？点击上方按钮，或手动返回应用。",
-		errorTitle:  "登录失败",
-		errorBody:   func(reason string) string { return reason + "。请回到百智办公重新登录。" },
-	}
+	retryHint    string
 }
 
 const (
@@ -68,14 +44,18 @@ func (p loginPageText) success(desktopReturn string) string {
 }
 
 func (p loginPageText) failure(reason string) string {
-	return p.render(iconError, p.errorTitle, p.errorBody(reason), "")
+	return p.render(iconError, p.errorTitle, p.retryHint, `<p dir="auto">`+html.EscapeString(reason)+`</p>`)
 }
 
 // ---- 页面渲染 ----
 
 func (p loginPageText) render(icon, title, body, action string) string {
+	direction := "ltr"
+	if p.lang == "ar" {
+		direction = "rtl"
+	}
 	return `<!doctype html>
-<html lang="` + p.lang + `">
+<html lang="` + p.lang + `" dir="` + direction + `">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">

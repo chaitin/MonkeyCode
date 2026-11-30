@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设备名称、目录上报版本、桌面发行版本、共享弹窗与系统剪贴板。
- * [OUTPUT]: 从新版标签打开目标设备的升级说明，提供可复制的管理员命令及两种安装模式的停启步骤。
+ * [OUTPUT]: 从新版标签打开目标设备的升级说明，提供可复制的管理员命令及两种安装模式的停启步骤。列表跟随界面方向，终端命令固定从左到右。
  * [POS]: 设备列表的独立 runtime 升级指引。命令由用户在目标 Linux 设备执行。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -28,11 +28,11 @@ export function RuntimeUpgradeGuide({ name, installed, version }: { name: string
       </DialogHeader>
       <div className="space-y-3">
         <p>{t('settings.devices.runtimeGuide.terminal', { name })}</p>
-        <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+        <ul className="list-disc space-y-1 ps-5 text-muted-foreground">
           <li>{t('settings.devices.runtimeGuide.systemd')}</li>
           <li>{t('settings.devices.runtimeGuide.manual')}</li>
         </ul>
-        <pre className="select-text overflow-x-auto rounded-md bg-muted p-3 text-sm"><code>{upgradeCommand}</code></pre>
+        <pre dir="ltr" className="text-start select-text overflow-x-auto rounded-md bg-muted p-3 text-sm"><code>{upgradeCommand}</code></pre>
         <Button size="sm" onClick={() => { void copy() }}><span role="status">{t(copyState === 'copied' ? 'settings.devices.install.copied' : 'settings.devices.runtimeGuide.copy')}</span></Button>
         {copyState === 'failed' && <p role="alert">{t('settings.devices.runtimeGuide.copyFailed')}</p>}
       </div>

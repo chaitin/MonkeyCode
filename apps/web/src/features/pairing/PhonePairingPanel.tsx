@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖当前配对会话与阶段、二维码渲染、官网下载地址、宿主外链与配对形态开关。
- * [OUTPUT]: 下载 APP、扫码快速登录两步加右侧单个二维码位的共享面板；向导形态下第一步完成时编号变勾并填充主题色，内容以抽屉方式收起、第二步展开，二维码淡入切换，左列固定高度；App Link 形态下两步全展开、无按钮无抽屉。
- * [POS]: 手机配对内容的面板层；设置页卡片与侧栏配对弹窗共用这一份结构，形态由 pairing-flow 的 PAIRING_FLOW 决定。
+ * [OUTPUT]: 下载 APP、扫码快速登录两步加右侧单个二维码位的共享面板；向导形态下第一步完成时编号变勾并填充主题色，内容以抽屉方式收起、第二步展开，二维码淡入切换，下载说明与链接分别排版，倒计时按窗口语言显示；App Link 形态下两步全展开、无按钮无抽屉。
+ * [POS]: 手机配对内容的面板层；由侧栏配对弹窗展示，形态取自 pairing-flow。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useState } from 'react'
@@ -55,7 +55,7 @@ export function PhonePairingPanel({ session, phase, qrSize = 96, countdown = fal
    */
   lockedHeight?: boolean
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   // 每秒重算，换新二维码时随 refreshAt 重新计时。
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -88,37 +88,36 @@ export function PhonePairingPanel({ session, phase, qrSize = 96, countdown = fal
             不锁的话整个对话框跟着变高变矮。设置页卡片交给内容自然撑开。 */}
         <ol className={wizard && lockedHeight ? 'min-h-[9.5rem]' : undefined}>
           <li className="relative grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-x-3 pb-5">
-            <span aria-hidden="true" className="absolute bottom-0 left-3 top-6 w-px -translate-x-1/2 bg-border" />
+            <span aria-hidden="true" className="absolute bottom-0 start-3 top-6 w-px -ms-px bg-border" />
             <span
               aria-hidden="true"
               className={done
                 ? 'relative flex size-6 items-center justify-center rounded-full border border-primary bg-primary text-primary-foreground transition-colors duration-300'
                 : 'relative flex size-6 items-center justify-center rounded-full border border-border bg-background text-xs font-medium text-muted-foreground transition-colors duration-300'}
             >
-              {done ? <HugeiconsIcon icon={Tick02Icon} size={14} strokeWidth={2.4} /> : '1'}
+              {done ? <HugeiconsIcon aria-hidden="true" icon={Tick02Icon} size={14} strokeWidth={2.4} /> : (1).toLocaleString(i18n.language)}
             </span>
             <div className="min-w-0">
               {/* 标题行与圆圈同为 24px 并居中，文字基线与圈内数字齐平。 */}
-              <span className="flex h-6 items-center text-sm">{t('settings.pairing.downloadTitle')}</span>
+              <span className="flex min-h-6 items-center text-sm">{t('settings.pairing.downloadTitle')}</span>
               <Drawer open={downloadOpen}>
                 <p className="pt-1 text-xs leading-relaxed text-muted-foreground">
-                  {t('settings.pairing.downloadBrowserPrefix')}{' '}
-                  <a href={MOBILE_APP_DOWNLOAD_URL} className="break-all underline underline-offset-2 hover:text-foreground" onClick={event => {
+                  {t(showSignInQr ? 'settings.pairing.downloadFromLink' : 'settings.pairing.downloadInstruction')}{' '}
+                  <a dir="ltr" tabIndex={downloadOpen ? undefined : -1} href={MOBILE_APP_DOWNLOAD_URL} className="break-all underline underline-offset-2 hover:text-foreground" onClick={event => {
                     event.preventDefault()
                     void host.openExternal(MOBILE_APP_DOWNLOAD_URL).catch(notifyError)
                   }}>{MOBILE_APP_DOWNLOAD_URL}</a>
-                  {' '}{t('settings.pairing.downloadScan')}{' '}{t('settings.pairing.downloadHint')}
                 </p>
               </Drawer>
             </div>
           </li>
           <li className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-x-3">
-            <span aria-hidden="true" className="relative flex size-6 items-center justify-center rounded-full border border-border bg-background text-xs font-medium text-muted-foreground">2</span>
+            <span aria-hidden="true" className="relative flex size-6 items-center justify-center rounded-full border border-border bg-background text-xs font-medium text-muted-foreground">{(2).toLocaleString(i18n.language)}</span>
             <div className="min-w-0">
-              <span className="flex h-6 items-center text-sm">{t('settings.pairing.quickSignIn')}</span>
+              <span className="flex min-h-6 items-center text-sm">{t('settings.pairing.quickSignIn')}</span>
               <Drawer open={signInOpen}>
                 <p role={failed ? 'alert' : undefined} className={failed ? 'pt-1 text-xs leading-relaxed text-destructive' : session ? 'pt-1 text-xs leading-relaxed text-muted-foreground' : 'flex items-center gap-1.5 pt-1 text-xs leading-relaxed text-muted-foreground'}>
-                  {session || failed ? null : <Spinner className="size-3" />}
+                  {session || failed ? null : <Spinner aria-hidden="true" className="size-3" />}
                   {signInHint}
                 </p>
                 {signInOpen && signInOption}
@@ -127,7 +126,7 @@ export function PhonePairingPanel({ session, phase, qrSize = 96, countdown = fal
           </li>
         </ol>
       </div>
-      <div className="ml-9 flex shrink-0 flex-col items-center gap-2 self-start sm:ml-0">
+      <div className="ms-9 flex min-w-0 flex-col items-center gap-2 self-start sm:ms-0 sm:max-w-48">
         {/* key 随内容变化重挂，切换下载码与登录码时淡入，不做整块闪烁。
             倒计时位置始终预留，出现与消失都不改变对话框高度。 */}
         <div
@@ -138,7 +137,7 @@ export function PhonePairingPanel({ session, phase, qrSize = 96, countdown = fal
           aria-label={showSignInQr ? t('settings.pairing.qrLabel') : t('settings.pairing.downloadQrLabel')}
           dangerouslySetInnerHTML={{ __html: qr }}
         />
-        {countdown && <p className="h-4 text-xs leading-4 text-muted-foreground" data-testid="pairing-countdown">{showSignInQr && session && !session.joined ? t('settings.pairing.qrCountdown', { seconds: left }) : null}</p>}
+        {countdown && <p className="min-h-4 text-center text-xs leading-4 text-muted-foreground" data-testid="pairing-countdown">{showSignInQr && session && !session.joined ? t('settings.pairing.qrCountdown', { seconds: left }) : null}</p>}
         {/* 推进向导的主操作放在二维码下方。完成第一步后只隐藏、不卸载，
             切换时二维码列高度不变。 */}
         {wizard && onInstalled && (
@@ -146,7 +145,7 @@ export function PhonePairingPanel({ session, phase, qrSize = 96, countdown = fal
             type="button"
             variant="outline"
             size="sm"
-            className={done ? 'invisible' : undefined}
+            className={`h-auto min-h-8 max-w-full whitespace-normal text-center ${done ? 'invisible' : ''}`}
             aria-hidden={done || undefined}
             tabIndex={done ? -1 : undefined}
             onClick={onInstalled}

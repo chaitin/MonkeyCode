@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖项目创建表单、真实弹窗和可控原生目录选择。
- * [OUTPUT]: 验证本机目录选择、名称补全、缺失字段定位、取消和保存失败。
+ * [INPUT]: 依赖项目创建表单、真实弹窗、随包词表和可控原生目录选择。
+ * [OUTPUT]: 验证本机目录选择、名称补全、缺失字段定位、取消、切换语言后的失败恢复与 Unicode 名称上限。
  * [POS]: 项目表单回归；远程选择另由 directory-picker 测试覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,9 +10,9 @@ import { createRequire } from 'node:module'
 import * as React from 'react'
 import type { ProjectInput } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
 
-async function fixture(t: any, kind = 'electron') {
+async function fixture(t: any, kind = 'electron', i18n?: Awaited<ReturnType<typeof initTestI18n>>, mode: 'create' | 'relocate' | 'rename' = 'create') {
   const dom = createMarkdownDom()
   const window = document.defaultView!
   const globals = ['HTMLInputElement', 'HTMLButtonElement', 'HTMLDivElement', 'HTMLAnchorElement', 'SVGElement', 'Document', 'ShadowRoot']
@@ -24,12 +24,15 @@ async function fixture(t: any, kind = 'electron') {
   const created: unknown[] = []
   let closed = 0
   const loader = createSourceLoader({
-    'react-i18next': fakeTranslation(),
+    'react-i18next': i18n ? createRequire(import.meta.url)('react-i18next') : fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@/services/host': { host: { kind, pickFolder: () => pick() }, windowTarget: () => null },
     '@/entities/account/store': { useAuth: (select: any) => select({ account: { id: 'account' } }) },
-    './store': { useProjects: (selector: any) => selector({ create: async (input: ProjectInput) => {
+    './store': { useProjects: (selector: any) => selector({ relocate: async (_id: string, cwd: string) => {
+      submitted.push({ name: 'Test', cwd })
+      if (createError) throw createError
+    }, create: async (input: ProjectInput) => {
       submitted.push(input)
       if (createError) throw createError
       return { id: 'project', ...input, createdAt: '' }
@@ -43,8 +46,21 @@ async function fixture(t: any, kind = 'electron') {
     globals.forEach((name, index) => previous[index] ? Object.defineProperty(globalThis, name, previous[index]!) : Reflect.deleteProperty(globalThis, name))
     dom.close()
   })
-  await React.act(async () => root.render(React.createElement(CreateProjectDialog, { onClose: () => { closed++ }, onCreated: (project: unknown) => created.push(project) })))
-  const folder = () => document.getElementById('project-folder') as HTMLInputElement
+  const onClose = () => { closed++ }
+  const element = mode === 'rename'
+    ? React.createElement(loader.load(loader.source('app/shell/NameDialog.tsx')).NameDialog, {
+        title: 'Rename', value: 'Test', open: true, onClose, onSave: async (name: string) => {
+          submitted.push({ name, cwd: '/old' })
+          if (createError) throw createError
+        },
+      })
+    : mode === 'relocate'
+    ? React.createElement(loader.load(loader.source('features/projects/RelocateProjectDialog.tsx')).RelocateProjectDialog,
+        { project: { id: 'p', cwd: '/old', name: 'Test' }, onClose })
+    : React.createElement(CreateProjectDialog, { onClose, onCreated: (project: unknown) => created.push(project) })
+  const provider = createRequire(import.meta.url)('react-i18next').I18nextProvider
+  await React.act(async () => root.render(i18n ? React.createElement(provider, { i18n }, element) : element))
+  const folder = () => document.getElementById(mode === 'relocate' ? 'relocate-folder' : 'project-folder') as HTMLInputElement
   const name = () => document.getElementById('project-name') as HTMLInputElement
   const browse = () => document.querySelector<HTMLButtonElement>('button[aria-label="composer.chooseProjectFolder"]')!
   const fill = async (input: HTMLInputElement, value: string) => React.act(async () => {
@@ -142,5 +158,65 @@ test('a rejected manually entered path remains editable and can be corrected and
   f.setCreateError()
   await f.submit()
   assert.deepEqual(f.submitted.at(-1), { name: 'existing', cwd: '/workspace/existing' })
+  assert.equal(f.closed(), 1)
+})
+
+
+for (const relocate of [false, true]) {
+  test(`${relocate ? '重新指定' : '创建'}项目时已有的错误随语言切换，保留路径且不重发`, async t => {
+    const locale = await initTestI18n('ja-JP', 'ar', 'de-DE', 'es-419', 'ru-RU', 'zh-CN', 'zh-TW', 'en-US', 'fr-FR', 'ko-KR')
+    const f = await fixture(t, 'electron', locale, relocate ? 'relocate' : 'create')
+    const path = '/workspace/مشروع 01'
+    await f.fill(f.folder(), path)
+    f.setCreateError(Object.assign(new Error('Invalid params'), { data: { reason: 'project_folder_exists' } }))
+    await f.submit()
+    for (const language of Object.keys(locale.options.resources!)) {
+      await React.act(async () => { await locale.changeLanguage(language) })
+      assert.equal(document.querySelector('[role="alert"]')?.textContent, locale.t('projects.errors.project_folder_exists'))
+      assert.equal(f.folder().dir, 'ltr')
+      assert.equal(f.folder().value, path)
+      assert.equal(f.submitted.length, 1)
+      assert.equal(f.closed(), 0)
+    }
+    f.setCreateError()
+    await f.fill(f.folder(), '/new')
+    await f.submit()
+    assert.equal(f.closed(), 1)
+  })
+}
+
+test('项目名按执行端的码点数计长，目录建议名保留完整字符', async t => {
+  const f = await fixture(t)
+  const limit = '𠮷'.repeat(80)
+  await f.fill(f.folder(), '/work/' + limit + '野')
+  assert.equal(f.name().value, limit)
+  await f.fill(f.name(), limit + '野')
+  await f.submit()
+  assert.equal(f.submitted.length, 0)
+  assert.equal(document.activeElement, f.name())
+  await f.fill(f.name(), limit)
+  await f.submit()
+  assert.equal(f.submitted[0]?.name, limit)
+})
+
+test('重命名允许 80 个补充平面字符，切换语言后仍可修改并重试', async t => {
+  const locale = await initTestI18n('ar', 'ja-JP')
+  const f = await fixture(t, 'electron', locale, 'rename')
+  const input = document.querySelector<HTMLInputElement>('form input')!
+  const limit = '𠮷'.repeat(80)
+  await f.fill(input, limit + '野')
+  await f.submit()
+  assert.equal(f.submitted.length, 0)
+  assert.equal(document.querySelector('[role="alert"]')?.textContent, locale.t('projects.errors.project_name_invalid'))
+  await f.fill(input, limit)
+  f.setCreateError(new Error('project_not_found'))
+  await f.submit()
+  await React.act(async () => { await locale.changeLanguage('ja-JP') })
+  assert.equal(input.value, limit)
+  assert.equal(document.querySelector('[role="alert"]')?.textContent, locale.t('projects.notFound'))
+  assert.equal(f.submitted.length, 1)
+  f.setCreateError()
+  await f.submit()
+  assert.equal(f.submitted.at(-1)?.name, limit)
   assert.equal(f.closed(), 1)
 })

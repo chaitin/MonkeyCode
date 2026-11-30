@@ -2,6 +2,7 @@
  * [INPUT]: 依赖模型目录、账号品牌、设置状态、媒体选择 hook、思考能力规则与共享菜单、页签和 PickerSearchInput；会话页注入上下文用量、压缩动作与只看状态。
  * [OUTPUT]: 提供统一模型入口，按对话、图片、视频分类选择，切换分类时列表回到顶部。入口只显示模型名，上下文到 80% 亮警示色小点；分类页签和思考深度共用同一块选中滑板。弹窗底部依次是思考深度分段按钮（点一下生效、弹窗留着）、上下文细进度条与压缩、管理模型，媒体分类独立保存选择。执行中可打开只看，不能修改；菜单内保存期间不插入只看提示，保留可用模型与深度按钮的明度，选中底板按按钮实际位置滑动，档位与语言变化后重新对齐，保持布局和列表视觉稳定。
  * [POS]: 首页与会话页共用模型菜单；页签只包分类按钮，模型项与深度项共用菜单导航索引，避免跨列表高亮串用。各用途内按归属分组，仅共享模型展示所有者，仅团队模型展示积分倍率；思考深度与上下文用量都属于当前对话模型。
+ * 模型和分享人的自定义名称按自身书写方向显示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useId, useRef, useState } from 'react'
@@ -157,7 +158,7 @@ export function SessionControls({
         disabled={selecting || mediaModels.saving}
         render={<Button type="button" variant="ghost" size="xs" className="composer-tool composer-model" aria-disabled={disabled || undefined} data-context-level={level} title={currentTitle} aria-label={t('session.selectModel') + ': ' + currentTitle} />}
       >
-        <span className="composer-model-name">{currentLabel}</span>
+        <span className="composer-model-name" dir="auto">{currentLabel}</span>
         {level && <span className="composer-model-alert" aria-hidden="true" />}
         <HugeiconsIcon icon={ArrowDown01Icon} size={11} strokeWidth={1.8} className="composer-model-chevron" data-open={open || undefined} />
       </DropdownMenuTrigger>
@@ -208,8 +209,8 @@ export function SessionControls({
                           <span className="composer-model-icon" data-brand={brand?.name} aria-hidden="true">
                             {brand ? <img src={brand.icon} alt="" width={18} height={18} /> : <HugeiconsIcon icon={AiBrain01Icon} size={18} strokeWidth={1.6} />}
                           </span>
-                          <span className="composer-menu-model-name">{model.display_name}</span>
-                          {category === 'shared' && <span className="composer-model-owner" title={owner(model)}>{owner(model)}</span>}
+                          <span className="composer-menu-model-name" dir="auto">{model.display_name}</span>
+                          {category === 'shared' && <span className="composer-model-owner" dir="auto" title={owner(model)}>{owner(model)}</span>}
                           {category === 'team' && <span className="composer-model-rate" title={t('settings.models.creditRate')}>{rate(model)}</span>}
                         </DropdownMenuRadioItem>
                       )

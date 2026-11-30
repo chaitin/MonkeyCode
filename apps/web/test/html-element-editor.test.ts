@@ -4,11 +4,13 @@
  * [POS]: 设计界面回归；远程路径另有独立用例。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { test } from 'node:test'
+import { beforeEach, test } from 'node:test'
 import { setColorField } from './helpers/color-field.ts'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+beforeEach(async () => { await initTestI18n('zh-CN') })
 
 const require = createRequire(import.meta.url)
 const React = require('react')
@@ -124,7 +126,7 @@ test('HTML element editor follows the iframe click in the top layer and exposes 
     const songti = fontOptions.find(option => option.textContent?.includes('Songti SC'))!
     assert.equal(fontOptions.some(option => option.textContent?.includes('站酷快乐体')), true, '内置海报字体应与本机字体同时显示')
     const groups = [...panel.querySelectorAll<HTMLElement>('.html-element-editor-font-group')].map(group => group.textContent)
-    assert.deepEqual(groups.slice(0, 2), ['内置字体 · 支持中文', '内置字体 · 仅英文'], '内置字体按是否支持中文分组，中文字体在前')
+    assert.deepEqual(groups.slice(0, 2), ['内置字体 · 支持中文', '内置字体 · 拉丁字母'], '内置字体按是否支持中文分组，中文字体在前')
     const optionLabels = fontOptions.map(option => option.textContent ?? '')
     const cjkGroupIndex = optionLabels.findIndex(label => label.includes('得意黑'))
     const latinGroupIndex = optionLabels.findIndex(label => label.includes('Bebas Neue'))

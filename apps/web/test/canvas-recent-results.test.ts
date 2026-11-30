@@ -1,16 +1,23 @@
+/**
+ * [INPUT]: 当前画布结果、真实 DOM、桌面语言和视口回调。
+ * [OUTPUT]: 验证分组位置计数、显式定位、消费提示和切换语言保留队列。
+ * [POS]: 画布新增结果的交互回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import type { CanvasDocument, CanvasNode, TextCanvasNode } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 
 const image = (id: string, x = 5000): CanvasNode => ({ id, type: 'image', source: `assets/images/${id}.png`, x, y: 100, width: 300, height: 220, zIndex: 0 })
 const text = (id: string, content = '分镜正文'): TextCanvasNode => ({ id, type: 'text', content, textRole: 'storyboard', x: 5000, y: 100, width: 400, height: 300, zIndex: 0, fontFamily: 'Arial', fontSize: 14, fontWeight: 400, color: '#111111', textAlign: 'left', lineHeight: 1.6, letterSpacing: 0 })
 const documentOf = (nodes: CanvasNode[], id = 'canvas'): CanvasDocument => ({ id, schemaVersion: 1, title: '画布', nodes, createdAt: 1, updatedAt: 1 })
 
 async function setup(t: { after(fn: () => Promise<void>): void }, initial = documentOf([image('old')])) {
+  const i18n = await initTestI18n('zh-CN', 'ar')
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const loader = createSourceLoader({})
@@ -28,7 +35,7 @@ async function setup(t: { after(fn: () => Promise<void>): void }, initial = docu
     assert.ok(button, label)
     await React.act(async () => button.click())
   }
-  return { container, props, calls, reveals, render, click }
+  return { container, props, calls, reveals, render, click, i18n }
 }
 
 test('internal storyboard and video records neither announce new results nor steal the manuscript viewport', async t => {
@@ -175,4 +182,19 @@ test('empty placeholders wait for real content and deletion, dismissal or docume
   f.props.document = documentOf([image('another')], 'other-canvas')
   await f.render()
   assert.equal(f.container.querySelector('[role="status"]'), null)
+})
+
+test('阿语两处结果使用双数，切换语言保留位置和用户标题', async t => {
+  const f = await setup(t)
+  const name = 'Design <v2> · قصة'
+  f.props.document = documentOf([image('old'), image('a'), { ...image('b'), title: name }])
+  await f.render()
+  await React.act(async () => { await f.i18n.changeLanguage('ar') })
+  const status = f.container.querySelector('[role=status]')!
+  assert.ok(status.textContent?.includes('في موضعين'))
+  assert.equal(status.querySelector('bdi[dir="auto"]')?.textContent, name)
+  assert.deepEqual(f.calls, [])
+  await f.click(f.i18n.t('canvasResults.locate'))
+  assert.deepEqual(f.calls, ['b'])
+  assert.ok(status.textContent?.includes('في موضع واحد'))
 })

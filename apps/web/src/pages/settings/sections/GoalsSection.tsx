@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖执行设备配置视图、设置保存回执与共享表单组件。
- * [OUTPUT]: 展示已保存的新目标默认 Token 预算或未设置状态，支持自定义和留空恢复系统默认值，正安全整数校验，保存失败保留输入。
+ * [OUTPUT]: 展示已保存的新目标默认 Token 预算或未设置状态，支持自定义和留空恢复系统默认值，支持本地数字输入的正安全整数校验，保存失败保留输入。
  * [POS]: 持续目标设置分区；不修改已有目标或自行估算预算。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,7 @@ import { toast } from 'sonner'
 import { Button } from '@monkeyai/ui/components/button'
 import { Input } from '@monkeyai/ui/components/input'
 import { useSettings } from '@/features/settings/store'
+import { normalizeDecimalDigits } from '@/shared/i18n/numeric-input'
 import { errorMessage } from '@/shared/errors'
 import { SectionLoading, useSettingsData } from '../shared'
 
@@ -18,9 +19,10 @@ function GoalBudgetForm({ current }: { current: number | null }) {
   const saveGoals = useSettings(state => state.saveGoals)
   const [draft, setDraft] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const text = draft ?? (current === null ? '' : String(current))
-  const value = text.trim() ? Number(text) : null
-  const invalid = value !== null && (!/^\d+$/.test(text.trim()) || !Number.isSafeInteger(value) || value < 1)
+  const text = draft ?? (current === null ? '' : current.toLocaleString(i18n.language, { useGrouping: false }))
+  const digits = normalizeDecimalDigits(text).trim()
+  const value = digits ? Number(digits) : null
+  const invalid = value !== null && (!/^\d+$/.test(digits) || !Number.isSafeInteger(value) || value < 1)
   const changed = value !== current
   return <form className="flex max-w-lg flex-col gap-3" onSubmit={async event => {
     event.preventDefault()

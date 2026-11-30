@@ -1,18 +1,32 @@
+/**
+ * [INPUT]: 读取媒体片段、预设 RGB、界面词表与片段更新入口。
+ * [OUTPUT]: 提供启用色键、选择颜色和编辑色键参数的控件。
+ * [POS]: 效果检查器的抠像设置，修改当前图片或视频片段的 chromaKey。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { useTranslation } from 'react-i18next'
+import { MediaProjectEffectRange } from './MediaProjectEffectRange'
 import { ColorField } from '@/shared/ui/ColorField'
 import type { MediaProjectChromaKey, MediaProjectClip, MediaProjectMediaClip } from '@monkeyai/protocol'
 import { DEFAULT_MEDIA_PROJECT_CHROMA_KEY, MEDIA_PROJECT_KEY_COLORS, mediaProjectKeyColor, mediaProjectKeyHex } from './media-project-chroma-key'
 
 export function MediaProjectChromaKeyControls({ clip, disabled, onChange }: { clip: MediaProjectMediaClip; disabled: boolean; onChange(update: (clip: MediaProjectClip) => MediaProjectClip): void }) {
+  const { t } = useTranslation()
+  const label = (key: string) => t('mediaInspector.fx.chroma.' + key)
   const settings = clip.chromaKey ?? DEFAULT_MEDIA_PROJECT_CHROMA_KEY
   const change = (patch: Partial<MediaProjectChromaKey>) => onChange(current => current.kind !== 'image' && current.kind !== 'video' ? current : { ...current, chromaKey: { ...DEFAULT_MEDIA_PROJECT_CHROMA_KEY, ...current.chromaKey, ...patch } })
   return <>
-    <button type="button" className="media-project-effects-action is-muted" disabled={disabled} aria-label={settings.enabled ? '停用色键' : '启用色键'} aria-pressed={settings.enabled} onClick={() => change({ enabled: !settings.enabled })}>{settings.enabled ? '停用色键' : '启用色键'}</button>
+    <button type="button" className="media-project-effects-action is-muted" disabled={disabled} aria-pressed={settings.enabled} aria-label={label(settings.enabled ? 'disable' : 'enable')} onClick={() => change({ enabled: !settings.enabled })}>{label(settings.enabled ? 'disable' : 'enable')}</button>
     {settings.enabled ? <>
-      <div className="media-project-adjust-color"><span>键色</span><ColorField label="色键颜色" value={mediaProjectKeyHex(settings.keyColor)} disabled={disabled} onChange={value => change({ keyColor: mediaProjectKeyColor(value) })} /></div>
-      <div className="media-project-adjust-align" role="group" aria-label="色键预设">{MEDIA_PROJECT_KEY_COLORS.map(preset => <button key={preset.label} type="button" disabled={disabled} aria-label={`色键${preset.label}`} aria-pressed={Math.abs(settings.keyColor.r - preset.keyColor.r) < .1 && Math.abs(settings.keyColor.g - preset.keyColor.g) < .1 && Math.abs(settings.keyColor.b - preset.keyColor.b) < .1} onClick={() => change({ keyColor: { ...preset.keyColor } })}>{preset.label}</button>)}</div>
-      {([{ key: 'tolerance', label: '色键容差' }, { key: 'edgeSoftness', label: '边缘柔和度' }, { key: 'spillSuppression', label: '溢色抑制' }] as const).map(({ key, label }) => <label key={key} className="media-project-pip-range"><span><span>{label}</span><output>{settings[key].toFixed(2)}</output></span><input type="range" aria-label={label} min={0} max={1} step={.01} value={settings[key]} disabled={disabled} onChange={event => change({ [key]: Number(event.target.value) })} /></label>)}
-      <button type="button" className="media-project-effects-action is-muted" disabled={disabled} onClick={() => change({ ...DEFAULT_MEDIA_PROJECT_CHROMA_KEY, keyColor: { ...DEFAULT_MEDIA_PROJECT_CHROMA_KEY.keyColor }, enabled: true })}>恢复色键默认值</button>
-      <p className="media-project-adjust-empty">将背景画面放在下方轨道，透过抠除的颜色显示。</p>
-    </> : <p className="media-project-adjust-empty">启用后移除指定颜色，原素材不变。</p>}
+      <div className="media-project-adjust-color"><span>{label('color')}</span><ColorField label={label('picker')} value={mediaProjectKeyHex(settings.keyColor)} disabled={disabled} onChange={value => change({ keyColor: mediaProjectKeyColor(value) })} /></div>
+      <div className="media-project-adjust-align" role="group" aria-label={label('presets')}>
+        {MEDIA_PROJECT_KEY_COLORS.map(({ id, keyColor }) => <button key={id} type="button" disabled={disabled} aria-label={t('mediaInspector.fx.chroma.use', { color: label(id) })}
+          aria-pressed={Math.abs(settings.keyColor.r - keyColor.r) < .1 && Math.abs(settings.keyColor.g - keyColor.g) < .1 && Math.abs(settings.keyColor.b - keyColor.b) < .1}
+          onClick={() => change({ keyColor: { ...keyColor } })}>{label(id)}</button>)}
+      </div>
+      {(['tolerance', 'edgeSoftness', 'spillSuppression'] as const).map(key => <MediaProjectEffectRange key={key} label={label(key)} value={settings[key]} min={0} max={1} disabled={disabled} onChange={value => change({ [key]: value })} />)}
+      <button type="button" className="media-project-effects-action is-muted" disabled={disabled} onClick={() => change({ ...DEFAULT_MEDIA_PROJECT_CHROMA_KEY, keyColor: { ...DEFAULT_MEDIA_PROJECT_CHROMA_KEY.keyColor }, enabled: true })}>{label('reset')}</button>
+      <p className="media-project-adjust-empty">{label('enabledHint')}</p>
+    </> : <p className="media-project-adjust-empty">{label('disabledHint')}</p>}
   </>
 }

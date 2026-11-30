@@ -1,0 +1,68 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "MonkeyAI-Arbeitsbereich"
+    },
+    {
+      "name": "StatusBarEntryAbility_desc",
+      "value": "MonkeyAI-Statusleiste"
+    },
+    {
+      "name": "StatusBarEntryAbility_label",
+      "value": "MonkeyAI"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "MonkeyAI-Arbeitsbereich"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "MonkeyAI"
+    },
+    {
+      "name": "BrowserAbility_desc",
+      "value": "Browserfenster"
+    },
+    {
+      "name": "BrowserAbility_label",
+      "value": "Browserfenster"
+    },
+    {
+      "name": "StatelessAbility_desc",
+      "value": "Anwendungsfenster"
+    },
+    {
+      "name": "StatelessAbility_label",
+      "value": "Anwendungsfenster"
+    },
+    {
+      "name": "TaskManagerAbility_desc",
+      "value": "Task-Manager"
+    },
+    {
+      "name": "TaskManagerAbility_label",
+      "value": "Task-Manager"
+    },
+    {
+      "name": "OpenNewWindow_label",
+      "value": "Neues Fenster öffnen"
+    },
+    {
+      "name": "privacy_hint",
+      "value": "Bitte lesen Sie die vollständige Datenschutzerklärung, bevor Sie fortfahren."
+    },
+    {
+      "name": "privacy_agree",
+      "value": "Zustimmen und fortfahren"
+    },
+    {
+      "name": "privacy_disagree",
+      "value": "Ablehnen und schließen"
+    },
+    {
+      "name": "privacy_document",
+      "value": "privacy_de.html"
+    }
+  ]
+}

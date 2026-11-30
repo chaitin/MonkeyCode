@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 实际可编辑 PPTX、源页面、Office 预览服务、隔离 Chromium 与图片 worker。
- * [OUTPUT]: 图片能力先于 Office 渲染检查；能力错误保留结构化原因，内部失败转为未完成状态；渲染真实 PPTX 并逐页对照 HTML，保存有具体页码及原稿/产物图片的校验报告。
+ * [INPUT]: 请求语言、设备偏好、实际可编辑 PPTX、源页面、Office 预览服务、隔离 Chromium 与图片 worker。
+ * [OUTPUT]: 图片能力先于 Office 渲染检查；能力错误保留结构化原因，内部失败转为未完成状态；渲染真实 PPTX 并逐页对照 HTML，保存原始 JSON 诊断与生成语言的离线 HTML 对照报告。
  * [POS]: 桌面导出验收边界；只访问本机预览服务，失败不标为通过，检查不改变 PPTX 的可编辑性。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,12 +9,16 @@ import { request } from 'node:http'
 import { mkdtemp, readFile, realpath, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { BrowserWindow, session } from 'electron'
+import { app, BrowserWindow, session } from 'electron'
 import { desktopImages } from './image-worker'
 import { imageCapabilityFailure } from '@monkeyai/protocol'
-import type { SlideDeckValidation, SlideDeckValidationIssue } from '@monkeyai/host-bridge'
+import type { SlideDeckValidation } from '@monkeyai/host-bridge'
 import { ensureOfficePreview } from './office-preview-server'
-import { compareSlideLayout, visualDifference, type LayoutRect, type SlideLayout } from './pptx-layout-check'
+import { compareSlideLayout, visualDifference, type LayoutFinding, type LayoutRect, type SlideLayout } from './pptx-layout-check'
+import { isDesktopLocale, type DesktopLocale } from '@monkeyai/protocol/desktop-locale'
+import { readPrefs } from './prefs'
+import { resolveLocale } from './locale'
+import { escapeHtml, layoutReportHtml, validationIssue } from './pptx-layout-report'
 
 export interface LayoutSourcePage {
   goto(url: string): Promise<void>
@@ -159,30 +163,30 @@ async function officeDocument(bytes: Buffer) {
   } catch (error) { await close(); throw error }
 }
 
-const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
-
 export async function validatePptxLayout(input: {
+  language?: DesktopLocale
   cwd: string
   manifestFile: string
   outputFile: string
   openSourcePage(ignoredFile: string): Promise<LayoutSourcePage>
   neutralize(html: string): string
 }): Promise<SlideDeckValidation> {
+  const locale = isDesktopLocale(input.language) ? input.language : resolveLocale(readPrefs().locale, app.getLocale())
   await desktopImages().ensure()
   const bytes = await readFile(input.outputFile)
   const outputDigest = createHash('sha256').update(bytes).digest('hex')
   const folder = await mkdtemp(join(dirname(input.manifestFile), 'pptx-validation-'))
   const reportPath = relative(input.cwd, join(folder, 'report.html')).split(sep).join('/')
   const manifest = JSON.parse(await readFile(input.manifestFile, 'utf8')) as { slides: Array<{ slide_index: number; artifact_path: string }> }
-  const issues: SlideDeckValidationIssue[] = []
-  const comparisons: string[] = []
+  const findings: LayoutFinding[] = []
+  const comparisonPages: number[] = []
   let checkedSlides = 0, unavailable = false
   let document: Awaited<ReturnType<typeof officeDocument>> | undefined
   try {
     document = await officeDocument(bytes)
-    if (document.count !== manifest.slides.length) issues.push({ slide: 0, severity: 'error', code: 'page_count_mismatch', message: `原稿 ${manifest.slides.length} 页，实际 PPTX 渲染 ${document.count} 页，无法保证页面完整。` })
+    if (document.count !== manifest.slides.length) findings.push({ slide: 0, severity: 'error', code: 'page_count_mismatch', expected: manifest.slides.length, actual: document.count })
     for (const [index, slide] of manifest.slides.entries()) {
-      if (index >= document.count) { issues.push({ slide: index + 1, severity: 'error', code: 'page_missing', message: '实际 PPTX 中缺少本页。' }); continue }
+      if (index >= document.count) { findings.push({ slide: index + 1, severity: 'error', code: 'page_missing' }); continue }
       let source: LayoutSourcePage | undefined
       // 生成的安全副本只存在于受管报告目录，保留原目录的相对资源定位由 base 指定。
       const safeFile = join(folder, `source-${index + 1}.html`)
@@ -203,20 +207,20 @@ export async function validatePptxLayout(input: {
         const a = Buffer.from(prepared.sourceBitmap), b = Buffer.from(prepared.renderedBitmap)
         const masks = original.masks.map(mask => ({ x: mask.x / original.width, y: mask.y / original.height, width: mask.width / original.width, height: mask.height / original.height }))
         const difference = visualDifference(a, b, 960, 540, masks)
-        issues.push(...compareSlideLayout(index + 1, original, rendered, difference))
+        findings.push(...compareSlideLayout(index + 1, original, rendered, difference))
         await Promise.all([writeFile(join(folder, `${index + 1}-source.png`), prepared.sourcePng), writeFile(join(folder, `${index + 1}-pptx.png`), renderedImage)])
-        comparisons.push(`<section><h2>第 ${index + 1} 页</h2><div class="pair"><figure><figcaption>HTML 原稿</figcaption><img src="${index + 1}-source.png" alt="第 ${index + 1} 页 HTML 原稿"></figure><figure><figcaption>实际可编辑 PPTX 渲染</figcaption><img src="${index + 1}-pptx.png" alt="第 ${index + 1} 页实际 PPTX"></figure></div></section>`)
+        comparisonPages.push(index + 1)
         checkedSlides++
       } catch (error) {
         const imageFailure = imageCapabilityFailure(error)
         if (imageFailure) {
           unavailable = true
-          issues.push({ slide: index + 1, severity: 'warning', code: imageFailure.error, imageFailure, message: '图片组件不可用，本轮排版校验未完成；已有 PPTX 可以继续预览和下载。' })
+          findings.push({ slide: index + 1, severity: 'warning', code: imageFailure.error, imageFailure })
           break
         }
         console.warn('[pptx-validation] page', index + 1, error instanceof Error ? error.message.replace(/https?:\/\/[^\s)]+/g, '[local preview]') : 'render failed')
         unavailable = true
-        issues.push({ slide: index + 1, severity: 'error', code: 'page_validation_unavailable', message: '本页渲染或对照失败，未被标记为通过，请打开真实 PPTX 检查后重试。' })
+        findings.push({ slide: index + 1, severity: 'error', code: 'page_validation_unavailable' })
       } finally {
         await source?.close()
         await unlink(safeFile).catch(() => {})
@@ -225,13 +229,12 @@ export async function validatePptxLayout(input: {
   } catch (error) {
     console.warn('[pptx-validation]', error instanceof Error ? error.message.replace(/https?:\/\/[^\s)]+/g, '[local preview]') : 'render failed')
     unavailable = true
-    issues.push({ slide: 0, severity: 'error', code: 'validation_unavailable', message: 'Office 渲染服务未能完成实际 PPTX 的逐页校验，请重试；不能把未校验的文件标为通过。' })
+    findings.push({ slide: 0, severity: 'error', code: 'validation_unavailable' })
   } finally { await document?.close() }
+  const issues = findings.map(validationIssue)
   const status: SlideDeckValidation['status'] = unavailable ? 'unavailable' : issues.some(issue => issue.severity === 'error') ? 'failed' : issues.length ? 'warning' : 'passed'
   const result: SlideDeckValidation = { version: 1, status, checkedSlides, totalSlides: manifest.slides.length, outputDigest, reportPath, issues }
-  const problemPages = [...new Set(issues.filter(issue => issue.slide > 0).map(issue => issue.slide))].sort((a, b) => a - b)
-  const label = { passed: '自动检查未发现明显问题', warning: '发现疑似排版差异，需要人工确认', failed: 'PPTX 已生成，存在待修复的排版问题', unavailable: 'PPTX 已生成，排版检查未完成' }[status]
   await writeFile(join(folder, 'report.json'), JSON.stringify(result, null, 2))
-  await writeFile(join(folder, 'report.html'), `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'"><title>PPTX 排版校验报告</title><style>body{font:15px/1.6 system-ui,sans-serif;color:#172033;background:#f7f8fa;margin:0;padding:24px}main{max-width:1400px;margin:auto}section{margin:24px 0;padding:20px;background:white;border:1px solid #dce0e8;border-radius:12px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px}figure{margin:0;min-width:0}img{display:block;width:100%;border:1px solid #dce0e8}figcaption{font-weight:600;margin-bottom:8px}li{margin:8px 0}.error{color:#b42318}.warning{color:#8a5000}small{color:#596579;word-break:break-all}@media(max-width:800px){.pair{grid-template-columns:1fr}body{padding:12px}}</style></head><body><main><h1>PPTX 排版校验</h1><p><strong>${label}</strong> · 已检查 ${checkedSlides}/${manifest.slides.length} 页</p><p>检查对象是实际可编辑 PPTX，不是 HTML 截图版。原生图表区域不做像素比较，图表结构由导出器检查；像素差异仅作为人工复核线索。预览渲染与 PowerPoint/WPS 的表现仍可能不同。</p><small>文件 SHA-256：${outputDigest}</small><section><h2>全部问题页</h2><p>${problemPages.length ? problemPages.map(page => `第 ${page} 页`).join('、') : issues.length ? '存在整稿问题，详见下方检查结果。' : '未发现明显问题页。'}</p><p><strong>批次修复规则：</strong>先扫描整稿、汇总全部问题页，再一次性修完所有问题页；修改单页不自动导出。每轮全部修改提交后才显式重新导出整稿并复检一次，最多 3 轮（首次检查不计入）。第 3 轮后仍有问题就停止自动修复，保留当前可编辑 PPTX、完整报告和剩余问题，仍可正常预览，由用户决定后续；不能改成图片版冒充通过。</p></section><section><h2>检查结果</h2>${issues.length ? `<ul>${issues.map(issue => `<li class="${issue.severity}">${issue.slide ? `第 ${issue.slide} 页：` : ''}${escapeHtml(issue.message)}</li>`).join('')}</ul>` : '<p>未发现明显缺页、缺字、文字越界或较大视觉差异；这不是对所有 Office 软件的像素级一致性保证。</p>'}</section>${comparisons.join('')}</main></body></html>`)
+  await writeFile(join(folder, 'report.html'), layoutReportHtml(locale, result, findings, comparisonPages))
   return result
 }

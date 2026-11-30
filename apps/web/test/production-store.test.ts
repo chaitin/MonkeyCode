@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 制作记录、窗口语言、画布实体与隔离的执行端请求。
+ * [OUTPUT]: 核对可信确认、保存回执、失效原因与自定义片长的单位换算，保留原始对话。
+ * [POS]: 桌面制作问答保存边界回归；历史任务维持原有授权。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { type CanvasDocument, type TextCanvasNode } from '@monkeyai/protocol'
@@ -20,6 +26,36 @@ function setup(call: (...args: any[]) => Promise<unknown>) {
   useDesignCanvas.setState({ documents: { s: documentOf(0) }, selected: { s: { nodeIds: ['root'], focusedNodeId: 'root' } } })
   return useDesignCanvas
 }
+
+test('explicit localized durations reach old design devices in seconds without rewriting the user’s reply', async () => {
+  const cases = [
+    ['zh-CN', '１分３０秒', '90 s'], ['zh-TW', '1 分鐘 30 秒', '90 s'],
+    ['en-US', '1 minute and 30 seconds', '90 s'], ['ja-JP', '１分３０秒間', '90 s'], ['ko-KR', '1분 30초', '90 s'],
+    ['es-419', '1 minuto y 30 segundos', '90 s'], ['fr-FR', '1,5 minute', '90 s'],
+    ['de-DE', '1 Minute und 49,3 Sekunden', '109.3 s'], ['ru-RU', '1 минута и 30 секунд', '90 s'],
+    ['ar', '١ دقيقة و٤٩٫٣ ثانية', '109.3 s'], ['ar', '٩٠ ثانية', '90 s'],
+    ['en-US', '1,234 seconds', '1234 s'], ['fr-FR', '1,234 s', '1.234 s'],
+    ['fr-FR', '1 234,5 secondes', '1234.5 s'], ['ar', '١٬٢٣٤٫٥ ثانية', '1234.5 s'],
+    ['de-DE', '1.500 s', '1500 s'], ['de-DE', '12.345 min', '12345 min 0 s'],
+    ['de-DE', '1.200 min 30', '72030 s'], ['en-US', '1,23,456 sec', '1,23,456 sec'],
+    ['fr-FR', '1 minute si on coupe la fin', '1 minute si on coupe la fin'],
+    ['ar', '٩٠ ثانية إذا حذفنا الحوار', '٩٠ ثانية إذا حذفنا الحوار'],
+    ['de-DE', '2000 Minuten', '2000 Minuten'], ['ko-KR', '0초', '0초'],
+  ] as const
+  for (const [language, input, expected] of cases) {
+    const doc = pendingDocument()
+    const calls: any[] = []
+    const loader = createSourceLoader({
+      '@/services/design': { designCall: async (tool: string, args: unknown) => { calls.push(args); return { document: tool === 'canvas_production' ? confirmed(doc) : doc } } },
+      i18next: { language },
+    })
+    const store = loader.load(loader.source('entities/design-canvas/store.ts')).useDesignCanvas
+    const answers = [{ header: question.header, question: question.question, selected: [input], custom: true }]
+    await store.getState().answerProductionQuestion('s', [question], answers)
+    assert.equal(calls[1].answers[0].selected[0], expected, language + ' ' + input)
+    assert.deepEqual(answers[0]!.selected, [input])
+  }
+})
 
 test('custom duration feedback is submitted verbatim, including the old duration, new target and editing requirements', async () => {
   const question = { header: '目标片长', question: '建议整片180秒，是否采用？', multiSelect: false, options: [{ label: '180 秒', description: '推荐时长' }, { label: '暂不确认', description: '继续讨论' }] }
@@ -72,7 +108,7 @@ test('account reset rejects a late production response instead of restoring the 
   const pending = store.getState().production('s', { root_id: 'root', action: 'create_storyboards' })
   store.getState().reset()
   release()
-  await assert.rejects(pending, /制作操作已失效/)
+  await assert.rejects(pending, { message: 'production_session_expired' })
   assert.equal(store.getState().documents.s, undefined)
 })
 
@@ -111,8 +147,8 @@ for (const kind of ['payment', 'video_settings', 'image_review', 'segment_start'
   const calls: string[] = []
   const store = setup(async tool => { calls.push(tool); return { document } })
   store.setState({ documents: { s: document } })
-  await assert.rejects(store.getState().prepareProductionQuestion('s', [question]), /确认已变化/)
-  await assert.rejects(store.getState().answerProductionQuestion('s', [question], nativeAnswers), /旧媒体编排确认已停用/)
+  await assert.rejects(store.getState().prepareProductionQuestion('s', [question]), { message: 'production_confirmation_changed', code: 'production_confirmation_changed' })
+  await assert.rejects(store.getState().answerProductionQuestion('s', [question], nativeAnswers), { message: 'production_confirmation_retired', code: 'production_confirmation_changed' })
   assert.ok(calls.every(tool => tool === 'canvas_get'))
   assert.equal(root.production!.confirmation!.kind, kind)
 })
@@ -131,7 +167,7 @@ test('ordinary creative answers and altered production questions cannot write du
   const store = setup(async (tool, args) => { calls.push([tool, args]); return { document: tool === 'canvas_production' ? confirmed(document) : document } })
   await store.getState().answerProductionQuestion('s', [{ ...question, header: '创作方向' }], nativeAnswers)
   assert.deepEqual(calls, [['canvas_get', { sessionId: 's' }]])
-  await assert.rejects(store.getState().answerProductionQuestion('s', [{ ...question, question: 'Agent自行改写的口头确认' }], nativeAnswers), /确认已变化.*尚未保存/)
+  await assert.rejects(store.getState().answerProductionQuestion('s', [{ ...question, question: 'Agent自行改写的口头确认' }], nativeAnswers), { message: 'production_confirmation_changed', code: 'production_confirmation_changed' })
   assert.deepEqual(calls, [['canvas_get', { sessionId: 's' }], ['canvas_get', { sessionId: 's' }]])
 })
 
@@ -148,14 +184,41 @@ for (const change of ['removed', 'reissued', 'other-root']) test(`displayed conf
   else if (change === 'reissued') node.production!.confirmation!.id = 'new-confirmation'
   else node.id = 'different-root'
   store.setState({ documents: { s: document } })
-  await assert.rejects(prepared.saveAnswer(nativeAnswers), /确认已变化.*尚未保存/)
+  await assert.rejects(prepared.saveAnswer(nativeAnswers), { message: 'production_confirmation_changed', code: 'production_confirmation_changed' })
   assert.equal(calls.filter(([tool]) => tool === 'canvas_production').length, 0)
 })
 
 test('a successful transport response without committed confirmation state is not accepted as a saved answer', async () => {
   const document = pendingDocument()
   const store = setup(async () => ({ document }))
-  await assert.rejects(store.getState().answerProductionQuestion('s', [question], nativeAnswers), /未返回已保存的确认状态/)
+  await assert.rejects(store.getState().answerProductionQuestion('s', [question], nativeAnswers), { message: 'production_answer_unverified' })
+})
+
+test('分镜答复区分已过期的问题、可修正的回答和带原始详情的提交失败', async () => {
+  const document = pendingDocument()
+  const { friendlyError } = await import('../src/shared/errors.ts')
+  const t = (key: string, values?: Record<string, unknown>) => values?.reason ? key + ' ' + values.reason : key
+  for (const reason of ['production_revision_conflict', 'production_confirmation_changed', 'invalid_production_answer', 'upstream disk error (EIO)']) {
+    const cause = new Error(reason)
+    const store = setup(async tool => {
+      if (tool === 'canvas_production') throw cause
+      return { document }
+    })
+    const prepared = await store.getState().prepareProductionQuestion('s', [question])
+    await assert.rejects(prepared.saveAnswer(nativeAnswers), (error: Error & { code?: string }) => {
+      if (reason === 'invalid_production_answer') {
+        assert.equal(error.code, undefined)
+        assert.equal(friendlyError(error, t), 'whiteboard.review.invalidAnswer')
+      } else if (reason === 'upstream disk error (EIO)') {
+        assert.equal(error.cause, cause)
+        assert.equal(friendlyError(error, t), 'whiteboard.review.saveFailed upstream disk error (EIO)')
+      } else {
+        assert.equal(error.code, 'production_confirmation_changed')
+        assert.equal(friendlyError(error, t), 'whiteboard.review.changed')
+      }
+      return true
+    })
+  }
 })
 
 test('question capture reads an unloaded canvas and account reset invalidates the captured save', async () => {
@@ -167,7 +230,7 @@ test('question capture reads an unloaded canvas and account reset invalidates th
   assert.deepEqual(calls.map(([tool]) => tool), ['canvas_get', 'canvas_get', 'canvas_production'])
   const stale = store.getState().prepareProductionQuestion('s', [question])
   store.getState().reset()
-  await assert.rejects(stale, /制作操作已失效/)
+  await assert.rejects(stale, { message: 'production_session_expired' })
 })
 
 test('ambiguous or stale account confirmations never pick a different production implicitly', async () => {
@@ -175,13 +238,13 @@ test('ambiguous or stale account confirmations never pick a different production
   document.nodes.push({ ...structuredClone(document.nodes[0] as TextCanvasNode), id: 'other-root' })
   let writes = 0
   const store = setup(async (tool) => { if (tool === 'canvas_production') writes++; return { document } })
-  await assert.rejects(store.getState().answerProductionQuestion('s', [question], nativeAnswers), /来源不唯一/)
+  await assert.rejects(store.getState().answerProductionQuestion('s', [question], nativeAnswers), { message: 'production_confirmation_ambiguous' })
   assert.equal(writes, 0)
   let release!: () => void
   const held = new Promise<void>(resolve => { release = resolve })
   const next = setup(async () => { await held; return { document: pendingDocument() } })
   const saving = next.getState().answerProductionQuestion('s', [question], nativeAnswers)
   next.getState().reset(); release()
-  await assert.rejects(saving, /制作操作已失效/)
+  await assert.rejects(saving, { message: 'production_session_expired' })
   assert.equal(next.getState().documents.s, undefined)
 })

@@ -1,25 +1,26 @@
 /**
  * [INPUT]: 依赖真实设备列表、保存弹窗、React DOM 与可控账号和宿主。
- * [OUTPUT]: 验证离线改名、删除确认、取消与重试、UTF-8 输入限制、迟到列表与账号切换隔离。
+ * [OUTPUT]: 验证离线改名、十语移除确认、重连路径、失败重试与迟到回执的语言、UTF-8 输入限制、迟到列表与账号切换隔离。
  * [POS]: 设备列表写入回归；只替换宿主和弹窗原语，保存生命周期保持真实。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { after, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import * as React from 'react'
 import { create } from 'zustand'
 import type { DeviceDirectory, DeviceIdentity } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
 
 const dom = createMarkdownDom()
 const { createRoot } = await import('react-dom/client')
 after(() => dom.close())
 const identity = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003' }
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, i18n?: Awaited<ReturnType<typeof initTestI18n>>, mode: 'desktop_managed' | 'standalone' = 'standalone') {
   const account = create(() => ({ account: { id: 'a', user: { id: identity.userId }, server: { url: 'https://server.test' } } }))
-  const directory: DeviceDirectory = { supported: true, serverId: identity.serverId, devices: [{ target: { ...identity, transport: 'relay', name: '旧设备名' }, platform: 'linux', arch: 'amd64', deploymentMode: 'standalone', status: 'offline', accessState: 'revoked', executionSupported: true, compatible: true }] }
+  const directory: DeviceDirectory = { supported: true, serverId: identity.serverId, devices: [{ target: { ...identity, transport: 'relay', name: '旧设备名' }, platform: 'linux', arch: 'amd64', deploymentMode: mode, status: 'offline', accessState: 'revoked', executionSupported: true, compatible: true }] }
   const calls: { target: DeviceIdentity; alias: string }[] = [], notices: string[] = []
   const removals: DeviceIdentity[] = []
   const devices = {
@@ -29,7 +30,7 @@ async function fixture(t: TestContext) {
   }
   const Plain = ({ children }: React.PropsWithChildren) => React.createElement('div', null, children)
   const loader = createSourceLoader({
-    'react-i18next': fakeTranslation(),
+    'react-i18next': i18n ? createRequire(import.meta.url)('react-i18next') : fakeTranslation(),
     'sonner': { toast: { success: (text: string) => notices.push(text) } },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
@@ -49,7 +50,9 @@ async function fixture(t: TestContext) {
   const View = loader.load(loader.source('pages/settings/sections/DeviceDirectorySection.tsx')).DeviceDirectorySection
   const node = document.createElement('div'); document.body.append(node)
   const root = createRoot(node)
-  await React.act(async () => root.render(React.createElement(View)))
+  const view = React.createElement(View)
+  const provider = createRequire(import.meta.url)('react-i18next').I18nextProvider
+  await React.act(async () => root.render(i18n ? React.createElement(provider, { i18n }, view) : view))
   t.after(async () => { await React.act(async () => root.unmount()); node.remove() })
   const button = (key: string) => {
     const found = [...node.querySelectorAll('button')].find(value => value.textContent === key || value.getAttribute('aria-label') === key)
@@ -73,7 +76,7 @@ test('removing an offline device requires confirmation and a successful response
     const submit = f.node.querySelector<HTMLButtonElement>('[role=dialog] button[type=submit]')!
     await React.act(async () => submit.click())
   }
-  await f.click('settings.common.remove')
+  await f.click('settings.devices.removeAction')
   assert.match(f.node.querySelector('[role=dialog]')!.textContent!, /settings.devices.removeTitle name=旧设备名/)
   assert.match(f.node.querySelector('[role=dialog]')!.textContent!, /settings.devices.removeStandalone/)
   await f.click('settings.common.cancel')
@@ -82,7 +85,7 @@ test('removing an offline device requires confirmation and a successful response
   let finish!: (value: DeviceDirectory) => void
   f.devices.list = () => new Promise(resolve => { finish = resolve })
   await f.click('settings.remoteAccess.refresh')
-  await f.click('settings.common.remove')
+  await f.click('settings.devices.removeAction')
   const remove = f.devices.remove
   f.devices.remove = async () => { throw new Error('permission_denied') }
   await confirm()
@@ -108,7 +111,7 @@ test('a pending removal is sent once and its receipt cannot remove the same mach
     f.removals.push(target)
     return new Promise(resolve => { finish = resolve })
   }
-  await f.click('settings.common.remove')
+  await f.click('settings.devices.removeAction')
   const confirm = f.node.querySelector<HTMLButtonElement>('[role=dialog] button[type=submit]')!
   await React.act(async () => { confirm.click(); confirm.click() })
   assert.deepEqual(f.removals, [identity])
@@ -181,4 +184,57 @@ test('switching accounts closes a pending form and ignores its late success', as
   await React.act(async () => finish())
   assert.doesNotMatch(f.node.textContent ?? '', /旧账号新名称/)
   assert.deepEqual(f.notices, [])
+})
+
+
+for (const mode of ['desktop_managed', 'standalone'] as const) {
+  test(`移除 ${mode} 设备时按当前语言显示重连方式、未确认错误和最终回执`, async t => {
+    const languages = ['zh-CN', 'en-US', 'zh-TW', 'ja-JP', 'ko-KR', 'es-419', 'fr-FR', 'de-DE', 'ru-RU', 'ar']
+    const locale = await initTestI18n(...languages)
+    const f = await fixture(t, locale, mode)
+    await f.click(locale.t('settings.devices.removeAction'))
+    const dialog = f.node.querySelector<HTMLElement>('[role=dialog]')!
+    const submit = dialog.querySelector<HTMLButtonElement>('[type=submit]')!
+    f.devices.remove = async target => { f.removals.push(target); throw new Error('authorization_state_unavailable') }
+    await React.act(async () => submit.click())
+    for (const language of languages) {
+      await React.act(async () => { await locale.changeLanguage(language) })
+      assert.ok(dialog.textContent?.includes(locale.t('settings.devices.removeTitle', { name: '旧设备名' })))
+      assert.ok(dialog.textContent?.includes(locale.t(mode === 'standalone' ? 'settings.devices.removeStandalone' : 'settings.devices.removeDesktop')))
+      assert.equal(dialog.querySelector('[role=alert]')?.textContent, locale.t('settings.devices.removeUnconfirmed'))
+      assert.equal(submit.textContent, locale.t('settings.devices.removeAction'))
+      assert.deepEqual(f.removals, [identity])
+    }
+    let finish!: () => void
+    f.devices.remove = target => { f.removals.push(target); return new Promise(resolve => { finish = resolve }) }
+    await React.act(async () => submit.click())
+    await React.act(async () => { await locale.changeLanguage('ja-JP') })
+    assert.ok(submit.disabled)
+    assert.equal(submit.textContent, locale.t('settings.devices.removing'))
+    await React.act(async () => finish())
+    assert.equal(f.notices.at(-1), locale.t('settings.devices.removed'))
+    assert.deepEqual(f.removals, [identity, identity])
+  })
+}
+
+test('韩文设备名按 UTF-8 字节数校验，切换语言保留草稿和保存结果', async t => {
+  const locale = await initTestI18n('ko-KR', 'ar')
+  const f = await fixture(t, locale)
+  await f.click(locale.t('settings.devices.rename'))
+  const name = '한'.repeat(42) + 'AB'
+  await f.fill(name + 'C')
+  assert.equal(f.button(locale.t('settings.common.save')).disabled, true)
+  const invalid = locale.t('settings.devices.invalidName')
+  assert.match(invalid, /128바이트/)
+  assert.ok(f.node.textContent?.includes(invalid))
+  await f.fill(name)
+  f.devices.rename = async () => { throw new Error('invalid_device_alias') }
+  await f.click(locale.t('settings.common.save'))
+  await React.act(async () => { await locale.changeLanguage('ar') })
+  assert.equal(f.node.querySelector('input')?.value, name)
+  assert.equal(f.node.querySelector('[role=alert]')?.textContent, locale.t('settings.devices.invalidName'))
+  f.devices.rename = async (target, alias) => { f.calls.push({ target, alias }) }
+  await f.click(locale.t('settings.common.save'))
+  assert.deepEqual(f.calls, [{ target: identity, alias: name }])
+  assert.equal(f.notices.at(-1), locale.t('settings.devices.renamed'))
 })

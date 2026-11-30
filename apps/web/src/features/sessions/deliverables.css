@@ -18,6 +18,7 @@
 .workspace-deliverables .deliverables-list { margin-top: 4px; gap: 2px; }
 .deliverables-toggle { align-self: flex-start; gap: 4px; padding-inline: 0; color: var(--muted-foreground); font-weight: var(--weight-regular); text-decoration: none; }
 .deliverables-toggle:hover { color: var(--foreground); text-decoration: none; }
+[dir="rtl"] .deliverables-toggle-chevron { transform: scaleX(-1); }
 .deliverables-toggle-chevron { flex-shrink: 0; width: 14px; height: 14px; }
 .deliverable-card.attachment-card { width: 100%; max-width: 100%; min-height: 60px; height: auto; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); font-size: 14px; line-height: 20px; box-shadow: 0 3px 13px rgb(0 0 0 / 7%); transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease; }
 .deliverable-card .attachment-card-content { gap: 10px; }

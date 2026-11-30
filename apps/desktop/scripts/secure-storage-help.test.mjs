@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 使用发行版、存储后端、同步/异步剪贴板和原生对话框的隔离环境。
- * [OUTPUT]: 验证安装指引、已有 D-Bus 会话复用、启动静默与恢复动作。
+ * [OUTPUT]: 验证十语原生指引用实际按钮退出、KWallet 和 GNOME 的恢复分支、显式 basic 开关及原 D-Bus 会话复用。
  * [POS]: 桌面安全存储故障的行为回归；不安装软件、不访问真实密钥库。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,7 @@ import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { secureStorageHelp, parseOsRelease } from '../src/main/secure-storage-help.ts'
+import { storageCopy } from '../src/main/secure-storage-copy.ts'
 import * as secureStorageBackend from '../src/main/secure-storage-backend.ts'
 
 const require = createRequire(import.meta.url)
@@ -31,6 +32,20 @@ const base = {
   launchArgs: ['/home/user/MonkeyAI.AppImage'],
   sessionBus: { state: 'missing' },
 }
+
+test('十种语言在同一 Linux 环境提供相同命令，WSL 复用探测到的总线', () => {
+  const env = { ...base, sessionBus: { state: 'existing', address: 'unix:path=/run/user/1000/bus', hasSecretService: false } }
+  const english = secureStorageHelp('en-US', env)
+  for (const locale of Object.keys(storageCopy)) {
+    const guide = secureStorageHelp(locale, env)
+    assert.equal(guide.installCommand, english.installCommand, locale)
+    assert.equal(guide.pages.length, english.pages.length, locale)
+    assert.ok(guide.detail.includes("export DBUS_SESSION_BUS_ADDRESS='unix:path=/run/user/1000/bus'"), locale)
+    assert.ok(guide.detail.includes('gnome-keyring-daemon --start --components=secrets'), locale)
+    assert.ok(guide.detail.includes('--password-store=gnome-libsecret'), locale)
+    assert.equal(guide.detail.includes('dbus-run-session -- bash'), false, locale)
+  }
+})
 
 function fixture({ platform = 'linux', available = false, responses = [3], env = {}, files = [], buses = {}, locale = 'zh-CN', osRelease = base.osRelease, backend = 'basic_text', packaged = true, failDialog = false, failCopy = false, writeClipboard, onDialog = () => {} } = {}) {
   const calls = [], copies = [], logs = [], reads = [], probes = []
@@ -60,6 +75,7 @@ function fixture({ platform = 'linux', available = false, responses = [3], env =
     './locale': { resolveLocale: value => value },
     './logging': { writeLog: (...args) => logs.push(args) },
     './secure-storage-help': { secureStorageHelp },
+    './secure-storage-copy.ts': { storageCopy },
     './secure-storage-backend': secureStorageBackend,
     'node:path': require('node:path').posix,
     'node:child_process': {
@@ -124,12 +140,33 @@ test('KWallet users keep the existing wallet and never get commands that select 
   ]) {
     const guide = secureStorageHelp('zh-CN', { ...base, ...overrides })
     assert.equal(guide.installCommand, null)
-    assert.match(guide.detail, /KDE 钱包/)
+    assert.match(guide.detail, /KWalletManager 密码库管理器/)
     assert.match(guide.detail, /同一个 D-Bus/)
     assert.doesNotMatch(guide.detail, /--password-store=gnome-libsecret|sudo apt/)
   }
-  const explicitGnome = secureStorageHelp('en-US', { ...base, kde: true, requestedBackend: 'gnome-libsecret' })
+  const explicitGnome = secureStorageHelp('en-US', { ...base, kde: true, backend: 'kwallet5', requestedBackend: 'gnome-libsecret' })
   assert.match(explicitGnome.detail, /--password-store=gnome-libsecret/)
+})
+
+test('十语重启指引使用窗口实际的退出按钮，只有显式 basic 才提示移除该参数', async () => {
+  for (const locale of Object.keys(storageCopy)) {
+    const { quit } = storageCopy[locale]
+    const env = { ...base, kde: true, wsl: false }
+    const kde = secureStorageHelp(locale, env)
+    const basic = secureStorageHelp(locale, { ...env, requestedBackend: 'basic' })
+    const gnome = secureStorageHelp(locale, { ...env, requestedBackend: 'gnome-libsecret' })
+    assert.equal(kde.installCommand, null)
+    assert.ok(kde.pages[0].detail.includes('KWalletManager'), locale)
+    assert.ok(!kde.detail.includes('--password-store=basic'), locale)
+    assert.ok(basic.pages[0].detail.includes('--password-store=basic'), locale)
+    assert.ok(kde.pages.at(-1).detail.includes(quit), locale)
+    assert.ok(gnome.pages.at(-1).detail.includes(quit), locale)
+    const native = fixture({ locale, backend: 'kwallet5', responses: [1, 2] })
+    await native.showSecureStorageHelp(true)
+    const restart = native.calls[1]
+    assert.ok(restart.detail.includes(restart.buttons[2]), locale)
+    assert.equal(native.quits(), 1)
+  }
 })
 
 test('the copied launch command preserves spaces, quotes and shell syntax in executable paths', { skip: process.platform === 'win32' ? 'Linux launch commands require a POSIX shell' : false }, () => {

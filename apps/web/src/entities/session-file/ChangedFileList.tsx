@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖会话文件改动、路径展示、视频预览判断、共享文件类型图标与按钮。
+ * [INPUT]: 依赖会话文件改动、工作区改动状态词条、路径展示、视频预览判断、共享文件类型图标与按钮。
  * [OUTPUT]: 导出 ChangedFileList、FileOpenMode、isPreviewable 和 preferredMode；向调用方返回文件及建议查看方式。
  * [POS]: 会话正文与工作区共用的改动文件列表；面板选择和文件读取由调用方负责。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -40,11 +40,11 @@ export function ChangedFileList({ files, cwd, selected, onSelect }: { files: Ses
             >
               <span className="changed-file-icon"><FileTypeIcon path={file.path} /></span>
               <span className="changed-file-name">
-                <span>{path.slice(split + 1)}</span>
-                {split >= 0 && <small>{path.slice(0, split)}</small>}
+                <span><bdi>{path.slice(split + 1)}</bdi></span>
+                {split >= 0 && <small><bdi dir="ltr">{path.slice(0, split)}</bdi></small>}
               </span>
               <span className="changed-file-operation" data-operation={file.operation}>
-                {t('files.operation.' + file.operation)}
+                {t('workspace.changes.operation.' + file.operation)}
               </span>
               <HugeiconsIcon icon={ArrowRight01Icon} size={12} className="changed-file-arrow" aria-hidden="true" />
             </Button>

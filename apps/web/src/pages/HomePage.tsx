@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 依赖宿主能力、窗口设备目标、路由聚焦请求、会话、项目、目录选择、设计、共享资源选择投影、页面持有的草稿变更入口、凭证配置入口和服务器品牌名称与 Logo。
  * [OUTPUT]: 发送前检查已启用连接器的凭证选择，未确定时保留草稿并打开选择弹窗，确认后先保存默认绑定再更新草稿；通过后交接到创建中对话页，再创建会话与提交首条消息。页面自上而下只有标题、任务卡片和设计分类三块：分类快捷入口放在卡片下方，选择类型时切入设计专家并换成该类型的输入提示，分类按钮留在原位并高亮当前项，不在输入框里再放一枚标签；再点已选分类会清除并恢复手动选择的专家。专家选择留在输入框内，切入设计专家即显示风格和设计系统，不要求先选类型。同步提交项目身份与目录。 目标模式使用同一创建入口并交给真实引擎，创建交接保留目标输入标记以显示气泡上方标签。
+ * 按发送时的语言保存设计偏好文字，资源引用保留目录身份。
  * [POS]: 创建失败保留原稿，账号错误交给工作台通知；对话与媒体模型共用分类菜单；媒体选择优先使用页面草稿，否则回显执行设备的账号默认值；创建只提交显式选择，其余由 runtime 继承。页面组合层；远程设计入口禁用，普通任务按目标目录创建。
  * 仅在使用设计专家时提示远程设计不可用。设计偏好随首条消息提交。创建交接按实际提交的专家生成草稿返回地址。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -37,6 +38,7 @@ import type { DesignCatalogItem, DesignTaskSelection, ModelThinking, ResourcePre
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { SessionControls } from '@/widgets/session-controls/SessionControls'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
+import { designResourceCopy, designPreferenceText } from '@/features/sessions/design-resource-copy'
 import { DesignResourcePicker, styleContextForPrimary } from '@/features/sessions/DesignResourcePicker'
 import { composerMediaKind } from '@/features/sessions/useMediaModels'
 import { saveDesignPreferences, withInitialDesignPreferences } from '@/features/sessions/initial-design-preferences'
@@ -200,8 +202,8 @@ export function HomePage() {
     try {
       void navigate(`/sessions/creating/${creationId}`, { flushSync: true })
       const dir = cwd
-      const stylePreference = selectedStyle ? t('design.preference.style', { name: selectedStyle.name, description: selectedStyle.description }) : ''
-      const systemPreference = selectedSystem ? t('design.preference.system', { name: selectedSystem.name, description: selectedSystem.description, colors: selectedSystem.colors?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected'), capabilities: selectedSystem.capabilities?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected') }) : ''
+      const stylePreference = designPreferenceText(selectedStyle, i18n.language, t)
+      const systemPreference = designPreferenceText(selectedSystem, i18n.language, t)
       await createSession(
         dir,
         withInitialDesignPreferences(text, designMode, t('design.preference.header'), stylePreference, systemPreference),
@@ -342,7 +344,7 @@ export function HomePage() {
           onRetry={retryDesignCatalog}
           onUse={(item) => {
             if (design.designType === 'prototype' || design.designType === 'slide_deck') {
-              const request = t(design.designType === 'prototype' ? 'design.prototypeTemplateRequest' : 'design.pptxTemplateRequest', { name: item.name })
+              const request = t(design.designType === 'prototype' ? 'design.prototypeTemplateRequest' : 'design.pptxTemplateRequest', designResourceCopy(item, i18n.language))
               const style = (item.examplePrompt || item.description || '').trim()
               const prompt = style ? `${request}\n\n${t('design.templateStyle')}${style}` : request
               composer.current?.setTextIfEmptyOrMatching(prompt, suggestedPrompt.current)

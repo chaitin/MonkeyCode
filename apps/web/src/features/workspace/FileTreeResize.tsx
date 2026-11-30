@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖文件树 DOM、会话宽度约束及尺寸提交回调。
- * [OUTPUT]: 目录树分隔线支持指针、方向键和双击复位；拖动结束提交，取消还原。
+ * [OUTPUT]: 目录树分隔线支持指针、方向键和双击复位；按界面方向计算宽度，拖动结束提交，取消还原。
  * [POS]: FilesWorkspace 的缩放交互；沿用工作区拖动遮罩，避免预览吞掉指针，正文保留最小宽度。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -42,6 +42,7 @@ export function FileTreeResize({ treeId, width, onResize }: { treeId: string; wi
     event.preventDefault()
     event.stopPropagation()
     const rail = event.currentTarget, tree = rail.parentElement!, container = tree.parentElement!
+    const rtl = document.documentElement.dir === 'rtl'
     const previous = container.style.getPropertyValue('--files-tree-width')
     const startWidth = tree.getBoundingClientRect().width, startX = event.clientX, pointerId = event.pointerId
     let nextWidth = startWidth, moved = false
@@ -56,7 +57,7 @@ export function FileTreeResize({ treeId, width, onResize }: { treeId: string; wi
       shield?.remove()
       if (rail.hasPointerCapture?.(pointerId)) rail.releasePointerCapture(pointerId)
       container.removeAttribute('data-tree-resizing')
-      if (commit && moved) onResize(nextWidth)
+      if (commit && moved && rtl === (document.documentElement.dir === 'rtl')) onResize(nextWidth)
       else container.style.setProperty('--files-tree-width', previous)
     }
     const move = (next: PointerEvent) => {
@@ -70,7 +71,7 @@ export function FileTreeResize({ treeId, width, onResize }: { treeId: string; wi
         container.setAttribute('data-tree-resizing', '')
       }
       moved = true
-      nextWidth = Math.round(Math.max(FILE_TREE_WIDTH.min, Math.min(limitFor(container), startWidth + next.clientX - startX)))
+      nextWidth = Math.round(Math.max(FILE_TREE_WIDTH.min, Math.min(limitFor(container), startWidth + (rtl ? startX - next.clientX : next.clientX - startX))))
       container.style.setProperty('--files-tree-width', `${nextWidth}px`)
     }
     const end = (next: PointerEvent) => { if (next.pointerId === pointerId) finish(true) }
@@ -89,7 +90,8 @@ export function FileTreeResize({ treeId, width, onResize }: { treeId: string; wi
       event.preventDefault()
       event.stopPropagation()
       const tree = event.currentTarget.parentElement!, max = limitFor(tree.parentElement!)
-      const next = event.key === 'Home' ? FILE_TREE_WIDTH.min : event.key === 'End' ? max : tree.getBoundingClientRect().width + (event.key === 'ArrowRight' ? KEYBOARD_STEP : -KEYBOARD_STEP)
+      const growKey = document.documentElement.dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight'
+      const next = event.key === 'Home' ? FILE_TREE_WIDTH.min : event.key === 'End' ? max : tree.getBoundingClientRect().width + (event.key === growKey ? KEYBOARD_STEP : -KEYBOARD_STEP)
       onResize(Math.max(FILE_TREE_WIDTH.min, Math.min(max, next)))
     }} />
 }

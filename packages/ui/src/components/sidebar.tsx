@@ -2,6 +2,7 @@
  * [INPUT]: 依赖 React、Base UI、共享组件、sidebar-menu-variants 与共享关系样式。
  * [OUTPUT]: 提供侧栏布局、折叠上下文、菜单与调宽手柄；拖动每帧只在侧栏内应用最新宽度，松手同步到壳层并提交，取消或卸载清理待执行帧；rail 插槽独立于内容裁切层。
  * [POS]: 共享侧栏组件；受控预览只展开内容，不改变布局占位或固定开合状态。
+ * 折叠按钮的隐藏文字沿用调用方给出的读屏名称。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 "use client"
@@ -280,7 +281,7 @@ function SidebarTrigger({
       {...props}
     >
       <HugeiconsIcon icon={SidebarLeftIcon} strokeWidth={2} />
-      <span className="sr-only">Toggle Sidebar</span>
+      <span className="sr-only">{props["aria-label"] ?? "Toggle Sidebar"}</span>
     </Button>
   )
 }

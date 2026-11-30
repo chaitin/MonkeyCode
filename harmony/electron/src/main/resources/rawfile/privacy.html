@@ -1,47 +1,16 @@
 <!doctype html>
+<!--
+  [INPUT]: 使用随包的 privacy.css 以及本语言的桌面隐私政策。
+  [OUTPUT]: 提供可离线阅读的九节政策正文。
+  [POS]: 鸿蒙桌面首次启动时由 PrivacyOverlay 按系统资源语言打开。
+  [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+-->
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>隐私政策</title>
-<style>
-  /* 只跟随系统主题，不仿造上游站点的视觉；全部内联，离线可读 */
-  :root {
-    color-scheme: light dark;
-    --bg: #ffffff;
-    --fg: #1a1a1a;
-    --fg-dim: #5c5c5c;
-    --line: #e6e6e6;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #121212;
-      --fg: #f2f2f2;
-      --fg-dim: #a8a8a8;
-      --line: #2e2e2e;
-    }
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; }
-  body {
-    background: var(--bg);
-    color: var(--fg);
-    font-family: system-ui, -apple-system, "HarmonyOS Sans SC", "Noto Sans CJK SC", sans-serif;
-    font-size: 15px;
-    line-height: 1.85;
-    -webkit-text-size-adjust: 100%;
-  }
-  main { max-width: 40em; margin: 0 auto; padding: 32px 24px 64px; }
-
-  h1 { margin: 0; font-size: 24px; line-height: 1.35; font-weight: 600; }
-  .lead { margin: 12px 0 0; color: var(--fg-dim); }
-
-  section { margin-top: 28px; padding-top: 28px; border-top: 1px solid var(--line); }
-  h2 { margin: 0; font-size: 17px; line-height: 1.5; font-weight: 600; }
-  p { margin: 10px 0 0; color: var(--fg-dim); }
-  ul { margin: 10px 0 0; padding-left: 1.35em; }
-  li { margin-top: 6px; color: var(--fg-dim); }
-</style>
+<link rel="stylesheet" href="privacy.css" />
 </head>
 <body>
 <main>

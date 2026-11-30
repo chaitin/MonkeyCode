@@ -6,7 +6,7 @@
  */
 import { app, dialog, type MessageBoxOptions } from 'electron'
 import { readPrefs } from './prefs'
-import { resolveLocale } from './locale'
+import { resolveLocale, type Locale } from './locale'
 import { DEVICE_UUID_PATTERN, ErrorCode } from '@monkeyai/protocol'
 import { addAccountChangeListener, currentAccount } from './accounts'
 import type { DeviceWorkbench } from './device-workbench'
@@ -14,11 +14,55 @@ import { handle, record, rendererAlive, text } from './ipc'
 
 const uuid = new RegExp(DEVICE_UUID_PATTERN)
 
+const discardCopy = {
+  'zh-CN': {
+    keep: "继续编辑", discard: "放弃修改",
+    message: "放弃未保存的修改？", detail: "离开后将丢弃当前草稿。",
+  },
+  'en-US': {
+    keep: "Keep editing", discard: "Discard changes",
+    message: "Discard unsaved changes?", detail: "Leaving will discard the current draft.",
+  },
+  'zh-TW': {
+    keep: "繼續編輯", discard: "捨棄變更",
+    message: "要捨棄尚未儲存的變更嗎？", detail: "離開後會捨棄目前的草稿。",
+  },
+  'ja-JP': {
+    keep: "編集を続ける", discard: "変更を破棄",
+    message: "保存していない変更を破棄しますか？", detail: "この画面を離れると、編集中の下書きが破棄されます。",
+  },
+  'ko-KR': {
+    keep: "계속 편집", discard: "변경 사항 버리기",
+    message: "저장하지 않은 변경 사항을 버릴까요?", detail: "이 화면에서 나가면 작성 중인 초안이 삭제됩니다.",
+  },
+  'es-419': {
+    keep: "Seguir editando", discard: "Descartar cambios",
+    message: "¿Descartar los cambios sin guardar?", detail: "Si sales, se descartará el borrador actual.",
+  },
+  'fr-FR': {
+    keep: "Continuer la modification", discard: "Abandonner les modifications",
+    message: "Abandonner les modifications non enregistrées ?", detail: "Si vous quittez cette fenêtre, le brouillon en cours sera perdu.",
+  },
+  'de-DE': {
+    keep: "Weiter bearbeiten", discard: "Änderungen verwerfen",
+    message: "Ungespeicherte Änderungen verwerfen?", detail: "Wenn du dieses Fenster verlässt, wird der aktuelle Entwurf verworfen.",
+  },
+  'ru-RU': {
+    keep: "Продолжить редактирование", discard: "Отменить изменения",
+    message: "Отменить несохранённые изменения?", detail: "При выходе текущий черновик будет потерян.",
+  },
+  'ar': {
+    keep: "متابعة التحرير", discard: "تجاهل التغييرات",
+    message: "هل تريد تجاهل التغييرات غير المحفوظة؟", detail: "ستفقد المسودة الحالية إذا غادرت.",
+  },
+} satisfies Record<Locale, { keep: string; discard: string; message: string; detail: string }>
+
 function discardOptions(): MessageBoxOptions {
-  const zh = resolveLocale(readPrefs().locale, app.getLocale()) === 'zh-CN'
-  return { type: 'question', buttons: zh ? ['继续编辑', '放弃修改'] : ['Keep editing', 'Discard changes'], defaultId: 0, cancelId: 0, noLink: true,
-    message: zh ? '放弃未保存的修改？' : 'Discard unsaved changes?',
-    detail: zh ? '离开后将丢弃当前草稿。' : 'Leaving will discard the current draft.' }
+  const copy = discardCopy[resolveLocale(readPrefs().locale, app.getLocale())]
+  return {
+    type: 'question', buttons: [copy.keep, copy.discard], defaultId: 0, cancelId: 0, noLink: true,
+    message: copy.message, detail: copy.detail,
+  }
 }
 
 function protectDraft(owner: DeviceWorkbench): void {

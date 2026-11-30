@@ -8,6 +8,7 @@ import { after, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
+import jaJP from '../src/shared/i18n/locales/ja-JP.ts'
 import enUS from '../src/shared/i18n/locales/en-US.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
@@ -16,7 +17,7 @@ const dom = createMarkdownDom()
 const { createRoot } = await import('react-dom/client')
 after(() => dom.close())
 
-async function fixture(t: TestContext, budget: number | null = 200_000_000) {
+async function fixture(t: TestContext, budget: number | null = 200_000_000, language = 'zh-CN') {
   const requests: { default_token_budget: number | null }[] = []
   const errors: unknown[] = []
   let fail = false
@@ -31,7 +32,7 @@ async function fixture(t: TestContext, budget: number | null = 200_000_000) {
   }
   const useSettings = Object.assign((select: (value: typeof state) => unknown) => select(state), { getState: () => state })
   const loader = createSourceLoader({
-    'react-i18next': fakeTranslation(),
+    'react-i18next': fakeTranslation(language),
     '@hugeicons/core-free-icons': {},
     'sonner': { toast: { error: (error: unknown) => errors.push(error) } },
     '@monkeyai/ui/components/button': { Button: (props: any) => React.createElement('button', props) },
@@ -67,6 +68,8 @@ test('目标入口与设置分区统一使用简名，中英文不再显示持�
   assert.equal(zhCN.goal.start, '设为目标')
   assert.equal(zhCN.goal.mode, '目标模式')
   assert.equal(zhCN.settings.sections.goals, '目标')
+  assert.equal(jaJP.goal.label, '目標')
+  assert.equal(jaJP.goal.label, jaJP.settings.sections.goals)
   assert.equal(enUS.goal.label, 'Goal')
   assert.equal(enUS.goal.start, 'Set a goal')
   assert.equal(enUS.goal.mode, 'Goal')
@@ -115,9 +118,22 @@ test('目标默认预算回显，保存后新值生效，留空恢复系统默�
   assert.deepEqual(f.errors, [])
 })
 
+test('本地数字保存为同一整数，切回表单后用当前语言回显', async t => {
+  for (const [locale, digits] of [['ar', '٧٥٠٠٠'], ['ar', '۷۵۰۰۰'], ['ja-JP', '７５０００']]) {
+    const f = await fixture(t, 50_000, locale)
+    await f.change(digits)
+    assert.equal(f.button().disabled, false, digits)
+    assert.equal(f.input().value, digits)
+    await f.submit()
+    assert.deepEqual(f.requests, [{ default_token_budget: 75_000 }])
+    assert.equal(f.input().value, (75000).toLocaleString(locale, { useGrouping: false }))
+    assert.equal(f.button().disabled, true)
+  }
+})
+
 test('默认预算拒绝零、负数、小数、科学计数法和非安全整数', async t => {
   const f = await fixture(t)
-  for (const value of ['0', '-1', '1.5', '1e3', 'abc', '9007199254740992']) {
+  for (const value of ['0', '-1', '1.5', '1e3', 'abc', '9007199254740992', '١٫٥', '１２．３', '1²', '١e٣', '٠', '９００７１９９２５４７４０９９２']) {
     await f.change(value)
     assert.equal(f.input().getAttribute('aria-invalid'), 'true', value)
     assert.equal(f.button().disabled, true, value)

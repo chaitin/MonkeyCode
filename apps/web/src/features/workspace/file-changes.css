@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 FileChanges、FileSource 的结构与共享主题变量。
- * [OUTPUT]: 单一正文滚动、行号、紧凑来源栏和红绿差异行；源码支持原文与 JSON 排版。
+ * [OUTPUT]: 单一正文滚动、行号、紧凑来源栏和红绿差异行；工具栏按界面方向对齐，源码支持原文与 JSON 排版。
  * [POS]: 文件正文的编辑器外观，不继承聊天工具卡片的排版。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,7 @@
 .file-source-caption { white-space: nowrap; font-weight: var(--weight-medium); }
 .file-source-count { white-space: nowrap; font-variant-numeric: tabular-nums; opacity: .65; }
 .file-source-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .7; }
-.file-source-actions { display: flex; gap: 6px; margin-left: auto; align-items: center; flex-shrink: 0; }
+.file-source-actions { display: flex; gap: 6px; margin-inline-start: auto; align-items: center; flex-shrink: 0; }
 .file-source-actions > button { color: var(--muted-foreground); font-size: var(--text-xs); font-weight: var(--weight-regular); }
 .file-source-scroll, .file-diff-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; outline-offset: -2px; }
 .file-source-code { display: flex; min-width: 100%; width: max-content; padding: 8px 18px 24px 0; }

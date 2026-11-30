@@ -1,6 +1,10 @@
-import * as pdfjsLib from '/vendor/pdf.js';
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdf.worker.js';
+/**
+ * [INPUT]: 读取本机服务的转换进度、分页产物和桌面宿主的语言变更。
+ * [OUTPUT]: 展示当前语言的只读控件与进度；保留页码、缩放、文字选区和工作簿状态。
+ * [POS]: Office 独立视图控制器。PDF.js 绘制原文，语言切换只更新外壳和工作表控件名称。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { previewMessages } from '/preview-locale.js';
 
 const id = location.pathname.split('/').filter(Boolean).pop();
 const token = new URLSearchParams(location.search).get('t') || '';
@@ -21,9 +25,10 @@ const fitWidthButton = document.getElementById('fit');
 const fitPageButton = document.getElementById('fit-page');
 const base = `/p/${id}`;
 
-let pdfDoc = null;
+let pdfjsLib, pdfDoc = null;
 let pages = [];
 let currentPage = 0;
+let requestedScroll = null;
 let zoom = 1;
 let fitMode = 'width';
 // 首屏渲染进度：只在首次画页时更新进度条，缩放/重排不再显示
@@ -45,42 +50,105 @@ function showIndeterminate() {
   progressWrap.hidden = false;
   progressWrap.classList.add('indeterminate');
 }
+let locale;
+let copy;
+let number;
+let percent;
+let statusState = { key: 'parsing' };
+
 function formatBytes(value) {
-  if (typeof value !== 'number' || value <= 0) return '';
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let size = value;
-  let unit = 0;
+  const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte'];
+  let size = value, unit = 0;
   while (size >= 1024 && unit < units.length - 1) {
     size /= 1024;
-    unit += 1;
+    unit++;
   }
-  return `${unit === 0 || size >= 100 ? Math.round(size) : size.toFixed(1)} ${units[unit]}`;
+  return new Intl.NumberFormat(locale, {
+    style: 'unit', unit: units[unit], unitDisplay: 'short', maximumFractionDigits: unit && size < 100 ? 1 : 0,
+  }).format(size);
 }
-const STAGE_LABELS = { reading: '读取文件', fonts: '准备字体', layout: '分页排版', render: '生成 PDF', done: '收尾' };
+
+function updateStatus() {
+  const { key, current, total, received, fraction } = statusState;
+  if (key === 'pages') {
+    statusText.textContent = copy.pages.replace('{current}', number.format(current)).replace('{total}', number.format(total));
+    return;
+  }
+  const parts = [copy[key]];
+  if (total > 0) parts.push(received === undefined ? formatBytes(total) : formatBytes(received) + ' / ' + formatBytes(total));
+  if (fraction !== undefined) parts.push(percent.format(fraction));
+  statusText.textContent = parts.join(' · ');
+}
+function setStatus(state) {
+  statusState = state;
+  updateStatus();
+}
+function labelThumbnail(button, index) {
+  const n = number.format(index + 1);
+  button.title = copy.page.replace('{n}', n);
+  button.setAttribute('aria-label', button.title);
+  button.querySelector('span').textContent = n;
+}
+function updateNumbers() {
+  pageLabel.textContent = number.format(currentPage + 1) + ' / ' + number.format(pages.length || 1);
+  zoomLabel.textContent = percent.format(zoom);
+}
+function updateWorkbookLabels() {
+  // 工作簿在不透明来源的沙箱里。只发送公开控件名称，不传文件、URL 或设备凭据。
+  if (html.hasAttribute('src')) html.contentWindow?.postMessage({
+    type: 'office-workbook-locale', locale, address: copy.address, value: copy.value,
+  }, '*');
+}
+function applyLocale(tag) {
+  const next = Object.hasOwn(previewMessages, tag) ? tag : 'zh-CN';
+  if (locale === next) return;
+  locale = next;
+  copy = previewMessages[locale];
+  number = new Intl.NumberFormat(locale);
+  percent = new Intl.NumberFormat(locale, { style: 'percent' });
+  const rtl = locale === 'ar';
+  document.documentElement.lang = locale;
+  document.documentElement.dir = rtl ? 'rtl' : 'ltr';
+  document.title = copy.title;
+  for (const el of document.querySelectorAll('[data-text]')) el.textContent = copy[el.dataset.text];
+  for (const el of document.querySelectorAll('[data-title]')) el.title = copy[el.dataset.title];
+  for (const el of document.querySelectorAll('[data-action]')) {
+    el.title = copy[el.dataset.action];
+    el.setAttribute('aria-label', el.title);
+  }
+  pagePrev.textContent = rtl ? '›' : '‹';
+  pageNext.textContent = rtl ? '‹' : '›';
+  updateNumbers();
+  updateStatus();
+  pdfThumbs.querySelectorAll('.pdf-thumb').forEach(labelThumbnail);
+  updateWorkbookLabels();
+}
+applyLocale(location.hash.slice(1));
+window.addEventListener('monkeyai:preview-locale', ({ detail }) => {
+  if (!Object.hasOwn(previewMessages, detail) || detail === locale) return;
+  history.replaceState(null, '', '#' + detail);
+  applyLocale(detail);
+});
+html.addEventListener('load', updateWorkbookLabels);
+document.getElementById('retry').addEventListener('click', () => location.reload());
 
 const es = new EventSource(`${base}/events?t=${encodeURIComponent(token)}`);
 es.addEventListener('state', (e) => {
   const { phase } = JSON.parse(e.data);
-  statusText.textContent = phase === 'parsing' ? '正在解析文档…' : '等待上传…';
+  setStatus({ key: phase === 'parsing' ? 'parsing' : 'waiting' });
   showIndeterminate();
 });
-// 进度事件：上传阶段给字节数与百分比，解析阶段给 pure-o2p 回调的百分比与阶段
 es.addEventListener('progress', (e) => {
-  const { phase, received, total, percent, stage } = JSON.parse(e.data);
-  const size = formatBytes(total);
+  const { phase, received, total, percent: value, stage } = JSON.parse(e.data);
   if (phase === 'parsing') {
-    const value = typeof percent === 'number' ? percent : 0;
-    const label = STAGE_LABELS[stage] || '解析文档';
-    statusText.textContent = `正在解析文档 · ${label}${size ? `（${size}）` : ''} ${value}%`;
-    showProgress(Math.max(2, value));
-    return;
-  }
-  if (typeof received === 'number' && typeof total === 'number' && total > 0) {
-    const value = Math.round((received / total) * 100);
-    statusText.textContent = `读取文件 ${formatBytes(received)} / ${size} · ${value}%`;
-    showProgress(value);
+    const key = ['reading', 'fonts', 'layout', 'render', 'done'].includes(stage) ? stage : 'parsing';
+    setStatus({ key, total, fraction: (value ?? 0) / 100 });
+    showProgress(Math.max(2, value ?? 0));
+  } else if (typeof received === 'number' && total > 0) {
+    setStatus({ key: 'reading', total, received, fraction: received / total });
+    showProgress(received / total * 100);
   } else {
-    statusText.textContent = size ? `读取文件…（${size}）` : '读取文件…';
+    setStatus({ key: 'reading', total });
     showIndeterminate();
   }
 });
@@ -91,7 +159,7 @@ es.addEventListener('ready', (e) => {
     const warning = document.getElementById('font-warning');
     warning.hidden = fontWarnings.length === 0;
     warning.title = fontWarnings.join('\n');
-    statusText.textContent = '正在渲染页面…';
+    setStatus({ key: 'drawing' });
     showIndeterminate();
     renderPdf(url).catch((err) => showError(err && err.message ? err.message : String(err)));
   } else {
@@ -103,27 +171,26 @@ es.addEventListener('ready', (e) => {
 es.addEventListener('error', (e) => {
   if (e.data) {
     try {
-      const { message } = JSON.parse(e.data);
-      showError(message || '解析失败');
+      const { code, message } = JSON.parse(e.data);
+      showError(message, code);
     } catch (_) {}
   }
 });
 
-function showError(message) {
+function showError(message, code) {
   status.className = 'err';
   status.style.display = 'flex';
-  statusText.textContent = '解析失败：' + message;
+  setStatus({ key: code === 'timeout' ? 'timeout' : 'failed' });
+  document.getElementById('diagnostic').textContent = message || '';
+  document.getElementById('error-details').hidden = !message;
+  document.getElementById('retry').hidden = false;
   progressWrap.hidden = true;
-  if (document.getElementById('retry')) return;
-  const retry = document.createElement('button');
-  retry.type = 'button';
-  retry.id = 'retry';
-  retry.textContent = '重试';
-  retry.addEventListener('click', () => location.reload());
-  status.querySelector('.status-card')?.appendChild(retry) || status.appendChild(retry);
 }
 
 async function renderPdf(url) {
+  // 先显示当前语言的等待状态。只有分页文档需要加载 PDF.js，工作簿直接使用自身的只读视图。
+  pdfjsLib = await import('/vendor/pdf.js');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdf.worker.js';
   pdfDoc = await pdfjsLib.getDocument(url).promise;
   pdfViewer.style.display = 'flex';
   pages = [];
@@ -131,6 +198,7 @@ async function renderPdf(url) {
   pdfPages.innerHTML = '';
   pdfThumbs.replaceChildren();
   totalPages = pdfDoc.numPages;
+  pdfPages.toggleAttribute('data-multipage', totalPages > 1);
   renderedPages = 0;
   renderingInitial = true;
   thumbsPainted = false;
@@ -158,7 +226,7 @@ async function renderPdf(url) {
 function setCurrent(index) {
   if (!pages.length) return;
   currentPage = Math.max(0, Math.min(pages.length - 1, index));
-  pageLabel.textContent = `${currentPage + 1} / ${pages.length}`;
+  updateNumbers();
   pagePrev.disabled = currentPage === 0;
   pageNext.disabled = currentPage === pages.length - 1;
   pdfThumbs.querySelectorAll('.pdf-thumb').forEach((item, itemIndex) => {
@@ -181,18 +249,30 @@ function scrollToPage(index) {
   if (!wrapper) return;
   // 只滚动页面栏；scrollIntoView 会连带滚动隐藏溢出的祖先，裁掉顶部工具栏。
   const top = pdfPages.scrollTop + wrapper.getBoundingClientRect().top - pdfPages.getBoundingClientRect().top - pdfPages.clientTop;
-  pdfPages.scrollTo({ top, behavior: 'smooth' });
+  const target = Math.max(0, Math.min(pdfPages.scrollHeight - pdfPages.clientHeight, top));
+  requestedScroll = Math.abs(pdfPages.scrollTop - target) <= 1 ? null : target;
+  pdfPages.scrollTo({ top: target, behavior: 'smooth' });
 }
 
 function watchPages() {
-  if (typeof IntersectionObserver === 'undefined') return;
-  const observer = new IntersectionObserver(entries => {
-    const visible = entries.filter(entry => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-    if (!visible) return;
-    const index = pages.findIndex(item => item.wrapper === visible.target);
-    if (index >= 0 && index !== currentPage) setCurrent(index);
-  }, { root: pdfPages, threshold: [0.55, 0.8] });
-  pages.forEach(item => observer.observe(item.wrapper));
+  // 窄窗可同时显示数个完整页面。按视口顶端定位，避免下一张刚出现的页面抢走页码。
+  pdfPages.onscroll = () => {
+    if (requestedScroll !== null) {
+      if (Math.abs(pdfPages.scrollTop - requestedScroll) <= 1) requestedScroll = null;
+      return;
+    }
+    const top = pdfPages.getBoundingClientRect().top + pdfPages.clientTop + 1;
+    let first = 0, last = pages.length - 1;
+    while (first < last) {
+      const middle = Math.ceil((first + last) / 2);
+      if (pages[middle].wrapper.getBoundingClientRect().top <= top) first = middle;
+      else last = middle - 1;
+    }
+    if (currentPage !== first) setCurrent(first);
+  };
+}
+for (const event of ['wheel', 'pointerdown', 'touchstart']) {
+  pdfPages.addEventListener(event, () => { requestedScroll = null; }, { passive: true });
 }
 
 async function paintThumbs() {
@@ -202,11 +282,10 @@ async function paintThumbs() {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'pdf-thumb';
-    button.title = `第 ${index + 1} 页`;
     const label = document.createElement('span');
-    label.textContent = String(index + 1);
     const canvas = document.createElement('canvas');
     button.append(label, canvas);
+    labelThumbnail(button, index);
     button.addEventListener('click', () => scrollToPage(index));
     pdfThumbs.appendChild(button);
     const unscaled = entry.page.getViewport({ scale: 1 });
@@ -253,6 +332,7 @@ async function layoutPass() {
     const ratio = window.devicePixelRatio || 1;
     const width = Math.floor(viewport.width);
     const height = Math.floor(viewport.height);
+    if (entry === pages[pages.length - 1]) pdfPages.style.setProperty('--last-page-height', height + 'px');
     wrapper.style.width = width + 'px';
     wrapper.style.height = height + 'px';
     wrapper.style.setProperty('--scale-factor', String(scale));
@@ -266,11 +346,11 @@ async function layoutPass() {
     await renderTextLayer(entry, viewport, scale);
     if (renderingInitial) {
       renderedPages += 1;
-      statusText.textContent = `正在渲染页面 ${renderedPages}/${totalPages}`;
+      setStatus({ key: 'pages', current: renderedPages, total: totalPages });
       showProgress((renderedPages / totalPages) * 100);
     }
   }
-  zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+  updateNumbers();
   fitWidthButton.setAttribute('aria-pressed', String(fitMode === 'width'));
   fitPageButton.setAttribute('aria-pressed', String(fitMode === 'page'));
   if (!thumbsPainted) {
@@ -324,10 +404,10 @@ window.addEventListener('keydown', event => {
   if (!pdfDoc || event.altKey || event.metaKey || event.ctrlKey) return;
   const tag = document.activeElement?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON') return;
-  if (['ArrowRight', 'ArrowDown', 'PageDown'].includes(event.key)) {
+  if ([locale === 'ar' ? 'ArrowLeft' : 'ArrowRight', 'ArrowDown', 'PageDown'].includes(event.key)) {
     event.preventDefault();
     scrollToPage(currentPage + 1);
-  } else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(event.key)) {
+  } else if ([locale === 'ar' ? 'ArrowRight' : 'ArrowLeft', 'ArrowUp', 'PageUp'].includes(event.key)) {
     event.preventDefault();
     scrollToPage(currentPage - 1);
   }

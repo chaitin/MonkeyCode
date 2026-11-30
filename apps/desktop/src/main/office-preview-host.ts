@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖工作台宿主、本机文件或获准远程源、缓存、Office 转换服务和平台隔离视图。
- * [OUTPUT]: 提供跟随界面缩放的 Office 预览视图，以及文件读取与转换请求的生命周期。 原生视口保留工具栏下方直角与底部圆角。
+ * [INPUT]: 依赖工作台宿主、本机文件或获准远程源、设备偏好、Office 转换服务和平台隔离视图。
+ * [OUTPUT]: 提供跟随设备语言与界面缩放的 Office 预览。切换语言时复用当前文件、转换会话和视图。
  * [POS]: 桌面文档预览宿主；从工作区读取获准文件，在本机服务转换并展示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,12 +13,13 @@ import { basename, extname, join } from 'node:path'
 import type { WorkspaceOwner } from './workbench-owner'
 import { app, nativeTheme, session } from 'electron'
 import { desktopPlatform, type NativeView } from '../platform'
-import type { BrowserBounds, WorkspaceScope } from '@monkeyai/host-bridge'
+import { isDesktopLocale, type BrowserBounds, type DesktopLocale, type WorkspaceScope } from '@monkeyai/host-bridge'
 import { ErrorCode } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { runtimeRequest } from './runtime'
 import { forwardHotkey } from './hotkeys'
 import { followUiScale } from './ui-scale'
+import { onPrefsChanged, readPrefs } from './prefs'
 import { cacheGet, cachePut, cacheRemoveAccount, officeCacheKey } from './office-preview-cache'
 import { ensureOfficePreview, officePreviewEndpoint } from './office-preview-server'
 
@@ -214,6 +215,19 @@ export class OfficePreviewHost {
     const origin = new URL(baseUrl).origin
     const view = desktopPlatform().createView(owner.id, this.isolated(scope.accountId))
     followUiScale(view.webContents)
+    const contents = view.webContents
+    const currentLocale = () => {
+      const { locale } = readPrefs()
+      return isDesktopLocale(locale) ? locale : 'zh-CN'
+    }
+    const applyLocale = (locale: DesktopLocale) => {
+      if (contents.isDestroyed() || contents.getURL().split('#')[0] !== url) return
+      const tag = JSON.stringify(locale)
+      void contents.executeJavaScript(`window.dispatchEvent(new CustomEvent('monkeyai:preview-locale', { detail: ${tag} }))`).catch(() => {})
+    }
+    const unsubscribe = onPrefsChanged((_next, patch) => { if (isDesktopLocale(patch.locale)) applyLocale(patch.locale) })
+    contents.on('did-finish-load', () => applyLocale(currentLocale()))
+    contents.once('destroyed', unsubscribe)
     const preview: Preview = { ...scope, owner, ownerId: owner.id, id, view, visible: false }
     this.views.set(url, preview)
     applyColorScheme(view)
@@ -228,7 +242,7 @@ export class OfficePreviewHost {
       if (this.uploads.get(id) === upload) this.uploads.delete(id)
     })
     try {
-      await view.webContents.loadURL(url)
+      await contents.loadURL(url + '#' + currentLocale())
       remoteSource?.assertCurrent()
       return { id, url }
     } catch (error) {

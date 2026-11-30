@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖账号规格、镜像目录、授权宿主、单价、共享 Select 与幂等变更入口。
+ * [INPUT]: 读取账号规格、镜像目录和授权宿主报价。使用积分格式器、共享 Select 与幂等申请入口。
  * [OUTPUT]: 提交所选规格和镜像，展示整小时估价。架构冲突可换镜像或宿主。配置未就绪时重查原镜像，旧申请待确认时提供恢复与另建入口。
  * [POS]: 设备页两个申请入口共用此表单。字段标题提供选择框的无障碍名称，选择框负责展开菜单。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -13,12 +13,13 @@ import { Spinner } from '@monkeyai/ui/components/spinner'
 import { Input } from '@monkeyai/ui/components/input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
 import type { CloudComputersState } from '@/features/settings/useCloudComputers'
+import { formatCredits } from '@/features/billing/format'
 import type { EnvironmentClient } from '@/services/environments'
 
 const fieldTriggerClass = 'w-full min-w-0 *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate'
 
 export function CloudComputerCreate({ state, client, onClose }: { state: CloudComputersState; client: EnvironmentClient; onClose(): void }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const p = 'settings.cloudComputers.'
   const nameErrorId = useId()
   const specLabelId = useId()
@@ -111,7 +112,7 @@ export function CloudComputerCreate({ state, client, onClose }: { state: CloudCo
         <Button disabled={!state.canChange} onClick={async () => { if (await state.resolveLegacyCreate('recover')) onClose() }}>{t(p + 'recoverCreate')}</Button>
       </DialogFooter> : <form className="grid gap-4" onSubmit={event => { event.preventDefault(); void submit() }}>
         <label className="grid gap-2 text-sm">{t(p + 'name')}
-          <Input aria-invalid={invalidName} aria-describedby={invalidName ? nameErrorId : undefined} value={name} autoFocus disabled={state.busy} onChange={event => setName(event.target.value)} />
+          <Input dir="auto" aria-invalid={invalidName} aria-describedby={invalidName ? nameErrorId : undefined} value={name} autoFocus disabled={state.busy} onChange={event => setName(event.target.value)} />
         </label>
         {invalidName && <p id={nameErrorId} className="text-sm text-destructive">{t('settings.devices.invalidName')}</p>}
         <div className="grid min-w-0 gap-2 text-sm">
@@ -141,8 +142,8 @@ export function CloudComputerCreate({ state, client, onClose }: { state: CloudCo
           </Select>
         </div>
         {host && host.billing.enabled !== false && <div className="space-y-1" role="status">
-          {estimate !== null && <p className="text-sm">{t(p + 'estimate', { credits: estimate })}</p>}
-          <p className="text-xs text-muted-foreground">{t(p + 'rates', { cpu: host.billing.cpu_credits_per_core_hour, memory: host.billing.memory_credits_per_gib_hour })}</p>
+          {estimate !== null && <p className="text-sm">{t(p + 'estimate', { credits: formatCredits(estimate, i18n.language) })}</p>}
+          <p className="text-xs text-muted-foreground">{t(p + 'rates', { cpu: formatCredits(host.billing.cpu_credits_per_core_hour, i18n.language), memory: formatCredits(host.billing.memory_credits_per_gib_hour, i18n.language) })}</p>
         </div>}
         {issue && <p role="alert" className="text-sm text-destructive">{t(p + 'errors.' + issue, { defaultValue: t(p + 'errors.unavailable') })}</p>}
         {imageIssue && <Button type="button" variant="outline" onClick={() => { setImages(null); reloadImages(value => value + 1) }}>{t(p + 'reloadImages')}</Button>}

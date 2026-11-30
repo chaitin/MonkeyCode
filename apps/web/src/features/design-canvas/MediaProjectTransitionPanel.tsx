@@ -1,11 +1,16 @@
+/**
+ * [INPUT]: 依赖转场目录、窗口词表和源片段的缩略帧。
+ * [OUTPUT]: 提供可按当地名称或说明检索的转场卡片；拖放发送稳定的类型标识。
+ * [POS]: 素材库中单击查看用法，拖到时间线接缝后才应用转场。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { useTranslation } from 'react-i18next'
 import { useEffect, useId, useState, type CSSProperties, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type { MediaProjectTransition } from '@monkeyai/protocol'
-import { MEDIA_PROJECT_TRANSITIONS, MEDIA_PROJECT_TRANSITION_DEFAULT_MS, MEDIA_PROJECT_TRANSITION_DRAG_TYPE, mediaProjectTransitionDuration, mediaProjectTransitionEnter, mediaProjectTransitionExit, mediaProjectTransitionExitTransform, mediaProjectTransitionFade, type MediaProjectTransitionEntry, type MediaProjectTransitionPreviewPair } from './media-project-transitions'
+import { mediaProjectTransitionEntries, MEDIA_PROJECT_TRANSITION_DEFAULT_MS, MEDIA_PROJECT_TRANSITION_DRAG_TYPE, mediaProjectTransitionDuration, mediaProjectTransitionEnter, mediaProjectTransitionExit, mediaProjectTransitionExitTransform, mediaProjectTransitionFade, type MediaProjectTransitionEntry, type MediaProjectTransitionPreviewPair } from './media-project-transitions'
 import { MediaProjectIcon } from './MediaProjectVisuals'
 import { useMediaProjectTransitionPreviews } from './use-media-project-transition-previews'
-
-const USAGE_HINT = '拖到片段边缘（或两个片段之间）以应用'
 
 function TransitionCard({ item, preview, durationMs, dragDisabled, onHint, onDragStateChange }: {
   item: MediaProjectTransitionEntry
@@ -15,6 +20,7 @@ function TransitionCard({ item, preview, durationMs, dragDisabled, onHint, onDra
   onHint(): void
   onDragStateChange?(dragging: boolean): void
 }) {
+  const { t } = useTranslation()
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
   const [progress, setProgress] = useState<number>()
@@ -43,10 +49,10 @@ function TransitionCard({ item, preview, durationMs, dragDisabled, onHint, onDra
   const incomingStyle: CSSProperties = { opacity: enter.opacity, transform: `translateX(${enter.translateX}%) scale(${enter.scale})`, clipPath: `inset(0 ${100 - enter.wipe}% 0 0)` }
   const exit = mediaProjectTransitionExitTransform(item.kind, phase)
   const outgoingStyle: CSSProperties = { opacity: 1 - mediaProjectTransitionExit(item.kind, phase), ...(exit ? { transform: `translateX(${exit.translateX}%) scale(${exit.scale})` } : {}) }
-  const placeholder = preview.status === 'empty' ? '添加相邻片段预览' : preview.status === 'error' ? '预览不可用' : '读取片段画面…'
+  const placeholder = t('mediaTimeline.transitions.editor.' + (preview.status === 'empty' ? 'empty' : preview.status === 'error' ? 'error' : 'loading'))
   const showTip = active && tooltip
   return <>
-    <button type="button" className={`media-project-effect-card media-project-transition-card${active ? ' is-previewing' : ''}`} aria-disabled={dragDisabled} aria-describedby={showTip ? tooltipId : undefined} aria-label={`应用转场 ${item.label}`} draggable={!dragDisabled}
+    <button type="button" className={`media-project-effect-card media-project-transition-card${active ? ' is-previewing' : ''}`} aria-disabled={dragDisabled} aria-describedby={showTip ? tooltipId : undefined} aria-label={t('mediaTimeline.transitions.editor.card', { name: item.label })} draggable={!dragDisabled}
       onMouseEnter={(event: MouseEvent<HTMLButtonElement>) => { positionTip(event.currentTarget); setHovered(true) }} onMouseLeave={() => { setHovered(false); setProgress(undefined) }}
       onFocus={event => { positionTip(event.currentTarget); setFocused(true) }} onBlur={() => { setFocused(false); setProgress(undefined) }}
       onClick={onHint}
@@ -60,7 +66,7 @@ function TransitionCard({ item, preview, durationMs, dragDisabled, onHint, onDra
       </span>
       <strong>{item.label}</strong><small>{item.description}</small>
     </button>
-    {showTip && createPortal(<div id={tooltipId} role="tooltip" className="media-project-transition-tooltip" style={tooltip}>{USAGE_HINT}</div>, document.body)}
+    {showTip && createPortal(<div id={tooltipId} role="tooltip" className="media-project-transition-tooltip" style={tooltip}>{t('mediaTimeline.transitions.editor.usage')}</div>, document.body)}
   </>
 }
 
@@ -72,22 +78,23 @@ export function MediaProjectTransitionPanel({ sessionId, designPath, previewPair
   dragDisabled?: boolean
   onDragStateChange?(dragging: boolean): void
 }) {
+  const { t, i18n } = useTranslation()
   const [query, setQuery] = useState('')
   const [showHint, setShowHint] = useState(false)
   const preview = useMediaProjectTransitionPreviews({ sessionId, designPath, pair: previewPair })
   const configuredDuration = transition?.durationMs ?? MEDIA_PROJECT_TRANSITION_DEFAULT_MS
   const durationMs = Math.max(1, previewPair ? mediaProjectTransitionDuration(configuredDuration, previewPair.outgoing, previewPair.incoming) : configuredDuration)
-  const keyword = query.trim().toLowerCase()
-  const list = MEDIA_PROJECT_TRANSITIONS.filter(item => !keyword || item.label.toLowerCase().includes(keyword) || item.description.toLowerCase().includes(keyword))
-  return <div className="media-project-effect-panel media-project-transition-panel" role="region" aria-label="转场">
-    <label className="media-project-source-search"><MediaProjectIcon name="search" size={14} /><input aria-label="搜索转场" placeholder="搜索转场" value={query} onChange={event => setQuery(event.target.value)} /></label>
+  const keyword = query.trim().toLocaleLowerCase(i18n.language)
+  const list = mediaProjectTransitionEntries(t).filter(item => !keyword || item.label.toLocaleLowerCase(i18n.language).includes(keyword) || item.description.toLocaleLowerCase(i18n.language).includes(keyword))
+  return <div className="media-project-effect-panel media-project-transition-panel" role="region" aria-label={t('mediaTimeline.library.transition')}>
+    <label className="media-project-source-search"><MediaProjectIcon name="search" size={14} /><input aria-label={t('mediaTimeline.transitions.editor.search')} placeholder={t('mediaTimeline.transitions.editor.search')} value={query} onChange={event => setQuery(event.target.value)} /></label>
     <div className="media-project-effect-scroll">
-      <p className="media-project-effect-hint" role={showHint ? 'status' : undefined}>{showHint ? `转场需要拖拽应用，${USAGE_HINT}` : USAGE_HINT}</p>
+      <p className="media-project-effect-hint" role={showHint ? 'status' : undefined}>{t(showHint ? 'mediaTimeline.transitions.editor.clickHint' : 'mediaTimeline.transitions.editor.usage')}</p>
       <section className="media-project-effect-group">
         <div className="media-project-effect-grid">
           {list.map(item => <TransitionCard key={`${preview.key}:${item.kind}`} item={item} preview={preview} durationMs={durationMs} dragDisabled={dragDisabled} onHint={() => setShowHint(true)} onDragStateChange={onDragStateChange} />)}
         </div>
-        {list.length === 0 && <p className="media-project-effect-hint">{`没有找到「${query.trim()}」相关的转场`}</p>}
+        {list.length === 0 && <p className="media-project-effect-hint">{t('mediaTimeline.transitions.editor.none', { query: query.trim() })}</p>}
       </section>
     </div>
   </div>

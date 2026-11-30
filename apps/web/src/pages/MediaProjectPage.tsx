@@ -4,6 +4,7 @@
  * [POS]: 登录层下、AppShell 外的媒体编辑页面，不受画布变换、侧栏和聊天布局影响。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { useTranslation } from 'react-i18next'
 import { useEffect, useState } from 'react'
 import type { DesignTaskState } from '@monkeyai/protocol'
 import { useBlocker, useNavigate, useParams } from 'react-router'
@@ -18,6 +19,7 @@ import { errorMessage } from '@/shared/errors'
 import '@/features/design-canvas/design-canvas.css'
 
 export function MediaProjectPage() {
+  const { t, i18n } = useTranslation()
   const { id = '', nodeId = '' } = useParams()
   const navigate = useNavigate()
   const ready = useSessions(state => state.ready)
@@ -74,31 +76,31 @@ export function MediaProjectPage() {
 
   const node = document?.nodes.find(candidate => candidate.id === nodeId && candidate.type === 'media-project')
   // 画布错误位同时装着生成、拆分、擦除这类操作级失败；有画布就说明工程能打开，别拿它们当「打不开工程」。
-  const error = ((!document || !design) && loadError) || (!document && canvasError) || (loadedSession === id && document && !node ? '这个媒体工程已被删除或不存在。' : '')
+  const error = ((!document || !design) && loadError) || (!document && canvasError) || (loadedSession === id && document && !node ? t('desktopWorkbench.missing') : '')
   return <div className="media-project-page">
     {error || !node || node.type !== 'media-project' || !design ? <main className="media-project-page-state" role={error ? 'alert' : 'status'}>
-      <h1>{error ? '无法打开媒体工程' : '正在打开媒体工程'}</h1>
-      <p>{error || '正在加载工程和素材，请稍候…'}</p>
-      <button type="button" onClick={returnToCanvas}>返回画布</button>
+      <h1>{error ? t('desktopWorkbench.openFailed') : t('desktopWorkbench.opening')}</h1>
+      <p>{error || t('desktopWorkbench.loadingProject')}</p>
+      <button type="button" onClick={returnToCanvas}>{t('desktopWorkbench.back')}</button>
     </main> : <MediaProjectEditor key={`${id}:${nodeId}`} sessionId={id} designPath={design.localDesignPath} node={node} nodes={document!.nodes} onDirtyChange={setDirty} onClose={returnToCanvas} onConfirm={async (tracks, durationMs, size) => {
       // 分辨率就是容器尺寸：存回节点后画布上的容器与导出分辨率一起跟着变。
       await apply(id, { type: 'node.update', nodeId, patch: { type: 'media-project', tracks, durationMs, width: size.width, height: size.height } })
-      toast.success('媒体工程已保存')
+      toast.success(i18n.t('desktopWorkbench.saved'))
     }} onExportToCanvas={async (blob, format, size, durationMs, signal) => {
-      const name = `${node.title || (node.projectKind === 'video' ? '视频工程' : '音频工程')}.${format}`
+      const name = `${node.title || t(node.projectKind === 'video' ? 'mediaExport.videoProject' : 'mediaExport.audioProject')}.${format}`
       let resultNodeId: string | undefined
       await withMediaProjectExportUpload(id, blob, format, signal, async uploadId => {
         const input = { name, uploadId, groupId: node.groupId, x: node.x + node.width + 96, y: node.y, durationMs }
         if (format === 'wav') resultNodeId = await useDesignCanvas.getState().importAudio(id, input, { select: false })
         else resultNodeId = await useDesignCanvas.getState().importVideo(id, { ...input, ...size }, { select: false })
       })
-      toast.success('已将合成文件导出到画布，原工程保留')
+      toast.success(i18n.t('desktopWorkbench.exported'))
       return { nodeId: resultNodeId }
     }} />}
     <AlertDialog open={blocker.state === 'blocked'} onOpenChange={value => { if (!value && blocker.state === 'blocked') blocker.reset() }}>
       <AlertDialogContent>
-        <AlertDialogHeader><AlertDialogTitle>离开前保存工程？</AlertDialogTitle><AlertDialogDescription>还有未保存的修改。返回编辑器保存，或放弃本次修改后离开。</AlertDialogDescription></AlertDialogHeader>
-        <AlertDialogFooter><AlertDialogCancel>继续编辑</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => { if (blocker.state === 'blocked') blocker.proceed() }}>放弃修改并离开</AlertDialogAction></AlertDialogFooter>
+        <AlertDialogHeader><AlertDialogTitle>{t('desktopWorkbench.discardTitle')}</AlertDialogTitle><AlertDialogDescription>{t('desktopWorkbench.discardBody')}</AlertDialogDescription></AlertDialogHeader>
+        <AlertDialogFooter><AlertDialogCancel>{t('desktopWorkbench.keepEditing')}</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => { if (blocker.state === 'blocked') blocker.proceed() }}>{t('desktopWorkbench.discard')}</AlertDialogAction></AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
   </div>

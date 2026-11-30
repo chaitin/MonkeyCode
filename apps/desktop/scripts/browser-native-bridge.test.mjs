@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖原生桥接、已构建 helper、隔离的临时端点与可控时钟；普通桌面装配显式隔离鸿蒙依赖。
- * [OUTPUT]: 验证真实进程崩溃恢复、Unicode 分块、请求归属、退避冷却和主动停用。
+ * [OUTPUT]: 验证十语广播保留各浏览器协商的工具，同一原生连接传递首选语言及后续切换、真实进程崩溃恢复、Unicode 分块、请求归属、退避冷却和主动停用。
  * [POS]: Desktop 与 Native Messaging 的传输验收，不连接用户浏览器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,6 +15,8 @@ import { endianness, tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
+import { DESKTOP_LOCALES } from '@monkeyai/protocol/desktop-locale'
+import { BrowserService } from '../src/main/browser/service.ts'
 import { NativeBrowserBridge } from '../src/main/browser/native-bridge.ts'
 import { browserExtensionId } from '../src/main/browser/native-registration.ts'
 import { BROWSER_PROTOCOL_VERSION, BrowserMessageReader, browserMessageFrames } from '@monkeyai/protocol/browser'
@@ -23,6 +25,32 @@ import * as restartPolicy from '../src/main/restart-policy.ts'
 
 const platform = { darwin: 'mac', win32: 'win', linux: 'linux' }[process.platform]
 const binary = process.env.MONKEYAI_TEST_BROWSER_HELPER ?? fileURLToPath(new URL(`../resources/bin/${platform}-${process.arch}/monkeyai-browser-host${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url))
+
+test('语言广播覆盖已连接的浏览器并按连接保留工具，新连接直接使用当前语言', async t => {
+  const bridge = new EventEmitter()
+  const received = []
+  bridge.welcome = (connection, tools, { locale }) => received.push({ connection, tools, locale })
+  const service = new BrowserService(bridge, () => assert.fail('语言广播无需读取账号数据'))
+  t.after(() => service.close())
+  const connect = (connection, tools) => bridge.emit('event', connection, {
+    kind: 'hello', protocol: BROWSER_PROTOCOL_VERSION, installationId: connection, browser: 'Chrome', version: '1', tools,
+  })
+  const first = { connection: 'first', tools: ['browser_snapshot'] }
+  const second = { connection: 'second', tools: ['browser_tabs'] }
+  service.setLocale('ja-JP')
+  connect(first.connection, first.tools)
+  connect(second.connection, second.tools)
+  assert.deepEqual(received.splice(0), [first, second].map(item => ({ ...item, locale: 'ja-JP' })))
+  for (const { value: locale } of DESKTOP_LOCALES) {
+    service.setLocale(locale)
+    service.setLocale(locale)
+    assert.deepEqual(received.splice(0), [first, second].map(item => ({ ...item, locale })))
+  }
+  bridge.emit('disconnected', 'first')
+  service.setLocale('fr-FR')
+  connect('reconnected', first.tools)
+  assert.deepEqual(received, [{ ...second, locale: 'fr-FR' }, { connection: 'reconnected', tools: first.tools, locale: 'fr-FR' }])
+})
 
 test('real native host connects, frames large results, scopes responses and shuts down on desktop exit', { timeout: 15000 }, async t => {
   if (!existsSync(binary)) {
@@ -66,10 +94,14 @@ test('real native host connects, frames large results, scopes responses and shut
   write({ type: 'event', event: { kind: 'hello', protocol: BROWSER_PROTOCOL_VERSION, installationId: 'native-test', browser: 'Fixture', version: '1' } })
   const [sender, event] = await hello
   assert.equal(sender, connectionId); assert.equal(event.installationId, 'native-test')
-  bridge.welcome(connectionId)
+  bridge.welcome(connectionId, ['browser_snapshot'], { locale: 'ja-JP' })
+  bridge.welcome(connectionId, ['browser_snapshot'], { locale: 'ar' })
   const result = await bridge.request(connectionId, { kind: 'pause', grantId: 'grant' })
   assert.equal(result.data, '中文😀'.repeat(80_000))
-  assert.equal(received[0].type, 'welcome')
+  assert.deepEqual(received.filter(message => message.type === 'welcome').map(message => [message.connectionId, message.locale, message.tools]), [
+    [connectionId, 'ja-JP', ['browser_snapshot']],
+    [connectionId, 'ar', ['browser_snapshot']],
+  ])
   await assert.rejects(bridge.request('wrong-connection', { kind: 'pause', grantId: 'grant' }), /browser_disconnected/)
   const exited = once(client, 'exit')
   await bridge.stop()

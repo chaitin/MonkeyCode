@@ -1,10 +1,18 @@
-import test, { type TestContext } from 'node:test'
+/**
+ * [INPUT]: 读取实际工程、效果目录和桌面语言资源，在隔离的 DOM 中运行编辑器。
+ * [OUTPUT]: 验证效果应用、拖放目标、工程锁和保存行为。
+ * [POS]: 工程时间线的效果交互回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { before, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import type { MediaProjectTrack } from '@monkeyai/protocol'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 async function applicationHarness(t: TestContext, locked = false) {
   const dom = createMarkdownDom()
@@ -110,7 +118,7 @@ test('effects can be dragged without a selection; locked tracks and unknown payl
   assert.equal(h.transfer.dropEffect, 'none')
   await h.drag(lane, 'drop')
   assert.equal(h.button('撤销').disabled, true)
-  await h.click('视频解锁')
+  await h.click('解锁视频')
   h.values.set(h.type, 'unknown-effect')
   await h.drag(lane, 'drop')
   assert.equal(h.button('撤销').disabled, false, '目前只有解锁轨道这一步历史')

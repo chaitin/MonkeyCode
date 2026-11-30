@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 文件原文、路径、引用行号、JSON 排版与共享 Shiki 语法层。
- * [OUTPUT]: 带语法高亮和行号的单滚动源码视图；同步横向滚动位置，供壁纸下的透明行号裁切正文；JSON 可切回原文，复制保留原始文本。
+ * [OUTPUT]: 带语法高亮和行号的单滚动源码视图；同步横向滚动位置，源码与行号固定从左至右，供壁纸下的透明行号裁切正文；JSON 可切回原文，复制保留原始文本。
  * [POS]: 内容与会话写入记录共用的读取器；引用行号禁止自动排版，异步高亮按内容和主题隔离，大文件回退原文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -59,7 +59,7 @@ export function FileSource({ content, position, path = '', caption, hint, select
         <ToolCopyButton text={content} />
       </div>
     </div>
-    <div className="file-source-scroll" tabIndex={0} aria-label={t('files.content')} onScroll={event => event.currentTarget.style.setProperty('--file-source-scroll-left', `${event.currentTarget.scrollLeft}px`)}>
+    <div className="file-source-scroll" dir="ltr" tabIndex={0} aria-label={t('files.content')} onScroll={event => event.currentTarget.style.setProperty('--file-source-scroll-left', `${event.currentTarget.scrollLeft}px`)}>
       <div className="file-source-code">
         {numbers && <pre className="file-source-gutter" aria-hidden="true">{numbers}</pre>}
         <pre ref={source} className="file-panel-source select-text">{highlighted ?? (parts ? <>

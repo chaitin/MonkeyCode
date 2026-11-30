@@ -1,4 +1,10 @@
-import { test } from 'node:test'
+/**
+ * [INPUT]: 依赖真实画布导航、简中与阿语词条、DOM 和模拟的视口。
+ * [OUTPUT]: 验证适配、缩放、小地图命中和切换语言后的坐标。
+ * [POS]: 渲染端画布视口行为回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
@@ -6,6 +12,17 @@ import * as React from 'react'
 import type { CanvasNode } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
+
+const require = createRequire(import.meta.url)
+const i18n: typeof import('i18next').default = require('i18next').createInstance()
+before(async () => {
+  const loader = createSourceLoader({})
+  const resources = Object.fromEntries(['zh-CN', 'ar'].map(locale => {
+    const { canvasView } = loader.load(loader.source(`shared/i18n/locales/${locale}.ts`)).default
+    return [locale, { translation: { canvasView } }]
+  }))
+  await i18n.use(require('react-i18next').initReactI18next).init({ lng: 'zh-CN', resources })
+})
 
 const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement(React.Fragment, null, children)
 
@@ -332,6 +349,12 @@ test('minimap projects every visible container at its real scale and keeps large
   }
   const first = shape('video-1'), second = shape('video-2'), text = shape('text'), empty = shape('empty-video')
   assert.equal(container.querySelectorAll('[data-minimap-node]').length, 5, '尺寸差异不能让节点从小地图消失')
+  const beforeLocale = shape('giant')
+  await React.act(async () => { await i18n.changeLanguage('ar') })
+  assert.ok(container.querySelector('button[aria-label="الخريطة المصغّرة"]'))
+  assert.deepEqual(shape('giant'), beforeLocale, '切换到阿拉伯语保留小地图投影')
+  assert.ok(container.textContent!.includes(new Intl.NumberFormat('ar', { style: 'percent' }).format(props.scale)))
+  await React.act(async () => { await i18n.changeLanguage('zh-CN') })
   const giant = shape('giant')
   const factor = first.width! / nodes[1]!.width
   assert.ok(first.width! > 0)

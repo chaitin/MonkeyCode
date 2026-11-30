@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 读取制作问答、时长与修订规则，以及视频模型目录。
+ * [OUTPUT]: 构造分镜确认的原始问题，校验确认记录和视频设置，匹配原始问答，解析时长回答并估算用量。
+ * [POS]: 制作流程与历史数据共用的协议校验。问题原文和选项顺序参与匹配。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { ModelListing, VideoMode } from './models.ts'
 import type { ProductionJob } from './production.ts'
 import { validProductionDuration } from './production-timing.ts'
@@ -11,6 +17,29 @@ export interface ProductionQuestion {
   question: string
   multiSelect: boolean
   options: Array<{ label: string; description: string }>
+}
+
+export type StoryboardDecision =
+  | { kind: 'script_review' }
+  | { kind: 'duration'; recommendedMs: number; shortTargetMs?: number }
+
+/** 题干与选项用于存储和可信回答匹配。展示层只投影完整匹配的模板。 */
+export function storyboardQuestion(title: string, decision: StoryboardDecision): ProductionQuestion {
+  const question = (header: string, body: string, options: ProductionQuestion['options']): ProductionQuestion => ({
+    header, question: `「${title}」\n${body}`, multiSelect: false, options,
+  })
+  if (decision.kind === 'script_review') return question('剧本采用', '完整剧本已保存，是否采用这版剧本继续创作视觉设定和分镜？', [
+    { label: '采用剧本并继续', description: '只继续文稿创作，不授权图片或视频生成。' },
+    { label: '需要修改', description: '保留剧本，先按你的要求修改。' },
+    { label: '暂不继续', description: '保留已有文稿，不生成下游内容。' },
+  ])
+  const seconds = decision.recommendedMs / 1000
+  const target = decision.shortTargetMs === undefined ? undefined : decision.shortTargetMs / 1000
+  return question('目标片长', target === undefined ? `按完整剧本估计，建议整片${seconds}秒，是否采用？` : `当前${target}秒放不下完整内容，建议改为${seconds}秒，是否采用？`, [
+    { label: `${seconds} 秒`, description: '' },
+    ...(target === undefined ? [] : [{ label: `保留 ${target} 秒，讨论取舍`, description: '不改目标、不自动删改剧情；先说明需要调整的内容。' }]),
+    { label: '暂不确认', description: '' },
+  ])
 }
 
 /** Host 签发，原生问答的实际用户回答经 UI 通道保存；Agent 不能自行兑现。 */

@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 依赖历史页、会话事件、后台任务判定与工具视图转换。
  * [OUTPUT]: 按独立修订合并交付和真实轮次，旧历史不覆盖新事实；文件改动增量按路径合并并独立记录修订，旧状态及向前翻页不回退文件清单，历史与重连仍读取完整快照；合并消息、队列、执行标识和版本化专家/媒体选择，独立保留任务画布与设备文件引用；投影含专家身份、配置版本、设计类型、卡片预览及命令、子代理运行标记的跨窗口任务摘要，区分普通输入准备与插队占位，给出队列尚未记录的本地提交；消息复用共用正文与附件转换，从最新已加载区间提取由新到旧的输入历史，读取失败时暂停召回。压缩开始提示由最终结果原位替换，保留跳过、停止及成功记录的阈值与目标结果。 目标快照按引擎持久版本合并。 实时错误同时保留原因码与原始报错，旧通知可省略原文；历史兼容提醒独立成段，同一回复内按原文去重，不改变执行状态。 历史与实时状态均提取精简目标摘要，供正文回收后的通知使用。
+ * 复制、搜索和复用消息时，按写入时的语言区分设计偏好与正文。
  * [POS]: 名称映射独立于消息分页，拒绝旧快照覆盖新名称；会话状态的纯转换层；助手资源分片保留独立附件与设备身份；不发出请求或修改持久数据。
  * 接受的任务快照恢复准确数量。任务详情失效时保留摘要，旧端未报告的命令状态回到未知。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -8,6 +9,7 @@
 import type { CompactionPart, SessionHistoryPage, SessionMessageNotification, SessionStateNotification, SessionFileChange, SessionQueueSnapshot, SessionToolProgressNotification, SessionToolSummaryNotification, SessionUpdatePosition, StoredMessage } from '@monkeyai/protocol'
 import type { PlanEntry, SessionNotification } from '@agentclientprotocol/sdk'
 import type { CanvasNodeReference, DeviceFileRef } from '@monkeyai/protocol'
+import { readDesignPreferences } from './design-preference-history.ts'
 import { latestGoal, codePointLength } from '@monkeyai/protocol'
 import { designFromPayload } from '../../entities/design-canvas/design-state.ts'
 import type { HistoryLoad, LoadedPage, LocalSubmission, SessionSummary, SessionView, ViewMessage, ViewToolCall } from './types'
@@ -65,14 +67,8 @@ export function visibleUserParts(parts: ViewMessage['parts']): ViewMessage['part
   return parts.filter(part => part.type !== 'file' || !part.canvasNodeId || !nodeIds.has(part.canvasNodeId))
 }
 
-const PREFERENCE_MARKERS = ['\n\n本次设计偏好：', '\n\n设计偏好：', '\n\nDesign preferences: ']
-const SELECTED_STYLE_MARKERS = ['已选择设计风格', 'Selected design style']
-
-/** 设计偏好是上下文标签，复制和重新发送时只保留用户正文。 */
 export function userMessageBody(text: string) {
-  const marker = PREFERENCE_MARKERS.find(item => text.includes(item))
-  if (marker) return text.slice(0, text.indexOf(marker))
-  return SELECTED_STYLE_MARKERS.some(marker => text.trimStart().startsWith(marker)) ? '' : text
+  return readDesignPreferences(text).body
 }
 
 /** 复用正文与普通附件；画布引用继续由当前选区提供，不复制旧的设计偏好。 */

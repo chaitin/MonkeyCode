@@ -1,17 +1,18 @@
 /**
- * [INPUT]: 依赖历史分页、共享可见文字解析、工具语义索引与消息版本。
- * [OUTPUT]: 缓存正文、已验证文件显示名及工具字段及当前卡片本地化名称的准确位置与摘要；异步验证不覆盖新正文，增量合并不会覆盖更新记录。
+ * [INPUT]: 依赖共享 Unicode 匹配位置。 依赖历史分页、共享可见文字解析、工具语义索引与消息版本。
+ * [OUTPUT]: 切换语言复用已验证的路径及历史分页。 缓存正文、已验证文件显示名及工具字段及当前卡片本地化名称的准确位置与摘要；异步验证不覆盖新正文，增量合并不会覆盖更新记录。
  * [POS]: 对话内查找的计算与历史缓存；不修改会话显示区间，也不渲染历史消息。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { SessionHistoryPage, StoredMessage } from '@monkeyai/protocol'
+import { textMatches } from '@/shared/text-search'
 import type { MarkdownFiles } from '@/shared/markdown/MarkdownFile'
 import { workspaceRelativePath } from '@/shared/workspace-path'
 import type { ViewMessage, ViewToolCall } from './types'
 import type { ToolSearchTarget } from '@/entities/tool-call/tool-search'
 import { ToolSearchIndex } from './conversation-search-tools'
 import { userMessageBody, visibleUserParts } from './transcript'
-import { normalizeSearchText, searchExpression, visibleSearchText, resolveSearchFileText } from './conversation-search-text'
+import { normalizeSearchText, visibleSearchText, resolveSearchFileText, type SearchFileText } from './conversation-search-text'
 export { searchRanges, watchSearchText } from './conversation-search-text'
 
 export interface SearchRecord {
@@ -43,14 +44,22 @@ function searchSource(message: StoredMessage): string[] {
 export const searchText = (message: StoredMessage, userMarkdown = true) => normalizeSearchText(searchSource(message).map(source => visibleSearchText(source, message.role, userMarkdown)).join(' '))
 const sameSource = (previous: string[] | undefined, next: string[]) => previous?.length === next.length && previous.every((source, index) => source === next[index])
 
+interface FileSearchRecord {
+  final: boolean
+  pending: boolean
+  text?: string
+  workspace?: string
+  parts?: SearchFileText[]
+}
+
 export class ConversationSearchHistory {
   readonly records = new Map<string, SearchRecord>()
   private liveRecords = new Map<string, SearchRecord>()
   private matches = new WeakMap<SearchRecord, { query: string; text: string; hits: SearchHit[] }>()
-  private fileText = new WeakMap<string[], { final: boolean; pending: boolean; text?: string }>()
+  private fileText = new WeakMap<string[], FileSearchRecord>()
   pendingFiles = 0
   readonly tools: ToolSearchIndex
-  constructor(private files?: MarkdownFiles, private workspace = '', private changed?: () => void, readOutput?: (id: string) => Promise<string>, labelFor?: (call: ViewToolCall) => string | undefined) {
+  constructor(private files?: MarkdownFiles, private workspace: string | (() => string) = '', private changed?: () => void, readOutput?: (id: string) => Promise<string>, labelFor?: (call: ViewToolCall) => string | undefined) {
     this.tools = new ToolSearchIndex(changed, readOutput, labelFor)
   }
   dispose() { this.tools.dispose() }
@@ -61,14 +70,15 @@ export class ConversationSearchHistory {
       ...this.files,
       paths: message.files.filter(file => file.operation !== 'deleted').map(file => workspaceRelativePath(file.path, this.files!.root ?? '')).filter((path): path is string => path !== null),
     }
-    const state = { final, pending: false, text: undefined as string | undefined }
+    const state: FileSearchRecord = { final, pending: false }
     this.fileText.set(record.source, state)
-    const pending = record.source.map(source => resolveSearchFileText(source, files, this.workspace, final))
+    const pending = record.source.map(source => resolveSearchFileText(source, files, final))
     if (!pending.some(Boolean)) return
     state.pending = true
     this.pendingFiles++
     void Promise.all(record.source.map((source, index) => pending[index] ?? Promise.resolve(visibleSearchText(source, record.role)))).then(parts => {
-      state.text = normalizeSearchText(parts.join(' '))
+      if (parts.some(part => typeof part === 'function')) state.parts = parts
+      else state.text = normalizeSearchText(parts.join(' '))
     }).catch(() => {}).finally(() => {
       state.pending = false
       this.pendingFiles--
@@ -130,23 +140,25 @@ export class ConversationSearchHistory {
     }
     for (const record of this.tools.records) records.set(JSON.stringify([record.messageId, record.tool]), record)
     for (const id of this.liveRecords.keys()) if (!liveIds.has(id)) this.liveRecords.delete(id)
+    const workspace = typeof this.workspace === 'string' ? this.workspace : this.workspace()
     const hits: SearchHit[] = []
     for (const record of [...records.values()].sort((a, b) => b.at - a.at)) {
       const fileText = this.fileText.get(record.source)
       if (fileText?.pending) continue
+      if (fileText?.parts && fileText.workspace !== workspace) {
+        fileText.text = normalizeSearchText(fileText.parts.map(part => typeof part === 'string' ? part : part(workspace)).join(' '))
+        fileText.workspace = workspace
+      }
       const text = record.role === 'user' && !userMarkdown ? normalizeSearchText(record.source.join('\n\n')) : fileText?.text ?? record.text
       const cached = this.matches.get(record)
       if (cached?.query === query && cached.text === text) { for (const hit of cached.hits) hits.push(hit); continue }
       const found: SearchHit[] = []
-      const pattern = searchExpression(query)
-      let match: RegExpExecArray | null
       let occurrence = 0
-      while ((match = pattern.exec(text))) {
-        const start = match.index, end = start + match[0].length
+      for (const { start, end } of textMatches(text, query)) {
         found.push({
           ...record, text, key: JSON.stringify(record.tool ? [record.messageId, record.tool.toolCallId, record.tool.partKey, occurrence] : [record.messageId, occurrence]), occurrence: occurrence++, start, end,
           before: (start > 36 ? '…' : '') + text.slice(Math.max(0, start - 36), start),
-          match: match[0],
+          match: text.slice(start, end),
           after: text.slice(end, end + 60) + (end + 60 < text.length ? '…' : ''),
         })
       }

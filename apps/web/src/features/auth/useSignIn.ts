@@ -1,11 +1,12 @@
 /**
- * [INPUT]: 依赖账号投影、宿主登录动作与统一错误文案。
- * [OUTPUT]: 提供登录、切换账号和按请求取消动作，以及仅本次等待期间有效的授权链接。
- * [POS]: 登录页与账号设置共用的异步状态；取消、结束或卸载清除链接，卸载中止未完成登录。
+ * [INPUT]: 依赖账号投影、宿主登录动作、当前窗口词表和通知。
+ * [OUTPUT]: 提供登录、切换账号、按请求取消、当前进度词条及临时授权链接。页面直接读取错误文案，持续显示的通知按原因和当前语言取词。
+ * [POS]: 登录页、侧栏与设置共用请求状态。浏览器授权回原账号时提示如何改选；按当前语言展示结果。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 import type { LoginRequest, ServerConfig } from '@monkeyai/host-bridge'
 import { ErrorCode, errorCode } from '@monkeyai/protocol'
 import { useAuth } from '@/entities/account/store'
@@ -19,64 +20,84 @@ import { friendlyError } from '@/shared/errors'
  */
 export type SignInResult = 'switched' | 'same' | 'failed' | 'cancelled'
 
+export function signInErrorText(reason: unknown, translate: Parameters<typeof friendlyError>[1]): string {
+  return friendlyError(reason, translate) || translate('login.failed')
+}
+
 /** 登录提交的公共状态：等待浏览器、错误文案、取消。登录页和设置里的添加账号共用。 */
 export function useSignIn() {
-  const { t } = useTranslation()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { t, i18n } = useTranslation()
+  const [phase, setPhase] = useState<'idle' | 'active' | 'cancelling'>('idle')
+  const [failure, setFailure] = useState<{ reason: unknown } | null>(null)
   const [authorizeUrl, setAuthorizeUrl] = useState<string | null>(null)
-  const active = useRef<{ requestId: string; acceptUrl: boolean } | null>(null)
+  const active = useRef<{ requestId: string; cancelling: boolean } | null>(null)
 
   useEffect(() => () => {
-    if (!active.current) return
-    const { requestId } = active.current
+    const attempt = active.current
     active.current = null
-    void useAuth.getState().cancelLogin(requestId)
+    if (attempt && !attempt.cancelling) void useAuth.getState().cancelLogin(attempt.requestId)
   }, [])
 
   const run = useCallback(async (action: (request: LoginRequest) => Promise<unknown>): Promise<SignInResult> => {
     if (active.current) return 'cancelled'
-    const attempt = { requestId: crypto.randomUUID(), acceptUrl: true }
+    const attempt = { requestId: crypto.randomUUID(), cancelling: false }
     active.current = attempt
-    const before = useAuth.getState().account?.id ?? null
-    setBusy(true)
-    setError(null)
+    const before = useAuth.getState().account
+    setPhase('active')
+    setFailure(null)
     setAuthorizeUrl(null)
     try {
       await action({
         requestId: attempt.requestId,
         onAuthorize: url => {
-          if (active.current === attempt && attempt.acceptUrl) setAuthorizeUrl(url)
+          if (active.current !== attempt) return
+          setAuthorizeUrl(url)
         },
       })
-      return (useAuth.getState().account?.id ?? null) === before ? 'same' : 'switched'
+      const after = useAuth.getState().account
+      return after?.id === before?.id && after?.server.url === before?.server.url ? 'same' : 'switched'
     } catch (err) {
       // 用户自己点的取消和被新登录顶掉都由宿主以 login_cancelled 错误码告知，不算错误
       if (errorCode(err) === ErrorCode.loginCancelled) return 'cancelled'
-      if (active.current === attempt) setError(friendlyError(err, t) || t('login.failed'))
+      if (active.current === attempt) setFailure({ reason: err })
       return 'failed'
     } finally {
       if (active.current === attempt) {
         active.current = null
         setAuthorizeUrl(null)
-        setBusy(false)
+        setPhase('idle')
       }
     }
-  }, [t])
+  }, [])
 
+  const progressKeys = { idle: 'login.button', active: authorizeUrl ? 'login.busy' : 'login.preparing', cancelling: 'login.cancelling' } as const
   return {
-    busy,
-    error,
-    authorizeUrl,
+    busy: phase !== 'idle',
+    progressKey: progressKeys[phase],
+    cancelling: phase === 'cancelling',
+    failure,
+    error: failure ? signInErrorText(failure.reason, t) : null,
+    authorizeUrl: phase === 'active' ? authorizeUrl : null,
     /** 登录到指定服务器：宿主开系统浏览器，成功后该账号成为当前账号 */
     signIn: useCallback((server: ServerConfig) => run(request => useAuth.getState().login(server, request)), [run]),
     /** 切到本机已有账号；没有凭证的账号由宿主自动重新走一遍浏览器登录 */
-    switchTo: useCallback((id: string) => run(request => useAuth.getState().switchAccount(id, request)), [run]),
+    switchTo: useCallback(async (id: string) => {
+      const previousId = useAuth.getState().account?.id
+      const result = await run(request => useAuth.getState().switchAccount(id, request))
+      if (result === 'same' && previousId && previousId !== id) toast.info(i18n.t('settings.account.sameAfterLogin'))
+      return result
+    }, [run, i18n]),
     cancel: useCallback(() => {
-      if (!active.current) return
-      active.current.acceptUrl = false
-      setAuthorizeUrl(null)
-      void useAuth.getState().cancelLogin(active.current.requestId)
-    }, []),
+      const attempt = active.current
+      if (!attempt || attempt.cancelling) return
+      attempt.cancelling = true
+      setPhase('cancelling')
+      void useAuth.getState().cancelLogin(attempt.requestId).catch(() => {
+        if (active.current !== attempt) return
+        attempt.cancelling = false
+        setPhase('active')
+        toast.error(i18n.t('login.cancelFailed'))
+      })
+    }, [i18n]),
   }
 }

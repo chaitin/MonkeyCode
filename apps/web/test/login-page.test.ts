@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖登录页面、真实账号 store 与可控宿主替身。
- * [OUTPUT]: 验证登录、复制反馈的异步顺序与手动回退、请求取消及旧链接隔离、品牌名称与 Logo 归属和失败账号地址回填。
+ * [OUTPUT]: 验证登录与取消、授权链接隔离、按服务器统计本机账号和安全存储错误的十语恢复提示。
  * [POS]: 登录入口的交互回归；不打开系统浏览器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,13 +11,13 @@ import * as React from 'react'
 import type { Account, AuthStatus, LoginRequest, ServerConfig, ServerKind } from '@monkeyai/host-bridge'
 import * as protocol from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
 
 // 退出登录只删凭证、账号条目还在，登录页把它们列出来：不用重填私有化地址就能回去。
 const account = (id: string, name: string, kind: ServerKind, url: string): Account =>
   ({ id, server: { kind, url }, user: { id, name }, lastUsedAt: '2026-01-01T00:00:00.000Z' })
 
-async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boolean; pendingLogin?: boolean; clipboardFailure?: boolean; writeClipboard?: (url: string) => Promise<void>; hostKind?: string; brandingFailure?: Error; loginFailure?: Error; switchFailure?: Error } = {}) {
+async function fixture(t: any, options: { realLanguage?: boolean; signedIn?: string; otherAccounts?: Account[]; pendingSwitch?: boolean; pendingLogin?: boolean; beforeCancel?: () => Promise<void>; clipboardFailure?: boolean; writeClipboard?: (url: string) => Promise<void>; hostKind?: string; brandingFailure?: Error; loginFailure?: Error; switchFailure?: Error } = {}) {
   const dom = createMarkdownDom()
   const window = document.defaultView!
   const globals = ['HTMLInputElement', 'HTMLButtonElement', 'HTMLDivElement', 'HTMLAnchorElement', 'SVGElement', 'Document', 'ShadowRoot']
@@ -27,6 +27,7 @@ async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boo
   const accounts: Account[] = [
     account('li', '李四', 'private', 'https://ai.acme.com'),
     account('wang', '王五', 'private', options.pendingSwitch ? 'https://other.acme.com' : 'https://ai.acme.com'),
+    ...options.otherAccounts ?? [],
   ]
   const signedOut = new Set(['wang'])
   // signedIn：从设置里点"添加账号"过来的情况，身上还有一个当前账号
@@ -36,6 +37,7 @@ async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boo
   const authorizationCallbacks: Array<(url: string) => void> = []
   const loginRequestIds: string[] = []
   const cancelledRequestIds: Array<string | undefined> = []
+  const notices: string[] = []
   const copiedLinks: string[] = []
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (url: string) => {
     if (options.clipboardFailure) throw new Error('clipboard unavailable')
@@ -71,12 +73,13 @@ async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boo
       currentId = id
       return status()
     },
-    cancelLogin: async (requestId?: string) => { calls.push('cancelLogin'); cancelledRequestIds.push(requestId); cancelSwitch?.(new protocol.CodedError(protocol.ErrorCode.loginCancelled)) },
+    cancelLogin: async (requestId?: string) => { calls.push('cancelLogin'); cancelledRequestIds.push(requestId); await options.beforeCancel?.(); cancelSwitch?.(new protocol.CodedError(protocol.ErrorCode.loginCancelled)) },
     openExternal: async () => {},
   }
   const navigations: { to: unknown; replace: unknown }[] = []
   const loader = createSourceLoader({
-    'react-i18next': fakeTranslation(),
+    'react-i18next': options.realLanguage ? createRequire(import.meta.url)('react-i18next') : fakeTranslation(),
+    sonner: { toast: { error: (message: string) => notices.push(message) } },
     'react-router': { useNavigate: () => (to: unknown, options: { replace?: boolean } = {}) => { navigations.push({ to, replace: options.replace }) } },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
@@ -99,7 +102,7 @@ async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boo
   await React.act(async () => root.render(React.createElement(LoginPage)))
 
   return {
-    calls, navigations, loginServers, loginRequestIds, cancelledRequestIds, copiedLinks, unmount,
+    calls, notices, navigations, loginServers, loginRequestIds, cancelledRequestIds, copiedLinks, unmount,
     authorize: async (url: string, index = authorizationCallbacks.length - 1) => { await React.act(async () => { authorizationCallbacks[index]?.(url) }) },
     finish: async (error?: Error) => { await React.act(async () => { if (error) cancelSwitch?.(error); else finishLogin?.() }) },
     trust: () => document.querySelector<HTMLButtonElement>('[role="checkbox"]'),
@@ -123,6 +126,42 @@ async function fixture(t: any, options: { signedIn?: string; pendingSwitch?: boo
     },
   }
 }
+
+test('取消登录等待宿主回执，切换语言保留状态，迟到链接不能重新显示', async t => {
+  const i18n = await initTestI18n('de-DE', 'ar')
+  let acknowledge!: () => void
+  const pending = new Promise<void>(resolve => { acknowledge = resolve })
+  const f = await fixture(t, { realLanguage: true, pendingLogin: true, beforeCancel: () => pending })
+  await f.click(f.submit())
+  await f.authorize('https://ai.acme.com/oauth/first')
+  await f.click(f.button(i18n.t('login.cancel')))
+  assert.ok(f.submit().disabled)
+  assert.equal(f.submit().textContent, 'Anmeldung wird abgebrochen…')
+  await React.act(async () => { await i18n.changeLanguage('ar') })
+  await f.authorize('https://ai.acme.com/oauth/late')
+  assert.equal(f.submit().textContent, 'جارٍ إلغاء تسجيل الدخول…')
+  assert.equal(f.button(i18n.t('login.copyLink')), undefined)
+  assert.equal(f.button(i18n.t('login.cancel')), undefined)
+  await React.act(async () => acknowledge())
+  assert.equal(f.submit().disabled, false)
+  assert.deepEqual(f.cancelledRequestIds, f.loginRequestIds)
+})
+
+test('取消请求发送失败后仍可复制原链接并重试取消', async t => {
+  let fail = true
+  const f = await fixture(t, { pendingLogin: true, beforeCancel: async () => { if (fail) throw Error('disconnected') } })
+  await f.click(f.submit())
+  const url = 'https://ai.acme.com/oauth/first'
+  await f.authorize(url)
+  await f.click(f.button('login.cancel'))
+  assert.deepEqual(f.notices, ['login.cancelFailed'])
+  assert.equal(f.submit().textContent, 'login.busy')
+  await f.click(f.button('login.copyLink'))
+  assert.deepEqual(f.copiedLinks, [url])
+  fail = false
+  await f.click(f.button('login.cancel'))
+  assert.equal(f.submit().disabled, false)
+})
 
 test('授权链接就绪后可复制，取消与新登录隔离旧回调和复制反馈', async t => {
   const f = await fixture(t, { pendingLogin: true })
@@ -266,12 +305,51 @@ test('合法服务器地址可直接发起登录', async t => {
   assert.deepEqual(f.navigations, [{ to: '/', replace: true }])
 })
 
+test('OAuth 发现失败后切换十语仍解释同一次失败，未知服务端原因按原文展示', async t => {
+  const languages = ['en-US','ja-JP','zh-TW','ko-KR','es-419','fr-FR','de-DE','ru-RU','ar','zh-CN']
+  const i18n = await initTestI18n(...languages)
+  const f = await fixture(t, {realLanguage:true, pendingLogin:true})
+  const failure = (reason:string) => new Error("Error invoking remote method 'auth:login': Error: " + protocol.LOGIN_FAILURE_PREFIX + reason)
+  await f.click(f.submit())
+  await f.finish(failure('oauth_discovery_failed'))
+  for (const language of languages) {
+    await React.act(async () => { await i18n.changeLanguage(language) })
+    assert.ok(f.text().includes(i18n.t('login.failures.oauth_discovery_failed')),language)
+    assert.equal(f.loginServers.length,1)
+  }
+  await f.click(f.submit())
+  const reason = 'me_500 · $& · {{reason}}'
+  await f.finish(failure(reason))
+  for (const language of ['ar','ja-JP']) {
+    await React.act(async () => { await i18n.changeLanguage(language) })
+    assert.ok(f.text().includes(i18n.t('login.failures.unknown',{reason})),language)
+    assert.ok(f.text().includes(reason))
+    assert.equal(f.loginServers.length,2)
+  }
+})
+
 test('证书错误有明确提示，登录页不提供关闭验证的入口', async t => {
   const f = await fixture(t, { loginFailure: new protocol.CodedError(protocol.ErrorCode.certificateUntrusted) })
   await f.click(f.submit())
   assert.equal(f.trust(), null)
   assert.ok(f.text().includes('login.certificateUntrusted'))
   assert.deepEqual(f.navigations, [])
+})
+
+test('登录失败后切换十语，密钥环恢复提示保留原环境且不再次提交授权', async t => {
+  const languages = ['en-US','zh-CN','zh-TW','ja-JP','ko-KR','es-419','fr-FR','de-DE','ru-RU','ar']
+  const i18n = await initTestI18n(...languages)
+  const reason = protocol.ErrorCode.wslSecureStorageUnavailable
+  const f = await fixture(t, { realLanguage:true, loginFailure:new Error("Error invoking remote method 'auth:login': CodedError: " + reason) })
+  await f.click(f.submit())
+  for (const language of languages) {
+    await React.act(async () => { await i18n.changeLanguage(language) })
+    const expected = i18n.t('errors.codes.' + reason)
+    assert.ok(expected.includes('WSL') && expected.includes('D-Bus'), language)
+    assert.ok(f.text().includes(expected), language)
+    assert.equal(f.loginServers.length, 1)
+    assert.deepEqual(f.navigations, [])
+  }
 })
 
 test('历史账号登录失败后回填该账号的服务器，可直接重试', async t => {
@@ -301,4 +379,20 @@ test('添加账号时提示这个服务器已经有账号，登录同一个人�
   await f.click(f.submit())
   assert.deepEqual(f.calls, ['login https://ai.acme.com'])
   assert.deepEqual(f.navigations, [{ to: '/', replace: true }], '登的还是当前账号也要回工作台')
+})
+
+test('添加账号只统计所填服务器在本机保存的账号，俄语变格和阿语双数随数量更新', async t => {
+  const i18n = await initTestI18n('ar', 'ru-RU')
+  const otherAccounts = [21, 22].flatMap(n => Array.from({ length: n }, (_, i) =>
+    account(`user-${n}-${i}`, `User ${i}`, 'private', `https://team-${n}.example`)))
+  const f = await fixture(t, { signedIn: 'li', realLanguage: true, otherAccounts })
+  assert.ok(f.text().includes('حسابان محفوظان'))
+  await React.act(async () => { await i18n.changeLanguage('ru-RU') })
+  for (const [n, words] of [[21, '21 учётная запись'], [22, '22 учётные записи']] as const) {
+    await f.setServerUrl(`https://team-${n}.example`)
+    assert.ok(f.text().includes(words), words)
+  }
+  await f.setServerUrl('https://unused.example')
+  assert.ok(!f.text().includes(i18n.t('settings.account.serverTakenMany', { count: 0 })))
+  assert.deepEqual(f.calls, [])
 })

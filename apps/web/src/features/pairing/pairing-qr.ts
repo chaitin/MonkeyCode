@@ -1,11 +1,8 @@
 /**
  * [INPUT]: 依赖 qrcode-generator 的纯 JS 实现。
- * [OUTPUT]: 把配对链接渲染成可直接插入 DOM 的 SVG 字符串；并在自定义 scheme 与 https App Link 之间按前缀归一。
- * [POS]: 设置页的二维码渲染；只输出 SVG，不依赖 canvas，win7 构建无需特殊处理。
- * [PROTOCOL]:
- *   1. **只改前缀，不动参数字符**：query 原样保留，不重排、不重编码。
- *   2. 展示哪种前缀由 `pairing-flow.ts` 的 PAIRING_FLOW 决定，这里只提供两个方向的归一。
- *   3. 变更时更新此头部，然后检查 guidelines.md
+ * [OUTPUT]: 把配对链接渲染成 SVG。切换 scheme 与 HTTPS App Link 时原样保留查询参数。
+ * [POS]: 配对面板提供图像的本地化名称，SVG 只绘制二维码。pairing-flow 选择登录链接的前缀。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import qrcode from 'qrcode-generator'
 
@@ -56,5 +53,5 @@ export function pairingQrSvg(text: string, size = 208): string {
       }
     }
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="img"><rect width="${size}" height="${size}" fill="#fff"/><path d="${parts.join('')}" fill="#000"/></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-hidden="true"><rect width="${size}" height="${size}" fill="#fff"/><path d="${parts.join('')}" fill="#000"/></svg>`
 }

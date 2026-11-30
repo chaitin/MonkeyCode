@@ -1,9 +1,13 @@
 /**
- * [INPUT]: 依赖工程快照、离线编码器、本地保存与画布导入回调。
- * [OUTPUT]: 提供页面生命周期之外的导出任务、进度、显式取消、重试及完成状态。
+ * [INPUT]: 依赖工程快照、编码器、调色和字体失败原因、本地保存与画布导入回调。
+ * [OUTPUT]: 提供页面生命周期之外的导出任务、进度、显式取消、重试及完成状态；任务保存结果标识，窗口在渲染时翻译。
  * [POS]: 工程页与画布外部状态标签共用的客户端任务所有者；离开路由不取消，关闭应用不保证续传。
+ * 失败任务保留词条与原始插值，界面换语时不重跑任务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { MediaExportError } from '@/shared/media-export-error'
+import { ColorGradingError } from './color-grading'
+import { MediaProjectFontError } from './media-project-fonts'
 import { create } from 'zustand'
 import type { MediaProjectCanvasNode } from '@monkeyai/protocol'
 import { downloadMediaProject, exportMediaProjectVideo, exportMediaProjectWav, type MediaProjectExportProgress } from './media-project-export'
@@ -12,15 +16,16 @@ import type { MediaProjectExportChoice, MediaProjectExportDestination } from './
 export type MediaProjectCanvasExport = (blob: Blob, format: MediaProjectExportChoice['format'], size: { width: number; height: number }, durationMs: number, signal: AbortSignal) => Promise<void | { nodeId?: string }>
 interface ExportPlan {
   sessionId: string; designPath: string; node: MediaProjectCanvasNode
-  destination: MediaProjectExportDestination; choice: MediaProjectExportChoice
+  untitledName: string; destination: MediaProjectExportDestination; choice: MediaProjectExportChoice
   onExportToCanvas?: MediaProjectCanvasExport
 }
 export interface MediaProjectExportJob {
-  id: string; sessionId: string; nodeId: string; title: string
+  id: string; sessionId: string; nodeId: string; title: string; projectKind: MediaProjectCanvasNode['projectKind']
   destination: MediaProjectExportDestination; format: MediaProjectExportChoice['format']; width: number; height: number
   status: 'running' | 'succeeded' | 'failed' | 'cancelled'
   progress: MediaProjectExportProgress; writing?: MediaProjectExportDestination
-  error?: string; completionLabel?: string; filePath?: string; resultNodeId?: string
+  errorValues?: MediaExportError['values']
+  error?: string; errorKey?: MediaExportError['key'] | 'mediaExport.needProjectPage' | 'mediaExport.failed' | `mediaInspector.textStyle.${MediaProjectFontError['reason']}` | `grading.errors.${ColorGradingError['reason']}`; completion?: 'added' | 'saved' | 'downloading'; filePath?: string; resultNodeId?: string
 }
 export const mediaProjectExportKey = (sessionId: string, nodeId: string) => JSON.stringify([sessionId, nodeId])
 export const useMediaProjectExportJobs = create<{ jobs: Record<string, MediaProjectExportJob> }>(() => ({ jobs: {} }))
@@ -73,14 +78,15 @@ export function retryMediaProjectExport(sessionId: string, nodeId: string): Prom
   const plan = plans.get(mediaProjectExportKey(sessionId, nodeId))
   return plan ? startMediaProjectExport(plan) : Promise.resolve()
 }
-export function mediaProjectExportLabel(job: MediaProjectExportJob, compact = false): string {
-  if (job.status === 'failed') return '导出失败'
-  if (job.status === 'cancelled') return '已取消导出'
-  if (job.status === 'succeeded') return job.completionLabel ?? '导出完成'
-  if (job.writing) return job.writing === 'local' ? '保存文件' : '写入画布'
-  if (job.progress.phase === 'loading') return compact ? '准备导出' : '加载素材'
-  if (job.progress.phase === 'mixing') return '混合音频'
-  return compact ? '正在导出' : job.progress.phase === 'rendering' ? '渲染画面' : '编码文件'
+export function mediaProjectExportLabelKey(job: MediaProjectExportJob, compact = false): string {
+  if (job.status === 'failed') return 'mediaExport.failed'
+  if (job.status === 'cancelled') return 'mediaExport.cancelled'
+  if (job.status === 'succeeded') return 'mediaExport.' + (job.completion ?? 'complete')
+  if (job.writing) return job.writing === 'local' ? 'mediaExport.saving' : 'mediaExport.writing'
+  if (job.progress.phase === 'loading') return compact ? 'mediaExport.preparing' : 'mediaExport.loading'
+  if (job.progress.phase === 'mixing') return 'mediaExport.mixing'
+  if (compact) return 'mediaExport.exporting'
+  return job.progress.phase === 'rendering' ? 'mediaExport.rendering' : 'mediaExport.encoding'
 }
 
 export async function startMediaProjectExport(input: ExportPlan): Promise<void> {
@@ -94,7 +100,7 @@ export async function startMediaProjectExport(input: ExportPlan): Promise<void> 
   clearDismissTimer(key)
   plans.set(key, plan)
   controllers.set(key, controller)
-  useMediaProjectExportJobs.setState(state => ({ jobs: { ...state.jobs, [key]: { id, sessionId, nodeId: node.id, title: node.title || (node.projectKind === 'video' ? '视频工程' : '音频工程'), destination, format, ...size, status: 'running', progress: { phase: 'loading', progress: 0 } } } }))
+  useMediaProjectExportJobs.setState(state => ({ jobs: { ...state.jobs, [key]: { id, sessionId, nodeId: node.id, title: node.title || '', projectKind: node.projectKind, destination, format, ...size, status: 'running', progress: { phase: 'loading', progress: 0 } } } }))
   syncUnloadWarning()
   const check = () => { if (controller.signal.aborted) throw new DOMException('导出已取消', 'AbortError') }
   try {
@@ -111,17 +117,24 @@ export async function startMediaProjectExport(input: ExportPlan): Promise<void> 
     check()
     updateJob(key, id, { writing: destination, progress: { phase: 'encoding', progress: .98 } })
     if (destination === 'canvas') {
-      if (!onExportToCanvas) throw new Error('当前页面无法导出到画布，请从工程页面打开')
+      if (!onExportToCanvas) {
+        updateJob(key, id, { status: 'failed', writing: undefined, errorKey: 'mediaExport.needProjectPage' })
+        return
+      }
       const result = await onExportToCanvas(blob, format, size, node.durationMs, controller.signal)
       check()
-      updateJob(key, id, { status: 'succeeded', writing: undefined, progress: { phase: 'encoding', progress: 1 }, completionLabel: '已添加到画布', resultNodeId: result?.nodeId })
+      updateJob(key, id, { status: 'succeeded', writing: undefined, progress: { phase: 'encoding', progress: 1 }, completion: 'added', resultNodeId: result?.nodeId })
     } else {
-      const result = await downloadMediaProject(blob, node.title || (node.projectKind === 'video' ? '视频工程' : '音频工程'), format)
-      updateJob(key, id, result?.saved === false ? { status: 'cancelled', writing: undefined } : { status: 'succeeded', writing: undefined, progress: { phase: 'encoding', progress: 1 }, completionLabel: result?.saved ? '已保存到本地' : '已开始下载', filePath: result?.path })
+      const result = await downloadMediaProject(blob, node.title || plan.untitledName, format)
+      updateJob(key, id, result?.saved === false ? { status: 'cancelled', writing: undefined } : { status: 'succeeded', writing: undefined, progress: { phase: 'encoding', progress: 1 }, completion: result?.saved ? 'saved' : 'downloading', filePath: result?.path })
     }
   } catch (error) {
     const cancelled = controller.signal.aborted || error instanceof Error && error.name === 'AbortError'
-    updateJob(key, id, { status: cancelled ? 'cancelled' : 'failed', writing: undefined, ...(cancelled ? {} : { error: error instanceof Error ? error.message : '导出失败' }) })
+    if (cancelled) updateJob(key, id, { status: 'cancelled', writing: undefined })
+    else if (error instanceof MediaExportError) updateJob(key, id, { status: 'failed', writing: undefined, errorKey: error.key, errorValues: error.values })
+    else if (error instanceof ColorGradingError) updateJob(key, id, { status: 'failed', writing: undefined, errorKey: `grading.errors.${error.reason}` })
+    else if (error instanceof MediaProjectFontError) updateJob(key, id, { status: 'failed', writing: undefined, errorKey: `mediaInspector.textStyle.${error.reason}` })
+    else updateJob(key, id, { status: 'failed', writing: undefined, ...(error instanceof Error && error.message ? { error: error.message } : { errorKey: 'mediaExport.failed' as const }) })
   } finally {
     if (controllers.get(key) === controller) controllers.delete(key)
     const job = useMediaProjectExportJobs.getState().jobs[key]

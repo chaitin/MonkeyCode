@@ -1,21 +1,42 @@
+/**
+ * [INPUT]: 读取视频调色协议、.cube 文件中的 RGB 表格与输入范围。
+ * [OUTPUT]: 提供参数目录、内置 LUT、已有 LUT 识别及携带原因的调色错误。
+ * [POS]: 视频工具和媒体工程共享纯调色数据；本地化名称只在界面读取。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { VideoColorGrading, VideoColorLut } from '@monkeyai/protocol'
 
+type GradingIssue = keyof typeof import('@/shared/i18n/locales/color-grading').gradingEn.errors
+export class ColorGradingError extends Error {
+  readonly reason: GradingIssue
+  readonly detail?: string
+
+  constructor(reason: GradingIssue, detail?: string) {
+    super(detail ?? reason)
+    this.reason = reason
+    this.detail = detail
+  }
+}
+export function colorGradingFailure(error: unknown, reason: GradingIssue) {
+  return error instanceof ColorGradingError ? error : new ColorGradingError(reason, error instanceof Error ? error.message : undefined)
+}
+
 export type ColorParameter = Exclude<keyof VideoColorGrading, 'lut'>
-export const COLOR_GROUPS: Array<{ title: string; controls: Array<{ key: ColorParameter; label: string; min: number }> }> = [
-  { title: '颜色', controls: [
-    { key: 'vibrance', label: '自然饱和度', min: -100 }, { key: 'saturation', label: '饱和度', min: -100 },
-    { key: 'temperature', label: '色温', min: -100 }, { key: 'tint', label: '色调', min: -100 }, { key: 'hue', label: '色相', min: -100 },
+export const COLOR_GROUPS: Array<{ key: string; controls: Array<{ key: ColorParameter; min: number }> }> = [
+  { key: 'color', controls: [
+    { key: 'vibrance', min: -100 }, { key: 'saturation', min: -100 },
+    { key: 'temperature', min: -100 }, { key: 'tint', min: -100 }, { key: 'hue', min: -100 },
   ] },
-  { title: '光亮', controls: [
-    { key: 'brightness', label: '亮度', min: -100 }, { key: 'exposure', label: '曝光', min: -100 }, { key: 'contrast', label: '对比度', min: -100 },
-    { key: 'blacks', label: '黑色', min: -100 }, { key: 'whites', label: '白色', min: -100 }, { key: 'highlights', label: '高光', min: -100 }, { key: 'shadows', label: '暗调', min: -100 },
+  { key: 'light', controls: [
+    { key: 'brightness', min: -100 }, { key: 'exposure', min: -100 }, { key: 'contrast', min: -100 },
+    { key: 'blacks', min: -100 }, { key: 'whites', min: -100 }, { key: 'highlights', min: -100 }, { key: 'shadows', min: -100 },
   ] },
-  { title: '细节', controls: [
-    { key: 'sharpen', label: '锐化', min: 0 }, { key: 'clarity', label: '清晰度', min: -100 }, { key: 'smooth', label: '平滑', min: 0 },
-    { key: 'blur', label: '模糊', min: 0 }, { key: 'grain', label: '颗粒', min: 0 },
+  { key: 'detail', controls: [
+    { key: 'sharpen', min: 0 }, { key: 'clarity', min: -100 }, { key: 'smooth', min: 0 },
+    { key: 'blur', min: 0 }, { key: 'grain', min: 0 },
   ] },
-  { title: '场景', controls: [
-    { key: 'vignette', label: '暗角', min: -100 }, { key: 'atmosphere', label: '氛围美化', min: 0 }, { key: 'bloom', label: '泛光', min: 0 }, { key: 'dehaze', label: '除雾', min: 0 },
+  { key: 'scene', controls: [
+    { key: 'vignette', min: -100 }, { key: 'atmosphere', min: 0 }, { key: 'bloom', min: 0 }, { key: 'dehaze', min: 0 },
   ] },
 ]
 export const DEFAULT_COLOR_GRADING: VideoColorGrading = {
@@ -28,10 +49,21 @@ export function hasColorGrading(value?: VideoColorGrading | null): boolean {
   return Boolean(value && (value.lut && value.lutIntensity > 0 || COLOR_GROUPS.some(group => group.controls.some(control => value[control.key] !== 0))))
 }
 
-export const LUT_PRESETS = [
-  '人像·暖调', '人像·柔光', '风光·鲜艳', '自然·胶片', '旅拍·明亮',
-  '经典·黑白', '现代·黑白', '杂志风', '柔光·黑白', '复古拍立得',
-] as const
+// 旧工程以这些名称保存内置 LUT，界面使用单独的语义键。
+export const LUT_PRESET_KEYS = {
+  '人像·暖调': 'warmPortrait',
+  '人像·柔光': 'softPortrait',
+  '风光·鲜艳': 'vividLandscape',
+  '自然·胶片': 'naturalFilm',
+  '旅拍·明亮': 'brightTravel',
+  '经典·黑白': 'classicMono',
+  '现代·黑白': 'modernMono',
+  '杂志风': 'editorial',
+  '柔光·黑白': 'softMono',
+  '复古拍立得': 'instantFilm',
+} as const
+export type LutPresetName = keyof typeof LUT_PRESET_KEYS
+export const LUT_PRESETS = Object.keys(LUT_PRESET_KEYS) as LutPresetName[]
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value))
 const luma = (r: number, g: number, b: number) => r * 0.2126 + g * 0.7152 + b * 0.0722
@@ -85,11 +117,10 @@ const PRESET_MAPS: Record<(typeof LUT_PRESETS)[number], (r: number, g: number, b
 
 const presetCache = new Map<string, VideoColorLut>()
 
-export function presetLut(name: string): VideoColorLut | undefined {
-  const map = PRESET_MAPS[name as (typeof LUT_PRESETS)[number]]
-  if (!map) return undefined
+function canonicalPreset(name: LutPresetName): VideoColorLut {
+  const map = PRESET_MAPS[name]
   const cached = presetCache.get(name)
-  if (cached) return { ...cached, domainMin: [...cached.domainMin], domainMax: [...cached.domainMax], data: cached.data.slice() }
+  if (cached) return cached
   const size = 17
   const data: number[] = []
   for (let blue = 0; blue < size; blue++) for (let green = 0; green < size; green++) for (let red = 0; red < size; red++) {
@@ -97,11 +128,26 @@ export function presetLut(name: string): VideoColorLut | undefined {
   }
   const lut: VideoColorLut = { name, size, domainMin: [0, 0, 0], domainMax: [1, 1, 1], data }
   presetCache.set(name, lut)
+  return lut
+}
+
+export function presetLut(name: string): VideoColorLut | undefined {
+  if (!Object.hasOwn(LUT_PRESET_KEYS, name)) return undefined
+  const lut = canonicalPreset(name as LutPresetName)
   return { ...lut, domainMin: [...lut.domainMin], domainMax: [...lut.domainMax], data: lut.data.slice() }
 }
 
+// 用户文件的 TITLE 可能与预设重名。只有整张表及采样范围相同才使用内置名称。
+export function matchingLutPreset(lut?: VideoColorLut): LutPresetName | undefined {
+  if (!lut || lut.size !== 17 || !Object.hasOwn(LUT_PRESET_KEYS, lut.name)) return undefined
+  const name = lut.name as LutPresetName
+  const preset = canonicalPreset(name)
+  if (lut.data.length !== preset.data.length || !lut.domainMin.every((n, i) => n === preset.domainMin[i]) || !lut.domainMax.every((n, i) => n === preset.domainMax[i])) return undefined
+  return lut.data.every((n, i) => n === preset.data[i]) ? name : undefined
+}
+
 export function parseCubeLut(text: string, filename: string): VideoColorLut {
-  if (text.length > 12 * 1024 * 1024) throw new Error('LUT 文件不能超过 12 MB')
+  if (text.length > 12 * 1024 * 1024) throw new ColorGradingError('tooLarge')
   let size = 0, name = filename.replace(/\.cube$/i, '')
   let domainMin: [number, number, number] = [0, 0, 0], domainMax: [number, number, number] = [1, 1, 1]
   const data: number[] = []
@@ -111,24 +157,24 @@ export function parseCubeLut(text: string, filename: string): VideoColorLut {
     const [keyword, ...parts] = line.split(/\s+/)
     if (keyword === 'TITLE') { name = line.slice(5).trim().replace(/^"|"$/g, '') || name; continue }
     if (keyword === 'LUT_3D_SIZE') {
-      if (size || parts.length !== 1) throw new Error('LUT 尺寸声明无效')
+      if (size || parts.length !== 1) throw new ColorGradingError('sizeDeclaration')
       size = Number(parts[0])
-      if (!Number.isInteger(size) || size < 2 || size > 64) throw new Error('仅支持尺寸 2–64 的 3D .cube LUT')
+      if (!Number.isInteger(size) || size < 2 || size > 64) throw new ColorGradingError('dimensions')
       continue
     }
     if (keyword === 'DOMAIN_MIN' || keyword === 'DOMAIN_MAX') {
       const values = parts.map(Number)
-      if (values.length !== 3 || values.some(value => !Number.isFinite(value))) throw new Error('LUT 输入范围无效')
+      if (values.length !== 3 || values.some(value => !Number.isFinite(value))) throw new ColorGradingError('domain')
       if (keyword === 'DOMAIN_MIN') domainMin = values as [number, number, number]
       else domainMax = values as [number, number, number]
       continue
     }
-    if (!size || data.length >= size ** 3 * 3) throw new Error('仅支持单个 3D .cube LUT，数据或声明无效')
+    if (!size || data.length >= size ** 3 * 3) throw new ColorGradingError('table')
     const values = [keyword, ...parts].map(Number)
-    if (values.length !== 3 || values.some(value => !Number.isFinite(value) || Math.abs(value) > 16)) throw new Error('LUT 色彩数据无效')
+    if (values.length !== 3 || values.some(value => !Number.isFinite(value) || Math.abs(value) > 16)) throw new ColorGradingError('values')
     data.push(...values)
   }
-  if (!size || data.length !== size ** 3 * 3) throw new Error('LUT 色彩数据数量与尺寸不匹配')
-  if (domainMin.some((value, index) => Math.abs(value) > 16 || Math.abs(domainMax[index]!) > 16 || value >= domainMax[index]!)) throw new Error('LUT 输入范围无效')
+  if (!size || data.length !== size ** 3 * 3) throw new ColorGradingError('count')
+  if (domainMin.some((value, index) => Math.abs(value) > 16 || Math.abs(domainMax[index]!) > 16 || value >= domainMax[index]!)) throw new ColorGradingError('domain')
   return { name: name.slice(0, 200), size, domainMin, domainMax, data }
 }

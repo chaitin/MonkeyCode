@@ -59,7 +59,7 @@ type LoginOptions struct {
 	OpenBrowser bool
 	// DesktopReturn 是宿主提供的固定打开地址；区分安装版和开发版，不携带授权数据。
 	DesktopReturn string
-	// Lang 决定浏览器落地页的语言：zh-CN（默认）或 en-US
+	// Lang 决定浏览器落地页的语言：桌面端选择的语言，未知标签回退简中
 	Lang string
 	// ExpectUser 给出时，登录的必须是这个用户（重新登录同一账号）；不是就撤销新 token 并以 user_mismatch 失败
 	ExpectUser string

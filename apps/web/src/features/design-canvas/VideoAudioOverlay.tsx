@@ -1,9 +1,10 @@
 /**
- * [INPUT]: 依赖文件协调器、视频播放状态和 Web Audio 音量控制。
- * [OUTPUT]: 提供同步音轨播放与时间、音量校正。
+ * [INPUT]: 依赖文件协调器、窗口词表、视频播放状态和 Web Audio 音量控制。
+ * [OUTPUT]: 提供同步音轨播放与时间、音量校正及随语言更新的错误提示。
  * [POS]: 视频容器的附加音轨层；每层拥有并释放自己的远程素材代理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { useTranslation } from 'react-i18next'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { VideoAudioTrack } from '@monkeyai/protocol'
 import { connect } from '@/services/acp'
@@ -24,17 +25,24 @@ export function syncVideoAudio(video: HTMLVideoElement, audio: HTMLAudioElement,
 }
 
 function AudioLayer({ sessionId, designPath, track, video, context }: { sessionId: string; designPath: string; track: VideoAudioTrack; video: HTMLVideoElement; context(): AudioContext }) {
+  const { t } = useTranslation()
   const [url, setUrl] = useState<string>()
   const latest = useRef(track)
   latest.current = track
   const sync = useRef(() => {})
-  const [error, setError] = useState('')
+  const [error, setError] = useState<{ key: 'readFailed' | 'engineFailed' | 'playFailed' | 'loadFailed'; detail?: string }>()
   useEffect(() => {
     let active = true, resourceUrl: string | undefined
     setUrl(undefined)
     void connect().then(agent => clientFiles.resourceUrl(agent, { sessionId, path: `${designPath}/${track.source}` }))
-      .then(value => { if (active) { if (!value) throw new Error('无法获取音轨地址'); resourceUrl = value; setUrl(value); setError('') } else clientFiles.releaseResource(value) })
-      .catch(reason => { if (active) { setError(reason instanceof Error ? reason.message : '无法获取音轨地址'); video.pause() } })
+      .then(value => {
+        if (!active) { clientFiles.releaseResource(value); return }
+        if (!value) { setError({ key: 'readFailed' }); video.pause(); return }
+        resourceUrl = value
+        setUrl(value)
+        setError(undefined)
+      })
+      .catch(reason => { if (active) { setError({ key: 'readFailed', detail: reason instanceof Error ? reason.message : undefined }); video.pause() } })
     return () => { active = false; if (resourceUrl) clientFiles.releaseResource(resourceUrl) }
   }, [sessionId, designPath, track.source, video])
   useEffect(() => {
@@ -47,8 +55,8 @@ function AudioLayer({ sessionId, designPath, track, video, context }: { sessionI
     try {
       engine = context(); source = engine.createMediaElementSource(element); gain = engine.createGain()
       source.connect(gain); gain.connect(engine.destination)
-    } catch (error) { setError(error instanceof Error ? error.message : '无法初始化音轨预览'); video.pause(); return }
-    const failed = (error: unknown) => { if (!disposed && !(error instanceof Error && error.name === 'AbortError' && (video.paused || video.seeking))) { setError(error instanceof Error ? error.message : '音轨播放失败，请重试'); video.pause() } }
+    } catch (error) { setError({ key: 'engineFailed', detail: error instanceof Error ? error.message : undefined }); video.pause(); return }
+    const failed = (error: unknown) => { if (!disposed && !(error instanceof Error && error.name === 'AbortError' && (video.paused || video.seeking))) { setError({ key: 'playFailed', detail: error instanceof Error ? error.message : undefined }); video.pause() } }
     const update = () => {
       if (disposed) return
       const playing = syncVideoAudio(video, element, latest.current, gain)
@@ -60,18 +68,18 @@ function AudioLayer({ sessionId, designPath, track, video, context }: { sessionI
     }
     const loop = () => { update(); if (!disposed && !video.paused) frame = requestAnimationFrame(loop) }
     const refresh = () => { cancelAnimationFrame(frame); update(); if (!video.paused) frame = requestAnimationFrame(loop) }
-    const play = () => { setError(''); waiting = false; refresh() }
+    const play = () => { setError(undefined); waiting = false; refresh() }
     const stall = () => { waiting = true; element.pause() }
     const events = ['pause', 'ended', 'seeking', 'seeked', 'timeupdate', 'volumechange', 'ratechange', 'loadedmetadata']
     events.forEach(event => video.addEventListener(event, refresh)); video.addEventListener('play', play); video.addEventListener('playing', play); video.addEventListener('waiting', stall)
     element.addEventListener('loadeddata', refresh)
-    element.onerror = () => failed(new Error(`音轨无法加载：${latest.current.title || '音频'}`))
+    element.onerror = () => { if (!disposed) { setError({ key: 'loadFailed' }); video.pause() } }
     element.src = url
     sync.current = refresh; refresh()
     return () => { disposed = true; sync.current = () => {}; cancelAnimationFrame(frame); events.forEach(event => video.removeEventListener(event, refresh)); video.removeEventListener('play', play); video.removeEventListener('playing', play); video.removeEventListener('waiting', stall); element.removeEventListener('loadeddata', refresh); element.onerror = null; element.pause(); element.removeAttribute('src'); element.load(); source.disconnect(); gain.disconnect() }
   }, [url, video, context])
   useEffect(() => { sync.current() }, [track])
-  return error ? <span role="alert" className="video-audio-error">{error}</span> : null
+  return error ? <span role="alert" className="video-audio-error">{t('videoEdit.audioTracks.' + error.key, { name: track.title || t('canvasItem.audio') })}{error.detail && <> <bdi>{error.detail}</bdi></>}</span> : null
 }
 
 export function VideoAudioOverlay({ sessionId, designPath, tracks }: { sessionId: string; designPath: string; tracks: VideoAudioTrack[] }) {

@@ -11,7 +11,7 @@ Chrome / Edge MV3 扩展通过 Native Messaging 接收桌面命令。
 - `build.mjs`：esbuild 构建 worker 与 popup，复制 _locales，生成开发版或发行版扩展目录；清单引用的消息在默认语言里缺失时构建失败。
 - `manifest.json`：MV3 权限、后台入口、popup 与发行版扩展身份；名称和描述引用 _locales 的消息，默认语言 en。
 - `manifest.development.json`：开发版清单覆盖项，由 build.mjs 合并。
-- `_locales/`：Chrome i18n 消息；en 是默认语言（MonkeyAI Browser），zh、zh_CN、zh_TW 同文显示「百智办公浏览器」（Chrome 按 zh_XX → zh → 默认语言回退，zh 兜住 zh_HK 等；简繁都用这个品牌写法，和应用内一致），浏览器界面语言决定用哪份。
+- `_locales/`：十语 Chrome 清单名称和描述。目录使用 Chrome 的语言标签，中文品牌名遵循现有写法。默认英文，浏览器决定安装清单语言。
 - `package.json`：工作区依赖及构建、类型检查、单元测试和真实浏览器测试命令。
 - `tsconfig.json`：浏览器源码的 TypeScript 与 Chrome 类型配置。
 - `tsconfig.test.json`：在源码配置上增加 Node 测试类型。

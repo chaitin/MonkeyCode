@@ -1,7 +1,7 @@
 /*
  * [INPUT]: 依赖全局色彩和字体 token，以及 sonner 通知标记。
  * [OUTPUT]: 会话错误卡片分行展示标题、原因、会话入口。原因最多两行，会话名单行省略。常规窗口按 Sonner 的 position 堆叠通知。
- * [POS]: 全局通知展示层。窄屏设置将可见通知排在独立的顶部滚动区内，供设置弹窗避让。
+ * [POS]: 桌面通知按窗口书写方向排列正文、操作和关闭按钮。窄屏设置避让顶部通知滚动区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 :root {
@@ -10,7 +10,8 @@
 /* All notifications share the same compact card, including operation errors. */
 .toaster [data-sonner-toast].cn-toast[data-styled='true'] {
   gap: 10px;
-  padding: 10px 36px 10px 12px;
+  padding-block: 10px;
+  padding-inline: 12px 36px;
   border-color: color-mix(in oklab, var(--border) 70%, transparent);
   border-radius: 10px;
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.08);
@@ -21,7 +22,7 @@
 .toaster [data-sonner-toast].cn-toast[data-styled='true'] [data-description] { max-height: 144px; overflow: auto; color: var(--muted-foreground); font-size: var(--text-xs); line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .toaster [data-sonner-toast].cn-toast[data-styled='true'] [data-button] { flex-shrink: 0; height: 26px; margin-left: 0; padding: 0 8px; border-radius: 5px; background: var(--muted); color: var(--foreground); font-family: inherit; font-size: var(--text-xs); font-weight: var(--weight-regular); }
 .toaster [data-sonner-toast].cn-toast[data-styled='true'] [data-button]:hover { background: var(--accent); }
-.toaster [data-sonner-toast].cn-toast[data-styled='true'] [data-close-button] { top: 50%; right: 7px; left: auto; width: 24px; height: 24px; transform: translateY(-50%); border: 0; border-radius: 5px; background: transparent; color: var(--muted-foreground); }
+.toaster [data-sonner-toast].cn-toast[data-styled='true'] [data-close-button] { top: 50%; inset-inline: auto 7px; width: 24px; height: 24px; transform: translateY(-50%); border: 0; border-radius: 5px; background: transparent; color: var(--muted-foreground); }
 .toaster [data-sonner-toast].cn-toast[data-styled='true']:hover [data-close-button]:hover { background: var(--muted); color: var(--foreground); }
 .toaster [data-sonner-toast].cn-toast[data-styled='true'][data-type='success'] [data-icon] { color: var(--color-emerald-500); }
 .toaster [data-sonner-toast].cn-toast[data-styled='true'][data-type='warning'] [data-icon] { color: var(--color-amber-500); }
@@ -92,8 +93,11 @@
 }
 .toaster .cn-toast.session-toast[data-type='error'] [data-close-button] {
   top: 10px;
-  right: 10px;
+  inset-inline: auto 10px;
   transform: none;
+}
+.toaster[dir='rtl'] .session-toast[data-type='error'] [data-button]::after {
+  transform: rotate(-135deg);
 }
 
 /* -------------------- 窄屏设置：可见通知按实际高度占位 -------------------- */

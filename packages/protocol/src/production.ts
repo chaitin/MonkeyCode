@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 画布节点、制作记录及其输入、时长复核、连续性和授权状态。
+ * [OUTPUT]: 校验制作记录，定位操作根与产物，按分镜组选择制作方案输入并说明阻塞原因。
+ * [POS]: 设计执行端与工作台共享制作规则。调用方可按语言呈现分镜方案的阻塞原因。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { validProductionVideoReview, type ProductionVideoReview, type ProductionVideoAttempt } from './production-video-review.ts'
 import { validDurationRecommendation, type ProductionDurationRecommendation } from './production-duration.ts'
 import type { CanvasDocument, CanvasGenerationInput, CanvasNode, TextCanvasNode } from './design-canvas.ts'
@@ -212,24 +218,39 @@ export function productionState(root: TextCanvasNode, document: CanvasDocument) 
   return { jobs, completed, total: jobs.length, ready, failed, stale, sourceUpdates, timing, continuity }
 }
 
-/** 方案入口按真实分组成员与来源任务归属定位；不恢复已移除的视频创建入口。 */
-export function productionStoryboardPlanScope(document: CanvasDocument, groupId: string): { root?: TextCanvasNode; nodeIds: string[]; blockedReason?: string } {
+// 执行端未指定展示语言时，继续沿用原有的错误说明。
+const storyboardPlanReasons = {
+  selectStoryboard: "请选择包含分镜正文的分镜组",
+  checkSource: "未找到唯一的分镜方案归属，请先核对来源",
+  unlock: "分镜组、来源方案或分镜已锁定，请先解锁",
+  confirmScript: "请先确认采用剧本",
+  finishVisuals: "请先完成视觉设定",
+  finishShots: "请先完成本组分镜正文",
+  reviewTiming: "请先完成当前分镜正文的时长复核",
+}
+
+/** 按实际分组成员与来源任务归属确定可生成制作方案的分镜。 */
+export function productionStoryboardPlanScope(
+  document: CanvasDocument,
+  groupId: string,
+  explain: (reason: keyof typeof storyboardPlanReasons) => string = reason => storyboardPlanReasons[reason],
+): { root?: TextCanvasNode; nodeIds: string[]; blockedReason?: string } {
   const group = document.nodes.find(node => node.id === groupId && node.type === 'group')
   const members = document.nodes.filter(node => node.groupId === groupId)
-  if (!group || !members.length || members.some(node => node.type !== 'text' || node.textRole !== 'storyboard')) return { nodeIds: [], blockedReason: '请选择包含分镜正文的分镜组' }
+  if (!group || !members.length || members.some(node => node.type !== 'text' || node.textRole !== 'storyboard')) return { nodeIds: [], blockedReason: explain('selectStoryboard') }
   const roots = document.nodes.filter((node): node is TextCanvasNode => node.type === 'text' && node.production?.kind === 'storyboard' && members.every(member => node.production!.jobs.some(job => job.kind === 'storyboard' && job.nodeId === member.id && job.inputContent === undefined)))
-  if (roots.length !== 1) return { nodeIds: [], blockedReason: '未找到唯一的分镜方案归属，请先核对来源' }
+  if (roots.length !== 1) return { nodeIds: [], blockedReason: explain('checkSource') }
   const root = roots[0]!
   const shots = root.production!.jobs.filter(job => job.kind === 'storyboard' && members.some(member => member.id === job.nodeId)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
   const scope = { root, nodeIds: shots.map(job => job.nodeId) }
-  if (root.locked || group.locked || members.some(node => node.locked)) return { ...scope, blockedReason: '分镜组、来源方案或分镜已锁定，请先解锁' }
+  if (root.locked || group.locked || members.some(node => node.locked)) return { ...scope, blockedReason: explain('unlock') }
   const script = root.production!.jobs.find(job => job.kind === 'script')
-  if (!script || script.inputContent === undefined && script.adoptedContent === undefined) return { ...scope, blockedReason: '请先确认采用剧本' }
-  if (root.production!.jobs.some(job => job.kind === 'assets' && (job.status !== 'completed' || !productionOutput(job, document.nodes)))) return { ...scope, blockedReason: '请先完成视觉设定' }
+  if (!script || script.inputContent === undefined && script.adoptedContent === undefined) return { ...scope, blockedReason: explain('confirmScript') }
+  if (root.production!.jobs.some(job => job.kind === 'assets' && (job.status !== 'completed' || !productionOutput(job, document.nodes)))) return { ...scope, blockedReason: explain('finishVisuals') }
   for (const job of shots) {
     const node = members.find(node => node.id === job.nodeId)!
-    if (job.status !== 'completed' || node.type !== 'text' || !node.content.trim()) return { ...scope, blockedReason: '请先完成本组分镜正文' }
-    if (shotTimingIssues(job, node.content).length) return { ...scope, blockedReason: '请先完成当前分镜正文的时长复核' }
+    if (job.status !== 'completed' || node.type !== 'text' || !node.content.trim()) return { ...scope, blockedReason: explain('finishShots') }
+    if (shotTimingIssues(job, node.content).length) return { ...scope, blockedReason: explain('reviewTiming') }
   }
   return scope
 }

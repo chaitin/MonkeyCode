@@ -5,7 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { spawn, type ChildProcess } from 'node:child_process'
-import type { AuthUser } from '@monkeyai/host-bridge'
+import type { AuthUser, DesktopLocale } from '@monkeyai/host-bridge'
 import { CodedError, ErrorCode } from '@monkeyai/protocol'
 import { runtimeOutputLogger } from './logging'
 import { runtimeSpawnEnv } from './runtime-env'
@@ -28,7 +28,7 @@ export interface LoginTarget {
 
 export interface LoginOptions {
   server: string
-  lang: 'zh-CN' | 'en-US'
+  lang: DesktopLocale
   /** 宿主已注册系统协议时，回调页提供打开桌面端的提示 */
   desktopReturn?: string
   signal: AbortSignal

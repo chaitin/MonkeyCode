@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import * as React from 'react'
 import { create, type StoreApi, type UseBoundStore } from 'zustand'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
 
 const dom = createMarkdownDom()
 window.PointerEvent ??= window.MouseEvent as typeof PointerEvent
@@ -138,6 +138,21 @@ async function modelKind(kind: string) {
   assert.ok(option)
   await React.act(async () => { option.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, button: 0 })); option.click(); await tick() })
 }
+
+test('专家创建向导按本机与远程能力显示对应的阿语说明和入口', async t => {
+  const i18n = await initTestI18n('ar')
+  const loader = createSourceLoader({ '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {} })
+  const { ExpertCreateWizard } = loader.load(loader.source('pages/settings/sections/ExpertCreateWizard.tsx'))
+  const props = { allowImport: false, onPick() {}, onClose() {} }
+  const { root } = await mount(t, ExpertCreateWizard, {}, props)
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!
+  assert.ok(dialog().textContent!.includes(i18n.t('settings.experts.importLocalOnly')))
+  assert.ok(dialog().querySelector('[data-resource-create="manual"]'))
+  assert.equal(dialog().querySelector('[data-resource-create="import"]'), null)
+  await React.act(async () => root.render(React.createElement(ExpertCreateWizard, { ...props, allowImport: true })))
+  assert.ok(dialog().textContent!.includes(i18n.t('settings.experts.createWizardHint')))
+  assert.ok(dialog().querySelector('[data-resource-create="import"]'))
+})
 
 const cases = [
   { name: 'chat model', section: 'Models', add: 'settings.models.addTitle', fields: { 'model-name': 'created-resource', 'model-upstream': 'chat-model', 'model-url': 'https://model.test/v1', 'model-key': 'test-key', 'model-context': '128000', 'model-output': '8192' } },

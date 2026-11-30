@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 读取图片尺寸、贝塞尔锚点、缩放比例、窗口语言和画布指针坐标。
+ * [OUTPUT]: 绘制钢笔路径和手柄，返回编辑后的锚点或请求闭合路径。
+ * [POS]: 画布钢笔抠图的选区层，画布负责确认并执行抠图。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { useTranslation } from 'react-i18next'
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import type { CanvasBezierAnchor, CanvasPoint, ImageCanvasNode } from '@monkeyai/protocol'
 import { bezierPath, clampHandle, mirrorHandle, moveBezierAnchor, penOverlayFrame, snapEdgeAnchor } from './pen-geometry'
@@ -26,6 +33,7 @@ export function PenSelection({ node, anchors, closed, scale, disabled, pointAt, 
   onChange(value: CanvasBezierAnchor[]): void
   onClose(): void
 }) {
+  const { t } = useTranslation()
   const drag = useRef<DragState | null>(null)
   const svgRef = useRef<SVGSVGElement>(null)
   const anchorsRef = useRef(anchors)
@@ -108,7 +116,7 @@ export function PenSelection({ node, anchors, closed, scale, disabled, pointAt, 
     <ellipse className="design-pen-handle-hit" cx={point.x} cy={point.y} rx={handleX * 1.8} ry={handleY * 1.8} onPointerDown={event => begin(event, index, kind, anchor)} />
     <ellipse className="design-pen-handle" cx={point.x} cy={point.y} rx={handleX * 0.75} ry={handleY * 0.75} />
   </>
-  return <svg ref={svgRef} className="design-pen-overlay" style={frame.style} viewBox={frame.viewBox} preserveAspectRatio="none" aria-label="钢笔抠图路径" onPointerDown={add}>
+  return <svg ref={svgRef} className="design-pen-overlay" style={frame.style} viewBox={frame.viewBox} preserveAspectRatio="none" aria-label={t('imageEdit.pen.path')} onPointerDown={add}>
     <rect className="design-pen-hitarea" x={frame.hit.x} y={frame.hit.y} width={frame.hit.width} height={frame.hit.height} />
     {anchors.length > 1 && <path className="design-pen-path" d={bezierPath(anchors, closed)} />}
     {anchors.map((anchor, index) => <g key={index}>

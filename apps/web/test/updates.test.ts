@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实源码与隔离测试替身。
- * [OUTPUT]: 验证品牌名称与 Logo 在更新页和弹窗同步切换、默认回退及更新交互；安装复检与调度等待禁止关闭。
+ * [OUTPUT]: 验证品牌切换、十语下载进度、失败恢复与安装策略；安装复检与调度等待禁止关闭。
  * [POS]: 客户端行为回归边界。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,6 +12,8 @@ import { readFileSync, existsSync } from 'node:fs'
 import { dirname, resolve, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+import { initTestI18n } from './helpers/load-source.ts'
+import { DESKTOP_LOCALES } from '@monkeyai/host-bridge'
 import * as React from 'react'
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
@@ -72,7 +74,8 @@ test('real update dialogs handle download, background progress, skip, reminders,
   const release = { version: '26.909.1', releaseNotes: 'Improved terminal\nFixed update prompts', canDownload: true, state: 'available' }
   const calls: any[] = []
   let checkReply: ReturnType<typeof deferred> | undefined
-  let failSkip = false
+  let skipError = ''
+  let installError = ''
   const brandA = { productName: 'Acme Desk', workspaceName: 'Acme', logoDataUrl: 'data:image/png;base64,acme' }
   const brandB = { productName: 'Other Desk', workspaceName: 'Other', logoDataUrl: 'data:image/png;base64,other' }
   const accountA = { id: 'a', server: { kind: 'private', url: 'https://a.invalid' } }
@@ -80,6 +83,7 @@ test('real update dialogs handle download, background progress, skip, reminders,
   const useAuth = create(() => ({ account: accountA }))
   const brandingRequests: string[] = []
   const host = {
+    platform: 'win32',
     getBranding: async (server: { url: string }) => { brandingRequests.push(server.url); return server.url === accountA.server.url ? brandA : brandB },
     getAppInfo: async () => ({ version: '26.904.2', packaged: true }),
     getUpdateStatus: async () => status,
@@ -87,15 +91,21 @@ test('real update dialogs handle download, background progress, skip, reminders,
     onUpdateStatus: (listener: (status: any) => void) => { subscribers.add(listener); return () => subscribers.delete(listener) },
     checkForUpdates: async () => { publish({ state: 'checking' }); return checkReply ? checkReply.promise : publish(release) },
     downloadUpdate: async (version: string) => { calls.push(['download', version]); return publish({ ...release, canDownload: false, state: 'downloading', progress: { percent: 42, total: 1000, transferred: 420 } }) },
-    skipUpdate: async (version: string) => { calls.push(['skip', version]); if (failSkip) throw new Error('disk full'); return publish({ ...release, skipped: true, prompt: false }) },
+    skipUpdate: async (version: string) => { calls.push(['skip', version]); if (skipError) throw new Error(skipError); return publish({ ...release, skipped: true, prompt: false }) },
     remindUpdateLater: async (version: string) => { calls.push(['remind', version]); return publish({ ...status, prompt: false, remindAt: Date.now() + 86400000 }) },
     setUpdateAutoDownload: async (enabled: boolean) => { calls.push(['auto', enabled]); return publish({ ...status, autoDownload: enabled }) },
-    installUpdate: async () => { calls.push(['install']); publish({ ...status, state: 'checking', installPending: true }) },
+    installUpdate: async () => {
+      calls.push(['install'])
+      if (installError) throw new Error(installError)
+      publish({ ...status, state: 'checking', installPending: true })
+    },
   }
-  const strings = require('../src/shared/i18n/locales/en-US.ts').default.settings.updates
+  const i18n = await initTestI18n(...DESKTOP_LOCALES.map(locale => locale.value))
+  const switchLanguage = (locale: string) => React.act(async () => { await i18n.changeLanguage(locale) })
+  await switchLanguage('en-US')
   const dependencies: Record<string, any> = {
     '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
-    'react-i18next': { useTranslation: () => ({ i18n: { language: 'en-US' }, t: (key: string, values: Record<string, unknown> = {}) => String(strings[key.split('.').at(-1)!] ?? key).replace(/{{(\w+)}}/g, (_: string, name: string) => String(values[name] ?? '')) }) },
+    'react-i18next': require('react-i18next'),
     '@/services/host': { host },
     '@/entities/account/store': { useAuth, hostErrorMessage: (error: Error) => error.message },
     '@/shared/markdown/Markdown': { Markdown: ({ text, className }: any) => React.createElement('article', { className }, text) },
@@ -179,6 +189,18 @@ test('real update dialogs handle download, background progress, skip, reminders,
   await click('Download update', popup()!)
   assert.deepEqual(calls.at(-1), ['download', release.version])
   assert.equal(popup()!.querySelector('progress')!.value, 42)
+  const beforeSwitch = calls.length
+  for (const { value: locale } of DESKTOP_LOCALES) {
+    await switchLanguage(locale)
+    const progress = popup()!.querySelector('progress')!
+    const percent = (0.42).toLocaleString(locale, { style: 'percent' })
+    assert.equal(progress.getAttribute('aria-valuetext'), percent)
+    assert.ok(progress.parentElement!.textContent!.includes(percent))
+    assert.ok(progress.parentElement!.textContent!.includes((420).toLocaleString(locale, { style: 'unit', unit: 'byte' })))
+    assert.equal(popup()!.querySelector('bdi[dir=ltr]')?.textContent, '26.904.2 → 26.909.1')
+    assert.equal(calls.length, beforeSwitch, '换语不触发更新操作')
+  }
+  await switchLanguage('en-US')
   await click('Continue in background', popup()!)
   assert.equal(popup(), null)
   assert.equal(settingsClosed, false, 'closing update must leave Settings open')
@@ -194,6 +216,16 @@ test('real update dialogs handle download, background progress, skip, reminders,
 
   const ready = { ...release, canDownload: false, state: 'downloaded', installOnQuit: false }
   await offer(ready as any)
+  for (const { value: locale } of DESKTOP_LOCALES) {
+    await switchLanguage(locale)
+    const action = i18n.t('settings.updates.install')
+    assert.ok([...popup()!.querySelectorAll('button')].some(button => button.textContent === action))
+    assert.ok([...popup()!.querySelectorAll('p')].some(p => p.textContent!.includes(action)))
+    assert.equal(calls.some(([name]) => name === 'install'), false)
+  }
+  await switchLanguage('ar')
+  assert.equal(i18n.t('settings.updates.install'), 'إعادة التشغيل والتثبيت')
+  await switchLanguage('en-US')
   assert.match(popup()!.textContent!, /Choose “Restart and install”/)
   assert.doesNotMatch(popup()!.textContent!, /install when you quit/)
   await click('Install later', popup()!)
@@ -202,6 +234,15 @@ test('real update dialogs handle download, background progress, skip, reminders,
   assert.deepEqual(calls.at(-1), ['remind', release.version])
   assert.equal(calls.some(([action]) => action === 'install'), false, '稍后安装只推迟提醒')
   await offer(ready as any)
+  installError = 'data_migration_pending'
+  await click('Restart and install', popup()!)
+  const rejectedInstall = calls.length
+  await switchLanguage('ar')
+  assert.ok(popup()!.querySelector('[role=alert]')!.textContent!.includes('ثبّت التحديث بعد اكتمال تغيير الموقع'))
+  assert.equal(calls.length, rejectedInstall)
+  assert.equal(status.state, 'downloaded')
+  installError = ''
+  await switchLanguage('en-US')
   await click('Restart and install', popup()!)
   assert.deepEqual(calls.at(-1), ['install'])
   assert.match(popup()!.textContent!, /Restarting/)
@@ -219,10 +260,19 @@ test('real update dialogs handle download, background progress, skip, reminders,
   }
 
   await offer()
-  failSkip = true
+  skipError = 'disk full'
   await click('Skip this version', popup()!)
   assert.match(popup()!.querySelector('[role="alert"]')!.textContent!, /disk full/)
-  failSkip = false
+  skipError = 'update_not_available'
+  await click('Skip this version', popup()!)
+  const afterSkip = calls.length
+  await switchLanguage('ja-JP')
+  assert.equal(popup()!.querySelector('[role=alert]')!.textContent, 'ダウンロードできる更新はありません。')
+  await switchLanguage('ar')
+  assert.equal(popup()!.querySelector('[role=alert]')!.textContent, 'لا توجد تحديثات متاحة للتنزيل.')
+  assert.equal(calls.length, afterSkip)
+  await switchLanguage('en-US')
+  skipError = ''
   await click('Skip this version', popup()!)
   assert.equal(popup(), null)
   await offer()
@@ -269,4 +319,21 @@ test('real update dialogs handle download, background progress, skip, reminders,
   await click('Done', popup()!)
   assert.equal(popup(), null)
   assert.deepEqual(calls.at(-1), ['remind', release.version], '没有可下载的更新时关闭弹窗不该改动任何偏好')
+
+  await React.act(async () => publish({ state: 'error', message: 'invalid_update_source', prompt: true, promptId: ++promptId }))
+  const sourceErrors = new Set<string>()
+  for (const { value } of DESKTOP_LOCALES) {
+    await switchLanguage(value)
+    const reason = popup()!.querySelector('[role=alert]')!.textContent!
+    assert.ok(reason.includes('HTTPS') && reason.includes('http://127.0.0.1'), value)
+    sourceErrors.add(reason)
+  }
+  assert.equal(sourceErrors.size, DESKTOP_LOCALES.length)
+  await click(i18n.t('settings.updates.close'), popup()!)
+  host.platform = 'ohos'
+  await React.act(async () => publish({ state: 'unconfigured' }))
+  await switchLanguage('fr-FR')
+  assert.ok(settings().textContent!.includes('uniquement dans la boutique d’applications'))
+  assert.equal(settings().querySelector('[role=checkbox]'), null)
+  assert.equal([...settings().querySelectorAll('button')].some(button => button.textContent === i18n.t('settings.updates.check')), false)
 })

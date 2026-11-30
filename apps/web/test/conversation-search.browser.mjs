@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实会话页、搜索面板、贴底库与隔离预览运行时。
- * [OUTPUT]: 验证不展示快捷键的菜单唤起、重复打开的焦点与关键词全选、快捷键说明，以及后台文件显示名索引、隐藏前缀排除、工作区别名、跨正文/代码多段高亮，工具命中展开、截断输出补读及可见高亮，以及原有键盘和有界结果交互。
+ * [OUTPUT]: 验证等价 Unicode 输入命中原文并准确高亮、不展示快捷键的菜单唤起、重复打开的焦点与关键词全选、快捷键说明，以及切换界面语言时复用在途历史扫描和已验证路径、后台文件显示名索引、隐藏前缀排除、工作区别名、跨正文/代码多段高亮，工具命中展开、截断输出补读及可见高亮，以及原有键盘和有界结果交互。
  * [POS]: node apps/web/test/conversation-search.browser.mjs；只使用假历史，不调用模型或真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -37,7 +37,7 @@ try {
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     await page.route('**/*', route => /^https?:/.test(route.request().url()) && !route.request().url().startsWith(server.resolvedUrls.local[0]) ? route.abort() : route.continue())
-    await page.goto(new URL('/test/session-controls-preview.html?scene=session', server.resolvedUrls.local[0]).href)
+    await page.goto(new URL('/test/session-controls-preview.html?scene=session&resource-locale', server.resolvedUrls.local[0]).href)
     await page.locator('textarea.composer-input').waitFor()
     await page.evaluate(async () => {
       const { installPreviewRuntime } = await import('/test/helpers/preview-runtime.ts')
@@ -50,6 +50,8 @@ try {
         parts: [{ type: 'text', text: '用于保持阅读位置的正文。'.repeat(20) }],
       }))
       const oldest = { id: 'oldest', role: 'user', at: 1, parts: [{ type: 'text', text: '早期原文。'.repeat(80) + '早期关键词和另一个关键词。' }] }
+      // 旧页在命中后仍有足够正文，读者停留时不会因底部分页哨兵露出而回到最新页。
+      const firstPage = [oldest, ...messages.map((message, index) => ({ ...message, id: 'archive-' + index, at: oldest.at }))]
       const middle = { id: 'middle', role: 'assistant', at: 2, parts: [{ type: 'text', text: '这是**跨节点**关键词。\n\n下一段也有关键词。\n\n[链接文字](https://example.test/关键词)\n\n```ts\nconst answer = "代码关键词";\n```\n\n公式 $x^2 > y$ 后面的公式匹配。\n\n```text\n/workspace/report.md:12\n\n/workspace/sub/report.md\n/workspace/\n```\n\n文件后面的匹配。' }] }
       const toolOutput = '普通日志行。'.repeat(5000) + '\n尾部独有报错 EFAIL_TOOL_ONLY'
       const tools = {
@@ -75,18 +77,22 @@ try {
         if (request.method === '_monkeyai/session/messages') {
           requests.push(request.params)
           const latest = [...messages, ...(incoming ? [incoming] : [])]
-          const selected = request.params.cursor === 'older' && request.params.direction === 'newer' ? latest : request.params.cursor === 'oldest' ? (request.params.direction === 'newer' ? [middle] : [oldest]) : request.params.cursor === 'older' ? [middle] : latest
+          const selected = request.params.cursor === 'older' && request.params.direction === 'newer' ? latest : request.params.cursor === 'oldest' ? (request.params.direction === 'newer' ? [middle] : firstPage) : request.params.cursor === 'older' ? [middle] : latest
           return {
             session: { id, cwd: '/workspace', mode: 'auto', status: 'idle', createdAt: '', updatedAt: '' },
             messages: selected, toolCalls: selected.includes(middle) ? tools : {}, eventSeq,
-            olderCursor: request.params.cursor === 'oldest' && request.params.direction !== 'newer' ? null : request.params.cursor === 'older' || request.params.cursor === 'oldest' ? 'oldest' : 'older',
-            newerCursor: request.params.cursor ? 'end' : null,
+            olderCursor: selected === latest ? 'older' : selected[0] === middle ? 'oldest' : null,
+            newerCursor: selected === latest ? null : selected[0] === middle ? 'older' : 'oldest',
           }
         }
         return {}
       })
       store.setState(state => ({ ready: true, views: { ...state.views, [id]: { ...state.views[id], status: 'idle', queue: { paused: false, messages: [] }, messages, olderCursor: 'older', newerCursor: null } } }))
-      window.conversationSearch = { store, requests, toolReads, fileReads, completeFiles() { filesAvailable = true; fileReads.splice(0).forEach(resolve => resolve()) }, original: store.getState().views[id].messages, append(text, seq) {
+      // 一次完整扫描建立一次订阅。阅读区分页及新增消息的增量补读各自独立。
+      const scans = []
+      const watch = store.getState().watchSearch
+      store.setState({ watchSearch: (id, changed) => { scans.push(id); return watch(id, changed) } })
+      window.conversationSearch = { store, requests, scans, toolReads, fileReads, completeFiles() { filesAvailable = true; fileReads.splice(0).forEach(resolve => resolve()) }, original: store.getState().views[id].messages, append(text, seq) {
         incoming = { id: 'incoming', role: 'assistant', at: 200, parts: [{ type: 'text', text }] }
         eventSeq = seq
         runtime.notify('_monkeyai/session/message', { sessionId: id, message: incoming, eventSeq })
@@ -122,6 +128,13 @@ try {
     await input.fill('关键词')
     await page.waitForFunction(() => window.conversationSearch.fileReads.length > 0)
     assert.equal(await page.locator('[data-message-id="middle"]').count(), 0, '文件名索引不得渲染旧正文')
+    const reads = await page.evaluate(() => window.conversationSearch.requests.length)
+    await page.evaluate(() => window.resourceLocalePreview.setLocale('ar'))
+    const arInput = page.getByRole('textbox', { name: 'بحث في المحادثة' })
+    await arInput.waitFor()
+    assert.equal(await arInput.inputValue(), '关键词')
+    assert.ok(await arInput.evaluate(node => node === document.activeElement))
+    assert.equal(await arInput.evaluate(node => node.closest('[role="search"]').getBoundingClientRect().left >= 0), true)
     await page.evaluate(() => window.conversationSearch.completeFiles())
     try {
       await page.waitForFunction(() => document.querySelectorAll('.conversation-search-result').length === 5)
@@ -130,6 +143,10 @@ try {
       await page.screenshot({ path: join(output, width + '-search.png'), animations: 'disabled' })
       throw error
     }
+    assert.equal(await page.evaluate(() => window.conversationSearch.requests.length), reads, '切换语言不得重新扫描历史')
+    assert.match(await page.locator('.conversation-search-status').innerText(), /نتائج/)
+    await page.evaluate(() => window.resourceLocalePreview.setLocale('zh-CN'))
+    await input.waitFor()
     assert.ok(Math.abs(await scroller.evaluate(node => node.scrollTop) - before) < 2, '搜索不能改变阅读位置')
     assert.equal(await page.evaluate(() => window.conversationSearch.original === window.conversationSearch.store.getState().views['preview-session'].messages), true)
     assert.equal(await page.locator('[data-message-id="oldest"]').count(), 0, '搜索结果不能自动刷入正文')
@@ -199,9 +216,9 @@ try {
     }
     const codeHighlight = await page.evaluate(() => {
       const range = [...CSS.highlights.get('conversation-search')][0]
-      return { shadow: range.startContainer.getRootNode() instanceof ShadowRoot, background: getComputedStyle(range.startContainer.parentElement, '::highlight(conversation-search)').backgroundColor }
+      return { inCode: Boolean(range.startContainer.parentElement.closest('pre, code, [data-line]')), background: getComputedStyle(range.startContainer.parentElement, '::highlight(conversation-search)').backgroundColor }
     })
-    assert.equal(codeHighlight.shadow, true, '代码定位必须进入实际显示的代码节点树')
+    assert.ok(codeHighlight.inCode, '高亮必须落在代码行内')
     assert.notEqual(codeHighlight.background, 'rgba(0, 0, 0, 0)', '代码高亮必须有可见底色')
     await input.fill('链接文字 const')
     await page.waitForFunction(() => document.querySelectorAll('.conversation-search-result').length === 1)
@@ -215,8 +232,8 @@ try {
       console.log('跨代码短语诊断', await page.evaluate(() => ({ panel: document.querySelector('.conversation-search')?.textContent, match: window.conversationSearch.store.getState().views['preview-session'].searchMatch, ranges: [...(CSS.highlights.get('conversation-search') ?? [])].map(range => ({ text: range.toString(), shadow: range.startContainer.getRootNode() instanceof ShadowRoot })), body: document.querySelector('[data-message-id="middle"]')?.textContent })))
       throw error
     }
-    const multiRoot = await page.evaluate(() => [...CSS.highlights.get('conversation-search')].map(range => ({ shadow: range.startContainer.getRootNode() instanceof ShadowRoot, background: getComputedStyle(range.startContainer.parentElement, '::highlight(conversation-search)').backgroundColor })))
-    assert.deepEqual(multiRoot.map(item => item.shadow), [false, true])
+    const multiRoot = await page.evaluate(() => [...CSS.highlights.get('conversation-search')].map(range => ({ inCode: Boolean(range.startContainer.parentElement.closest('pre, code, [data-line]')), background: getComputedStyle(range.startContainer.parentElement, '::highlight(conversation-search)').backgroundColor })))
+    assert.deepEqual(multiRoot.map(item => item.inCode), [false, true])
     assert.ok(multiRoot.every(item => item.background !== 'rgba(0, 0, 0, 0)'), '每段高亮都必须可见')
     await input.fill('公式匹配')
     await page.waitForFunction(() => document.querySelectorAll('.conversation-search-result').length === 1)
@@ -305,6 +322,19 @@ try {
     await page.waitForFunction(() => document.querySelectorAll('.conversation-search-result').length === 20)
     await input.press('Shift+Enter')
     await page.waitForFunction(() => window.conversationSearch.store.getState().views['preview-session'].searchMatch?.occurrence === 4999)
+    await page.waitForFunction(() => !document.querySelector('.conversation-search-status')?.textContent.includes('仍在搜索'))
+    const scansStarted = await page.evaluate(() => window.conversationSearch.scans.length)
+    for (const language of ['en-US', 'zh-TW', 'ja-JP', 'ko-KR', 'es-419', 'fr-FR', 'de-DE', 'ru-RU', 'ar', 'zh-CN']) {
+      await page.evaluate(lang => window.resourceLocalePreview.setLocale(lang), language)
+      await page.waitForFunction(lang => {
+        const count = new Intl.NumberFormat(lang).format(5000)
+        return document.documentElement.lang === lang && document.querySelector('.conversation-search-pages')?.textContent.includes(count)
+      }, language)
+      assert.equal(await page.getByRole('search').getByRole('textbox').inputValue(), '大量关键词')
+      assert.equal(await page.locator('.conversation-search-result[aria-current=true] mark').innerText(), '大量关键词')
+      assert.equal(await page.evaluate(() => window.conversationSearch.store.getState().views['preview-session'].searchMatch?.occurrence), 4999)
+      assert.equal(await page.evaluate(() => window.conversationSearch.scans.length), scansStarted, language + ' 切换后重启扫描')
+    }
     assert.ok(await page.locator('.conversation-search-result').count() <= 20)
     await page.getByRole('button', { name: '上一页', exact: true }).focus()
     await page.keyboard.press('Enter')
@@ -332,6 +362,14 @@ try {
     assert.equal(await input.inputValue(), searchValue, '重复从菜单打开不得清空关键词')
     assert.deepEqual(errors, [])
     await page.screenshot({ path: join(output, width + '.png'), animations: 'disabled' })
+
+    await page.evaluate(() => window.conversationSearch.append('😀 Cafe\u0301 / 한', 5))
+    for (const [query, original] of [['CAFÉ', 'Cafe\u0301'], ['한', '한']]) {
+      await input.fill(query)
+      await page.waitForFunction(value => document.querySelector('.conversation-search-result mark')?.textContent === value, original)
+      await input.press('Enter')
+      await page.waitForFunction(value => [...(CSS.highlights.get('conversation-search') ?? [])].map(range => range.toString()).join('') === value, original)
+    }
 
     const english = width === 420
     await page.goto(new URL('/test/session-controls-preview.html?scene=session&settings=shortcuts' + (english ? '&lang=en&dark' : ''), server.resolvedUrls.local[0]).href)

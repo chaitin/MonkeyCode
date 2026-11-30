@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作区搜索结果、输入框传入的定位与选择回调、翻译文案和图标。
- * [OUTPUT]: 展示文件和浏览器候选、当前选项和搜索状态，提供选择与重试入口。
+ * [OUTPUT]: 展示文件和浏览器候选、按当前选项区分进入目录与插入引用，显示有限索引范围，提供选择与重试入口。
  * [POS]: 输入框文件引用菜单的展示组件；与技能菜单共用布局和样式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,10 +27,11 @@ export function FileMentionMenu({ id, entries, result, loading, error, activeInd
 }) {
   const { t } = useTranslation()
   const list = useRef<HTMLDivElement>(null)
+  const active = entries[activeIndex]
   const keys = entries.map((entry) => 'path' in entry ? entry.path : entry.reference).join('\n')
   useEffect(() => { list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }) }, [activeIndex, keys])
   return <div data-slot="popover-content" className="composer-menu composer-skill-menu composer-mention-menu" style={style} onMouseDown={event => event.preventDefault()}>
-    <div className="composer-skill-menu-heading"><span>{t('composer.mention.title')}</span><span>{t('composer.mention.pickHint')}</span></div>
+    <div className="composer-skill-menu-heading"><span>{t('composer.mention.title')}</span>{active && <span>{t(active.kind === 'directory' ? 'composer.mention.folderHint' : 'composer.mention.pickHint')}</span>}</div>
     <div id={id} ref={list} role="listbox" aria-label={t('composer.mention.title')} aria-busy={loading || undefined} className="composer-skill-options">
       {entries.map((entry, index) => {
         if (!('path' in entry)) {

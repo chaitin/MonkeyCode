@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖 desktop-entry、Electron 与 os 替身、临时 XDG 数据目录。
- * [OUTPUT]: 验证入口检测、.desktop 内容、原子写入、链接目标解析与原生提示开关。
+ * [INPUT]: 依赖 desktop-entry、安装包入口配置、Electron 与 os 替身、临时 XDG 数据目录。
+ * [OUTPUT]: 验证入口检测、十语简介与旧入口迁移、原子写入、链接目标解析与原生提示开关。
  * [POS]: Linux Wayland 图标来源回归；不改写本机真实的用户目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -51,6 +51,7 @@ function fixture({ env = {}, platform = 'linux', iconEmpty = false, prefs = {}, 
     // 个别用例替换 fs 的单个函数模拟读写失败，其余走真实文件系统
     'node:fs': { ...require('node:fs'), ...fs },
     '@monkeyai/protocol': require('@monkeyai/protocol'),
+    '../../resources/linux-desktop-entry.json': require('../resources/linux-desktop-entry.json'),
     './paths': { resourcesDir: '/resources' },
     './logging': { writeLog: (...args) => logs.push(args) },
     './prefs': { readPrefs: () => prefs, writePrefsPatch: patch => { patches.push(patch); prefs = { ...prefs, ...patch }; return prefs } },
@@ -100,14 +101,16 @@ test('XDG_DATA_HOME 只接受绝对路径，状态跟随目标文件是否存在
   assert.equal(api.linuxDesktopEntryStatus({ ...waylandAppImage, XDG_SESSION_TYPE: 'x11' }, 'linux', home).applicable, false)
 })
 
-test('.desktop 与 electron-builder 给 deb 装的那份同名同图标同 WM_CLASS，Comment 带中文', () => {
+test('.desktop 与 electron-builder 给 deb 装的那份同名同图标同 WM_CLASS，系统可选十语简介', () => {
   const { api } = fixture()
   const contents = api.desktopEntryContents('/home/u/My Apps/MonkeyAI.AppImage')
   assert.match(contents, /^\[Desktop Entry\]\n/)
   assert.match(contents, /\nIcon=monkeyai\n/)
   assert.match(contents, /\nStartupWMClass=monkeyai\n/)
-  assert.match(contents, /\nComment=MonkeyAI - Enterprise AI Workbench\n/, '默认 Comment 是英文品牌名')
-  assert.match(contents, /\nComment\[zh_CN\]=百智办公 · 企业 AI 办公工作台\n/, '中文按 XDG 的本地化键单独给一份')
+  assert.match(contents, /\nComment=Chat with AI, work with files, and automate tasks\n/)
+  for (const language of ['zh', 'zh_HK', 'zh_MO', 'zh_TW', 'ja', 'ko', 'es', 'fr', 'de', 'ru', 'ar']) {
+    assert.ok(contents.includes(`\nComment[${language}]=`), language)
+  }
   assert.match(contents, /\nName=MonkeyAI\nName\[zh\]=百智办公\n/, '中文桌面显示中文名（Name[zh] 覆盖简繁），英文名仍是默认 Name')
   assert.match(contents, /\nExec="\/home\/u\/My Apps\/MonkeyAI\.AppImage" %U\n/, '带空格的路径要加引号')
   assert.match(contents, /\nMimeType=x-scheme-handler\/monkeyai;\n/)
@@ -116,6 +119,9 @@ test('.desktop 与 electron-builder 给 deb 装的那份同名同图标同 WM_CL
   const config = yaml.load(readFileSync(new URL('../electron-builder.yml', import.meta.url), 'utf8'))
   assert.equal(config.linux.executableName, 'monkeyai', '可执行文件名 / .desktop 文件名与 WM_CLASS 对齐')
   assert.equal(config.linux.syncDesktopName, true)
+  const packaged = JSON.parse(readFileSync(new URL('../' + config.extends, import.meta.url), 'utf8')).linux
+  assert.ok(contents.includes(`\nComment=${packaged.description}\n`))
+  for (const [key, value] of Object.entries(packaged.desktop.entry)) assert.ok(contents.includes(`\n${key}=${value}\n`))
 })
 
 test('确认需要时把 --password-store 写进 Exec，并能从入口读回', async () => {
@@ -249,7 +255,7 @@ test('入口已指向当前 AppImage 但缺中文名时，启动时静默补一�
   assert.equal(f.dialogs.length, 0, '入口是当前的，不该弹窗')
   assert.equal(readFileSync(f.entry, 'utf8'), f.api.desktopEntryContents(waylandAppImage.APPIMAGE))
   assert.deepEqual(f.commands.map(([command]) => command), ['update-desktop-database'])
-  assert.deepEqual(f.patches, [{ linuxDesktopEntryLocalized: true }], '补过记在 prefs 里')
+  assert.deepEqual(f.patches, [{ linuxDesktopEntryLocalized: 2 }], '补过记在 prefs 里')
   assert.deepEqual(readdirSync(dirname(f.entry)), ['monkeyai.desktop'], '原子替换后不留临时文件')
 
   // 记过「补过」就不再看文件：用户删掉中文名是有意的，不加回
@@ -258,7 +264,29 @@ test('入口已指向当前 AppImage 但缺中文名时，启动时静默补一�
   await removed.api.promptLinuxDesktopEntry(removed.window, 'zh-CN', { env: waylandAppImage, run: removed.run })
   assert.equal(readFileSync(removed.entry, 'utf8'), legacy)
   assert.deepEqual(removed.commands, [])
-  assert.deepEqual(removed.patches, [])
+  assert.deepEqual(removed.patches, [{ linuxDesktopEntryLocalized: 2 }])
+})
+
+test('从只补过中文名的版本升级时，保留用户编辑并仅迁移产品简介', async () => {
+  const f = fixture({ env: waylandAppImage, prefs: { linuxDesktopEntryLocalized: true } })
+  const before = ['[Desktop Entry]', 'Comment=MonkeyAI - Enterprise AI Workbench', 'Comment[ja] = 私の説明',
+    'Comment[zh_CN]=百智办公 · 企业 AI 办公工作台', 'Name=My AI', 'Exec="' + waylandAppImage.APPIMAGE + '" --custom %U',
+    '[Desktop Action edit]', 'Name=Edit', 'Comment[ru]=Моя команда', ''].join('\r\n')
+  f.writeEntry(before)
+  await f.api.promptLinuxDesktopEntry(f.window, 'ar', { env: waylandAppImage, run: f.run })
+  const after = readFileSync(f.entry, 'utf8')
+  assert.doesNotMatch(after, /Name\[zh\]|Enterprise AI Workbench|企业 AI 办公工作台/)
+  assert.ok(after.includes('Comment[ja] = 私の説明\r\n'))
+  assert.match(after, /Comment\[zh_CN\]=与 AI 对话/)
+  assert.match(after, /Comment\[ar\]=تحدّث/)
+  assert.ok(after.endsWith(before.slice(before.indexOf('Name=My AI'))))
+  assert.ok(!after.replaceAll('\r\n', '').includes('\n'))
+  assert.deepEqual(f.patches, [{ linuxDesktopEntryLocalized: 2 }])
+  const customized = before.replace('MonkeyAI - Enterprise AI Workbench', 'My workspace')
+  assert.equal(f.api.localizedDesktopEntry(customized, false), customized)
+  f.writeEntry(customized)
+  await f.api.promptLinuxDesktopEntry(f.window, 'fr-FR', { env: waylandAppImage, run: f.run })
+  assert.equal(readFileSync(f.entry, 'utf8'), customized)
 })
 
 test('补中文名只认 [Desktop Entry] 主组：规范允许的写法都认，认不出的文件不动', () => {
@@ -501,11 +529,11 @@ test('写入、同步或重命名失败后保留原入口，恢复后重试成�
     fail = false
     await f.api.promptLinuxDesktopEntry(f.window, 'zh-CN', { env: waylandAppImage, run: f.run })
     assert.equal(readFileSync(f.entry, 'utf8'), f.api.desktopEntryContents(waylandAppImage.APPIMAGE), method)
-    assert.deepEqual(f.patches, [{ linuxDesktopEntryLocalized: true }], method)
+    assert.deepEqual(f.patches, [{ linuxDesktopEntryLocalized: 2 }], method)
     f.writeEntry(legacy)
     await f.api.promptLinuxDesktopEntry(f.window, 'zh-CN', { env: waylandAppImage, run: f.run })
     assert.equal(readFileSync(f.entry, 'utf8'), legacy, method)
-    assert.deepEqual(f.patches, [{ linuxDesktopEntryLocalized: true }], method)
+    assert.deepEqual(f.patches, [{ linuxDesktopEntryLocalized: 2 }], method)
   }
 })
 

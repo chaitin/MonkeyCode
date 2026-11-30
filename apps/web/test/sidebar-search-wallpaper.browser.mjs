@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实侧栏、搜索弹窗、四种主题与隔离壁纸偏好。
- * [OUTPUT]: 验证搜索靠上居中且完整可见，新建会话透出壁纸，悬停与搜索入口共用轻量底色。
+ * [OUTPUT]: 验证搜索靠上居中且完整可见，阿语窄窗中搜索保留焦点与原文高亮，新建会话入口保留各主题的壁纸与悬停底色。
  * [POS]: node apps/web/test/sidebar-search-wallpaper.browser.mjs；截图写临时目录，不连接真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -33,26 +33,23 @@ try {
       await context.addInitScript(value => localStorage.setItem('monkeyai.prefs', JSON.stringify({ customBackground: value })), wallpaper ? background : null)
       const page = await context.newPage()
       page.on('pageerror', error => errors.push(error.message))
-      await page.goto(`${server.resolvedUrls.local[0]}test/session-controls-preview.html?background&scene=session&sidebar&theme=${theme}&lang=zh`)
-      await page.locator('.sidebar-compose').waitFor()
+      await page.goto(`${server.resolvedUrls.local[0]}test/session-controls-preview.html?background&scene=session&sidebar&theme=${theme}&lang=zh&resource-locale`)
+      const compose = page.getByRole('button', { name: '新建会话', exact: true })
+      await compose.waitFor()
       await page.waitForFunction(value => document.documentElement.hasAttribute('data-custom-background') === value, wallpaper)
       if (wallpaper) {
-        const compose = page.locator('.sidebar-compose')
         await page.mouse.move(1200, 800)
         assert.equal(await compose.evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)', `${name}：新建会话不铺白底`)
-        for (const selector of ['.sidebar-compose']) {
-          const button = page.locator(selector)
-          await button.hover()
-          const colors = await button.evaluate(node => {
-            const probe = document.createElement('span')
-            probe.style.backgroundColor = 'var(--sidebar-accent)'
-            node.append(probe)
-            const expected = getComputedStyle(probe).backgroundColor
-            probe.remove()
-            return { actual: getComputedStyle(node).backgroundColor, expected }
-          })
-          assert.equal(colors.actual, colors.expected, `${name}/${selector}：悬停使用侧栏半透明底色`)
-        }
+        await compose.hover()
+        const colors = await compose.evaluate((node, theme) => {
+          const probe = document.createElement('span')
+          probe.style.backgroundColor = theme === 'light' ? 'rgb(0 0 0 / 4%)' : 'var(--theme-accent-veil)'
+          node.append(probe)
+          const expected = getComputedStyle(probe).backgroundColor
+          probe.remove()
+          return { actual: getComputedStyle(node).backgroundColor, expected }
+        }, theme)
+        assert.equal(colors.actual, colors.expected, `${name}：悬停使用侧栏半透明底色`)
       }
       await page.locator('.sidebar-search-toggle').click()
       const dialog = page.locator('.search-dialog')
@@ -75,6 +72,29 @@ try {
         assert.ok(Math.abs(layout.x + layout.width / 2 - viewport.width / 2) < 2, `${name}：水平居中`)
         assert.ok(layout.x >= 0 && layout.bottom <= viewport.height - 15 && layout.footerBottom <= viewport.height - 15, `${name}：搜索和底栏完整可见`)
         await page.screenshot({ path: join(output, `${name}-${viewport.width}.png`), animations: 'disabled' })
+      }
+      if (theme === 'light' && !wallpaper) {
+        await page.setViewportSize({ width: 390, height: 800 })
+        await page.evaluate(() => {
+          const store = window.resourceLocalePreview.useSessions
+          const sample = store.getState().sessions.find(session => !session.parent)
+          store.setState({ sessions: [{ ...sample, id: 'unicode', title: 'مشروع Cafe\u0301', cwd: '/work/Cafe\u0301' }] })
+        })
+        const input = dialog.getByRole('combobox')
+        await input.fill('CAFÉ')
+        const hit = dialog.getByRole('option', { selected: true })
+        await hit.waitFor()
+        await page.evaluate(() => window.resourceLocalePreview.setLocale('ar'))
+        await dialog.getByRole('combobox', { name: 'البحث في الجلسات والمشاريع' }).waitFor()
+        assert.equal(await input.inputValue(), 'CAFÉ')
+        assert.ok(await input.evaluate(node => node === document.activeElement))
+        assert.equal(await hit.locator('mark').textContent(), 'Cafe\u0301')
+        assert.equal(await hit.evaluate(node => getComputedStyle(node).direction), 'rtl')
+        assert.ok(await dialog.evaluate(node => {
+          const rect = node.getBoundingClientRect()
+          return rect.left >= 0 && rect.right <= innerWidth && node.scrollWidth <= node.clientWidth + 1
+        }))
+        await hit.click({ trial: true })
       }
       await page.keyboard.press('Escape')
       await dialog.waitFor({ state: 'hidden' })

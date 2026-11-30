@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖反馈草稿、截图校验、账号遮蔽、宿主截图、提交校验、提交服务与 SupportContacts。
+ * [INPUT]: 依赖反馈草稿、协议码点和图片上限、宿主窗口截图、账号遮蔽、提交服务与 SupportContacts。
  * [OUTPUT]: 提供 FeedbackDialog，组合反馈表单、截图预览与微信群和咨询入口。
- * [POS]: 全局唯一的反馈弹窗；打开前截图，关闭保留草稿，提交成功后清空；咨询来源标为 feedback。
+ * [POS]: 打开前截图，用户发送时才提交附件。草稿与错误原因独立于界面语言；咨询来源标为 feedback。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react'
@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Cancel01Icon, Delete02Icon, ImageAdd01Icon, StarIcon } from '@hugeicons/core-free-icons'
 import { toast } from 'sonner'
-import { FEEDBACK_CATEGORIES, FEEDBACK_CONTENT_MAX, FEEDBACK_IMAGES_MAX, FEEDBACK_RATING_MAX, type FeedbackCategory } from '@monkeyai/protocol'
+import { FEEDBACK_CATEGORIES, FEEDBACK_CONTENT_MAX, FEEDBACK_IMAGES_MAX, FEEDBACK_RATING_MAX, type FeedbackCategory, type FeedbackIssue } from '@monkeyai/protocol'
 import type { WindowCapture } from '@monkeyai/host-bridge'
 import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
@@ -23,10 +23,12 @@ import { ZoomViewer } from '@/shared/ui/ZoomViewer'
 import { holdIdentityMask } from '@/entities/account/identity'
 import { submitFeedback } from '@/services/feedback'
 import { host } from '@/services/host'
-import { errorMessage } from '@/shared/errors'
+import { friendlyError } from '@/shared/errors'
 import { SupportContacts } from '@/shared/support/SupportContacts'
 import { isDraftEmpty, useFeedbackDialog } from './dialog-store'
-import { FEEDBACK_ACCEPT, acceptImages, imageFiles, readImageDataUrl, type ImageDraft } from './images'
+import { FEEDBACK_ACCEPT, acceptImages, imageFiles, readImageDataUrl, type ImageDraft, type ImageIssue } from './images'
+
+type FeedbackError = { key: `feedback.issues.${FeedbackIssue}` | `feedback.images.${ImageIssue | 'unreadable'}` } | { cause: unknown }
 
 const STARS = Array.from({ length: FEEDBACK_RATING_MAX }, (_, index) => index + 1)
 /** 入口菜单收起、页面绘完这一帧之后再抓，截图里不带刚点过的菜单 */
@@ -37,31 +39,35 @@ const CAPTURE_SETTLE_MS = 80
  * 草稿在 store 里，关掉再打开还在，提交成功或用户清空才丢。
  */
 export function FeedbackDialog() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const open = useFeedbackDialog(s => s.open)
   const requested = useFeedbackDialog(s => s.requested)
   const draft = useFeedbackDialog(s => s.draft)
   const { reveal, close, update, addImages, removeImage, reset } = useFeedbackDialog.getState()
   const { category, content, rating, images, attempt } = draft
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<FeedbackError | null>(null)
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState<number | null>(null)
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null)
   const picker = useRef<HTMLInputElement>(null)
   const { field, validate } = useFormValidation(requested)
-  const contentField = field('feedback-content', content.trim() || images.length ? undefined : t('feedback.contentRequired'))
+  const length = [...content].length
+  const number = new Intl.NumberFormat(i18n.language)
+  const contentField = field('feedback-content', length > FEEDBACK_CONTENT_MAX
+    ? t('feedback.contentTooLong', { limit: FEEDBACK_CONTENT_MAX })
+    : !content.trim() && !images.length ? t('feedback.contentRequired') : undefined)
   const previewImage = preview !== null ? images[preview] : undefined
 
   const addFiles = async (files: File[]) => {
     if (busy || !files.length) return
     const { accepted, issue } = acceptImages(images, files)
-    setError(issue ? t(`feedback.images.${issue}`, { count: FEEDBACK_IMAGES_MAX }) : null)
+    setError(issue ? { key: `feedback.images.${issue}` } : null)
     if (!accepted.length) return
     let drafts: ImageDraft[]
     try {
       drafts = await Promise.all(accepted.map(async file => ({ name: file.name, type: file.type, size: file.size, dataUrl: await readImageDataUrl(file) })))
     } catch {
-      setError(t('feedback.images.unreadable'))
+      setError({ key: 'feedback.images.unreadable' })
       return
     }
     addImages(drafts)
@@ -127,14 +133,14 @@ export function FeedbackDialog() {
         idempotencyKey: attempt,
       })
       if (result.error) {
-        setError(t(`feedback.issues.${result.error}`))
+        setError({ key: `feedback.issues.${result.error}` })
         return
       }
-      toast.success(t('feedback.sent'), { description: t('feedback.sentHint') })
+      toast.success(i18n.t('feedback.sent'), { description: i18n.t('feedback.sentHint') })
       reset()
       close()
     } catch (err) {
-      setError(errorMessage(err))
+      setError({ cause: err })
     } finally {
       setBusy(false)
     }
@@ -175,8 +181,8 @@ export function FeedbackDialog() {
                         type="button"
                         role="radio"
                         aria-checked={rating === value}
-                        aria-label={t('feedback.ratingValue', { value })}
-                        title={rating === value ? t('feedback.ratingClear') : t('feedback.ratingValue', { value })}
+                        aria-label={t('feedback.ratingValue', { value, max: FEEDBACK_RATING_MAX })}
+                        title={rating === value ? t('feedback.ratingClear') : t('feedback.ratingValue', { value, max: FEEDBACK_RATING_MAX })}
                         disabled={busy}
                         className={cn('rounded-md p-1 transition-colors hover:text-amber-500 disabled:opacity-50', filled ? 'text-amber-500' : 'text-muted-foreground')}
                         onClick={() => { setError(null); update({ rating: rating === value ? null : value }) }}
@@ -191,7 +197,7 @@ export function FeedbackDialog() {
             <div className="flex min-w-0 flex-1 flex-col gap-2">
               <div className="flex items-baseline justify-between gap-2">
                 <Label htmlFor="feedback-content">{t('feedback.content')}</Label>
-                <span className="text-xs tabular-nums text-muted-foreground" aria-hidden="true">{[...content].length}/{FEEDBACK_CONTENT_MAX}</span>
+                <bdi dir="ltr" className="text-xs tabular-nums text-muted-foreground" aria-hidden="true">{number.format(length)}/{number.format(FEEDBACK_CONTENT_MAX)}</bdi>
               </div>
               <Textarea
                 {...contentField.props}
@@ -199,7 +205,7 @@ export function FeedbackDialog() {
                 onChange={event => { setError(null); update({ content: event.target.value }) }}
                 onPaste={onPaste}
                 placeholder={t('feedback.contentPlaceholder')}
-                maxLength={FEEDBACK_CONTENT_MAX}
+                dir="auto"
                 rows={5}
                 className="max-h-60 min-h-28 flex-1"
                 disabled={busy}
@@ -228,6 +234,7 @@ export function FeedbackDialog() {
                   }}
                 />
               </div>
+              {host.kind === 'electron' && <p className="text-xs text-muted-foreground">{t('feedback.images.captureHint')}</p>}
               {images.length > 0 ? (
                 <ul className="flex flex-wrap gap-2">
                   {images.map((image, index) => (
@@ -240,7 +247,7 @@ export function FeedbackDialog() {
                         aria-label={t('feedback.images.remove', { name: image.name })}
                         disabled={busy}
                         onClick={() => { setError(null); removeImage(index) }}
-                        className="absolute top-0.5 right-0.5 rounded-full bg-background/90 p-0.5 text-foreground shadow-xs hover:bg-background"
+                        className="absolute top-0.5 end-0.5 rounded-full bg-background/90 p-0.5 text-foreground shadow-xs hover:bg-background"
                       >
                         <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={2} />
                       </button>
@@ -253,12 +260,12 @@ export function FeedbackDialog() {
             </div>
             {error && (
               <p role="alert" className="text-xs break-all text-destructive">
-                {error}
+                {'key' in error ? t(error.key, { count: FEEDBACK_IMAGES_MAX }) : friendlyError(error.cause, t)}
               </p>
             )}
             <DialogFooter className="mt-auto sm:justify-between">
               <Button type="button" variant="ghost" disabled={busy || isDraftEmpty(draft)} onClick={() => { setError(null); reset() }}>{t('feedback.clear')}</Button>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button type="button" variant="outline" disabled={busy} onClick={close}>{t('feedback.close')}</Button>
                 <Button type="submit" disabled={busy}>
                   {busy && <Spinner />}
@@ -267,7 +274,7 @@ export function FeedbackDialog() {
               </div>
             </DialogFooter>
           </form>
-          <aside className="min-w-0 border-t border-border pt-6 md:border-t-0 md:border-l md:pt-0 md:pl-5">
+          <aside className="min-w-0 border-t border-border pt-6 md:border-t-0 md:border-s md:pt-0 md:ps-5">
             <SupportContacts placement="feedback" compact />
           </aside>
         </div>

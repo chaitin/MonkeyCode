@@ -1,10 +1,18 @@
-import { test } from 'node:test'
+/**
+ * [INPUT]: 挂载真实画布、Tiptap 编辑器、文稿历史和随包词表。
+ * [OUTPUT]: 验证草稿、版本、并发冲突和显式保存。
+ * [POS]: 文稿编辑回归，使用测试宿主记录写入和生成请求。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+beforeEach(async () => { await initTestI18n('zh-CN') })
 
 function createWhiteboardDom() {
   const dom = createMarkdownDom()
@@ -293,6 +301,61 @@ test('whiteboard only warns when the document differs from its saved editor stat
     await React.act(async () => ([...document.querySelectorAll<HTMLButtonElement>('.text-whiteboard-dialog button')].find(button => button.textContent === '保存')!).click())
     assert.equal(saved, 0, '无改动点击保存也不重写正文格式')
   }
+})
+
+test('切换语言保留历史草稿、选区和撤销记录，保存失败后可按新语言重试', async t => {
+  const i18n = await initTestI18n('ja-JP', 'ar', 'de-DE')
+  const dom = createWhiteboardDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const loader = createSourceLoader({ '@hugeicons/core-free-icons': {}, '@hugeicons/react': { HugeiconsIcon: () => null } })
+  const { TextWhiteboardEditor } = loader.load(loader.source('features/design-canvas/TextWhiteboard.tsx'))
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  t.after(async () => { await React.act(async () => root.unmount()); await dom.settle(); dom.close() })
+  const restored = '**朝の光** · ضوء الصباح'
+  const createdAt = Date.UTC(2026, 1, 2, 9, 45)
+  const submissions: string[] = []
+  let closed = 0
+  const onSave = async (content: string) => {
+    submissions.push(content)
+    if (submissions.length === 1) throw Error('EIO draft-01')
+  }
+  await React.act(async () => root.render(React.createElement(TextWhiteboardEditor, {
+    node: { ...note, versions: [{ textRole: 'script', content: restored, contentFormat: 'markdown', createdAt }] },
+    onSave, onClose: () => { closed++ },
+  })))
+  await dom.settle()
+  const editorBody = () => document.querySelector<HTMLElement & { editor: import('@tiptap/react').Editor }>('[role="textbox"]')!
+  const body = editorBody()
+  assert.equal(body.ariaLabel, i18n.t('whiteboard.body'))
+  const click = async (selector: string) => {
+    const el = document.querySelector<HTMLElement>(selector)
+    assert.ok(el, selector)
+    await React.act(async () => el.click())
+    await dom.settle()
+  }
+  await click('.text-whiteboard-history-trigger')
+  await React.act(async () => { await i18n.changeLanguage('ar') })
+  assert.equal(document.querySelector('[role="menuitem"] time')?.textContent, new Date(createdAt).toLocaleString('ar'))
+  await click('[role="menuitem"]')
+  assert.equal(body.editor.getMarkdown(), restored)
+  assert.equal(submissions.length, 0)
+  await React.act(async () => { body.editor.commands.setTextSelection(3); body.focus() })
+  const cursor = body.editor.state.selection.from
+  const canUndo = body.editor.can().undo()
+  await React.act(async () => { await i18n.changeLanguage('de-DE') })
+  assert.equal(editorBody(), body)
+  assert.equal(document.activeElement, body)
+  assert.equal(body.ariaLabel, i18n.t('whiteboard.body'))
+  assert.equal(body.editor.state.selection.from, cursor)
+  assert.ok(canUndo && body.editor.can().undo())
+  await click('.text-whiteboard-save-group button')
+  assert.equal(closed, 0)
+  await React.act(async () => { await i18n.changeLanguage('ar') })
+  assert.ok(document.querySelector('[role="alert"]')?.textContent?.includes(i18n.t('whiteboard.saveFailed')))
+  assert.equal(document.querySelector('[role="alert"] bdi')?.textContent, 'EIO draft-01')
+  await click('.text-whiteboard-save-group button')
+  assert.deepEqual(submissions, [restored, restored])
+  assert.equal(closed, 1)
 })
 
 test('real canvas opens the whiteboard on double click without redundant buttons or leaking text shortcuts', async t => {

@@ -1,23 +1,30 @@
 /**
  * [INPUT]: 真实资源客户端、目录适配、MCP 界面边界、选择器、基础与主题 CSS、Playwright。
  * [OUTPUT]: 验证两类弹层在覆盖式与占位式滚动条下右缘对齐、滚动及内容留白，四主题搜索框聚焦前后不重复绘制、云端空字段补齐、缩略图及选中预览；图片设计的真实选择与发送携带两项标签，清空不回填历史；可选实测公开或云端目录。
+ * 十语比较目录名称、已提交的偏好、历史标签和清除后的正文。
+ * 十语逐一核对跨语言复制、引用、草稿及检索，并验证键盘取消与送往专家的两个原始文件名。
+ * --electron22 使用 Win7 渲染构建重复十语会话流程，剪贴板使用隔离存储。
  * [POS]: node apps/web/test/design-resource-picker.browser.mjs；默认离线，MONKEYAI_RESOURCE_LIVE=1 使用公开目录；MONKEYAI_RESOURCE_CLOUD_TOKEN_URL 仅从本机取得内存凭据做云端只读验收，不记录凭据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { mkdtemp } from 'node:fs/promises'
+import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
-import { createServer } from 'vite'
+import { DESKTOP_LOCALES } from '@monkeyai/protocol/desktop-locale'
+import { build, createServer, preview } from 'vite'
+import { buildWin7Css } from '../../../scripts/build-win7-css.mjs'
+import { electronEnvironment } from '../../desktop/scripts/electron-environment.mjs'
 import { createResourceClient } from '../../design-provider/src/catalog/resource-client.ts'
 import { storedZip } from '../../design-provider/test/resource-fixtures.ts'
 import { designCatalogSource, loadDesignCatalog } from '../../design-provider/src/catalog/catalog.ts'
 
 const require = createRequire(import.meta.url)
-const { chromium } = require('playwright')
+const { chromium, _electron } = require('playwright')
+const legacy = process.argv.includes('--electron22')
 const root = fileURLToPath(new URL('../', import.meta.url))
 const output = await mkdtemp(resolve(tmpdir(), 'monkeyai-resource-picker-'))
 const credentialUrl = process.env.MONKEYAI_RESOURCE_CLOUD_TOKEN_URL
@@ -28,7 +35,7 @@ const source = cloudCredential ? 'respub' : live ? 'ohmyinspire' : 'respub'
 const response = data => Response.json({ code: 0, data })
 const systems = ['airbnb', 'apple'].map(id => ({ id, name: id === 'airbnb' ? 'Airbnb' : 'Apple', content_digest: 'sha256:' + 'b'.repeat(64) }))
 const contexts = ['deck', 'document', 'image', 'prototype', 'video']
-const styles = contexts.map(context => ({ id: context + '-swiss-minimal', title: 'Swiss minimal', context, description: 'Precise grid and whitespace', content_digest: 'sha256:' + 'c'.repeat(64), preview: { type: 'image', url: 'https://hub.example.test/api/design/catalog/previews/' + context + '/current' } }))
+const styles = contexts.map(context => ({ id: context + '-swiss-minimal', title: 'Swiss minimal', localized_title: { zh: '瑞士网格', ja: 'スイス風グリッド', fr: 'Grille suisse', ar: 'شبكة سويسرية' }, localized_description: { ja: '整った余白とグリッド', fr: 'Une grille aérée' }, context, description: 'Precise grid and whitespace', content_digest: 'sha256:' + 'c'.repeat(64), preview: { type: 'image', url: 'https://hub.example.test/api/design/catalog/previews/' + context + '/current' } }))
 const client = createResourceClient({
   config: async () => { throw new Error('unexpected server config') },
   token: async () => cloudCredential ?? ({ token: 'browser-test-only', expires_at: '2030-01-01T00:00:00Z' }),
@@ -104,7 +111,7 @@ const server = await createServer({ root, cacheDir: resolve(output, 'vite-cache'
 }] })
 await server.listen()
 const executable = [process.env.CHROME_PATH, chromium.executablePath(), '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(path => path && existsSync(path))
-let browser
+let browser, legacyServer, electron
 async function checkScrollEdge(page, resource) {
   const list = page.locator('.design-resource-list')
   await list.evaluate(el => { el.style.maxHeight = '48px' })
@@ -205,14 +212,41 @@ try {
     await checkScrollEdge(page, resource)
     await page.close()
   }
-  for (const theme of ['light', 'dark']) for (const width of [1006, 390]) {
-    const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: 'reduce' })
-    page.on('pageerror', error => failures.push(error.message))
-    if (!live) await page.route('https://hub.example.test/**', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#222"/></svg>' }))
-    await page.goto(new URL('/test/session-controls-preview.html?scene=design-session&' + (theme === 'dark' ? 'dark&' : '') + (width === 390 ? 'lang=en' : ''), server.resolvedUrls.local[0]).href)
+  let legacyPage
+  if (legacy) {
+    const pageEntry = 'test/session-controls-preview.html'
+    const outDir = resolve(output, 'dist-win7')
+    const config = { root, configFile: resolve(root, 'vite.config.ts'), mode: 'win7', logLevel: 'error' }
+    await build({ ...config, build: { outDir, cssCodeSplit: false, reportCompressedSize: false, rollupOptions: { input: resolve(root, pageEntry) } } })
+    await buildWin7Css(outDir, { pages: [pageEntry], reportFile: resolve(output, 'legacy-css.json') })
+    legacyServer = await preview({ ...config, build: { outDir }, preview: { host: '127.0.0.1', port: 0, proxy: { '/__resource-call': server.resolvedUrls.local[0] } } })
+    const main = resolve(output, 'electron.cjs')
+    await writeFile(main, "const { app, BrowserWindow } = require('electron')\napp.setPath('userData', " + JSON.stringify(resolve(output, 'profile')) + ")\napp.whenReady().then(() => { app.dock?.hide(); new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false } }).loadURL('about:blank') })")
+    const win7 = createRequire(new URL('../../desktop-win7/package.json', import.meta.url))
+    electron = await _electron.launch({ executablePath: win7('electron'), args: [main], env: electronEnvironment() })
+    const version = await electron.evaluate(() => process.versions.electron)
+    assert.match(version, /^22\./)
+    console.log('Win7 会话渲染验收使用 Electron', version)
+    legacyPage = await electron.firstWindow()
+    // Electron 使用系统剪贴板。仅隔离读写边界，页面仍通过真实复制按钮生成文字。
+    await legacyPage.addInitScript(() => {
+      let text = ''
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async value => { text = value }, readText: async () => text } })
+    })
+  }
+  for (const [index, { value: locale }] of DESKTOP_LOCALES.entries()) {
+    const theme = index % 2 ? 'dark' : 'light'
+    const width = index % 4 < 2 ? 1006 : 390
+    const pack = require('../src/shared/i18n/locales/' + locale + '.ts').default
+
+    const page = legacyPage ?? await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: 'reduce' })
+    if (legacyPage) await page.setViewportSize({ width, height: 800 })
+    if (!legacyPage || index === 0) page.on('pageerror', error => failures.push(error.message))
+    if (!live && (!legacyPage || index === 0)) await page.route('https://hub.example.test/**', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#222"/></svg>' }))
+    await page.goto(new URL('/test/session-controls-preview.html?scene=design-session&resource-locale&' + (theme === 'dark' ? 'dark&' : '') + (width === 390 ? 'lang=en' : ''), (legacyServer ?? server).resolvedUrls.local[0]).href)
     await page.locator('textarea.composer-input').waitFor()
     await page.evaluate(async () => {
-      const { useSessions } = await import('/src/features/sessions/store.ts')
+      const { useSessions } = window.resourceLocalePreview
       const id = 'preview-session'
       const update = changes => useSessions.setState(state => ({ views: { ...state.views, [id]: { ...state.views[id], ...changes } } }))
       update({ status: 'idle', queue: { paused: false, messages: [] } })
@@ -228,15 +262,44 @@ try {
         },
       })
     })
+    const setLocale = value => page.evaluate(async language => {
+      const { setLocale } = window.resourceLocalePreview
+      await setLocale(language)
+    }, value)
+    await setLocale(locale)
+    const selected = {}
     for (const resource of ['style', 'design-system']) {
+      const copy = resource === 'style' ? pack.design.resource.stylePicker : pack.design.resource.systemPicker
       await page.locator('.design-resource-trigger').nth(resource === 'style' ? 0 : 1).click()
+      const dialog = page.getByRole('dialog', { name: copy.choose, exact: true })
+      const search = dialog.getByRole('textbox', { name: copy.search, exact: true })
+      if (locale === 'ar') {
+        await dialog.waitFor()
+        const bounds = await dialog.evaluate(panel => {
+          const trigger = document.querySelector('.design-resource-trigger[aria-expanded="true"]')
+          const area = panel.getBoundingClientRect()
+          const start = Math.max(12, Math.min(trigger.getBoundingClientRect().right - area.width, innerWidth - area.width - 12))
+          return { direction: getComputedStyle(panel).direction, offset: Math.abs(start - area.left) }
+        })
+        assert.equal(bounds.direction, 'rtl')
+        assert.ok(bounds.offset <= 1, '阿语面板须从入口右缘展开，贴边时须完全落在窗口内')
+      }
+      await search.fill('zzzz_no_catalog_item')
+      await dialog.getByText(copy.noMatches, { exact: true }).waitFor()
+      await search.fill('')
+      const item = dialog.locator('.design-resource-item').first()
+      selected[resource === 'style' ? 'style' : 'system'] = await item.locator('strong').innerText()
+
       await page.locator('.design-resource-panel[data-resource="' + resource + '"] .design-resource-item').first().click()
       await page.waitForFunction(field => Boolean(JSON.parse(localStorage.getItem('design-preferences:preview-account:preview-session') ?? '{}')[field]), resource === 'style' ? 'style' : 'designSystem')
     }
-    const selected = await page.evaluate(() => {
-      const saved = JSON.parse(localStorage.getItem('design-preferences:preview-account:preview-session'))
-      return { style: saved.style.name, system: saved.designSystem.name }
-    })
+    if (!live) {
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('design-preferences:preview-account:preview-session')))
+      assert.equal(saved.style.name, 'Swiss minimal')
+      assert.equal(selected.style, saved.style.localizedTitle[locale.split('-')[0]] ?? saved.style.name)
+      assert.equal(saved.style.ref.kind, 'style')
+      assert.equal(saved.designSystem.ref.kind, 'design-system')
+    }
     const send = async (index, text) => {
       await page.locator('textarea.composer-input').fill(text)
       await page.locator('.composer-send').click()
@@ -253,26 +316,50 @@ try {
     assert.ok(titles[1].includes(selected.system))
     assert.equal(await tags.evaluateAll(items => items.every(item => Boolean(item.compareDocumentPosition(item.closest('.chat-message').querySelector('.bg-primary')) & Node.DOCUMENT_POSITION_FOLLOWING))), true, '两项标签必须位于气泡上方')
     await page.screenshot({ path: resolve(output, 'message-tags-' + theme + '-' + width + '.png') })
+    const next = DESKTOP_LOCALES[(index + 1) % DESKTOP_LOCALES.length].value
+    await setLocale(next)
+    assert.deepEqual(await tags.evaluateAll(items => items.map(item => item.title)), titles)
+    const nextPack = require('../src/shared/i18n/locales/' + next + '.ts').default
+    if (!legacyPage) await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin })
+    await first.locator('.bg-primary').hover()
+    await first.getByRole('button', { name: nextPack.session.copyMessage, exact: true }).click()
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), '验证当前选择')
+    const reused = await page.evaluate(async () => {
+      const { useSessions, userMessageDraft, searchText, messageQuote } = window.resourceLocalePreview
+      const message = useSessions.getState().views['preview-session'].messages.find(item => item.id === 'resource-message-1')
+      return [userMessageDraft(message).text, messageQuote('preview-session', message)?.text, searchText(message)]
+    })
+    assert.deepEqual(reused, Array(3).fill('验证当前选择'))
+    await setLocale(locale)
     await page.locator('.design-resource-trigger').nth(0).click()
-    await page.locator('.design-resource-clear').click()
+    await page.getByRole('button', { name: pack.design.resource.stylePicker.clear, exact: true }).press('Enter')
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('design-preferences:preview-account:preview-session')).style === null)
     const second = await send(2, '只保留设计系统')
     assert.equal(await second.locator('.message-context-chip').count(), 1)
     assert.ok((await second.locator('.message-context-chip').getAttribute('title')).includes(selected.system))
     await page.locator('.design-resource-trigger').nth(1).click()
-    await page.locator('.design-resource-clear').click()
+    await page.getByRole('button', { name: pack.design.resource.systemPicker.clear, exact: true }).press('Space')
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('design-preferences:preview-account:preview-session')).designSystem === null, undefined, { timeout: 3500 })
     const third = await send(3, '清空两项选择')
     assert.equal(await third.locator('.message-context-chip').count(), 0)
     assert.deepEqual(await tags.evaluateAll(items => items.map(item => item.title)), titles, '当前选择清空不改写历史标签')
     const texts = await page.evaluate(() => window.__designTagTexts)
     assert.ok(texts[0].includes(selected.style) && texts[0].includes(selected.system), '发送内容本身携带选择，不是气泡临时补画')
+    for (const text of texts.slice(0, 2)) {
+      assert.ok(text.includes('DESIGN_TASK.md') && text.includes('design-context.json'), locale + ' 必须引用执行端原文件名')
+      assert.doesNotMatch(text, /{{[^}]+}}/)
+    }
     assert.ok(!texts[1].includes(selected.style) && texts[1].includes(selected.system))
     assert.equal(texts[2], '清空两项选择')
     assert.equal(await page.locator('[data-message-id="user"] .message-context-chip').count(), 0, '原本没有偏好的历史消息不回填当前选择')
-    await page.close()
+    console.log(locale, '已验证两种资源的选择、发送、跨语言历史和键盘清除')
+    if (!legacyPage) await page.close()
   }
   assert.deepEqual(failures, [])
   console.log('资源展示浏览器验收通过：' + source + '，四主题资源选择与搜索、明暗主题发送 × 1006/390px，分类、色块、缩略图、选中预览和图片设计发送标签/清空/历史隔离；截图 ' + output)
 } finally {
   await browser?.close()
+  await electron?.close()
+  await legacyServer?.close()
   await server.close()
 }

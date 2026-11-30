@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 真实创建中页面、交接状态、连接器目录、中英文词表与受控路由。
+ * [INPUT]: 真实创建中页面、交接状态、连接器目录、桌面十语词表与受控路由。
  * [OUTPUT]: 仅在显示失败时签收错误回执。验证创建中沿用正式会话的导航占位、日期分隔、消息留白与页头入口，立即展示原文附件与禁用的共享输入框、成功替换路由且交接期间不误回首页、真实路由落地回收、失败原位保留和离开后不抢导航。
  * [POS]: 创建中对话页行为回归；验证连接器失败后的设置往返与草稿保留。页面自身不发请求，重挂不会重复创建。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -7,13 +7,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
-import { createInstance } from 'i18next'
-import zh from '../src/shared/i18n/locales/zh-CN.ts'
-import en from '../src/shared/i18n/locales/en-US.ts'
+import type { i18n } from 'i18next'
+import { useTranslation } from 'react-i18next'
+import { KNOWLEDGE_BASE_CONNECTOR_ID } from '@monkeyai/protocol'
+import { DESKTOP_LOCALES } from '../../../packages/protocol/src/desktop-locale.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
 
-async function fixture(t: any, realRouting = false, language?: 'zh-CN' | 'en-US') {
+async function fixture(t: any, realRouting = false, locale?: i18n) {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const navigations: { path: string; options: any }[] = []
@@ -21,12 +22,10 @@ async function fixture(t: any, realRouting = false, language?: 'zh-CN' | 'en-US'
   let token = ''
   const navigate = (path: string, options: any) => { navigations.push({ path, options }) }
   const routing = await import('react-router')
-  const i18n = createInstance()
-  await i18n.init({ lng: language ?? 'zh-CN', resources: { 'zh-CN': { translation: zh }, 'en-US': { translation: en } }, interpolation: { escapeValue: false } })
   const config = { server: { connectors: [{ id: 'test-connector', name: '文档搜索', name_i18n: { en: 'Document search' } }] } }
   const loader = createSourceLoader({
     'react-router': realRouting ? routing : { useParams: () => ({ id: token }), useLocation: () => ({ search: '' }), useNavigate: () => navigate, Navigate: ({ to }: any) => React.createElement('div', { 'data-redirect': to }) },
-    'react-i18next': { useTranslation: () => ({ t: language ? i18n.t.bind(i18n) : (key: string) => key, i18n }) },
+    'react-i18next': locale ? { useTranslation: () => useTranslation(undefined, { i18n: locale }) } : fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => React.createElement('svg') },
     '@hugeicons/core-free-icons': new Proxy({}, { get: () => [] }),
     '@monkeyai/ui/components/button': { Button: ({ variant, size, ...props }: any) => React.createElement('button', props) },
@@ -139,7 +138,7 @@ test('失败保留原文附件，返回原来的项目输入，不自动发送',
 })
 
 for (const language of ['zh-CN', 'en-US'] as const) test(`${language} 必需连接器失败点名目录资源，可从设置回到同一份原稿`, async t => {
-  const f = await fixture(t, true, language)
+  const f = await fixture(t, true, await initTestI18n(language))
   await f.render()
   const error = Object.assign(new Error('Internal error'), { data: { details: 'required connector provider "test-connector" has no connected instance' } })
   await f.update({ error })
@@ -154,6 +153,37 @@ for (const language of ['zh-CN', 'en-US'] as const) test(`${language} 必需连�
   assert.equal(f.creations.useSessionCreations.getState().entries[f.token].text, 'Task')
   assert.match(f.container.textContent!, /图.png/)
   assert.deepEqual(f.receipts, [error])
+})
+
+test('专家依赖失败时在原稿上切换十语，按钮进入对应设置', async t => {
+  const languages = DESKTOP_LOCALES.map(item => item.value)
+  const locale = await initTestI18n(...languages)
+  const f = await fixture(t, true, locale)
+  await f.render()
+  const cases = [
+    { provider: 'test-connector', section: 'tools', action: 'capabilities.tools.openSettings', message: 'offlineConnector', detail: 'connected instance' },
+    { provider: 'unlisted', section: 'experts', action: 'settings.experts.openSettings', message: 'missingUnknownConnector', detail: 'supplied server' },
+    { provider: KNOWLEDGE_BASE_CONNECTOR_ID, section: 'knowledgeBases', action: 'settings.knowledgeBases.manage', message: 'offlineKnowledgeBase', detail: 'connected instance' },
+  ]
+  for (const [index, c] of cases.entries()) {
+    const error = new Error(`required connector provider "${c.provider}" has no ${c.detail}`)
+    await f.update({ error })
+    for (const language of languages) {
+      await React.act(async () => { await locale.changeLanguage(language) })
+      const alert = f.container.querySelector('[role="alert"]')!
+      const name = language === 'en-US' ? 'Document search' : '文档搜索'
+      assert.ok(alert.textContent?.includes(locale.t('settings.experts.' + c.message, { name })), language)
+      const action = [...alert.querySelectorAll('button')].find(button => button.textContent === locale.t(c.action))
+      assert.ok(action, language)
+      if (language === 'ja-JP') assert.ok(action.textContent?.includes(['コネクタ', 'エキスパート', 'ナレッジベース'][index]!))
+      await React.act(async () => action.click())
+      assert.equal(f.router!.state.location.search, '?settings=' + c.section)
+      await React.act(async () => { await f.router!.navigate(-1) })
+      assert.equal(f.creations.useSessionCreations.getState().entries[f.token].text, 'Task')
+      assert.match(f.container.textContent!, /图.png/)
+      assert.equal(f.receipts.length, index + 1)
+    }
+  }
 })
 
 test('账号错误已有通知时，首条消息下面只说明原稿去向', async t => {

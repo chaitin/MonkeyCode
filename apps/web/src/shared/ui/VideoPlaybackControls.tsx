@@ -1,10 +1,11 @@
 /**
- * [INPUT]: 依赖 video 元素、裁剪边界、播放状态与 video-playback.css。
+ * [INPUT]: 依赖界面语言、video 元素、裁剪边界、播放状态与 video-playback.css。
  * [OUTPUT]: 提供 VideoPlaybackControls、播放边界、预览自动播放及控件闲置 hook。
  * [POS]: 画布与文件共用播放控制；来源读取由调用方负责。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import './video-playback.css'
 
 export function videoPlaybackBounds(video: { duration: number }, trimStartMs = 0, trimEndMs?: number, durationMs?: number) {
@@ -22,7 +23,6 @@ export function autoplayPreviewMedia(media: HTMLVideoElement) {
   void media.play().catch(() => {})
 }
 
-const formatTime = (seconds: number) => `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`
 
 /** 普通视频与工程合成预览共用悬浮播放条的自动隐藏约定。 */
 export function useVideoControlsIdle(controls: RefObject<HTMLDivElement | null>, playing: boolean, visible: boolean, fullscreen: boolean, inline = false, source = '') {
@@ -57,10 +57,13 @@ export function VideoPlaybackControls({ video, source, visible = true, disabled 
   startMs?: number; endMs?: number; durationMs?: number; onBeforePlay?(media: HTMLVideoElement): void
   actions?: ReactNode; keepVisible?: boolean
 }) {
+  const { t, i18n } = useTranslation()
+  const clockDigits = useMemo(() => new Intl.NumberFormat(i18n.language, { minimumIntegerDigits: 2, useGrouping: false }), [i18n.language])
+  const formatTime = (seconds: number) => clockDigits.format(Math.floor(seconds / 60)) + ':' + clockDigits.format(Math.floor(seconds % 60))
   const controls = useRef<HTMLDivElement>(null)
   const [state, setState] = useState({ playing: false, muted: false, current: 0, duration: 0 })
   const [fullscreen, setFullscreen] = useState(false)
-  const [fullscreenError, setFullscreenError] = useState('')
+  const [fullscreenError, setFullscreenError] = useState(false)
   const pendingSeek = useRef<number | undefined>(undefined)
   const seekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const commitSeek = () => {
@@ -101,21 +104,21 @@ export function VideoPlaybackControls({ video, source, visible = true, disabled 
       void media.play().catch(() => { delete media.dataset.userPlayback; media.dispatchEvent(new media.ownerDocument.defaultView!.Event('video-playback-error')) })
     } else media.pause()
   }
-  const seekBar = <input className="video-playback-progress" type="range" aria-label="视频播放位置" min={start} max={Math.max(start, end)} step="0.01" value={current} disabled={disabled || end <= start}
+  const seekBar = <input className="video-playback-progress" type="range" dir="ltr" aria-label={t('video.controls.position')} aria-valuetext={formatTime(Math.max(0, current - start))} min={start} max={Math.max(start, end)} step="0.01" value={current} disabled={disabled || end <= start}
     style={{ '--video-progress': `${progress}%` } as CSSProperties} onChange={event => {
       pendingSeek.current = Number(event.target.value)
       if (seekTimer.current === undefined) seekTimer.current = setTimeout(commitSeek, 100)
       setState(state => ({ ...state, current: Number(event.target.value) }))
     }} onPointerUp={commitSeek} onKeyUp={commitSeek} onBlur={commitSeek} />
-  return <div ref={controls} className={`video-playback-controls${layout === 'inline' ? ' is-inline' : ''}`} hidden={!keepVisible && (layout !== 'inline' && idle || !visible && !fullscreen)} role="group" aria-label="视频播放控制"
+  return <div ref={controls} className={`video-playback-controls${layout === 'inline' ? ' is-inline' : ''}`} hidden={!keepVisible && (layout !== 'inline' && idle || !visible && !fullscreen)} role="group" aria-label={t('video.controls.group')}
     onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()} onKeyUp={event => event.stopPropagation()}>
-    <div className="video-playback-row">
-      <button type="button" aria-label={state.playing ? '暂停视频' : '播放视频'} disabled={disabled} onClick={togglePlayback}>
+    <div className="video-playback-row" dir={layout === 'inline' ? 'ltr' : undefined}>
+      <button type="button" aria-label={t(state.playing ? 'video.controls.pause' : 'video.controls.play')} disabled={disabled} onClick={togglePlayback}>
         <svg viewBox="0 0 24 24" aria-hidden="true">{state.playing ? <path className="video-playback-solid" d="M6 4h4v16H6zM14 4h4v16h-4z" /> : <path className="video-playback-solid" d="m7 3 14 9-14 9Z" />}</svg>
       </button>
-      <span className="video-playback-time">{formatTime(Math.max(0, current - start))}{layout === 'overlay' && ` / ${formatTime(Math.max(0, end - start))}`}</span>
-      {layout === 'inline' ? <>{seekBar}<span className="video-playback-time video-playback-duration">{formatTime(Math.max(0, end - start))}</span></> : <span className="video-playback-spacer" />}
-      <button type="button" aria-label={state.muted ? '开启声音' : '静音'} aria-pressed={state.muted} disabled={disabled} onClick={() => {
+      <span dir="ltr" className="video-playback-time">{formatTime(Math.max(0, current - start))}{layout === 'overlay' && ` / ${formatTime(Math.max(0, end - start))}`}</span>
+      {layout === 'inline' ? <>{seekBar}<span dir="ltr" className="video-playback-time video-playback-duration">{formatTime(Math.max(0, end - start))}</span></> : <span className="video-playback-spacer" />}
+      <button type="button" aria-label={t(state.muted ? 'video.controls.unmute' : 'video.controls.mute')} aria-pressed={state.muted} disabled={disabled} onClick={() => {
         const media = video.current
         if (!media) return
         const muted = !state.muted
@@ -123,15 +126,15 @@ export function VideoPlaybackControls({ video, source, visible = true, disabled 
         media.muted = muted
         if (!muted && media.volume === 0) media.volume = 1
       }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m11 3-6 5H2v8h3l6 5Z" />{state.muted ? <path d="m16 8 6 8m0-8-6 8" /> : <path d="M15 7a7 7 0 0 1 0 10m4-13a11 11 0 0 1 0 16" />}</svg></button>
-      <button type="button" aria-label={fullscreen ? '退出全屏' : '全屏播放'} onClick={async () => {
+      <button type="button" aria-label={t(fullscreen ? 'video.controls.exitFullscreen' : 'video.controls.fullscreen')} onClick={async () => {
         const target = controls.current?.closest<HTMLElement>('.design-video-picture, .video-color-player, .message-video-picture')
-        setFullscreenError('')
+        setFullscreenError(false)
         try { if (fullscreen) await document.exitFullscreen(); else await target?.requestFullscreen() }
-        catch { setFullscreenError('无法进入全屏，请重试') }
+        catch { setFullscreenError(true) }
       }}><svg viewBox="0 0 24 24" aria-hidden="true">{fullscreen ? <path d="M9 2v7H2m13-7v7h7M2 15h7v7m6 0v-7h7" /> : <path d="M8 2H2v6m14-6h6v6M2 16v6h6m14-6v6h-6" />}</svg></button>
       {actions}
     </div>
     {layout === 'overlay' && seekBar}
-    {fullscreenError && <span className="video-playback-error" role="alert">{fullscreenError}</span>}
+    {fullscreenError && <span className="video-playback-error" role="alert">{t('video.controls.fullscreenFailed')}</span>}
   </div>
 }

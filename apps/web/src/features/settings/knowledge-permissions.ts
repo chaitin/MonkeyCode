@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖知识库权限、授权主体及账号错误信封。
- * [OUTPUT]: 投影有效权限、规范授权主体，翻译写入失败；旧服务端仅允许创建者写入。
+ * [OUTPUT]: 投影有效权限、规范授权主体，按显示语言翻译写入错误。写入失败时通知调用方并传回原始原因。
  * [POS]: 知识库列表、详情和授权表单共用的规则；服务端仍执行最终授权和版本校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -39,17 +39,18 @@ export function knowledgeGrantKey(grant: KnowledgeGrantInput | KnowledgeGrant) {
   return grant.user_id ? `user:${grant.user_id}` : `group:${grant.group_id}`
 }
 
-export function knowledgeWriteError(error: unknown, t: TFunction): string {
+export function knowledgeWriteError(error: unknown, t: TFunction, scope: 'document' | 'operation' = 'operation'): string {
   const message = errorMessage(error)
   const key: Record<string, string> = {
-    kb_write_forbidden: 'writeForbidden', document_revision_conflict: 'versionConflict',
+    kb_write_forbidden: scope === 'document' ? 'writeForbidden' : 'editPermissionRequired',
+    document_revision_conflict: scope === 'document' ? 'versionConflict' : 'operationConflict',
     kb_permissions_conflict: 'permissionsConflict', precondition_required: 'versionRequired',
   }
   return key[message] ? t('settings.knowledgeBases.' + key[message]) : friendlyError(error, t)
 }
 
 /** 失败只刷新权限视图，不重试提交，也不刷新正在编辑的文档快照。 */
-export async function knowledgeWrite<T>(write: () => Promise<T>, t: TFunction, onFailure?: () => void): Promise<T> {
+export async function knowledgeWrite<T>(write: () => Promise<T>, onFailure?: () => void): Promise<T> {
   try { return await write() }
-  catch (error) { onFailure?.(); throw new Error(knowledgeWriteError(error, t)) }
+  catch (error) { onFailure?.(); throw error }
 }

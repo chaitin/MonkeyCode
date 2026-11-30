@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖当前账号与本机账号列表、按所属服务器回退的账号头像、共享 Badge、登录流程及退出弹窗开关、设备子菜单、设置 / 主题 / 反馈 / 更新入口、外观偏好、宿主外链、官网地址。
  * [OUTPUT]: 提供侧栏账号行与加宽的账户卡片；不展示或读取积分概览；账号与设置直接打开弹窗，不显示子菜单箭头；设备子菜单列出可切换设备并勾选当前设备；主题悬停列出浅色、深色、冰川蓝、磨砂灰和跟随系统，点选后按设置页同一套圆形揭开写入偏好；切换先确认，退出交给 LogoutDialog。
- * [POS]: 侧栏底部唯一的常驻区块，和顶部品牌区对称：上面是产品，下面是人；收起态只剩头像，卡片不重复名字和邮箱。切换列表始终显示服务器，名称旁用标签标识当前账号与重新登录状态，只有选择其他账号才进入确认。
+ * [POS]: 侧栏底部的账号入口。列表标识当前账号与重新登录状态，切换确认显示目标服务器，名称与邮箱继承侧栏打码状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useState } from 'react'
@@ -20,6 +20,7 @@ import { AccountAvatar } from '@/entities/account/AccountAvatar'
 import { maskEmail, maskName, useIdentityMasked } from '@/entities/account/identity'
 import { accountLabel, useAuth } from '@/entities/account/store'
 import { useSignIn } from '@/features/auth/useSignIn'
+import { AccountConfirmationIdentity } from '@/features/auth/AccountPicker'
 import { useLogoutDialog } from '@/features/auth/logout-dialog'
 import { useFeedbackDialog } from '@/features/feedback/dialog-store'
 import { PhonePairingButton } from '@/features/pairing/PhonePairingButton'
@@ -52,6 +53,7 @@ export function SidebarUserMenu({ compact = false }: { compact?: boolean } = {})
   const [menuOpen, setMenuOpen] = useState(false)
   // 与设置页共用切换确认文案。
   const [switching, setSwitching] = useState<AccountSummary | null>(null)
+  const [switchOpen, setSwitchOpen] = useState(false)
   const setLogoutOpen = useLogoutDialog(s => s.setOpen)
   const theme = usePrefs((s) => s.theme)
   const updatePrefs = usePrefs((s) => s.update)
@@ -70,8 +72,8 @@ export function SidebarUserMenu({ compact = false }: { compact?: boolean } = {})
   const openLink = (url: string) => () => void host.openExternal(url).catch((err: unknown) => notifyError(err))
   const confirmSwitch = () => {
     const target = switching
-    setSwitching(null)
-    if (!target) return
+    if (!switchOpen || !target) return
+    setSwitchOpen(false)
     void signIn.switchTo(target.id).then((result) => {
       // 换了账号就把路由带回工作台：原来的会话属于上一个账号，留在 /sessions/:id 会是一个不存在的会话
       if (result === 'switched') void navigate('/', { replace: true })
@@ -148,15 +150,19 @@ export function SidebarUserMenu({ compact = false }: { compact?: boolean } = {})
                     const item = accountLabel(a)
                     const current = a.id === account?.id
                     return (
-                      <DropdownMenuItem key={a.id} aria-current={current ? 'true' : undefined} disabled={signIn.busy} closeOnClick={!current} onClick={() => { if (!current) setSwitching(a) }}>
+                      <DropdownMenuItem key={a.id} aria-current={current ? 'true' : undefined} disabled={signIn.busy} closeOnClick={!current} onClick={() => {
+                        if (current) return
+                        setSwitching(a)
+                        setSwitchOpen(true)
+                      }}>
                         <AccountAvatar user={masked ? null : a.user} server={a.server} className="sidebar-user-avatar sidebar-user-avatar-sm" aria-hidden="true" />
                         <span className="flex min-w-0 flex-1 flex-col">
                           <span className="flex items-center gap-2">
-                            <span className="truncate">{displayName(item.name)}</span>
+                            <bdi className="truncate">{displayName(item.name)}</bdi>
                             {current && <Badge variant="secondary">{t('settings.account.current')}</Badge>}
                             {!a.loggedIn && <Badge variant="outline">{t('settings.account.signedOut')}</Badge>}
                           </span>
-                          <span className="truncate text-xs text-muted-foreground" title={a.server.url}>{item.host}</span>
+                          <bdi dir="ltr" className="truncate text-xs text-muted-foreground" title={a.server.url}>{item.host}</bdi>
                         </span>
                       </DropdownMenuItem>
                     )
@@ -192,11 +198,14 @@ export function SidebarUserMenu({ compact = false }: { compact?: boolean } = {})
         </DropdownMenu>
         {!compact && shortcuts}
         {/* 和设置页账号分区同一套确认文案：有凭证是“切换”，没凭证要开浏览器“重新登录” */}
-        <AlertDialog open={switching !== null} onOpenChange={(open) => !open && setSwitching(null)}>
+        <AlertDialog open={switchOpen} onOpenChange={setSwitchOpen} onOpenChangeComplete={open => { if (!open) setSwitching(null) }}>
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>{t(switching?.loggedIn === false ? 'settings.account.reLoginTitle' : 'settings.account.switchTitle', { name: switching ? displayName(switching.user.name) : '' })}</AlertDialogTitle>
-              <AlertDialogDescription>{t(switching?.loggedIn === false ? 'settings.account.reLoginDesc' : 'settings.account.switchDesc')}</AlertDialogDescription>
+              <AlertDialogDescription render={<div />} className="space-y-2">
+                {switching && <AccountConfirmationIdentity account={switching} masked={masked} />}
+                <p>{t(switching?.loggedIn === false ? 'settings.account.reLoginDesc' : 'settings.account.switchDesc')}</p>
+              </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>

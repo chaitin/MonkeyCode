@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 依赖宿主附件引用、运行时草稿快照和注入的写入口。
  * [OUTPUT]: 保存与恢复会话草稿并提供只读订阅，使原文引用标记跟随追加与移除；保存单段/多段消息引用快照、附件引用和队列编辑前的输入；异步确认后清理待写，失败重试，旧端拒写时等待重连。
+ * 编辑排队正文时，临时保留发送时的设计偏好后缀。
  * [POS]: 输入框草稿缓存；新附件保留宿主源引用，旧附件保留执行设备文件身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,7 +15,7 @@ import { messageQuotes, messageQuoteFields, type ComposerDraft, type DraftBook, 
 type DraftContent = { text: string; files: FileAttachment[] } & MessageQuoteFields & Pick<ComposerDraft, 'fileSelections'>
 export type Draft = DraftContent & {
   /** 编辑借用主输入框；原草稿随本会话保留，保存或取消后恢复。 */
-  editing?: { id: string; editId?: string; original: DraftContent; attachments: QueuedAttachment[] } & MessageQuoteFields
+  editing?: { id: string; editId?: string; preferenceSuffix?: string; original: DraftContent; attachments: QueuedAttachment[] } & MessageQuoteFields
 }
 
 const drafts = new Map<string, Draft>()

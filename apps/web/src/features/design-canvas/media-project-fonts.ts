@@ -1,17 +1,38 @@
+/**
+ * [INPUT]: 依赖工程字体描述、随版本固定的字体目录、FontFace 与 IndexedDB。
+ * [OUTPUT]: 提供字体分组、预加载、自定义字体导入与恢复；字体失败携带可翻译的原因。
+ * [POS]: 文字检查器、舞台和导出器共用字体家族名与加载规则。界面切换语言时沿用同一字体。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { MediaProjectTextStyle } from '@monkeyai/protocol'
 import { MEDIA_PROJECT_VENDOR } from './media-project-vendor'
 
 // 原版 KO 字体目录；内置字体由同版本 vendor/fonts/fonts.css 提供。
 export const MEDIA_PROJECT_FONT_GROUPS = {
-  Popular: ['Inter', 'Poppins', 'Montserrat', 'Roboto', 'Open Sans', 'Lato', 'Outfit', 'DM Sans'],
-  'Display & Headlines': ['Bebas Neue', 'Anton', 'Oswald', 'Teko', 'Staatliches', 'Alfa Slab One', 'Archivo Black', 'Black Ops One', 'Titan One', 'Righteous', 'Concert One', 'Fredoka One', 'Bungee'],
-  'Elegant & Serif': ['Playfair Display', 'Cinzel', 'Lora', 'Merriweather', 'DM Serif Display', 'Abril Fatface', 'Roboto Slab', 'Zilla Slab'],
-  'Modern & Clean': ['Lexend', 'Quicksand', 'Nunito', 'Rubik', 'Work Sans', 'Raleway', 'Ubuntu', 'Space Grotesk', 'Comfortaa'],
-  'Handwritten & Script': ['Pacifico', 'Lobster', 'Dancing Script', 'Great Vibes', 'Caveat', 'Sacramento', 'Satisfy', 'Yellowtail', 'Rock Salt', 'Permanent Marker'],
-  'Fun & Creative': ['Bangers', 'Creepster', 'Press Start 2P'],
-  Monospace: ['Roboto Mono', 'Space Mono'],
-  System: ['Arial', 'Helvetica', 'Times New Roman', 'Georgia', 'Verdana'],
+  popular: ['Inter', 'Poppins', 'Montserrat', 'Roboto', 'Open Sans', 'Lato', 'Outfit', 'DM Sans'],
+  display: ['Bebas Neue', 'Anton', 'Oswald', 'Teko', 'Staatliches', 'Alfa Slab One', 'Archivo Black', 'Black Ops One', 'Titan One', 'Righteous', 'Concert One', 'Fredoka One', 'Bungee'],
+  serif: ['Playfair Display', 'Cinzel', 'Lora', 'Merriweather', 'DM Serif Display', 'Abril Fatface', 'Roboto Slab', 'Zilla Slab'],
+  modern: ['Lexend', 'Quicksand', 'Nunito', 'Rubik', 'Work Sans', 'Raleway', 'Ubuntu', 'Space Grotesk', 'Comfortaa'],
+  handwriting: ['Pacifico', 'Lobster', 'Dancing Script', 'Great Vibes', 'Caveat', 'Sacramento', 'Satisfy', 'Yellowtail', 'Rock Salt', 'Permanent Marker'],
+  decorative: ['Bangers', 'Creepster', 'Press Start 2P'],
+  monospace: ['Roboto Mono', 'Space Mono'],
+  system: ['Arial', 'Helvetica', 'Times New Roman', 'Georgia', 'Verdana'],
 }
+type FontFailure = 'format' | 'unsupported' | 'nameTooLong' | 'invalid' | 'catalogFailed' | 'loadFailed'
+
+export class MediaProjectFontError extends Error {
+  readonly reason: FontFailure
+
+  constructor(reason: FontFailure, cause?: unknown) {
+    super('Media project font: ' + reason, { cause })
+    this.reason = reason
+  }
+}
+
+export function mediaProjectFontIssue(error: unknown, fallback: 'loadFailed' | 'uploadFailed' = 'loadFailed') {
+  return error instanceof MediaProjectFontError ? error.reason : fallback
+}
+
 export const MEDIA_PROJECT_FONT_ACCEPT = '.ttf,.otf,.woff,.woff2'
 export const MEDIA_PROJECT_FONTS_CHANGED = 'monkeyai:media-project-fonts-changed'
 const builtin = new Set(Object.values(MEDIA_PROJECT_FONT_GROUPS).flat())
@@ -21,7 +42,7 @@ let restoring: Promise<void> | undefined
 
 export const mediaProjectCustomFonts = () => [...custom]
 export const mediaProjectFontDescriptor = (style: MediaProjectTextStyle) => `${style.fontStyle === 'italic' ? 'italic ' : ''}${style.fontWeight} ${style.fontSize}px ${style.fontFamily}`
-const notify = () => window.dispatchEvent(new CustomEvent(MEDIA_PROJECT_FONTS_CHANGED))
+const notify = () => window.dispatchEvent(new window.CustomEvent(MEDIA_PROJECT_FONTS_CHANGED))
 
 export function loadMediaProjectFontCatalog(): Promise<void> {
   if (typeof document === 'undefined' || !document.fonts || typeof FontFace === 'undefined') return Promise.resolve()
@@ -31,7 +52,7 @@ export function loadMediaProjectFontCatalog(): Promise<void> {
     link.href = `${MEDIA_PROJECT_VENDOR}/fonts/fonts.css`
     const timer = window.setTimeout(() => failed(), 30_000)
     const clean = () => { clearTimeout(timer); link.onload = null; link.onerror = null }
-    const failed = () => { clean(); link.remove(); reject(new Error('无法加载内置字体资源，请检查网络后重试')) }
+    const failed = () => { clean(); link.remove(); reject(new MediaProjectFontError('catalogFailed')) }
     link.onload = () => { clean(); resolve() }
     link.onerror = failed
     document.head.appendChild(link)
@@ -70,21 +91,22 @@ export function restoreMediaProjectFonts(): Promise<void> {
 export async function prepareMediaProjectFont(style: MediaProjectTextStyle, text?: string): Promise<void> {
   if (typeof document === 'undefined' || !document.fonts) return
   await restoreMediaProjectFonts()
-  if (typeof FontFace !== 'undefined' && builtin.has(style.fontFamily) && !MEDIA_PROJECT_FONT_GROUPS.System.includes(style.fontFamily) && !custom.includes(style.fontFamily)) await loadMediaProjectFontCatalog()
-  await document.fonts.load(mediaProjectFontDescriptor(style), text)
+  if (typeof FontFace !== 'undefined' && builtin.has(style.fontFamily) && !MEDIA_PROJECT_FONT_GROUPS.system.includes(style.fontFamily) && !custom.includes(style.fontFamily)) await loadMediaProjectFontCatalog()
+  try { await document.fonts.load(mediaProjectFontDescriptor(style), text) }
+  catch (error) { throw new MediaProjectFontError('loadFailed', error) }
 }
 
 export async function uploadMediaProjectFont(file: File): Promise<{ fontFamily: string; persisted: boolean }> {
-  if (!/\.(ttf|otf|woff2?)$/i.test(file.name)) throw new Error('请选择 TTF、OTF、WOFF 或 WOFF2 字体文件')
-  if (typeof FontFace === 'undefined' || !document.fonts) throw new Error('当前环境不支持自定义字体')
+  if (!/\.(ttf|otf|woff2?)$/i.test(file.name)) throw new MediaProjectFontError('format')
+  if (typeof FontFace === 'undefined' || !document.fonts) throw new MediaProjectFontError('unsupported')
   await restoreMediaProjectFonts()
   const base = file.name.replace(/\.[^/.]+$/, '').trim() || 'Custom Font'
   let fontFamily = base, suffix = 2
   while (custom.includes(fontFamily) || builtin.has(fontFamily)) fontFamily = `${base} ${suffix++}`
-  if (fontFamily.length > 100) throw new Error('字体名称不能超过 100 个字符，请重命名文件后上传')
+  if (fontFamily.length > 100) throw new MediaProjectFontError('nameTooLong')
   const data = await file.arrayBuffer()
   let face: FontFace
-  try { face = await new FontFace(fontFamily, data).load() } catch { throw new Error('无法加载该字体，请检查文件是否有效') }
+  try { face = await new FontFace(fontFamily, data).load() } catch { throw new MediaProjectFontError('invalid') }
   document.fonts.add(face)
   custom.push(fontFamily)
   notify()

@@ -1,7 +1,8 @@
 /**
- * [INPUT]: 本机 Chromium、真实制作服务和画布持久化、原生问答及交互保存管道。
- * [OUTPUT]: 从来源初估到剧本采用及分镜完成的浏览器复跑报告、截图与磁盘状态；不进入旧成片阶段，禁止付费生成。
- * [POS]: node apps/web/test/production-duration.browser.mjs；不连接原会话或真实账号。
+ * [INPUT]: 本机 Chromium 或 Electron 22、对应桌面构建、真实制作服务和画布持久化、原生问答及交互保存管道。
+ * [OUTPUT]: 验证法语输入的小数在英语下提交仍为同一片长。验证法语和阿语自定义片长以毫秒保存，会话保留输入原文。验证已选回答在跨语言查看估时明细后仍可保存。从来源初估到剧本采用及分镜完成的浏览器复跑报告、截图与磁盘状态；不进入旧成片阶段，禁止付费生成。
+ * 核对确认来源冲突和保存回执缺失的十语提示、所选答案与实际读写次数。
+ * [POS]: node apps/web/test/production-duration.browser.mjs；--electron22 使用兼容构建；不连接原会话或真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict';
@@ -11,13 +12,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { productionDurationSource } from '@monkeyai/protocol';
+import { buildWin7Css } from '../../../scripts/build-win7-css.mjs';
+import { electronEnvironment } from '../../desktop/scripts/electron-environment.mjs';
 import { CanvasStore } from '../../design-provider/src/canvas/store.ts';
 import { DesignCanvasService } from '../../design-provider/src/canvas/service.ts';
 import { CanvasGenerationService } from '../../design-provider/src/canvas/generation.ts';
 import { CanvasProductionService } from '../../design-provider/src/canvas/production.ts';
 const require = createRequire(import.meta.url);
-const { createServer } = require('vite');
-const { chromium } = require('playwright');
+const { build, preview } = require('vite');
+const { chromium, _electron } = require('playwright');
 const web = fileURLToPath(new URL('../', import.meta.url));
 const output = mkdtempSync(join(tmpdir(), 'monkeyai-duration-replay-'));
 const sessionId = 'duration-replay';
@@ -71,18 +74,18 @@ async function fixture(target) {
     return { root, workspace, calls, call, revise, recommend, document, current, restart };
 }
 let active = await fixture();
-const server = await createServer({
-    root: web, configFile: join(web, 'vite.config.ts'), cacheDir: join(output, 'vite-cache'), logLevel: 'error',
-    server: { host: '127.0.0.1', port: 0, strictPort: false },
-    plugins: [{ name: 'duration-replay-isolated-backend', configureServer(vite) {
+const legacy = process.argv.includes('--electron22');
+const entry = 'test/production-duration-preview.html';
+const outDir = join(output, legacy ? 'dist-win7' : 'dist');
+const config = { root: web, configFile: join(web, 'vite.config.ts'), cacheDir: join(output, 'vite-cache'), mode: legacy ? 'win7' : 'production', logLevel: 'error' };
+await build({ ...config, build: { outDir, cssCodeSplit: !legacy, reportCompressedSize: false, rollupOptions: { input: join(web, entry) } } });
+if (legacy) await buildWin7Css(outDir, { reportFile: join(output, 'css.json'), pages: [entry] });
+const server = await preview({
+    ...config, build: { outDir }, preview: { host: '127.0.0.1', port: 0 },
+    plugins: [{ name: 'duration-replay-isolated-backend', configurePreviewServer(vite) {
                 vite.middlewares.use((request, response, next) => {
                     void (async () => {
                         const path = request.url?.split('?')[0];
-                        if (path === '/duration-replay') {
-                            response.setHeader('Content-Type', 'text/html; charset=utf-8');
-                            response.end(await vite.transformIndexHtml('/duration-replay', '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/test/production-duration-preview.tsx"></script></body></html>'));
-                            return;
-                        }
                         if (path === '/duration-replay/bootstrap') {
                             response.setHeader('Content-Type', 'application/json');
                             response.end(JSON.stringify({ rootId: active.root.id }));
@@ -119,24 +122,41 @@ const server = await createServer({
                 });
             } }],
 });
-let browser;
+let browser, electron;
 const report = [];
 try {
-    await server.listen();
-    const executablePath = [process.env.CHROME_PATH, chromium.executablePath(), '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(path => path && existsSync(path));
-    assert.ok(executablePath, '没有可用的本机 Chromium');
-    browser = await chromium.launch({ executablePath, headless: true });
-    for (const [name, width, target] of [['fresh-desktop', 1280, undefined], ['confirmed-mobile', 390, 61800]]) {
+    if (legacy) {
+        const main = join(output, 'electron.cjs');
+        writeFileSync(main, "const { app } = require('electron')\napp.setPath('userData', " + JSON.stringify(join(output, 'profile')) + ")\napp.on('window-all-closed', () => {})\napp.whenReady().then(() => app.dock?.hide())");
+        const load = createRequire(new URL('../../desktop-win7/package.json', import.meta.url));
+        electron = await _electron.launch({ executablePath: load('electron'), args: [main], env: electronEnvironment() });
+    } else {
+        const executablePath = [process.env.CHROME_PATH, chromium.executablePath(), '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(path => path && existsSync(path));
+        assert.ok(executablePath, '没有可用的本机 Chromium');
+        browser = await chromium.launch({ executablePath, headless: true });
+    }
+    async function newPage(width) {
+        if (browser) return browser.newPage({ viewport: { width, height: 900 } });
+        const created = electron.waitForEvent('window');
+        await electron.evaluate(({ BrowserWindow }, width) => { new BrowserWindow({ width, height: 900, useContentSize: true, show: false, webPreferences: { backgroundThrottling: false } }).loadURL('about:blank'); }, width);
+        return created;
+    }
+    for (const [name, width, target, inputLanguage, input, submitLanguage] of [
+        ['fresh-desktop', 1280, undefined], ['confirmed-narrow-desktop', 390, 61800],
+        ['custom-french', 540, 61800, 'fr-FR', '1 minute et 49,3 secondes'],
+        ['custom-arabic', 540, 61800, 'ar', '١ دقيقة و٤٩٫٣ ثانية'],
+        ['french-input-english-submit', 540, 61800, 'fr-FR', '109,300 s', 'en-US'],
+    ]) {
         if (target !== undefined)
             active = await fixture(target);
-        const page = await browser.newPage({ viewport: { width, height: 900 } });
+        const page = await newPage(width);
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));
         page.on('console', message => { if (message.type() === 'error')
             errors.push(message.text()); });
         await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort());
         const base = server.resolvedUrls.local[0];
-        await page.goto(new URL('/duration-replay', base).href);
+        await page.goto(new URL(entry, base).href);
         await page.locator('[data-replay-idle]').waitFor();
         await active.recommend(true);
         const initial = await active.call('read');
@@ -151,10 +171,49 @@ try {
         if (target !== undefined)
             assert.equal(before.recovery.duration_conflict.target_duration_ms, 61800);
         await active.revise('prepare_confirmation', { confirmation_kind: 'duration' });
+        const questionId = active.current().production.confirmation.id;
         const question = active.current().production.confirmation.questions[0];
         assert.ok(question.question.length < 90);
         assert.doesNotMatch(question.question, /81\.6/, '内容预算只放详情，不与目标、建议片长同时堆在题干');
+        const changeLanguage = async language => {
+            await page.evaluate(language => window.productionReplay.setLocale(language), language);
+            await page.waitForFunction(lang => document.documentElement.lang === lang, language);
+        };
+        const languages = ['zh-CN', 'zh-TW', 'en-US', 'ja-JP', 'ko-KR', 'es-419', 'fr-FR', 'de-DE', 'ru-RU', 'ar'];
+        const endpoint = '**/duration-replay/call';
+        const transport = [];
+        let fault = name === 'fresh-desktop' ? 'ambiguous' : undefined;
+        await page.route(endpoint, async route => {
+            const { tool } = route.request().postDataJSON();
+            transport.push(tool);
+            if (tool === 'canvas_get' && fault === 'ambiguous') {
+                const document = structuredClone(active.document());
+                document.nodes.push({ ...document.nodes.find(node => node.id === active.root.id), id: 'second-storyboard' });
+                return route.fulfill({ json: { document } });
+            }
+            if (tool === 'canvas_production' && fault === 'no-receipt') return route.fulfill({ json: { document: active.document() } });
+            return route.continue();
+        });
         await page.evaluate(() => window.productionReplay.showQuestion());
+        if (fault === 'ambiguous') {
+            const alert = page.getByRole('alert');
+            await alert.waitFor();
+            const count = transport.length;
+            const messages = new Set();
+            for (const language of languages) {
+                await changeLanguage(language);
+                const text = await alert.innerText();
+                const action = await page.locator('.question-card-content > button').innerText();
+                assert.ok(text.includes(action), language);
+                messages.add(text);
+            }
+            assert.equal(messages.size, languages.length);
+            assert.equal(transport.length, count);
+            assert.equal(transport.includes('canvas_production'), false);
+            fault = undefined;
+            await changeLanguage('zh-CN');
+            await alert.getByRole('button').click();
+        }
         await page.getByRole('radio', { name: '109.3 秒' }).click();
         assert.equal(await page.locator('details').getAttribute('open'), null);
         assert.equal(await page.getByText('完整剧本估时81.6秒，建议109.3秒以保留现有动作、观察与反应；不新增剧情。', { exact: true }).isVisible(), false);
@@ -163,8 +222,57 @@ try {
         assert.ok(visibleQuestion.length < 240);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '窄屏无横向溢出');
         await page.screenshot({ path: join(output, `${name}-duration.png`), fullPage: true });
-        await page.getByRole('button', { name: '确认选择', exact: true }).click();
+        const disclosure = page.locator('[data-production-duration-recommendation] summary');
+        await disclosure.click();
+        await disclosure.focus();
+        const notes = active.current().production.durationRecommendation.notes;
+        for (const language of ['zh-TW', 'en-US', 'ja-JP', 'ko-KR', 'es-419', 'fr-FR', 'de-DE', 'ru-RU', 'ar']) {
+            await changeLanguage(language);
+            assert.equal(await disclosure.evaluate(el => el === document.activeElement && el.closest('details').open), true);
+            const checked = page.getByRole('radio', { checked: true });
+            assert.equal(await checked.count(), 1);
+            const expectedSeconds = new Intl.NumberFormat(language).format(109.3);
+            assert.ok((await checked.locator('..').innerText()).includes(expectedSeconds));
+            assert.doesNotMatch(await page.locator('.question-title').innerText(), /是否采用|採用这个|放不下完整内容/);
+            assert.equal(await page.getByText(notes, { exact: true }).isVisible(), true);
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        }
+        if (name === 'fresh-desktop') {
+            fault = 'no-receipt';
+            await changeLanguage('ja-JP');
+            await page.locator('.question-submit').click();
+            const alert = page.getByRole('alert');
+            await alert.waitFor();
+            assert.match(await alert.innerText(), /保存されたか確認できません/);
+            const requests = transport.length;
+            const messages = new Set();
+            for (const language of languages) {
+                await changeLanguage(language);
+                messages.add(await alert.innerText());
+                assert.equal(await page.getByRole('radio', { checked: true }).count(), 1);
+            }
+            assert.match(await alert.innerText(), /تُحفظ|حُفظت/);
+            assert.equal(messages.size, languages.length);
+            assert.equal(transport.length, requests);
+            assert.equal(transport.filter(tool => tool === 'canvas_production').length, 1);
+            assert.equal(active.current().production.confirmation.id, questionId);
+            assert.deepEqual(await page.evaluate(() => window.productionReplay.inspect().resumed), []);
+            fault = undefined;
+        }
+        if (input) {
+            await changeLanguage(inputLanguage);
+            await page.locator('.question-custom').fill(input);
+            if (submitLanguage) {
+                await changeLanguage(submitLanguage);
+                assert.equal(await page.locator('.question-custom').inputValue(), input);
+            }
+        }
+        await page.locator('.question-submit').click();
         await page.locator('[data-replay-idle]').waitFor();
+        if (input) {
+            assert.deepEqual(await page.evaluate(() => window.productionReplay.inspect().resumed[0].selected), [input]);
+            await changeLanguage('ar');
+        }
         assert.equal(active.current().production.targetDurationMs, 109300);
         const scriptJob = active.current().production.jobs.find(job => job.kind === 'script');
         const saved = active.document().nodes.find(node => node.id === scriptJob.nodeId);
@@ -179,8 +287,10 @@ try {
         }
         await active.revise('prepare_confirmation', { confirmation_kind: 'script_review' });
         await page.evaluate(() => window.productionReplay.showQuestion());
-        await page.getByRole('radio', { name: '采用剧本并继续' }).click();
-        await page.getByRole('button', { name: '确认选择', exact: true }).click();
+        await page.getByRole('radio', { name: /اعتماد السيناريو/ }).click();
+        assert.equal(await page.locator('pre').innerText(), scriptContent);
+        assert.ok((await page.getByRole('radio', { checked: true }).locator('..').innerText()).includes('لا يشمل هذا الاعتماد إذنًا بتوليد صور أو فيديو'));
+        await page.locator('.question-submit').click();
         await page.locator('[data-replay-idle]').waitFor();
         assert.equal(active.current().production.kind, 'storyboard');
         assert.equal(active.current().production.jobs.find(job => job.kind === 'script').adoptedContent, saved.content);
@@ -216,9 +326,10 @@ try {
     }
     assert.equal(mediaCalls, 0);
     writeFileSync(join(output, 'report.json'), JSON.stringify(report, null, 2));
-    console.log(JSON.stringify({ passed: true, output, report }, null, 2));
+    console.log(JSON.stringify({ passed: true, renderer: legacy ? 'Electron 22' : 'Chromium', output, report }, null, 2));
 }
 finally {
+    await electron?.close();
     await browser?.close();
-    await server.close();
+    await new Promise(resolve => server.httpServer.close(resolve));
 }

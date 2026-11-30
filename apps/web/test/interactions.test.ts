@@ -103,7 +103,7 @@ test('question identity binds at delivery and a failed RPC retries only the comm
   await assert.rejects(f.interactions.answerQuestion('s', answers), /ack_lost/)
   assert.equal(saved, 1)
   assert.equal(f.views.s.question?.requestId, 'production')
-  await assert.rejects(f.interactions.answerQuestion('s', [{ ...answers[0], selected: ['生成新首帧'] }]), /确认已保存，不能更换答案/)
+  await assert.rejects(f.interactions.answerQuestion('s', [{ ...answers[0], selected: ['生成新首帧'] }]), { message: 'interaction_answer_saved' })
   f.interactions.dismissQuestion('s')
   assert.equal(f.views.s.question?.requestId, 'production', '已保存的确认不能再用取消覆盖')
   fail = false

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖共享弹窗、组合输入、页签与选择器的语义节点及主题变量。
  * [OUTPUT]: 提供紧凑分享窗口、单行搜索分类、无框成员列表、可折叠分组树与行内权限选择。
- * [POS]: 仅作用于 KnowledgePermissionsDialog；沿用共享控件的键盘、焦点及动效行为。
+ * [POS]: 仅作用于 KnowledgePermissionsDialog；沿用共享控件的键盘、焦点及动效行为。分组缩进和展开箭头随窗口方向排列。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
@@ -31,10 +31,11 @@
 
 /* ---- 分组层级 ---- */
 .knowledge-permissions-tree .knowledge-permissions-row { min-height: 44px; padding-block: 6px; gap: 8px; }
-.knowledge-permissions-children { list-style: none; margin: 0 0 0 9px; padding: 0 0 0 14px; border-left: 1px solid var(--border); }
+.knowledge-permissions-children { list-style: none; margin: 0; margin-inline-start: 9px; padding: 0; padding-inline-start: 14px; border-inline-start: 1px solid var(--border); }
 .knowledge-permissions-disclosure { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 20px; height: 24px; border-radius: 4px; color: var(--muted-foreground); }
 button.knowledge-permissions-disclosure:hover { background: var(--muted); color: var(--foreground); }
 .knowledge-permissions-disclosure:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+[dir=rtl] .knowledge-permissions-disclosure[aria-expanded="false"] svg { transform: scaleX(-1); }
 .knowledge-permissions-disclosure[aria-expanded="true"] svg { transform: rotate(90deg); }
 
 @media (max-width: 420px) {

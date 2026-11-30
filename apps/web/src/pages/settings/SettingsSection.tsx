@@ -11,7 +11,7 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import type { SettingsSectionId } from '@/features/settings/sections'
 import { useSettings } from '@/features/settings/store'
-import { LOCALES, setLocale } from '@/shared/i18n'
+import { LOCALES, selectLocale } from '@/shared/i18n'
 import { errorMessage } from '@/shared/errors'
 import { usePrefs, type Theme } from '@/shared/prefs/store'
 import { revealTheme, themeRevealOrigin } from '@/shared/theme/theme-transition'
@@ -67,10 +67,10 @@ function DeviceDisplaySettings() {
 }
 
 function AppearanceSection() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const theme = usePrefs((s) => s.theme)
   const wideChat = usePrefs(s => s.wideChat)
-  const locale = usePrefs((s) => s.locale)
+  const locale = i18n.language
   const update = usePrefs((s) => s.update)
 
   return (
@@ -108,12 +108,9 @@ function AppearanceSection() {
               size="sm"
               variant={locale === l.value ? 'default' : 'outline'}
               aria-pressed={locale === l.value}
-              onClick={() => {
-                update({ locale: l.value })
-                setLocale(l.value)
-              }}
+              onClick={() => void selectLocale(l.value)}
             >
-              {l.label}
+              <span lang={l.value} dir="auto">{l.label}</span>
             </Button>
           ))}
         </div>

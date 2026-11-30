@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖会话与项目投影、SidebarBrand、SidebarUserMenu、名称表单、搜索弹窗与设备快捷菜单、设置入口和壳层传入的宽度保存回调。
  * [OUTPUT]: 任务列表滚动时显示滚动条，停止 600ms 后隐藏；提供搜索与会话导航，展示执行中、待处理请求与未读结果，折叠项目按优先级汇总文字提醒，远程设计执行置灰但允许只读查看；会话工具由各自页头承载；新建入口使用消息气泡加号图标，仅展示图标与名称，沿用上一个对话所属项目，下方远程连接入口直达设备设置，行尾用系统图标加短名称标出当前设备，本机写「本机」，远程写窗口目标名，认不出系统时只留文字，过长截断并保留完整提示，行尾自身悬停或聚焦时原位显示三点，点击展开设备列表；整行导航入口共用 32px 高、7px 圆角的矩形高亮，点击请求聚焦输入框；SessionSidebarItem 在 20px 槽位内展示当前执行专家，标题与新建会话的文字对齐，通用助理头像 20px，设计与用户头像 16px，兜底不铺底色，悬停时长标题在行内向左滚动，不展示悬浮信息卡，右键与三个点共用 SidebarSessionMenu，按当前对话定位本机请求日志；两种菜单互斥，不随鼠标移动收起，关闭沿用共享菜单交互；归档行右侧按时间实际宽度占位，鼠标停在时间上才换成三个点；提供项目操作、项目标题的圆形三点与右侧创建菜单、批量选择、底部账号卡片与侧栏调宽。调宽手柄只留无障碍名称，不挂 title，避免系统提示盖住主题。
- * 远程连接下方的知识库入口直接打开知识库管理列表。
+ * 远程连接下方的知识库入口直接打开知识库管理列表。删除确认与侧栏共用窗口的执行设备名称。
  * 标题使用 SidebarTitle，按实际距离加减速滚动，并将关系样式限定到标题节点。
  * 历史任务按可见区域挂载，跨组共享本次导航的定位请求，归档不追滚；项目开合不重算会话分组与排序，短列表保留开合动画。
  * 设备按连接能力展示任务工作台，云电脑兼容旧提醒。桌面收起时保留搜索和新建，其下依次是远程连接、知识库和受支持的定时任务；空白处悬停预览完整侧栏，不改变固定开合偏好。
@@ -106,16 +106,13 @@ const EMPTY_SELECTION: ReadonlySet<string> = new Set()
 
 const KNOWN_PLATFORM = /^(macos|darwin|mac|windows|win32|linux|harmonyos|ohos)$/i
 
-function RemoteDeviceMark({ platform }: { platform: string }) {
+function RemoteDeviceMark({ platform, label }: { platform: string; label: string }) {
   const { t } = useTranslation()
-  const target = windowTarget()
-  const remoteName = target?.transport === 'relay' ? target.name.trim() : ''
   const accountId = useAuth(s => s.account?.id)
-  const label = remoteName || t('nav.thisMachine')
   const mark = (
     <span className="sidebar-remote-device" title={label}>
       {KNOWN_PLATFORM.test(platform) && <DevicePlatformIcon platform={platform} size={14} />}
-      <span>{label}</span>
+      <span dir="auto">{label}</span>
     </span>
   )
   return <span className="sidebar-remote-control" data-sidebar="menu-action">
@@ -135,6 +132,8 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
   const compact = !open && !isMobile && !previewOpen
   const { t, i18n } = useTranslation()
   const sidebarSide = i18n.dir() === 'rtl' ? 'right' : 'left'
+  const target = windowTarget()
+  const deviceLabel = target?.transport === 'relay' ? target.name.trim() || target.machineId : t('nav.thisMachine')
   const navigate = useNavigate()
   const newSession = useNewSession()
   const newSessionKeys = shortcutKeys(useHotkeyBinding('newSession')).join(isMac ? '' : '+')
@@ -301,6 +300,7 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
   const selectedSessions = useMemo(() => [...selected].flatMap((id) => byId.get(id) ?? []), [selected, byId])
   // 待删的里有普通对话才出现“同时删除工作区”的勾选；项目和文件夹会话用的是用户自己的目录，从不删
   const deleteOpen = deleting !== null || confirmingMany
+  const multipleDeletions = confirmingMany && selectedSessions.length > 1
   const deleteHasWorkspace = confirmingMany ? selectedSessions.some((s) => s.isDefaultWorkspace) : deleting?.isDefaultWorkspace === true
   useEffect(() => { if (!deleteOpen) setDeleteWorkspace(false) }, [deleteOpen])
   // 批量置顶/归档按“是否已全部如此”决定方向：全部已置顶就取消置顶，否则全部置顶
@@ -476,7 +476,7 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
                 <HugeiconsIcon icon={ComputerIcon} size={16} strokeWidth={1.6} />
                 <span className="sidebar-remote-label">{t('nav.remoteConnection')}</span>
               </SidebarMenuButton>
-              <RemoteDeviceMark platform={devicePlatform} />
+              <RemoteDeviceMark platform={devicePlatform} label={deviceLabel} />
             </SidebarMenuItem>
             <SidebarMenuItem>
               <SidebarMenuButton className="sidebar-compose" aria-haspopup="dialog" onClick={() => openSettings('knowledgeBases')}>
@@ -602,7 +602,7 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
           </SidebarGroupContent>
         </SidebarGroup>
 
-        {sessions.length === 0 && projects.length === 0 && <p className="sidebar-empty px-4 py-2 text-xs text-muted-foreground">{t('nav.noSessions')}</p>}
+        {sessions.length === 0 && projects.length === 0 && <p className="sidebar-empty px-4 py-2 text-xs text-muted-foreground">{t('nav.noSessions', { action: t('nav.newSession') })}</p>}
 
         {groups.time.map((group) => (
           <SidebarGroup key={group.key} className="sidebar-section">
@@ -705,14 +705,17 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{confirmingMany ? t('nav.deleteManyTitle', { count: selected.size }) : t('nav.deleteTitle')}</AlertDialogTitle>
+            <AlertDialogTitle>{multipleDeletions ? t('nav.deleteManyTitle', { count: selectedSessions.length }) : t('nav.deleteTitle')}</AlertDialogTitle>
             {/* 有普通对话时文案不再说“文件不受影响”，由下面的勾选决定工作区去留；只有项目和文件夹会话时照旧说明目录不动 */}
-            <AlertDialogDescription>{t(confirmingMany ? (deleteHasWorkspace ? 'nav.deleteManyWorkspaceDesc' : 'nav.deleteManyDesc') : deleteHasWorkspace ? 'nav.deleteWorkspaceDesc' : 'nav.deleteDesc')}</AlertDialogDescription>
+            <AlertDialogDescription>
+              <span className="block break-words">{t('settings.devices.executionDevice')} · <bdi>{deviceLabel}</bdi></span>
+              {t(multipleDeletions ? (deleteHasWorkspace ? 'nav.deleteManyWorkspaceDesc' : 'nav.deleteManyDesc') : deleteHasWorkspace ? 'nav.deleteWorkspaceDesc' : 'nav.deleteDesc')}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteHasWorkspace && (
             <label className="flex cursor-pointer items-center gap-2 text-sm select-none">
               <Checkbox checked={deleteWorkspace} onCheckedChange={(checked) => setDeleteWorkspace(checked === true)} />
-              {t(confirmingMany ? 'nav.deleteManyWorkspaceOption' : 'nav.deleteWorkspaceOption')}
+              {t(multipleDeletions ? 'nav.deleteManyWorkspaceOption' : 'nav.deleteWorkspaceOption')}
             </label>
           )}
           <AlertDialogFooter>

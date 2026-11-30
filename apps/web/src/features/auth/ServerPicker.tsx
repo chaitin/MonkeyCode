@@ -28,6 +28,7 @@ export function ServerPicker({ value, onChange, disabled, hint }: {
         <Input
           type="text"
           inputMode="url"
+          dir="ltr"
           autoComplete="url"
           disabled={disabled}
           placeholder={t('login.privatePlaceholder')}

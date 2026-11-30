@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 依赖工具投影、展示转换、全文读取、搜索字段位置和浏览器工具详情。
  * [OUTPUT]: 会话、子代理和文件调用记录使用 recordOnly，只显示调用记录正文与按需补读提示，不显示“完整调用记录”标题，不附参数、格式化结果、原始返回或技术详情入口；其他独立详情和额外批次记录保留默认收起的“查看技术详情”入口，ExecuteCode 按真实工具名识别，纯目录查询不改变记录类型，不再单列结果或错误，原始打印与异常只保留在技术记录内，保留结构化结果、复制与全文读取；审批仍直接展示输入，内容更新保留展开选择；搜索选中时显示完整匹配记录并补读截断输出；切换搜索词保留已揭示的长记录，避免收缩触发自动翻页。
+ * 审批展示的命令、程序和路径使用从左到右的方向。用途与自然语言输出按原文确定方向。
  * [POS]: 通用工具详情入口；全文按需读取，浏览器工具交给专用组件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -74,7 +75,7 @@ function ToolParameters({ input, title }: { input: unknown; title?: ReactNode })
   )
 }
 
-function ToolText({ text, prose = false, search, recordId }: { text: string; prose?: boolean; search?: { callId: string; range?: [number, number] }; recordId?: string }) {
+function ToolText({ text, dir = 'auto', prose = false, search, recordId }: { text: string; dir?: 'auto' | 'ltr'; prose?: boolean; search?: { callId: string; range?: [number, number] }; recordId?: string }) {
   const { t } = useTranslation()
   const memory = useContext(ToolRecordReadingContext)
   const [expanded, setExpanded] = useState(Boolean(recordId && memory?.fullRecords?.has(recordId)))
@@ -83,7 +84,7 @@ function ToolText({ text, prose = false, search, recordId }: { text: string; pro
   if (!text) return <p className="tool-empty">{t('tools.emptyContent')}</p>
   return (
     <>
-      <pre className={'tool-text select-text' + (prose ? ' tool-prose' : '')} data-search-tool-call={search?.callId} data-search-start={search?.range?.[0]} data-search-end={search?.range?.[1]}>{preview}</pre>
+      <pre dir={dir} className={'tool-text select-text' + (prose ? ' tool-prose' : '')} data-search-tool-call={search?.callId} data-search-start={search?.range?.[0]} data-search-end={search?.range?.[1]}>{preview}</pre>
       {preview.length < text.length && <MoreButton onClick={() => {
         if (recordId && memory) (memory.fullRecords ??= new Set()).add(recordId)
         setExpanded(true)
@@ -302,17 +303,17 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
   const changes = action === 'edit' ? editReplacements(input) : []
   const active = running && (call.status === 'pending' || call.status === 'in_progress')
   const status = call.status === 'completed' ? 'completed' : call.status === 'failed' ? 'failed' : active ? 'running' : 'unfinished'
-  const fields: { key: string; value: string; copy?: string }[] = []
+  const fields: { key: string; value: string; copy?: string; dir?: 'ltr' }[] = []
   const search = action === 'glob' || action === 'grep'
   const loadingCapability = action === 'toolLoad' || action === 'skillLoad'
-  if (isCommand && cwd) fields.push({ key: 'cwd', value: cwd, copy: cwd })
+  if (isCommand && cwd) fields.push({ key: 'cwd', value: cwd, copy: cwd, dir: 'ltr' })
   if (loadingCapability) {
     const targets = capabilityTargets(input, labels)
     if (targets.length) fields.push({ key: 'capabilities', value: targets.join(', ') })
   }
   if (path || (search && cwd)) {
     const rawPath = path || cwd
-    fields.push({ key: search ? 'folder' : 'file', value: displayPath(rawPath, cwd), copy: isWorkspacePath(rawPath, cwd) ? rawPath : undefined })
+    fields.push({ key: search ? 'folder' : 'file', value: displayPath(rawPath, cwd), copy: isWorkspacePath(rawPath, cwd) ? rawPath : undefined, dir: 'ltr' })
   }
   const fieldNames = ['pattern', 'include', 'url', 'query', 'subagent_type', 'task_id', 'operation', 'to', 'name', 'skill']
   for (const key of fieldNames) if (typeof input[key] === 'string' && !(loadingCapability && key === 'skill')) fields.push({ key, value: input[key] as string })
@@ -328,16 +329,16 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
       <code className="tool-full-name select-text" tabIndex={0} title={call.name}>{call.name || t('session.executionTool')}</code>
       {call.name && <CopyButton text={call.name} label={t('tools.copyName')} />}
     </div>
-    {!generic && inputText(input, 'description') && <p className="tool-call-description select-text">{inputText(input, 'description')}</p>}
+    {!generic && inputText(input, 'description') && <p dir="auto" className="tool-call-description select-text">{inputText(input, 'description')}</p>}
     {generic || isCommand && !approval ? <>
-      {isCommand && cwd && <dl className="tool-fields"><div><dt>{t('tools.fields.cwd')}</dt><dd><span>{cwd}</span><CopyButton text={cwd} /></dd></div></dl>}
+      {isCommand && cwd && <dl className="tool-fields"><div><dt>{t('tools.fields.cwd')}</dt><dd><span dir="ltr">{cwd}</span><CopyButton text={cwd} /></dd></div></dl>}
       <ToolParameters input={call.input} title={isCommand ? t('tools.commandParameters') : undefined} />
     </> : <>
       {fields.length > 0 && <dl className="tool-fields [&_dd]:select-text">
         {fields.map(field => <div key={field.key}>
           <dt>{t('tools.fields.' + field.key)}</dt>
           <dd title={field.copy ?? field.value}>
-            <span>{field.copy && field.value === '.' ? t('tools.currentFolder') : field.value}</span>
+            {field.copy && field.value === '.' ? <span>{t('tools.currentFolder')}</span> : <span dir={field.dir ?? 'auto'}>{field.value}</span>}
             {field.copy && <CopyButton text={field.copy} />}
           </dd>
         </div>)}
@@ -351,12 +352,12 @@ export function ToolDetails({ call, cwd = '', running = false, approval = false,
       {browser ? <BrowserToolDetails key={sessionId + '/' + call.id} call={call} sessionId={sessionId!} /> : <>
       {program && approval && typeof input.code === 'string' && (
         <Section title={t('tools.program')} copy={input.code}>
-          <ToolText text={input.code} />
+          <ToolText text={input.code} dir="ltr" />
         </Section>
       )}
       {isCommand && command && (
         <Section title={approval ? t('tools.command') : <code className="tool-full-name select-text" tabIndex={0} title={command} aria-label={t('tools.command')}>{'$ ' + command}</code>} copy={output ? command + '\n\n' + output : command} className={'tool-command-result' + (call.status === 'failed' ? ' tool-error' : '')} collapsible={!approval}>
-          {approval && <ToolText text={command} />}
+          {approval && <ToolText text={command} dir="ltr" />}
           {output !== undefined ? output ? <ToolText text={output} /> : <p className="tool-empty">{t('session.executionNoOutput')}</p> : !approval && <p className="tool-empty">{t(active ? 'tools.waitingOutput' : 'tools.noResult')}</p>}
         </Section>
       )}

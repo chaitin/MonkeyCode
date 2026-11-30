@@ -4,6 +4,7 @@
  *          harmony/patches 下的依赖补丁。
  * [OUTPUT]: 把 harmony/ 铺成可直接交给 hvigor 的完整工程：
  *           electron/libs/arm64-v8a 齐全、web_engine 就位、resfile/resources 下是应用产物。
+ *           核对十语离线政策的文件、语言与书写方向，按 web_engine 实际声明写入麦克风和剪贴板说明。
  * [POS]: 鸿蒙打包的 stage 阶段，介于「编译产物」与「assembleHap」之间；
  *        与 electron-builder 在桌面端做的事对应（摆放资源 + 收集生产依赖），但目录结构由鸿蒙工程决定。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -13,6 +14,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statS
 import { createRequire } from 'node:module'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { DESKTOP_LOCALES, desktopLanguageDirection } from '../packages/protocol/src/desktop-locale.ts'
 import { isMain } from './is-main.mjs'
 import { OHOS_ARTIFACT_PATHS, OHOS_LIBS, ohosLibsProblems } from './package-manifest.mjs'
 
@@ -215,21 +217,43 @@ const SCENED_PERMISSIONS = {
 /** usedScene 固定指向申请这些权限的组件；主窗口是 EntryAbility */
 const SCENE_ABILITY = 'EntryAbility'
 
-/**
- * 权限理由文案，三种语言各一份。审核按「用于某事」的句式要求，且不超过 256 字符
- * （建议 36 个中文字符以内）。
- */
+// 只有 web_engine 实际申请的权限才写入资源。已有的地区限定目录也要覆盖上游占位文案。
 const PERMISSION_REASONS = {
-  microphone: {
-    base: 'Used for voice input.',
-    'en_US': 'Used for voice input.',
-    'zh_CN': '用于语音输入。',
-  },
-  access_pasteboard: {
-    base: 'Used to paste content you copy while editing documents.',
-    'en_US': 'Used to paste content you copy while editing documents.',
-    'zh_CN': '用于在编辑文档时粘贴你复制的内容。',
-  },
+  en: { microphone: 'Used for voice input.', access_pasteboard: 'Lets you paste copied content while editing a document.' },
+  zh: { microphone: '用于语音输入。', access_pasteboard: '用于在编辑文档时粘贴你复制的内容。' },
+  zh_Hant: { microphone: '用於語音輸入。', access_pasteboard: '用於在編輯文件時貼上已複製的內容。' },
+  ja: { microphone: '音声入力に使用します。', access_pasteboard: '文書の編集中に、コピーした内容を貼り付けるために使用します。' },
+  ko: { microphone: '음성 입력에 사용합니다.', access_pasteboard: '문서를 편집할 때 복사한 내용을 붙여넣는 데 사용합니다.' },
+  es: { microphone: 'Permite usar la entrada de voz.', access_pasteboard: 'Permite pegar contenido copiado al editar documentos.' },
+  fr: { microphone: 'Permet la saisie vocale.', access_pasteboard: 'Permet de coller du contenu copié lors de la modification d’un document.' },
+  de: { microphone: 'Ermöglicht die Spracheingabe.', access_pasteboard: 'Ermöglicht das Einfügen kopierter Inhalte beim Bearbeiten von Dokumenten.' },
+  ru: { microphone: 'Для голосового ввода.', access_pasteboard: 'Для вставки скопированного содержимого при редактировании документов.' },
+  ar: { microphone: 'لإدخال النص بالصوت.', access_pasteboard: 'للصق المحتوى المنسوخ أثناء تحرير المستندات.' },
+}
+
+/** ArkWeb 按系统资源提供的文件名加载正文，restool 不会校验这种动态引用。 */
+export function verifyPrivacyDocuments(project) {
+  const root = join(harmonyDir(project), 'electron/src/main/resources')
+  const raw = join(root, 'rawfile')
+  if (!statSync(join(raw, 'privacy.css'), { throwIfNoEntry: false })?.isFile()) {
+    throw new Error('鸿蒙桌面缺少离线政策样式：privacy.css')
+  }
+  const specialDirectories = { 'en-US': 'base', 'zh-TW': 'zh_Hant' }
+  for (const { value } of DESKTOP_LOCALES) {
+    const directory = specialDirectories[value] ?? value.split('-')[0]
+    const strings = JSON.parse(readFileSync(join(root, directory, 'element/string.json'), 'utf8'))
+    const file = strings.string.find(entry => entry.name === 'privacy_document')?.value
+    if (!file || basename(file) !== file || !statSync(join(raw, file), { throwIfNoEntry: false })?.isFile()) {
+      throw new Error(`鸿蒙桌面缺少 ${directory} 隐私政策：${file || 'privacy_document'}`)
+    }
+    const html = readFileSync(join(raw, file), 'utf8').replace(/<!--[\s\S]*?-->/g, '')
+    const rootTag = html.match(/<html\b[^>]*>/i)?.[0] ?? ''
+    const language = rootTag.match(/\slang=["']([^"']+)["']/i)?.[1]
+    const direction = rootTag.match(/\sdir=["']([^"']+)["']/i)?.[1] ?? 'ltr'
+    if (language !== value || direction !== desktopLanguageDirection(value)) {
+      throw new Error(`鸿蒙桌面 ${value} 隐私政策语言或方向不符：${file}（${language}, ${direction}）`)
+    }
+  }
 }
 
 /**
@@ -305,27 +329,27 @@ function setPermissionScene(text, permission, reasonName, ability) {
   return { text: text.slice(0, span.start) + declaration + text.slice(span.end), updated: true }
 }
 
-/**
- * 把三种语言的 reason 文案写进各自 locale 的 string.json。
- * module.json5 的 reason 只能引用资源，上架审核会分别检查每种语言。
- * 文件是严格 JSON（无注释），可以整体读写；顺序由 JSON.parse 保留。
- */
-function writePermissionReasons(project, updated) {
+/** 缺少语言目录时建立它；更新已有目录时保留运行时的其他字符串。 */
+function writePermissionReasons(project, names) {
   const root = join(harmonyDir(project), 'web_engine/src/main/resources')
-  for (const [name, values] of Object.entries(updated)) {
-    for (const [locale, value] of Object.entries(values)) {
-      const file = join(root, locale, 'element/string.json')
-      if (!existsSync(file)) continue
-      const parsed = JSON.parse(readFileSync(file, 'utf8'))
+  const locales = new Set(['base', ...Object.keys(PERMISSION_REASONS), ...readdirSync(root)])
+  for (const locale of locales) {
+    const qualifier = locale.split('-')[0]
+    const [language, ...subtags] = qualifier.split('_')
+    const traditional = language === 'zh' && !subtags.includes('Hans') && subtags.some(tag => ['Hant', 'TW', 'HK', 'MO'].includes(tag))
+    const values = PERMISSION_REASONS[locale === 'base' ? 'en' : traditional ? 'zh_Hant' : language]
+    if (!values) continue
+    const file = join(root, locale, 'element/string.json')
+    const required = locale === 'base' || Object.hasOwn(PERMISSION_REASONS, locale)
+    if (!required && !existsSync(file)) continue
+    const parsed = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { string: [] }
+    for (const name of names) {
       const entry = parsed.string.find(item => item.name === name)
-      if (!entry) {
-        // 缺了资源就补一条，避免 reason 引用到不存在的 name
-        parsed.string.push({ name, value })
-      } else {
-        entry.value = value
-      }
-      writeFileSync(file, JSON.stringify(parsed, null, 2) + '\n')
+      if (entry) entry.value = values[name]
+      else if (required) parsed.string.push({ name, value: values[name] })
     }
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, JSON.stringify(parsed, null, 2) + '\n')
   }
 }
 
@@ -345,22 +369,22 @@ export function vendorPermissions(project) {
 
   // 留下的 user_grant 权限补 usedScene：没有它，上架审核会判定「权限清单必须指定」
   const scened = []
-  const reasons = {}
+  const reasons = []
   for (const [permission, reasonName] of Object.entries(SCENED_PERMISSIONS)) {
     const result = setPermissionScene(text, permission, reasonName, SCENE_ABILITY)
     text = result.text
     if (!result.updated) continue
     scened.push(permission)
-    reasons[reasonName] = PERMISSION_REASONS[reasonName]
+    reasons.push(reasonName)
   }
 
   writeFileSync(file, text)
   console.log(`  web_engine 权限：移除 ${removed.length ? removed.map(shortPermission).join(', ') : '（无）'}`)
   console.log(`  web_engine 权限：补 usedScene ${scened.length ? scened.map(shortPermission).join(', ') : '（无）'}`)
-  if (Object.keys(reasons).length) writePermissionReasons(project, reasons)
+  if (reasons.length) writePermissionReasons(project, reasons)
 }
 
-/** 日志里去掉 ohos.permission. 前缀，一行放得下 *//** 日志里去掉 ohos.permission. 前缀，一行放得下 */
+/** 日志里去掉 ohos.permission. 前缀，一行放得下 */
 function shortPermission(name) {
   return name.replace('ohos.permission.', '')
 }
@@ -523,6 +547,7 @@ export function verifyLibs(project) {
 export function seedHarmonyProject(project, { environment = process.env } = {}) {
   console.log('stage：铺 Electron OHOS 运行时')
   seedRuntime(project, environment)
+  verifyPrivacyDocuments(project)
   console.log('stage：裁剪 web_engine 权限')
   vendorPermissions(project)
   console.log('stage：铺随包二进制')

@@ -1,9 +1,17 @@
-import { test } from 'node:test'
+/**
+ * [INPUT]: 使用画布、桌面中文词表、可控视口尺寸和原生输入事件。
+ * [OUTPUT]: 验证工具定位、选区几何和面板内滚轮与画布缩放的边界。
+ * [POS]: 画布视口交互回归，覆盖图层和素材两个侧栏。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 for (const kind of ['image', 'video'] as const) test(`${kind} editor follows dragging and panning offscreen while measured height is reserved for fit`, async t => {
   const dom = createMarkdownDom()
@@ -52,7 +60,7 @@ for (const kind of ['image', 'video'] as const) test(`${kind} editor follows dra
       VideoNodeContent: () => null,
       VideoPromptComposer: () => React.createElement('form', { className: 'test-composer' }, React.createElement('textarea', { 'aria-label': '测试文本输入' }), React.createElement('input', { 'aria-label': '测试数值输入' }), React.createElement('select', { 'aria-label': '测试选择输入' }), React.createElement('div', { contentEditable: true, 'aria-label': '测试富文本输入' })),
     },
-    '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'unavailable', reason: 'not_found' }) }) },
+    '@/services/acp': { connect: async () => ({ request: async (method: string) => method === '_monkeyai/workspace/list' ? { entries: [] } : { kind: 'unavailable', reason: 'not_found' } }) },
     '@/shared/notify-error': { notifyError: () => {} },
     'sonner': { toast: { success: () => {}, error: () => {} } },
     './CanvasNavigation': { CanvasNavigation: (props: any) => { fitInsets = props.fitInsets; return null } },

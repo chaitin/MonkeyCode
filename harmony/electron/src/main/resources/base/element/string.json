@@ -2,19 +2,19 @@
   "string": [
     {
       "name": "module_desc",
-      "value": "module description"
+      "value": "MonkeyAI desktop workspace"
     },
     {
       "name": "StatusBarEntryAbility_desc",
-      "value": "Application status bar"
+      "value": "MonkeyAI status bar"
     },
     {
       "name": "StatusBarEntryAbility_label",
-      "value": "Application status bar"
+      "value": "MonkeyAI"
     },
     {
       "name": "EntryAbility_desc",
-      "value": "description"
+      "value": "MonkeyAI desktop workspace"
     },
     {
       "name": "EntryAbility_label",
@@ -22,35 +22,35 @@
     },
     {
       "name": "BrowserAbility_desc",
-      "value": "description"
+      "value": "Browser window"
     },
     {
       "name": "BrowserAbility_label",
-      "value": "BrowserAbility"
+      "value": "Browser window"
     },
     {
       "name": "StatelessAbility_desc",
-      "value": "description"
+      "value": "Application window"
     },
     {
       "name": "StatelessAbility_label",
-      "value": "StatelessAbility"
+      "value": "Application window"
     },
     {
       "name": "TaskManagerAbility_desc",
-      "value": "TaskManagerAbility"
+      "value": "Task manager"
     },
     {
       "name": "TaskManagerAbility_label",
-      "value": "TaskManagerAbility"
+      "value": "Task manager"
     },
     {
       "name": "OpenNewWindow_label",
-      "value": "OpenNewWindow"
+      "value": "Open a new window"
     },
     {
       "name": "privacy_hint",
-      "value": "Please read the full privacy policy before continuing."
+      "value": "Read the privacy policy before continuing."
     },
     {
       "name": "privacy_agree",
@@ -58,7 +58,11 @@
     },
     {
       "name": "privacy_disagree",
-      "value": "Decline"
+      "value": "Decline and close"
+    },
+    {
+      "name": "privacy_document",
+      "value": "privacy_en.html"
     }
   ]
 }

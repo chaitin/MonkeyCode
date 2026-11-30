@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 app-menu 与 locale 源码、Electron 替身。
  * [OUTPUT]: 验证应用菜单结构、原生 role、全选先交焦点页面限定范围、未处理时才原生全选、缩放快捷键写入设备偏好、语言装配和官网回调。
- * [POS]: macOS 应用菜单文案回归；主进程没有 i18n 库，这里核对映射。
+ * [POS]: 核对桌面菜单十语映射和平台结构，防止 Electron 按系统语言补回未标注的角色。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -60,6 +60,39 @@ test('Windows / Linux 只要带快捷键的那几组 role，没有应用菜单�
   }
 })
 
+test('十语菜单明确命名每个动作，文件和窗口保留各平台原生行为', () => {
+  const { DESKTOP_LOCALES } = require('@monkeyai/protocol/desktop-locale')
+  const expected = {
+    'zh-CN': ['文件', '撤销'], 'en-US': ['File', 'Undo'], 'zh-TW': ['檔案', '還原'],
+    'ja-JP': ['ファイル', '取り消す'], 'ko-KR': ['파일', '실행 취소'], 'es-419': ['Archivo', 'Deshacer'],
+    'fr-FR': ['Fichier', 'Annuler'], 'de-DE': ['Datei', 'Rückgängig'], 'ru-RU': ['Файл', 'Отменить'], ar: ['ملف', 'تراجع'],
+  }
+  const checkLabels = items => {
+    for (const item of items) {
+      if (item.type === 'separator') continue
+      assert.ok(item.label?.trim(), item.role)
+      if (item.submenu) checkLabels(item.submenu)
+    }
+  }
+  for (const { value } of DESKTOP_LOCALES) {
+    for (const platform of ['darwin', 'win32', 'linux']) {
+      const menu = applicationMenuTemplate(value, platform)
+      checkLabels(menu)
+      const file = menu.find(item => item.role === 'fileMenu')
+      const edit = menu.find(item => item.role === 'editMenu')
+      const window = menu.find(item => item.role === 'windowMenu')
+      const view = menu.find(item => item.role === 'viewMenu')
+      const zoomOut = view.submenu.find(item => item.accelerator === 'CommandOrControl+-')
+      const minimize = window.submenu.find(item => item.role === 'minimize')
+      assert.notEqual(zoomOut.label, minimize.label, value + ' 界面缩小与窗口最小化应能区分')
+      assert.deepEqual([file.label, edit.submenu.find(item => item.role === 'undo').label], expected[value])
+      assert.deepEqual(file.submenu.map(item => item.role), [platform === 'darwin' ? 'close' : 'quit'])
+      assert.deepEqual(window.submenu.filter(item => item.role).map(item => item.role),
+        ['minimize', 'zoom', platform === 'darwin' ? 'front' : 'close'])
+    }
+  }
+})
+
 test('全选走当前焦点页面，不退回主窗口把对话一起选中', async () => {
   const calls = []
   const preview = { executeJavaScript: async () => false, selectAll() { calls.push('preview') }, isDestroyed: () => false }
@@ -107,8 +140,7 @@ test('装配时按当前语言和当前平台建菜单', () => {
   applyApplicationMenu('zh-CN')
   assert.equal(built.length, 1)
   // Help 里的官网项带 click 回调。deepStrictEqual 比较函数时要求引用相等，两次独立构造必然不等，
-  // 所以只比对结构：函数值换成占位符再比。Windows / Linux 的第一项是 fileMenu，没有 submenu，
-  // 三种平台都能跑。
+  // 比对当前平台的菜单结构和回调类型。
   const plain = items => JSON.parse(JSON.stringify(items, (_key, value) => typeof value === 'function' ? '[function]' : value))
   assert.deepEqual(plain(built[0]), plain(applicationMenuTemplate('zh-CN', process.platform)))
 })

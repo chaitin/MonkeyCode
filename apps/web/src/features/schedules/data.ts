@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖当前设备协商的计划能力、会话数据通道和连接通知。
- * [OUTPUT]: 提供计划、运行记录、查询及修订写入接口。
+ * [INPUT]: 依赖当前设备协商的计划能力、会话数据通道和连接通知；日期展示取自 time-text。
+ * [OUTPUT]: 提供计划、运行记录、查询及修订写入接口；按显示时区格式化记录日期。
  * [POS]: 任务页面共用的设备数据入口。远程计划正文通过 HTTP 读取，变更与慢读取按视图合并。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -203,26 +203,7 @@ export function useScheduleData(view: ScheduleView) {
   return { supported, data: snapshot?.key === key ? snapshot : null, error, refresh }
 }
 
-// 卡片和详情共用：只差一天时给相对日期，再远就退回完整日期。
-export function nextRunText(next: number, lang: string, zone: string) {
-  const day = new Intl.DateTimeFormat('sv-SE', { timeZone: zone || undefined, dateStyle: 'short' })
-  // 按计划时区比较日期，不用经过夏令时的小时差。
-  const days = (Date.parse(day.format(next)) - Date.parse(day.format(Date.now()))) / 86_400_000
-  if (days !== 0 && days !== 1) return dateText(next, lang, zone || undefined)
-  const relative = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' }).format(days, 'day')
-  return relative + ' ' + new Date(next).toLocaleTimeString(lang, { timeZone: zone || undefined, hour: '2-digit', minute: '2-digit', hour12: false })
-}
-
-export function dateText(n: number, lang: string, zone?: string) {
-  return new Date(n).toLocaleString(lang, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-    timeZone: zone,
-  })
-}
+export { dateText, nextRunText } from './time-text'
 export function runLink(r: Pick<Run, 'plan' | 'id' | 'session'>) {
   const query = new URLSearchParams({ schedule: r.plan, run: r.id })
   return r.session

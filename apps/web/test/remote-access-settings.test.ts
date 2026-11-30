@@ -1,17 +1,20 @@
 /**
  * [INPUT]: 依赖真实远程设置组件、React DOM、账号 RPC 与宿主状态替身。
- * [OUTPUT]: 验证本机开关名称、确认状态与单行用途或连接说明。验证首次云目录失败、独立 runtime 标签按架构查询、迟到结果丢弃和升级命令复制。覆盖读取失败、撤销恢复、凭据重读、账号隔离、设备列表操作及仅远程行可删除。
+ * [OUTPUT]: 验证本机开关名称、确认状态与连接说明，以及十语下的本机撤销和服务端同步结果。验证首次云目录失败、独立 runtime 标签按架构查询、迟到结果丢弃和升级命令复制。覆盖读取失败、撤销恢复、凭据重读、账号隔离、设备列表操作及仅远程行可删除。
  * [POS]: 设置页的异步身份边界回归。使用真实开关，目录按钮和菜单用原生按钮替代。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
+import { useTranslation } from 'react-i18next'
+import type { i18n as I18n } from 'i18next'
 import { create } from 'zustand'
 import type { RuntimeInstallArch } from '@monkeyai/host-bridge'
 import type { DeviceDirectory, DeviceTarget, RemoteServiceStatus } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
+import { DESKTOP_LOCALES } from '../../../packages/protocol/src/desktop-locale.ts'
 
 const dom = createMarkdownDom()
 window.PointerEvent ??= window.MouseEvent as typeof PointerEvent
@@ -48,7 +51,7 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-async function fixture(t: import('node:test').TestContext, initial = state(false), options: { directory?: boolean; target?: DeviceTarget | null; listError?: string; readDirectory?: () => Promise<DeviceDirectory>; runtimeRelease?: (arch: RuntimeInstallArch) => Promise<string | null>; devices?: DeviceDirectory['devices']; cloudMachineIds?: string[]; requestAccount?: (method: string) => Promise<unknown>; classifying?: (refreshKey: number) => boolean; indexError?: (refreshKey: number) => boolean; readStatus?: () => Promise<RemoteServiceStatus> } = {}) {
+async function fixture(t: import('node:test').TestContext, initial = state(false), options: { locale?: I18n; directory?: boolean; target?: DeviceTarget | null; listError?: string; readDirectory?: () => Promise<DeviceDirectory>; runtimeRelease?: (arch: RuntimeInstallArch) => Promise<string | null>; devices?: DeviceDirectory['devices']; cloudMachineIds?: string[]; requestAccount?: (method: string) => Promise<unknown>; classifying?: (refreshKey: number) => boolean; indexError?: (refreshKey: number) => boolean; readStatus?: () => Promise<RemoteServiceStatus> } = {}) {
   let logouts = 0
   const reauth: string[] = []
   const account = create(() => ({ account: { id: 'account-a', user: { id: 'account-a' }, server: { url: 'https://server.test' } }, logout: async () => { logouts++ } }))
@@ -78,7 +81,7 @@ async function fixture(t: import('node:test').TestContext, initial = state(false
     '../ResourceEditor': { ResourceDialog: () => null, ResourceActions: ({ children }: React.PropsWithChildren) => React.createElement('div', null, children) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
-    'react-i18next': fakeTranslation(),
+    'react-i18next': options.locale ? { useTranslation: () => useTranslation(undefined, { i18n: options.locale }) } : fakeTranslation(),
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ close: () => { settingsCloses++ } }) },
     '@monkeyai/host-bridge': { getHost: () => host },
     '@/services/host': { host, windowTarget: () => options.target ?? null },
@@ -235,7 +238,7 @@ test('other devices exclude cloud identities outside the current page, including
   await React.act(async () => f.node.querySelector<HTMLButtonElement>('[aria-label="settings.remoteAccess.refresh"]')!.click())
   assert.equal(f.node.querySelectorAll('[data-device-row="remote"]').length, 1)
   assert.match(f.node.querySelector('[data-device-row="remote"]')!.textContent!, /Same name/)
-  const remove = [...f.node.querySelectorAll('button')].find(button => button.textContent === 'settings.common.remove')!
+  const remove = [...f.node.querySelectorAll('button')].find(button => button.textContent === 'settings.devices.removeAction')!
   assert.equal(remove.disabled, true)
   assert.doesNotMatch(f.node.textContent!, /Unclassified device/)
   await React.act(async () => f.node.querySelector<HTMLButtonElement>('[aria-label="settings.remoteAccess.refresh"]')!.click())
@@ -356,7 +359,7 @@ test('device settings offer one new-window action per remote device and keep Set
   assert.equal(buttons[0].textContent, 'settings.devices.openAction', 'opening has a visible action label')
   const renameButtons = [...f.node.querySelectorAll<HTMLButtonElement>('button')].filter(button => button.textContent === 'settings.devices.rename')
   assert.equal(renameButtons.length, 6)
-  const removals = [...f.node.querySelectorAll('button')].filter(button => button.textContent === 'settings.common.remove')
+  const removals = [...f.node.querySelectorAll('button')].filter(button => button.textContent === 'settings.devices.removeAction')
   assert.equal(removals.length, 5)
   assert.ok(removals.every(button => button.closest('[data-device-row="remote"]') && !button.disabled))
   assert.ok(renameButtons.every(button => !button.disabled), 'local and unavailable devices can still be renamed')
@@ -424,6 +427,27 @@ test('a failed restore shows the attempt error and can be retried directly', asy
   await React.act(async () => { restore()!.click() })
   assert.equal(calls, 2)
   assert.equal(restore(), undefined)
+})
+
+test('离线关闭远程访问后十语均展示本机已关闭及服务器同步失败，切换语言不会重开访问', async t => {
+  const languages = DESKTOP_LOCALES.map(item => item.value)
+  const locale = await initTestI18n(...languages)
+  const initial = state(false, 'revocation_pending')
+  initial.device!.pendingRevoke = true
+  const f = await fixture(t, { ...initial, reason: 'authorization_state_unavailable' }, { locale })
+  const toggle = f.toggle()
+  const reads = f.reads()
+  for (const language of languages) {
+    await React.act(async () => { await locale.changeLanguage(language) })
+    assert.equal(f.node.querySelector('[role=status]')?.textContent, locale.t('settings.remoteAccess.phases.revocation_pending'))
+    assert.equal(f.node.querySelector('[role=alert]')?.textContent, locale.t('settings.remoteAccess.reasons.authorization_state_unavailable'))
+    assert.equal(toggle.getAttribute('aria-checked'), 'false')
+    if (language === 'en-US') assert.match(f.node.textContent!, /You can still run tasks here/)
+    if (language === 'zh-TW') assert.match(f.node.textContent!, /仍可在這台電腦上執行任務/)
+    if (language === 'de-DE') assert.match(f.node.textContent!, /Fernzugriff auf diesen Computer ist deaktiviert/)
+  }
+  assert.deepEqual(f.writes, [])
+  assert.deepEqual(f.reads(), reads)
 })
 
 test('a failed credential handoff can be retried without signing out', async t => {

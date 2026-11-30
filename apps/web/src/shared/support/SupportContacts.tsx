@@ -32,7 +32,7 @@ export function SupportItem({ icon, title, detail, trailing = ArrowUpRight01Icon
     <button
       type="button"
       {...props}
-      className="flex min-w-0 items-center gap-3 bg-background px-4 py-3 text-left transition-colors outline-none hover:bg-[color-mix(in_oklch,var(--background),var(--foreground)_4%)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      className="flex min-w-0 items-center gap-3 bg-background px-4 py-3 text-start transition-colors outline-none hover:bg-[color-mix(in_oklch,var(--background),var(--foreground)_4%)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
       <IconTile icon={icon} />
       <span className="min-w-0 flex-1">

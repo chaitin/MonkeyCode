@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 真实搜索文字提取、共享正文渲染与 DOM。
- * [OUTPUT]: 验证格式分隔、隐藏链接地址、动态文件入口、文字位置和用户排版偏好不造成计数或高亮偏差。
+ * [INPUT]: 依赖搜索文字提取、共享正文渲染、DOM 和桌面随包词表。
+ * [OUTPUT]: 核对最终与部分匹配计数、工作区名切换，以及格式分隔、隐藏链接地址、动态文件入口、文字位置和用户排版偏好不造成计数或高亮偏差。
  * [POS]: 对话搜索可见文字的回归，不渲染全部历史。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
 import type { StoredMessage } from '@monkeyai/protocol'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { initTestI18n, createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 
 test('visible Markdown search ignores hidden destinations and maps each match across inline nodes', async t => {
@@ -65,7 +65,8 @@ test('resolved file rows index actual labels and map text after shortened paths'
     resolve: input => new Promise(resolve => pending.push(() => resolve({ input, status: 'resolved', path: input === '/workspace/' ? '.' : input === 'short.md' ? 'nested/short.md' : input.replace('/workspace/', ''), kind: input === '/workspace/' ? 'directory' : 'file' }))),
     open() {},
   }
-  const history = new ConversationSearchHistory(files, 'files.reference.workspace')
+  let workspaceLabel = 'files.reference.workspace'
+  const history = new ConversationSearchHistory(files, () => workspaceLabel)
   history.add({ session: { id: 's', cwd: '/workspace', mode: 'auto', status: 'idle', createdAt: '', updatedAt: '' }, messages: [message], toolCalls: {}, olderCursor: null, newerCursor: null, eventSeq: 1 }, null)
   await React.act(async () => root.render(React.createElement(Markdown, { text: source, files, className: 'conversation-search-text' })))
   assert.equal(history.pendingFiles, 1)
@@ -81,6 +82,12 @@ test('resolved file rows index actual labels and map text after shortened paths'
   assert.equal(searchRanges(row, { query: 'files.reference.workspace', ...workspace })[0]?.toString(), 'files.reference.workspace')
   for (const hit of hits) assert.equal(searchRanges(row, { query: '关键词', ...hit })[0]?.toString(), '关键词', 'file validation must not shift later matches')
   for (const hit of history.hits('report.md')) assert.equal(searchRanges(row, { query: 'report.md', ...hit })[0]?.toString(), 'report.md')
+  const verified = pending.length
+  workspaceLabel = 'مساحة العمل'
+  assert.equal(history.hits('files.reference.workspace').length, 0)
+  assert.equal(history.hits(workspaceLabel)[0]?.match, workspaceLabel)
+  assert.equal(pending.length, verified, '切换工作区显示名复用已核实的路径')
+  workspaceLabel = 'files.reference.workspace'
   const short = history.hits('short.md')[0]!
   assert.equal(searchRanges(row, { query: 'short.md', ...short })[0]?.toString(), 'short.md', 'a resolved directory prefix must not shift the original file name')
 })
@@ -105,10 +112,10 @@ test('file metadata failure keeps the whole source block searchable and incomple
   const { resolveSearchFileText } = loader.load(loader.source('features/sessions/conversation-search-text.ts')) as typeof import('../src/features/sessions/conversation-search-text')
   const source = ['```text', '/workspace/report.md', '/workspace/missing.md', '```'].join('\n')
   const files = { resolve: async (input: string) => input.endsWith('missing.md') ? { input, status: 'missing' as const } : { input, status: 'resolved' as const, path: 'report.md', kind: 'file' as const } }
-  assert.equal(await resolveSearchFileText(source, files, '当前工作区'), '/workspace/report.md /workspace/missing.md')
+  assert.equal(await resolveSearchFileText(source, files), '/workspace/report.md /workspace/missing.md')
   const unavailable = { resolve: async () => { throw new Error('runtime_unavailable') } }
-  assert.equal(await resolveSearchFileText(source, unavailable, '当前工作区'), '/workspace/report.md /workspace/missing.md')
-  assert.equal(resolveSearchFileText('```text\n/workspace/report.md', files, '当前工作区', false), undefined)
+  assert.equal(await resolveSearchFileText(source, unavailable), '/workspace/report.md /workspace/missing.md')
+  assert.equal(resolveSearchFileText('```text\n/workspace/report.md', files, false), undefined)
 })
 
 test('late file verification cannot restore text from an older message snapshot', async () => {
@@ -142,4 +149,17 @@ test('user search follows the existing restricted Markdown preference rather tha
   const message: StoredMessage = { id: 'm', role: 'user', at: 1, parts: [{ type: 'text', text: '# 标题\n\n这是**关键词**，`原文`，[链接](target)' }] }
   assert.equal(searchText(message, true), '标题 这是关键词，原文，[链接](target)')
   assert.equal(searchText(message, false), '# 标题 这是**关键词**，`原文`，[链接](target)')
+})
+
+test('会话查找按命中次数区分最终数量和扫描进度', async () => {
+  const i18n = await initTestI18n('en-US', 'ru-RU', 'ar')
+  assert.equal(i18n.t('session.search.count', { count: 1 }), '1 match')
+  assert.equal(i18n.t('session.search.partial', { count: 1 }), '1 match so far')
+  await i18n.changeLanguage('ru-RU')
+  for (const [count, phrase] of [[1, '1 совпадение'], [2, '2 совпадения'], [5, '5 совпадений']] as const) {
+    assert.equal(i18n.t('session.search.count', { count }), phrase)
+  }
+  await i18n.changeLanguage('ar')
+  assert.equal(i18n.t('session.search.count', { count: 0 }), 'لا توجد نتائج مطابقة')
+  assert.equal(i18n.t('session.search.partial', { count: 2 }), 'نتيجتان حتى الآن')
 })

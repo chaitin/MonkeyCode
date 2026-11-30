@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设计领域的节点、资源和图片能力类型。
- * [OUTPUT]: 定义画布工具、通知、操作、媒体任务和可选功能状态，包含工作流真实 PPTX 导出动作。
+ * [OUTPUT]: 定义画布工具、通知、操作、媒体任务和可选功能状态，包含可选的图片结果标题和工作流真实 PPTX 导出动作。
  * [POS]: 设计进程、宿主与界面的共享契约；恢复任务可携带原图和后处理阻塞原因。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -669,6 +669,10 @@ export interface CanvasMediaRequest {
   sessionId: string
   nodeId: string
   action: 'remove_background' | 'extract_layers' | 'upscale' | 'repair' | 'crop' | 'pen_cutout' | 'grid_slice' | 'erase'
+  /** 图片工具为新建或写回的结果指定的标题。旧客户端可省略。 */
+  resultTitle?: string
+  /** 去背景只能返回尽力处理结果时，使用带复核提示的标题。 */
+  bestEffortTitle?: string
   crop?: CanvasCrop
   columns?: number[]
   rows?: number[]

@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 装载真实 SessionPage 和风格展示规则，仅替换状态、依赖组件与保存接口。
  * [OUTPUT]: 验证选择和跳过直接恢复等待，不发送或插队；覆盖完成通知抢先到达、正文续发、正式问答和保存失败。
+ * 任务续发使用所选资源的本地化名称。
  * [POS]: 风格卡片的保存与续作边界回归，不依赖浏览器或真实模型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,7 +20,7 @@ const ts = require('typescript')
 const code = ts.transpileModule(readFileSync(new URL('../src/pages/SessionPage.tsx', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
-const item = { ref: { kind: 'style', id: 'deck-bento', digest: 'sha256:' + 'a'.repeat(64), version: 'current' }, name: '网格风格', description: '模块化网格布局' }
+const item = { ref: { kind: 'style', id: 'deck-bento', digest: 'sha256:' + 'a'.repeat(64), version: 'current' }, name: 'Bento Grid', localizedTitle: { 'zh-CN': '网格风格' }, description: '模块化网格布局' }
 
 function find(node: ReactNode, match: (element: ReactElement<any>) => boolean): ReactElement<any> | undefined {
   for (const child of Children.toArray(node)) {
@@ -85,6 +86,8 @@ function fixture(options: { waiting?: string; untyped?: boolean; question?: bool
     '@/entities/design-canvas/store': { useDesignCanvas: Object.assign((select: (value: any) => unknown) => select(canvas), { getState: () => canvas }) },
     '@/features/sessions/DesignResourcePicker': { DesignStyleSuggestions: Suggestions, DesignResourcePicker: () => null, styleContextForPrimary: () => 'deck' },
     '@/features/design-canvas/canvas-groups': { canvasSelectedContentNodes: (nodes: any[], ids: string[]) => nodes.filter(node => ids.includes(node.id)) },
+    '@/features/sessions/design-resource-copy': require('../src/features/sessions/design-resource-copy.ts'),
+    '@/shared/notify-error': { notifyError: (error: Error) => errors.push(error.message) },
     '@/shared/errors': { errorMessage: (error: Error) => error.message },
     '@/services/host': { host: { platform: 'electron', browser: {} }, windowTarget: () => null },
   }
@@ -125,7 +128,7 @@ for (const decision of ['selected', 'skipped'] as const) {
     const f = fixture()
     await f.choose(decision)
     assert.deepEqual(f.calls, ['save', 'saved', 'send'])
-    if (decision === 'selected') assert.ok(f.sent[0]!.includes(item.name))
+    if (decision === 'selected') assert.ok(f.sent[0]!.includes(item.localizedTitle['zh-CN']))
   })
 
   test('正式风格提问的' + decision + '保留原问答通道', async () => {

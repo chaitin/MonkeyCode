@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖账号与品牌状态、登录流程、退出弹窗开关、身份打码偏好及账号选择组件。
  * [OUTPUT]: 提供账号设置页面和当前账号的统一重新登录入口；重新登录可复制授权链接，退出等待与失败恢复由 LogoutDialog 承担，账号值和登录错误保留选择复制；打码开关写入偏好。
- * [POS]: 组合当前身份、团队名称与本机账号操作。
+ * [POS]: 组合当前身份、团队名称与本机账号操作。移除确认按选定账号和本次勾选显示数据去向。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import type { AccountSummary, RemoveAccountOptions } from '@monkeyai/host-bridge'
@@ -22,7 +22,7 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { useAuth } from '@/entities/account/store'
 import { useBranding } from '@/entities/branding/useBranding'
-import { AccountPicker } from '@/features/auth/AccountPicker'
+import { AccountConfirmationIdentity, AccountPicker } from '@/features/auth/AccountPicker'
 import { openReauthentication } from '@/features/auth/account-recovery'
 import { useSignIn } from '@/features/auth/useSignIn'
 import { LoginProgress } from '@/features/auth/LoginProgress'
@@ -30,7 +30,7 @@ import { useLogoutDialog } from '@/features/auth/logout-dialog'
 import { notifyError } from '@/shared/notify-error'
 import { usePrefs } from '@/shared/prefs/store'
 
-type Confirming = { kind: 'switch' | 'remove'; account: AccountSummary }
+type Confirming = { kind: 'switch'; account: AccountSummary } | { kind: 'remove'; account: AccountSummary; deleteData: boolean }
 
 /** 切换分“有凭证”和“要重新登录”，移除分当前账号和其它账号。 */
 function confirmText(confirming: Confirming | null, currentId: string | undefined) {
@@ -39,7 +39,7 @@ function confirmText(confirming: Confirming | null, currentId: string | undefine
     return {
       title: `${prefix}removeTitle`,
       description: `${prefix}${confirming.account.id === currentId ? 'removeCurrentDesc' : 'removeDesc'}`,
-      action: `${prefix}remove`,
+      action: confirming.deleteData ? `${prefix}removeWithData` : `${prefix}remove`,
     }
   }
   const relogin = confirming !== null && !confirming.account.loggedIn
@@ -55,7 +55,7 @@ function confirmText(confirming: Confirming | null, currentId: string | undefine
 // 切换留在这里就地完成——账号真的换了，Authed 会按新账号重建整棵树，URL 上的 ?settings=account
 // 让设置停在这一页，新账号在列表里标着"当前"。
 export function AccountSection() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { workspaceName } = useBranding()
   const navigate = useNavigate()
   const account = useAuth((s) => s.account)
@@ -65,14 +65,17 @@ export function AccountSection() {
   const [pending, setPending] = useState<string | null>(null)
   // 换账号和移除账号都要先问一句：一个会中断当前账号正在跑的东西，一个会把账号从本机摘掉
   const [confirming, setConfirming] = useState<Confirming | null>(null)
+  const [confirmationOpen, setConfirmationOpen] = useState(false)
+  const ask = (next: Confirming) => {
+    setConfirming(next)
+    setConfirmationOpen(true)
+  }
   const setLogoutOpen = useLogoutDialog(s => s.setOpen)
   const hideIdentity = usePrefs(s => s.hideIdentity)
   const updatePrefs = usePrefs(s => s.update)
-  // 移除默认只删账号和凭证，会话记录等本机数据留给下次登录；勾选才连数据一起删，弹窗一关就回到不勾
-  const [deleteData, setDeleteData] = useState(false)
-  useEffect(() => { if (!confirming) setDeleteData(false) }, [confirming])
+  const confirmation = confirmText(confirming, account?.id)
   // 移除账号可能在凭据撤销或目录删除时失败，交给统一错误通知。
-  const report = (err: unknown) => notifyError(err, t('settings.account.actionFailed'))
+  const report = (err: unknown) => notifyError(err, i18n.t('settings.account.actionFailed'))
 
   const pick = (target: AccountSummary) => {
     setPending(target.id)
@@ -94,9 +97,9 @@ export function AccountSection() {
   return (
     <div className="flex min-w-0 flex-col gap-8">
       <section className="flex flex-col gap-3">
-        <dl className="grid grid-cols-[auto_1fr] gap-x-8 gap-y-3 text-sm">
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-8 gap-y-3 text-sm">
           <dt className="text-muted-foreground">{t('settings.account.user')}</dt>
-          <dd className="select-text">{account?.user.name ?? t('settings.account.notLoggedIn')}</dd>
+          <dd className="min-w-0 break-words select-text"><bdi>{account?.user.name ?? t('settings.account.notLoggedIn')}</bdi></dd>
           {workspaceName && <>
             <dt className="text-muted-foreground">{t('branding.team')}</dt>
             <dd className="min-w-0 break-words select-text">{workspaceName}</dd>
@@ -106,7 +109,7 @@ export function AccountSection() {
             {account ? (
               <>
                 <span>{t(account.server.kind === 'official' ? 'login.official' : 'login.private')}</span>
-                <span className="ml-2 text-muted-foreground select-text">{account.server.url}</span>
+                <bdi dir="ltr" className="ms-2 break-all text-muted-foreground select-text">{account.server.url}</bdi>
               </>
             ) : (
               '-'
@@ -139,11 +142,11 @@ export function AccountSection() {
         <AccountPicker
           accounts={accounts}
           currentId={account?.id ?? null}
-          onPick={(a) => setConfirming({ kind: 'switch', account: a })}
+          onPick={(a) => ask({ kind: 'switch', account: a })}
           busyId={pending}
           disabled={signIn.busy}
           action={(a) => (
-            <Button variant="ghost" size="sm" className="text-destructive" disabled={signIn.busy} onClick={() => setConfirming({ kind: 'remove', account: a })}>
+            <Button variant="ghost" size="sm" className="text-destructive" disabled={signIn.busy} onClick={() => ask({ kind: 'remove', account: a, deleteData: false })}>
               {t('settings.account.remove')}
             </Button>
           )}
@@ -151,8 +154,8 @@ export function AccountSection() {
         {signIn.busy ? (
           // 切到没有凭证的账号也会开浏览器，要能看到在等什么、能取消
           <div className="flex flex-col gap-1">
-            <p className="text-sm">{t(signIn.authorizeUrl ? 'login.busy' : 'login.preparing')}</p>
-            <LoginProgress url={signIn.authorizeUrl} onCancel={signIn.cancel} />
+            <p className="text-sm">{t(signIn.progressKey)}</p>
+            {!signIn.cancelling && <LoginProgress url={signIn.authorizeUrl} onCancel={signIn.cancel} />}
           </div>
         ) : (
           <div>
@@ -169,31 +172,38 @@ export function AccountSection() {
         切换会停掉当前账号的运行时和终端（见 main 的 syncRuntimeToAccount / retainAccount），正在跑的任务就断了；
         移除把账号和凭证从本机摘掉，勾选“同时删除本机数据”时才把 profile 整个删掉（会话、工作区、技能包、内嵌浏览器数据）。
       */}
-      <AlertDialog open={confirming !== null} onOpenChange={(open) => !open && setConfirming(null)}>
+      <AlertDialog open={confirmationOpen} onOpenChange={setConfirmationOpen} onOpenChangeComplete={open => { if (!open) setConfirming(null) }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t(confirmText(confirming, account?.id).title, { name: confirming?.account.user.name ?? '' })}</AlertDialogTitle>
-            <AlertDialogDescription>{t(confirmText(confirming, account?.id).description)}</AlertDialogDescription>
+            <AlertDialogTitle>{t(confirmation.title, { name: confirming?.account.user.name ?? '' })}</AlertDialogTitle>
+            <AlertDialogDescription render={<div />} className="space-y-2">
+              {confirming && <AccountConfirmationIdentity account={confirming.account} />}
+              <p>{t(confirmation.description)}</p>
+              {confirming?.kind === 'remove' && <p aria-live="polite">
+                {t(confirming.deleteData ? 'settings.account.removeDataDeleted' : 'settings.account.removeDataKept')}
+              </p>}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           {confirming?.kind === 'remove' && (
             <label className="flex cursor-pointer items-start gap-2 text-sm select-none">
-              <Checkbox className="mt-0.5" checked={deleteData} onCheckedChange={(checked) => setDeleteData(checked === true)} />
+              <Checkbox className="mt-0.5" checked={confirming.deleteData} onCheckedChange={(checked) => setConfirming({ ...confirming, deleteData: checked === true })} />
               {t('settings.account.removeDataOption')}
             </label>
           )}
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
+              className="h-auto min-h-9 max-w-full whitespace-normal py-1.5"
               variant={confirming?.kind === 'remove' ? 'destructive' : 'default'}
               onClick={() => {
                 const target = confirming
-                setConfirming(null)
-                if (!target) return
-                if (target.kind === 'remove') remove(target.account, { deleteData })
+                if (!confirmationOpen || !target) return
+                setConfirmationOpen(false)
+                if (target.kind === 'remove') remove(target.account, { deleteData: target.deleteData })
                 else pick(target.account)
               }}
             >
-              {t(confirmText(confirming, account?.id).action)}
+              {t(confirmation.action)}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

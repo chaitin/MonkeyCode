@@ -450,8 +450,7 @@
 .schedule-destination-row{grid-template-columns:minmax(0,1fr);width:fit-content;min-width:min(18em,100%);max-width:100%}
 .schedule-interval-field{display:flex;align-items:center;gap:3px;padding:0 10px;min-width:10.75em;white-space:nowrap}
 .schedule-interval-field>label{color:var(--schedule-muted, var(--muted-foreground));margin-inline-end:4px}
-.schedule-interval-field input[type=number]{flex:none;field-sizing:content;min-width:1.2ch;max-width:4.5ch;padding:0;text-align:end;font:inherit;font-variant-numeric:tabular-nums;appearance:textfield}
-.schedule-interval-field input[type=number]::-webkit-inner-spin-button,.schedule-interval-field input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.schedule-interval-field input{flex:none;field-sizing:content;min-width:1.2ch;max-width:4.5ch;padding:0;text-align:end;font:inherit;font-variant-numeric:tabular-nums;appearance:textfield}
 .schedule-interval-field .schedule-unit-trigger{height:28px;flex:1;min-width:0;width:auto;gap:4px;padding:0;border:0;background:transparent;color:var(--foreground);box-shadow:none;font:inherit}
 .schedule-unit-trigger:hover [data-slot=select-value]{text-decoration:underline;text-underline-offset:3px}
 .schedule-unit-trigger:focus-visible{outline:2px solid var(--ring);outline-offset:1px}

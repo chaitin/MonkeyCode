@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖云电脑生命周期、实例新版提示与设备 ID；宿主打开入口重新查询设备目录。
- * [OUTPUT]: 提供列表、申请和启停删除确认。版本面板可发起停机，确认结束后回到所选实例并重读版本。
+ * [OUTPUT]: 展示云电脑列表、申请及启停删除确认。启动确认按窗口语言显示小时单价和已付费截止时间。
  * [POS]: 设备设置的云资源视图；目标和当前观察代次均确认删除后隐藏实例，失败与进行中的操作保持可见。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,13 +15,14 @@ import { DropdownMenuItem } from '@monkeyai/ui/components/dropdown-menu'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { host } from '@/services/host'
 import type { CloudComputersState } from '@/features/settings/useCloudComputers'
+import { formatBillingDate, formatCredits } from '@/features/billing/format'
 import { ResourceActions } from '../ResourceEditor'
 import { CloudComputerCreate } from './CloudComputerCreate'
 import { CloudComputerDetails } from './CloudComputerDetails'
 
 const prefix = 'settings.cloudComputers.'
 export function CloudComputersSection({ state, creating, onCreatingChange, hidden }: { state: CloudComputersState; creating: boolean; onCreatingChange(value: boolean): void; hidden?: boolean }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [confirmation, setConfirmation] = useState<{ action: 'start' | 'stop' | 'delete'; environment: CloudEnvironment } | null>(null)
   const [details, setDetails] = useState<{ environment: CloudEnvironment; view: 'details' | 'runtime' } | null>(null)
   const [opening, setOpening] = useState<string | null>(null)
@@ -68,7 +69,7 @@ export function CloudComputersSection({ state, creating, onCreatingChange, hidde
         return <li key={environment.id} data-cloud-row={environment.id} className="grid min-h-12 grid-cols-[20px_minmax(0,1fr)_7.5rem_32px] items-center gap-x-3 px-4 py-2 transition-colors hover:bg-muted/35 motion-reduce:transition-none max-sm:grid-cols-[20px_minmax(0,1fr)_auto_32px]">
           <HugeiconsIcon icon={MonitorCloudIcon} size={20} className="text-muted-foreground max-sm:row-span-2" aria-hidden="true" />
           <div className={`flex min-w-0 items-center gap-2 ${hasAction ? 'max-sm:row-span-2' : 'max-sm:col-span-2'}`}>
-            <button type="button" className="min-w-0 truncate rounded-sm text-left text-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" title={environment.name} onClick={() => setDetails({ environment, view: 'details' })}>{environment.name}</button>
+            <button type="button" className="min-w-0 truncate rounded-sm text-start text-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" title={environment.name} onClick={() => setDetails({ environment, view: 'details' })}><bdi>{environment.name}</bdi></button>
             {update && <button type="button" className="shrink-0 rounded-md bg-primary-text/8 px-1.5 py-0.5 text-xs font-medium text-primary-text hover:bg-primary-text/15 focus-visible:outline-2 focus-visible:outline-ring"
               aria-label={t(prefix + 'viewRuntimeUpdate', { name: environment.name, version: update })} title={t(prefix + 'runtimeUpdateHint', { version: update })}
               onClick={() => setDetails({ environment, view: 'runtime' })}>{t(prefix + 'hasUpdate')}</button>}
@@ -93,14 +94,20 @@ export function CloudComputersSection({ state, creating, onCreatingChange, hidde
     </ul>}
     {(state.page > 1 || state.items.length >= ENVIRONMENT_PAGE_SIZE) && <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground">
       <Button size="sm" variant="ghost" disabled={state.page === 1 || state.busy} onClick={() => state.setPage(state.page - 1)}>{t(`${prefix}previous`)}</Button>
-      {t(`${prefix}page`, { page: state.page })}
+      <span aria-current="page">{t(`${prefix}page`, { page: state.page })}</span>
       <Button size="sm" variant="ghost" disabled={state.items.length < ENVIRONMENT_PAGE_SIZE || state.busy} onClick={() => state.setPage(state.page + 1)}>{t(`${prefix}next`)}</Button>
     </div>}
     {creating && state.client && <CloudComputerCreate state={state} client={state.client} onClose={() => { state.clearActionIssue(); onCreatingChange(false) }} />}
     <Dialog open={confirmation !== null} onOpenChange={value => { if (!value && !state.busy) { state.clearActionIssue(); setConfirmation(null) } }}>
       {confirmation && <DialogContent className="sm:max-w-md">
-        <DialogHeader><DialogTitle>{t(`${prefix}confirmTitle`, { action: t(`${prefix}actions.${confirmation.action}`), name: confirmation.environment.name })}</DialogTitle><DialogDescription>{t(`${prefix}${confirmation.action}Hint`)}</DialogDescription></DialogHeader>
-        {confirmation.action === 'start' && confirmation.environment.billing && confirmation.environment.billing.state !== 'disabled' && <p className="text-sm">{t(prefix + 'hourly', { credits: confirmation.environment.billing.hourly_credits })}</p>}
+        <DialogHeader><DialogTitle>{t(`${prefix}confirm.${confirmation.action}`, { name: confirmation.environment.name })}</DialogTitle><DialogDescription>{t(`${prefix}${confirmation.action}Hint`)}</DialogDescription></DialogHeader>
+        {confirmation.action === 'start' && confirmation.environment.billing && confirmation.environment.billing.state !== 'disabled' && <>
+          <p className="text-sm">{t(prefix + 'hourly', { credits: formatCredits(confirmation.environment.billing.hourly_credits, i18n.language) })}</p>
+          {confirmation.environment.billing.prepaid_until && <dl className="flex flex-wrap gap-x-2 text-sm">
+            <dt>{t(prefix + 'prepaidThrough')}</dt>
+            <dd><time dateTime={confirmation.environment.billing.prepaid_until}>{formatBillingDate(confirmation.environment.billing.prepaid_until, i18n.language, true)}</time></dd>
+          </dl>}
+        </>}
         {state.actionIssue && <p role="alert" className="text-sm text-destructive">{message(state.actionIssue.code)}</p>}
         <DialogFooter><Button variant="outline" disabled={state.busy} onClick={() => { state.clearActionIssue(); setConfirmation(null) }}>{t(`${prefix}close`)}</Button><Button variant={confirmation.action === 'delete' ? 'destructive' : 'default'} disabled={!state.canChange} onClick={() => { void confirmChange() }}>{t(`${prefix}actions.${confirmation.action}`)}</Button></DialogFooter>
       </DialogContent>}

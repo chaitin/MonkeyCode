@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设备页、云电脑服务、主题样式与共享设置导航；注入内存控制面及宿主替身。
- * [OUTPUT]: 提供云电脑多状态、长仓库名默认镜像与自选镜像、新版与已安装版本、操作记录及独立 Linux runtime 新版标签场景；支持宽窄窗口、深浅主题及创建确认交互。
+ * [OUTPUT]: 提供云电脑多状态、镜像、新版与操作记录场景。十语样例包含分页实例、六位小数单价和已付费截止时间。
  * [POS]: 云电脑浏览器验收夹具；请求使用独立预览账号，创建与启停仅修改内存，不连接真实服务器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -35,6 +35,10 @@ if (params.get('scene') === 'mixed') items = [base,
   { ...base, id: uuid(8), name: '等待清理的实例', desired: 'deleted', phase: 'failed', runtime_ready: false, connectable: false }, deleted,
 ]
 if (params.get('scene') === 'deleted') items = Array.from({ length: 21 }, (_, i) => ({ ...deleted, id: uuid(100 + i), name: `历史实例 ${i + 1}` }))
+if (params.get('scene') === 'locale') items = Array.from({ length: 21 }, (_, i) => ({
+  ...base, id: uuid(100 + i), name: i ? `Cloud PC ${i + 1}` : 'Atlas 7 · مختبر', desired: 'stopped', phase: 'stopped',
+  connectable: false, runtime_ready: false, billing: { state: 'stopped', hourly_credits: '1234.000001', settled_credits: '2468.000002', prepaid_until: '2026-12-03T23:59:08Z' },
+}))
 if (params.get('scene') === 'empty') items = []
 let localStatus: RemoteServiceStatus = { phase: 'disabled', supported: true, device: { identity: { serverId: 'preview', userId, machineId: uuid(9) }, publicKey: 'preview', enabled: false, pendingRevoke: false, generation: 1, registrationVersion: 1, grantVersion: 1 } }
 const local: RemoteDevice = { target: { transport: 'local', serverId: 'preview', userId, machineId: uuid(9), name: 'MacBook Pro' }, platform: 'darwin', arch: 'arm64', deploymentMode: 'desktop_managed', status: 'online', accessState: 'disabled', executionSupported: true, compatible: true }
@@ -66,7 +70,12 @@ window.monkeyai = {
       { id: uuid(601), display_name: 'registry.example.test/environments/monkeyai-environment:runtime-26.1120.1-v26112001', architectures: ['amd64', 'arm64'], is_default: true },
       { id: uuid(602), display_name: 'Ubuntu', architectures: ['amd64'], is_default: false },
     ]
-    else if (method.endsWith('/hosts')) data = { items: [{ id: uuid(502), name: '开发宿主', architecture: 'amd64', available: true, billing: { cpu_credits_per_core_hour: '100', memory_credits_per_gib_hour: '50' } }], page: 1, page_size: 100 }
+    else if (method.endsWith('/hosts')) {
+      const billing = params.get('scene') === 'locale'
+        ? { cpu_credits_per_core_hour: '1234.000001', memory_credits_per_gib_hour: '0.125' }
+        : { cpu_credits_per_core_hour: '100', memory_credits_per_gib_hour: '50' }
+      data = { items: [{ id: uuid(502), name: '开发宿主', architecture: 'amd64', available: true, billing }], page: 1, page_size: 100 }
+    }
     else if (method.endsWith('/runtime')) {
       const env = items.find(item => item.id === request.id)
       data = { current_version: env?.runtime_version || '1.0.0', latest_version: '1.1.0', update_available: env?.runtime_version !== '1.1.0', can_update: env?.phase === 'stopped' }

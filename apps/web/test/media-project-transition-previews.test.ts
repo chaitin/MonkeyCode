@@ -1,9 +1,17 @@
-import test, { type TestContext } from 'node:test'
+/**
+ * [INPUT]: 加载工程转场与本地词表，在隔离的 DOM 中验证交互。
+ * [OUTPUT]: 验证接缝上的转场行为、源画面或预览状态。
+ * [POS]: 桌面多轨工程的转场回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { before, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 type Capture = { url: string; times: number[]; options: { signal: AbortSignal; onFrame(index: number, url: string): void }; finish(): void }
 

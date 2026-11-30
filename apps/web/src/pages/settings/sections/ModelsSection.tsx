@@ -99,7 +99,7 @@ export function ModelsSection() {
 }
 
 function ModelDetails({ model, onClose }: { model: ModelListing; onClose: () => void }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const userId = useAuth((s) => s.account?.user.id)
   const upstream = modelUpstreamLabel(model)
   const category = resourceCategory(model, userId)
@@ -109,11 +109,11 @@ function ModelDetails({ model, onClose }: { model: ModelListing; onClose: () => 
     ...(isChatModel(model)
       ? [
           [t('settings.models.supportsImages'), t(model.supports_vision ? 'settings.models.supported' : 'settings.models.unsupported')],
-          [t('settings.models.contextWindow'), model.context_window_tokens.toLocaleString()],
-          [t('settings.models.maxOutput'), model.max_output_tokens.toLocaleString()],
+          [t('settings.models.contextWindow'), model.context_window_tokens.toLocaleString(i18n.language)],
+          [t('settings.models.maxOutput'), model.max_output_tokens.toLocaleString(i18n.language)],
         ]
       : [[t('settings.models.usage'), modelKindUsage(model.kind, t)]]),
-    ...(category === 'team' && Number.isFinite(model.credit_multiplier) && model.credit_multiplier >= 0 ? [[t('settings.models.creditRate'), t('settings.models.creditMultiplier', { value: model.credit_multiplier })]] : []),
+    ...(category === 'team' && Number.isFinite(model.credit_multiplier) && model.credit_multiplier >= 0 ? [[t('settings.models.creditRate'), t('settings.models.creditMultiplier', { value: model.credit_multiplier.toLocaleString(i18n.language, { maximumSignificantDigits: 21 }) })]] : []),
   ]
   return (
     <ResourceDetailsDialog title={model.display_name} description={t('settings.resources.categories.' + category)} onClose={onClose}>

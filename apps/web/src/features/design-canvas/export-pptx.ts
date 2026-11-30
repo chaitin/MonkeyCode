@@ -1,9 +1,11 @@
 /**
- * [INPUT]: 依赖设计 MCP 准备清单、宿主导出与保存接口、账号状态及浏览器图片版导出器。
- * [OUTPUT]: 提供 PPTX 导出、已有交付文件下载、错误文案及导出类型与常量。
+ * [INPUT]: 依赖设计 MCP 准备清单、宿主导出与保存接口、窗口语言、账号状态及浏览器图片版导出器。
+ * [OUTPUT]: 提供 PPTX 导出、已有交付文件下载、错误文案及导出类型与常量。新校对报告携带发起窗口的语言。
  * [POS]: 画布的 PPTX 操作边界；可编辑版交给执行端宿主校验，图片版交给浏览器生成，下载只保存已有文件。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import i18next, { type i18n } from 'i18next'
+import { isDesktopLocale } from '@monkeyai/protocol/desktop-locale'
 import type { HtmlCanvasNode } from '@monkeyai/protocol'
 import type { SlideDeckValidation } from '@monkeyai/host-bridge'
 import { host, windowTarget } from '@/services/host'
@@ -29,43 +31,47 @@ export async function downloadSlideDeck(input: { sessionId: string; title?: stri
   return host.saveSlideDeck({ accountId, sessionId: input.sessionId }, pptxFileName(input.title))
 }
 
-export function pptxDownloadError(error: unknown): string {
-  const message = errorMessage(error)
-  if (message === 'file_unavailable') return '尚未生成可下载的 PPTX，请先打开预览或完成排版校对。'
-  if (message === 'pptx_save_unavailable') return '当前环境无法另存 PPTX，请更新并重启桌面端后重试。'
-  return REASONS[message] ?? `保存 PPTX 失败：${message}`
+const exportReasons: Record<string, string> = {
+  slide_indexes_must_be_contiguous: 'invalid_pptx_slide_order',
+  pptx_render_timeout: 'renderTimeout',
+  pptx_render_unavailable: 'renderUnavailable',
+  pptx_svg_render_failed: 'renderUnavailable',
+  invalid_pptx_zip: 'invalidOutput',
+  invalid_pptx_directory: 'invalidOutput',
+  invalid_pptx_slide: 'invalidOutput',
+  invalid_pptx_result: 'invalidOutput',
+  editable_export_empty: 'invalidOutput',
+  pptx_slide_count_mismatch: 'invalidOutput',
+  pptx_native_chart_count_mismatch: 'chartIncomplete',
+  pptx_chart_workbook_count_mismatch: 'chartIncomplete',
+  editable_export_engine_unavailable: 'editableEngine',
+  editable_export_chart_hook_unavailable: 'editableEngine',
+  editable_export_table_layout_hook_unavailable: 'editableEngine',
+  editable_export_text_layout_hook_unavailable: 'editableEngine',
 }
 
-const REASONS: Record<string, string> = {
-  not_a_slide_deck: '当前不是演示文稿，无法导出 PPTX',
-  pptx_slide_not_committed: '还有页面尚未完成，请先完成设计任务，再预览或下载 PPT。已生成的页面可在画布中查看。',
-  invalid_pptx_slide_order: '页码不连续，无法导出 PPTX',
-  account_unavailable: '请先登录后再导出 PPTX',
-  pptx_export_unavailable: '当前环境无法导出 PPTX',
-  pptx_layout_validation_unavailable: '当前环境无法校验可编辑 PPTX，请更新并重启桌面端后重试；不会绕过检查导出。',
-  pptx_validation_stale: 'PPTX 文件已变更，本次未保存。可继续预览当前文件，完成全部页面修改后再统一导出。',
-  pptx_export_browser_unsupported: '当前浏览器版本不支持 PPTX 导出，请升级后重试',
-  pptx_export_bundle_unavailable: 'PPTX 导出组件加载失败，请刷新后重试',
-  pptx_export_engine_unavailable: 'PPTX 导出组件启动失败，请刷新后重试',
-  pptx_slide_preview_unavailable: '页面预览图尚未生成，请等待页面完成后重试',
-  pptx_slide_render_failed: '页面截图连续失败，请重试导出',
+export function pptxDownloadError(error: unknown, locale: i18n): string {
+  const message = errorMessage(error)
+  if (message === 'file_unavailable') return locale.t('pptx.errors.file_unavailable')
+  return pptxExportError(error, locale)
 }
 
-export function pptxExportError(error: unknown): string {
+export function pptxExportError(error: unknown, locale: i18n): string {
   const message = errorMessage(error)
-  const slideIssue = /\bslide_([1-9]\d*)_(text_outside_canvas|unsafe_text_fit|lost_editable_text)\b/.exec(message)
-  if (slideIssue) {
-    const page = slideIssue[1]
-    if (slideIssue[2] === 'text_outside_canvas') return `第 ${page} 页有文字超出页面边界，暂时无法生成可编辑 PPT。请在任务结束后点击“校对排版”，或调整该页后重试。`
-    if (slideIssue[2] === 'unsafe_text_fit') return `第 ${page} 页的文字排版需要调整，暂时无法生成可编辑 PPT。请在任务结束后点击“校对排版”再重试。`
-    return `第 ${page} 页的文字未能完整转换为可编辑内容，请检查该页内容后重试。`
+  const issue = /\bslide_([1-9]\d*)_(text_outside_canvas|unsafe_text_fit|lost_editable_text|has_no_editable_text|unavailable_slide_image|has_unavailable_image)\b/.exec(message)
+  if (issue) {
+    const reason = issue[2] === 'has_unavailable_image' ? 'unavailable_slide_image' : issue[2]
+    return locale.t(`pptx.errors.${reason}`, { page: Number(issue[1]) })
   }
-  const reason = message.split(':')[0]?.trim() ?? message
-  if (reason === 'pptx_slide_render_failed') {
-    const page = Number(message.split(':')[1]?.trim())
-    return Number.isInteger(page) ? `第 ${page} 页截图连续失败，请重试导出` : REASONS.pptx_slide_render_failed!
+  const [reason, detail] = message.split(':').map(part => part.trim())
+  if ((reason === 'pptx_slide_render_failed' || reason === 'pptx_slide_preview_unavailable') && detail && /^[1-9]\d*$/.test(detail)) {
+    return locale.t(reason === 'pptx_slide_render_failed' ? 'pptx.errors.renderPage' : 'pptx.errors.previewPage', { page: Number(detail) })
   }
-  return REASONS[reason] ?? REASONS[message] ?? `导出 PPTX 失败：${message}`
+  if (reason && reason !== 'file_unavailable' && /^[a-z][a-z_]+$/.test(reason)) {
+    const key = `pptx.errors.${Object.hasOwn(exportReasons, reason) ? exportReasons[reason] : reason}`
+    if (locale.exists(key)) return locale.t(key)
+  }
+  return message
 }
 
 export async function exportSlideDeck(input: {
@@ -81,9 +87,10 @@ export async function exportSlideDeck(input: {
   const fileName = pptxFileName(input.title)
   const workspacePath = DELIVERY_PPTX
   if (input.mode === 'image') return { ...await exportSlideDeckInBrowser({ ...input, fileName }), workspacePath }
+  const reportLanguage = isDesktopLocale(i18next.language) ? { language: i18next.language } : {}
   if (windowTarget()?.transport === 'relay') {
     input.onProgress?.({ phase: 'validating', completed: 0, total: input.nodes.length })
-    const result = await designCall<{ saved: boolean; slideCount: number; workspacePath: string; validation?: SlideDeckValidation; validationAccepted?: boolean }>('canvas_export_pptx', { sessionId: input.sessionId, reuseExisting: input.reuseExisting === true })
+    const result = await designCall<{ saved: boolean; slideCount: number; workspacePath: string; validation?: SlideDeckValidation; validationAccepted?: boolean }>('canvas_export_pptx', { sessionId: input.sessionId, reuseExisting: input.reuseExisting === true, ...reportLanguage })
     if (!result.validation) throw new Error('pptx_layout_validation_unavailable')
     if (input.saveDialog !== false && result.validationAccepted) return { ...result, ...await downloadSlideDeck(input) }
     return result
@@ -100,6 +107,7 @@ export async function exportSlideDeck(input: {
     manifestPath: prepared.manifestPath,
     outputPath: prepared.outputPath,
     fileName,
+    ...reportLanguage,
     ...(input.saveDialog === false ? { saveDialog: false } : {}),
     ...(input.reuseExisting ? { reuseExisting: true } : {}),
   }

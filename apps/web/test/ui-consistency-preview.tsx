@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 真实统一模型菜单与 UI 组件、生产 CSS 与隔离的预览运行时。
  * [OUTPUT]: 提供旧变更入口迁移、统一文件目录树、逐题问答、审批、普通/设计会话面板及原位切换和媒体工程的隔离验收；工作台工具菜单位于会话标题旁；workbench-session 使用 SessionWorkspace 挂载真实 SessionPage、消息流与输入框，使用隔离状态且不连接真实账号。
+ * 审批场景加载桌面十语词表，支持请求展示期间切换语言。
  * [POS]: 仅测试夹具；fields 场景对照真实字段控件的焦点与错误样式；不登录账号，不调用模型，不写真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,7 +10,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { SidebarProvider } from '@monkeyai/ui/components/sidebar'
 import type { SessionView } from '../src/features/sessions/types'
 import { createRoot } from 'react-dom/client'
-import { createBrowserHost } from '@monkeyai/host-bridge'
+import { createBrowserHost, isDesktopLocale } from '@monkeyai/host-bridge'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import type { AudioCanvasNode, MediaProjectCanvasNode, MediaProjectClip, MediaProjectTrack, ModelListing } from '@monkeyai/protocol'
 import { installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
@@ -33,8 +34,10 @@ header.setUint32(24, 44_100, true); header.setUint32(28, 88_200, true); header.s
 const audioUrl = URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }))
 installPreviewRuntime(request => request.method === 'initialize' ? { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} } : request.method.includes('workspace/link') ? { url: audioUrl } : request.method.includes('workspace/list') ? { path: '/preview', entries: [], nextOffset: null } : request.method.includes('workspace/changes') ? { git: params.get('git') !== 'false', files: params.get('scene') === 'changes' && params.get('git') !== 'false' ? [{ path: '/preview/index.html', operation: 'created', staged: false }, { path: '/preview/styles.css', operation: 'updated', staged: false }] : [] } : {})
 window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin', getRuntimeEndpoint: async () => PREVIEW_ENDPOINT }
-const { initI18n } = await import('../src/shared/i18n')
-await initI18n(params.get('lang') === 'en' ? 'en-US' : 'zh-CN')
+const { initI18n, setLocale } = await import('../src/shared/i18n')
+const language = params.get('lang')
+await initI18n(isDesktopLocale(language) ? language : language === 'en' ? 'en-US' : 'zh-CN')
+if (params.get('scene') === 'permission') Object.assign(window, { permissionLocalePreview: { setLocale } })
 const { Button } = await import('@monkeyai/ui/components/button')
 const { AudioTrimDialog } = await import('../src/features/design-canvas/AudioNodeContent')
 const { MediaProjectEditor } = await import('../src/features/design-canvas/MediaProjectTools')

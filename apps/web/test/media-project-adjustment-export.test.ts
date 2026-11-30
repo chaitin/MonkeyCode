@@ -218,7 +218,7 @@ test('frame rendering errors reject and release export resources', async t => {
 
 test('an empty encoded result is reported as an error instead of downloading a zero-byte video', async t => {
   const h = exportHarness(t, { empty: true })
-  await assert.rejects(h.run(), /视频编码未产生有效帧/)
+  await assert.rejects(h.run(), { key: 'mediaExport.errors.noFrames' })
   assert.ok(h.progress.every(value => value.progress < 1))
   assert.ok(h.events.includes('dispose'))
 })
@@ -322,7 +322,7 @@ test('unsupported audio encoding fails explicitly instead of producing a silent 
     async startRendering() { return { numberOfChannels: 2, sampleRate: 48_000 } }
   })
   Object.assign(h.mock.bunny, { AudioBufferSink: class { async *buffers() {} } })
-  await assert.rejects(h.run(), /不支持音频编码/)
+  await assert.rejects(h.run(), { key: 'mediaExport.errors.audioEncoder' })
   assert.equal(h.mock.frames.length, 0)
   assert.ok(h.events.includes('cancel'))
 })

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖技能命令候选、输入框传入的定位与选择回调、翻译文案和 SkillName。
- * [OUTPUT]: 展示技能命令列表、当前选项与下载准备状态，滚动保持当前选项可见。
+ * [OUTPUT]: 展示斜杠命令列表、当前动作与技能下载准备状态，滚动保持当前选项可见。
  * [POS]: 输入框斜杠菜单的展示组件；命令筛选、键盘选择和技能准备由输入框协调。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -25,9 +25,11 @@ export function SkillCommandMenu({ id, commands, activeIndex, onActiveChange, on
   const list = useRef<HTMLDivElement>(null)
   const commandNames = commands.map(command => command.name).join('\n')
   useEffect(() => { list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }) }, [activeIndex, commandNames])
+  const active = commands[activeIndex]
+  const hint = active?.builtin && active.name === 'goal' ? 'capabilities.skills.goalPickHint' : 'capabilities.skills.pickHint'
   return <div data-slot="popover-content" className="composer-menu composer-skill-menu" style={style} onMouseDown={event => event.preventDefault()}>
-    <div className="composer-skill-menu-heading"><span>{t('capabilities.skills.use')}</span><span>{t('capabilities.skills.pickHint')}</span></div>
-    <div id={id} ref={list} role="listbox" aria-label={t('capabilities.skills.use')} className="composer-skill-options">
+    <div className="composer-skill-menu-heading"><span>{t('capabilities.skills.commandMenu')}</span>{active && !loading && <span>{t(hint)}</span>}</div>
+    <div id={id} ref={list} role="listbox" aria-label={t('capabilities.skills.commandMenu')} className="composer-skill-options">
       {!loading && commands.map((command, index) => <button type="button" role="option" id={id + '-' + index} key={command.resolveId ?? command.name} aria-selected={index === activeIndex} tabIndex={-1}
         className="composer-skill-option" aria-busy={command.resolveId !== undefined && command.resolveId === resolving || undefined}
         title={command.description}

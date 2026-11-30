@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖原生网页、共享调试租约、真实指针及受限属性编辑值。
- * [OUTPUT]: 箭头点选/拖选、有界目标证据快照、同步编号、空文本预览的编辑定位保留、真实悬入选取区的键盘焦点请求、空格完整点击放行、组合输入保护及目标失效通知。
+ * [OUTPUT]: 箭头点选/拖选、有界目标证据快照、同步编号、空文本预览的编辑定位保留、真实悬入选取区的键盘焦点请求、空格完整点击放行、组合输入保护、目标失效通知和与界面语言无关的操作错误码。
  * [POS]: 第三方页的隔离装饰层；不接收批注正文、底图或消息发送能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { randomUUID } from 'node:crypto'
 import type { Input, WebContents } from 'electron'
-import { BROWSER_ANNOTATION_LIMITS, isBrowserAnnotationTarget, type BrowserAnnotationRect, type BrowserAnnotationTarget } from '@monkeyai/protocol'
+import { BROWSER_ANNOTATION_LIMITS, ErrorCode, isBrowserAnnotationTarget, type BrowserAnnotationRect, type BrowserAnnotationTarget } from '@monkeyai/protocol'
 import { browserDebugger } from './debugger-session'
 import { ANNOTATION_PROPERTY_FIELDS, annotationPropertyRuntime, type AnnotationProperties } from './annotation-properties'
 
@@ -46,10 +46,10 @@ export class AnnotationRuntime {
     try { await runtime.install(); return runtime } catch (error) { runtime.dispose(); throw error }
   }
   private send(method: string, params: Record<string, unknown> = {}) { return this.contents.debugger.sendCommand(method, params) }
-  private async evaluate(expression: string) {
+  private async evaluate(expression: string, failure: string = ErrorCode.annotationPageOperationFailed) {
     if (this.disposed || this.contents.isDestroyed()) return
     const result = await this.send('Runtime.evaluate', { contextId: this.contextId, expression, returnByValue: true })
-    if (result.exceptionDetails) throw new Error('批注页面操作失败，请退出后重试')
+    if (result.exceptionDetails) throw new Error(failure)
     return result
   }
   private message = (_event: unknown, method: string, params: { name?: string; payload?: string; executionContextId?: number }) => {
@@ -123,11 +123,13 @@ export class AnnotationRuntime {
   }
   async viewport(): Promise<AnnotationSelection> {
     const result = await this.evaluate('globalThis.__annotation.viewport()') as { result?: { value?: AnnotationSelection } } | undefined
-    if (!result?.result?.value) throw new Error('无法定位当前网页画面')
+    if (!result?.result?.value) throw new Error('annotation_viewport_missing')
     return result.result.value
   }
   async properties(anchor: string, updates?: Record<string, string>): Promise<AnnotationProperties | null> {
-    const result = await this.evaluate('globalThis.__annotation.properties.' + (updates ? 'update' : 'read') + '(' + JSON.stringify(anchor) + (updates ? ',' + JSON.stringify(updates) : '') + ')') as { result?: { value?: AnnotationProperties | null } } | undefined
+    const field = updates && Object.keys(updates)[0]
+    const failure = field && ANNOTATION_PROPERTY_FIELDS.some(entry => entry.key === field) ? 'annotation_invalid_property:' + field : undefined
+    const result = await this.evaluate('globalThis.__annotation.properties.' + (updates ? 'update' : 'read') + '(' + JSON.stringify(anchor) + (updates ? ',' + JSON.stringify(updates) : '') + ')', failure) as { result?: { value?: AnnotationProperties | null } } | undefined
     return result?.result?.value ?? null
   }
   async propertyAction(action: 'checkpoint' | 'rollback' | 'remove' | 'suspend' | 'resume', anchor: string) { await this.evaluate('globalThis.__annotation.properties.' + action + '(' + JSON.stringify(anchor) + ')') }

@@ -1,9 +1,17 @@
+/**
+ * [INPUT]: 使用历史媒体工程的连续性记录与桌面中文词表。
+ * [OUTPUT]: 验证停用的分段入口保持只读。
+ * [POS]: 桌面制作问答交互回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { before } from 'node:test'
 import * as React from 'react'
 import { productionVideoInput } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 for (const linkage of ['valid', 'missing', 'wrong'] as const) test(`retired segment start stays blocked despite ${linkage} continuity linkage`, async t => {
   const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')

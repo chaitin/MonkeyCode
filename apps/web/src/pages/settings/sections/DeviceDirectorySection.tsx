@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主设备目录、独立 runtime 发行版本、账号云电脑状态、固定窗口目标和共享确认弹窗。
- * [OUTPUT]: 展示本机、云电脑与已分类的其他设备。独立 Linux runtime 名称旁提供桌面发行源新版本的升级指引。支持改名与确认移除远程访问。
+ * [OUTPUT]: 展示本机、云电脑与已分类的其他设备。独立 Linux runtime 名称旁提供桌面发行源新版本的升级指引。按窗口语言说明改名结果和远程登记移除结果。
  * [POS]: 设备设置的选择界面；远程窗口首帧即隔离本机开关，目标与访问凭据由 main 确认。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,7 +16,7 @@ import { isDeviceAlias, type DeviceDirectory, type DeviceTarget, type RemoteDevi
 import { useAuth } from '@/entities/account/store'
 import { host, windowTarget } from '@/services/host'
 import { RemoteAccessSection } from './RemoteAccessSection'
-import { errorMessage } from '@/shared/errors'
+import { errorMessage, friendlyError } from '@/shared/errors'
 import { DevicePlatformIcon } from '@/shared/DevicePlatformIcon'
 import { DeviceStatus } from '@/shared/DeviceStatus'
 import { AddDeviceDialog } from './AddDeviceDialog'
@@ -87,13 +87,7 @@ function DeviceDirectoryContent() {
     updateRows(rows => rows.map(row => row.target.machineId === machineId ? { ...row, target: { ...row.target, name: alias } } : row))
   }
   const remove = async ({ serverId, userId, machineId }: DeviceTarget) => {
-    try { await host.devices.remove({ serverId, userId, machineId }) }
-    catch (error) {
-      const reason = errorMessage(error)
-      if (reason === 'permission_denied') throw new Error(t('settings.devices.removeDenied'))
-      if (reason === 'remote_access_unavailable' || reason === 'authorization_state_unavailable') throw new Error(t('settings.devices.removeUnconfirmed'))
-      throw error
-    }
+    await host.devices.remove({ serverId, userId, machineId })
     updateRows(rows => rows.filter(row => row.target.machineId !== machineId))
   }
   const local = directory?.devices.find(device => device.target.transport === 'local')
@@ -113,7 +107,7 @@ function DeviceDirectoryContent() {
   const removalUnavailable = cloud.machinesLoading || !!cloud.machinesIssue
   const actions = (device: RemoteDevice) => <ResourceActions name={device.target.name}>
     <DropdownMenuItem disabled={device.target.transport === 'relay' && !!classificationIssue} onClick={() => setEditing(device.target)}>{t('settings.devices.rename')}</DropdownMenuItem>
-    {device.target.transport === 'relay' && <DropdownMenuItem variant="destructive" disabled={removalUnavailable} onClick={() => setRemoving(device)}>{t('settings.common.remove')}</DropdownMenuItem>}
+    {device.target.transport === 'relay' && <DropdownMenuItem variant="destructive" disabled={removalUnavailable} onClick={() => setRemoving(device)}>{t('settings.devices.removeAction')}</DropdownMenuItem>}
   </ResourceActions>
   if (target?.transport === 'relay') return <p className="text-sm text-muted-foreground">{t('settings.devices.remoteSettingsHint', { name: target.name })}</p>
   return <div data-device-settings className="flex min-w-0 flex-col gap-7">
@@ -169,6 +163,13 @@ function DeviceDirectoryContent() {
     </section>}
     {editing && <DeviceRenameDialog key={editing.machineId} target={editing} onSave={alias => rename(editing, alias)} onClose={() => setEditing(null)} />}
     {removing && <ResourceDialog title={t('settings.devices.removeTitle', { name: removing.target.name })} description={t('settings.devices.removeHint')} destructive className="sm:max-w-sm"
+      submitLabel={t('settings.devices.removeAction')} busyLabel={t('settings.devices.removing')} successText={t('settings.devices.removed')}
+      formatFailure={(error, translate) => {
+        const reason = errorMessage(error)
+        if (reason === 'permission_denied') return translate('settings.devices.removeDenied')
+        if (reason === 'remote_access_unavailable' || reason === 'authorization_state_unavailable') return translate('settings.devices.removeUnconfirmed')
+        return friendlyError(error, translate)
+      }}
       valid={!removalUnavailable && devices.some(device => device.target.machineId === removing.target.machineId)}
       onSave={() => remove(removing.target)} onClose={() => setRemoving(null)}>
       {removing.deploymentMode && <p className="text-sm text-muted-foreground">{t(removing.deploymentMode === 'standalone' ? 'settings.devices.removeStandalone' : 'settings.devices.removeDesktop')}</p>}
@@ -182,13 +183,11 @@ function DeviceRenameDialog({ target, onSave, onClose }: { target: DeviceTarget;
   const [name, setName] = useState(target.name)
   const alias = name.trim()
   const valid = isDeviceAlias(alias)
-  return <ResourceDialog title={t('settings.devices.rename')} className="sm:max-w-sm" successText={t('settings.devices.renamed')} onClose={onClose} valid={valid && alias !== target.name} onSave={async () => {
-    try { await onSave(alias) }
-    catch (error) { throw new Error(t(errorMessage(error) === 'invalid_device_alias' ? 'settings.devices.invalidName' : 'settings.devices.renameFailed')) }
-  }}>
+  return <ResourceDialog title={t('settings.devices.rename')} className="sm:max-w-sm" successText={t('settings.devices.renamed')} onClose={onClose} valid={valid && alias !== target.name} onSave={() => onSave(alias)}
+    formatFailure={(error, translate) => translate(errorMessage(error) === 'invalid_device_alias' ? 'settings.devices.invalidName' : 'settings.devices.renameFailed')}>
     <div className="space-y-2">
       <label className="text-sm font-medium" htmlFor={id}>{t('settings.devices.name')}</label>
-      <Input id={id} value={name} autoFocus onFocus={event => event.currentTarget.select()} onChange={event => setName(event.target.value)} aria-invalid={!valid} aria-describedby={!valid ? `${id}-error` : undefined} />
+      <Input id={id} dir="auto" value={name} autoFocus onFocus={event => event.currentTarget.select()} onChange={event => setName(event.target.value)} aria-invalid={!valid} aria-describedby={!valid ? `${id}-error` : undefined} />
       {!valid && <p id={`${id}-error`} className="text-sm text-destructive">{t('settings.devices.invalidName')}</p>}
     </div>
   </ResourceDialog>

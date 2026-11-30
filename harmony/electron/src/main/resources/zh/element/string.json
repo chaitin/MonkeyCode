@@ -1,0 +1,68 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "百智办公桌面工作台"
+    },
+    {
+      "name": "StatusBarEntryAbility_desc",
+      "value": "百智办公状态栏"
+    },
+    {
+      "name": "StatusBarEntryAbility_label",
+      "value": "百智办公"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "百智办公桌面工作台"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "百智办公"
+    },
+    {
+      "name": "BrowserAbility_desc",
+      "value": "浏览器窗口"
+    },
+    {
+      "name": "BrowserAbility_label",
+      "value": "浏览器窗口"
+    },
+    {
+      "name": "StatelessAbility_desc",
+      "value": "应用窗口"
+    },
+    {
+      "name": "StatelessAbility_label",
+      "value": "应用窗口"
+    },
+    {
+      "name": "TaskManagerAbility_desc",
+      "value": "任务管理器"
+    },
+    {
+      "name": "TaskManagerAbility_label",
+      "value": "任务管理器"
+    },
+    {
+      "name": "OpenNewWindow_label",
+      "value": "打开新窗口"
+    },
+    {
+      "name": "privacy_hint",
+      "value": "请先阅读完整隐私政策，同意后即可开始使用。"
+    },
+    {
+      "name": "privacy_agree",
+      "value": "同意并继续"
+    },
+    {
+      "name": "privacy_disagree",
+      "value": "不同意并关闭"
+    },
+    {
+      "name": "privacy_document",
+      "value": "privacy.html"
+    }
+  ]
+}

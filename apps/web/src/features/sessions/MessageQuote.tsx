@@ -2,6 +2,7 @@
  * [INPUT]: 依赖引用快照、正文显示偏移、共享浮层和页面动作。
  * [OUTPUT]: 被引用的原文范围保留细下划线；输入区与消息共用等宽引用附件卡片及悬浮全文，跳转原文紧跟首行选段标识；提供多段历史引用卡片与贴近实际选中文字的操作工具条，单行选段保留原生矩形坐标；原文导航仅跳转并短暂闪亮两次，移除引用立即取消定位提示，不添加返回控件；显示转换不修改引用快照或发送内容。
  * [POS]: 单段与多段共用的引用交互；选段和来源导航由独立控件管理，草稿由输入框管理。
+ * 快照原文和文件名各自决定文字方向，窗口语言决定引用卡片的排版。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref, type RefObject } from 'react'
@@ -48,7 +49,7 @@ export function MessageQuoteCard({ quote, onRemove, onRemoveFile, onViewSource, 
       <div className="message-quote-chip attachment-card" data-attachment-kind="quote" data-search-ignore="" role="group" aria-label={t('quote.label')}>
         <PopoverTrigger openOnHover delay={200} closeDelay={120} className="message-quote-chip-trigger attachment-card-content">
           <span className="attachment-card-preview"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4" /><path d="M8 9h8M8 13h5" /></svg></span>
-          <span className="message-quote-chip-label attachment-card-title">{preview || t('quote.label')}</span>
+          <span dir="auto" className="message-quote-chip-label attachment-card-title">{preview || t('quote.label')}</span>
         </PopoverTrigger>
         {onRemove && <Button type="button" variant="ghost" size="icon-xs" className="message-quote-chip-remove attachment-card-action" disabled={disabled} aria-label={t('quote.remove')} onClick={remove}>×</Button>}
       </div>
@@ -60,7 +61,7 @@ export function MessageQuoteCard({ quote, onRemove, onRemoveFile, onViewSource, 
           {quote.selection && <span>{t('quote.excerpt')}</span>}
           {onViewSource && <PopoverClose render={<Button type="button" variant="ghost" size="xs" className="message-quote-hover-source" disabled={disabled} />} onClick={() => onViewSource(quote)}>{t('quote.viewSource')}</PopoverClose>}
         </div>
-        <div className="message-quote-full-text" tabIndex={0}>{displayText}</div>
+        <div dir="auto" className="message-quote-full-text" tabIndex={0}>{displayText}</div>
       </PopoverContent>
     </Popover><QuoteFileList quote={quote} onRemoveFile={disabled ? undefined : onRemoveFile} /></>
   }
@@ -72,7 +73,7 @@ export function MessageQuoteCard({ quote, onRemove, onRemoveFile, onViewSource, 
         {quote.selection && <span>{t('quote.excerpt')}</span>}
         {onViewSource && <Button type="button" variant="link" size="xs" className="message-quote-source" disabled={disabled} onClick={() => onViewSource(quote)}>{t('quote.viewSource')}</Button>}
       </div>
-      <div className="message-quote-preview" title={quote.text}>{quote.text}</div>
+      <div dir="auto" className="message-quote-preview" title={quote.text}>{quote.text}</div>
       <QuoteFileList quote={quote} />
     </div>
     {onRemove && <Button type="button" variant="ghost" size="icon-xs" disabled={disabled} aria-label={t('quote.remove')} onClick={remove}>×</Button>}
@@ -87,7 +88,7 @@ function QuoteFileList({ quote, onRemoveFile }: { quote: MessageQuote; onRemoveF
   const { t } = useTranslation()
   if (!quote.attachments?.length) return null
   return <ul className="message-quote-files" aria-label={t('quote.files')}>{quote.attachments.map(file => <li key={file.index}>
-    <span title={file.name}>{file.name}</span>
+    <span dir="auto" title={file.name}>{file.name}</span>
     {onRemoveFile && <Button type="button" variant="ghost" size="icon-xs" aria-label={t('quote.removeFile', { name: file.name })} onClick={() => onRemoveFile(file.index)}>×</Button>}
   </li>)}</ul>
 }

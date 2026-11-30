@@ -1,11 +1,18 @@
+/**
+ * [INPUT]: 使用现行和历史制作记录、十语词表与画布状态替身。
+ * [OUTPUT]: 验证片长估算来源、时间区间、语言切换及旧流程停用。
+ * [POS]: 桌面制作问答交互回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as React from 'react'
 import { productionPacingWarnings } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 
 async function setup(t: { after(fn: () => Promise<void>): void }, kind: 'duration' | 'advance') {
+  const locale = await initTestI18n('zh-CN', 'ar', 'ja-JP', 'de-DE')
   const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
   const questions = [{ header: kind === 'duration' ? '目标片长' : '稿件确认', question: '是否采用当前建议？', multiSelect: false, options: [{ label: '10 秒', description: '内容驱动推荐' }, { label: '暂不确认', description: '保留内容' }] }]
   const root: any = { id: 'root', type: 'text', title: '猫咪', content: '猫走到碗前，观察豆子再伸爪，白猫回头。', production: { version: 2, id: 'operation', source: { nodeId: 'origin', content: 'source' }, revision: 0, kind: 'storyboard', sealed: true, targetDurationMs: 4000, confirmation: { id: 'question', kind, questions }, jobs: [{ inputContent: 'source', id: 'script', nodeId: 'script-node', kind: 'script', title: '剧本', status: 'completed', dependsOn: [] }, ...[1, 2, 3].map(order => ({ id: `shot-${order}`, nodeId: `shot-node-${order}`, title: `分镜${order}`, kind: 'storyboard', order, durationMs: 1000, status: 'pending', dependsOn: [] }))] } }
@@ -18,7 +25,7 @@ async function setup(t: { after(fn: () => Promise<void>): void }, kind: 'duratio
   const render = () => React.act(async () => mount.render(React.createElement(ProductionQuestionDetails, { sessionId: 's', designPath: '.monkeyai/design/canvas', questions })))
   t.after(async () => { await React.act(async () => mount.unmount()); container.remove(); dom.close() })
   await render()
-  return { container, root, render }
+  return { container, root, render, locale }
 }
 
 test('duration confirmation exposes recommended film length and the complete content timeline, not a fixed length preset', async t => {
@@ -36,6 +43,20 @@ test('duration confirmation exposes recommended film length and the complete con
   visible.querySelectorAll('details').forEach(node => node.remove())
   assert.doesNotMatch(visible.textContent!, /完整动作、观察反应|0–8|不能全部并行/)
   assert.equal(f.root.production.targetDurationMs, 4000, '展示建议不修改用户目标')
+  details.open = true
+  const summary = details.querySelector('summary')!
+  summary.focus()
+  for (const lang of ['ar', 'ja-JP', 'de-DE']) {
+    await React.act(async () => { await f.locale.changeLanguage(lang) })
+    assert.equal(document.activeElement, summary)
+    assert.equal(details.open, true)
+    assert.equal(summary.textContent, f.locale.t('whiteboard.review.details'))
+    assert.ok(details.textContent!.includes(f.locale.t('whiteboard.review.timeRange', { start: 0, end: 8 })))
+    assert.ok(details.textContent!.includes(f.root.production.durationRecommendation.notes))
+    assert.equal(details.querySelector('li bdi')?.textContent, f.root.production.durationRecommendation.timing.events[0].description)
+    assert.equal(f.root.production.targetDurationMs, 4000)
+  }
+  await React.act(async () => { await f.locale.changeLanguage('zh-CN') })
   f.root.content += '新增一段对白。'
   await f.render()
   assert.equal(f.container.querySelector('[data-production-duration-recommendation]'), null)

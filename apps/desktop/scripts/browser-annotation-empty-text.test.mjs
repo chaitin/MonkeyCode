@@ -17,7 +17,8 @@ function load(name, dependencies = {}, extra = '') {
   new Function('require', 'exports', 'module', code + extra)(id => id in dependencies ? dependencies[id] : require(id), module.exports, module)
   return module.exports
 }
-const propertiesModule = load('annotation-properties')
+const copy = load('annotation-copy')
+const propertiesModule = load('annotation-properties', { './annotation-copy': copy })
 const { pageRuntime } = load('annotation-runtime', { './annotation-properties': propertiesModule, './debugger-session': {}, '@monkeyai/protocol': {} }, '\nmodule.exports.pageRuntime = pageRuntime;')
 function fixture(t) {
   const dom = new JSDOM('<!doctype html><html><body><strong id="target">1</strong></body></html>', { runScripts: 'outside-only' })

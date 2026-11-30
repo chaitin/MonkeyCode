@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作区导出清单、设计技能导出器和 Electron 离屏窗口。
- * [OUTPUT]: 生成可编辑 PPTX 并逐页校验，客户端差异接受绑定同一文件摘要；预览优先复用未变产物，保存门禁独立且快照失效使用共享错误码。
+ * [OUTPUT]: 生成可编辑 PPTX 并逐页校验，客户端差异接受绑定同一文件摘要；预览优先复用未变产物，按幻灯片尺寸建立原稿视口，新报告跟随发起窗口语言，保存门禁独立且快照失效使用共享错误码。
  * [POS]: 桌面导出边界；校验文件路径并复用现有导出算法。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -20,6 +20,7 @@ import { validatePptxLayout, type LayoutSourcePage } from './pptx-layout-validat
 
 const MANIFEST = /^\.monkeyai\/design\/[^/]+\/slide-manifest\.json$/
 const OUTPUT = 'presentation.pptx'
+const SLIDE_VIEWPORT = { width: 1920, height: 1080 } as const
 
 function designExpertDir(): string {
   return app.isPackaged ? join(process.resourcesPath, 'design-expert') : join(app.getAppPath(), '../../packages/design-expert')
@@ -66,8 +67,8 @@ function createPage(roots: string[], scripts: boolean, onRead?: (file: string) =
     show: false,
     frame: false,
     useContentSize: true,
-    width: 1920,
-    height: 1080,
+    ...SLIDE_VIEWPORT,
+    enableLargerThanScreen: true,
     paintWhenInitiallyHidden: true,
     webPreferences: {
       session: ses,
@@ -79,6 +80,8 @@ function createPage(roots: string[], scripts: boolean, onRead?: (file: string) =
       backgroundThrottling: false,
     },
   })
+  // 小屏桌面可能缩小窗口的初始尺寸。按原稿设置内容区后再载入页面。
+  win.setContentSize(SLIDE_VIEWPORT.width, SLIDE_VIEWPORT.height)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event, url) => {
     if (!url.startsWith('file:')) event.preventDefault()
@@ -183,7 +186,7 @@ async function exportSlideDeckNow(owner: BrowserWindow | null, cwdInput: string,
     },
   })
   validation = await checkExportedPptx({
-    cwd, manifestFile, outputFile: exported.output, neutralize: core.neutralizeSlideHtml,
+    cwd, manifestFile, outputFile: exported.output, language: request.language, neutralize: core.neutralizeSlideHtml,
     openSourcePage: async ignoredFile => createPage([cwd], false, async file => {
       if (file !== ignoredFile) await cache.capture(file)
     }),

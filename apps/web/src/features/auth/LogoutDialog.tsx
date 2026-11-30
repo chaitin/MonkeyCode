@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖退出弹窗开关、账号退出动作、路由、统一错误通知与共享确认框和加载图标。
- * [OUTPUT]: 提供 LogoutDialog；确认后保持等待状态与弹窗焦点，拒绝重复提交与关闭，失败后允许重试。
+ * [OUTPUT]: 提供 LogoutDialog；确认后保持等待与焦点，失败时按当前窗口语言显示错误标题并允许重试。
  * [POS]: 挂在 AppShell 的退出交互；侧栏或设置卸载不丢失等待反馈，宿主收尾完成后回到登录页。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -14,7 +14,7 @@ import { notifyError } from '@/shared/notify-error'
 import { useLogoutDialog } from './logout-dialog'
 
 export function LogoutDialog() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const open = useLogoutDialog(state => state.open)
   const setOpen = useLogoutDialog(state => state.setOpen)
@@ -36,7 +36,7 @@ export function LogoutDialog() {
       setOpen(false)
       await navigate('/login', { replace: true })
     } catch (error) {
-      notifyError(error, t('settings.account.actionFailed'))
+      notifyError(error, i18n.t('settings.account.actionFailed'))
     } finally {
       sending.current = false
       setBusy(false)

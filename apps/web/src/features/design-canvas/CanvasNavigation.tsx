@@ -1,10 +1,11 @@
 /**
- * [INPUT]: 依赖画布节点与视口、navigation-geometry、外观设置及共享按钮。
+ * [INPUT]: 依赖画布节点与视口、navigation-geometry、外观设置、界面语言及共享按钮。
  * [OUTPUT]: 提供 CanvasNavigation，展示缩放、小地图与设置，并通过回调更新视口。
  * [POS]: 画布内部的视图操作；不切换工作台工具，共用面板的关闭入口由外层负责。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent, type RefObject } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { CanvasNode } from '@monkeyai/protocol'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut } from '@monkeyai/ui/components/dropdown-menu'
 
@@ -37,6 +38,7 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, fitR
   onFocusNode?(nodeId: string): void
   onClose?(): void
 }) {
+  const { t, i18n } = useTranslation()
   const [open, setOpen] = useState(false)
   const [settings, setSettings] = useState(false)
   const [size, setSize] = useState({ width: 1, height: 1 })
@@ -125,7 +127,10 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, fitR
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
     if (focusId) onFocusNode?.(focusId)
   }
-  const zoomPercent = scale < .01 ? Number((scale * 100).toPrecision(2)) : Math.round(scale * 100)
+  const percent = useMemo(() => new Intl.NumberFormat(i18n.language, {
+    style: 'percent', ...(scale < 0.01 ? { maximumSignificantDigits: 2 } : { maximumFractionDigits: 0 }),
+  }), [i18n.language, scale < 0.01])
+  const zoomPercent = percent.format(scale)
   const zoomTo = (value: number) => {
     const next = Math.min(4, Math.max(Math.min(0.01, scale), value))
     onView({ x: size.width / 2 - (visible.x + visible.width / 2) * next, y: size.height / 2 - (visible.y + visible.height / 2) * next }, next, 'custom')
@@ -136,28 +141,28 @@ export function CanvasNavigation({ viewport, nodes, offset, scale, fitMode, fitR
     onView(view.offset, view.scale, 'fit')
   }
   return <div className={`design-canvas-navigation${settings ? ' is-settings-open' : ''}`} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
-    <div className="design-canvas-navigation-bar" role="toolbar" aria-label="画布导航">
+    <div className="design-canvas-navigation-bar" role="toolbar" aria-label={t('canvasView.toolbar')}>
       <CanvasSettingsButton open={settings} onToggle={() => setSettings(value => !value)} />
-      <ExpandableIconButton label="小地图" aria-label="小地图" aria-expanded={open} aria-controls={mapId} aria-pressed={open} onClick={() => setOpen(!open)}>
+      <ExpandableIconButton label={t('canvasView.minimap')} aria-label={t('canvasView.minimap')} aria-expanded={open} aria-controls={mapId} aria-pressed={open} onClick={() => setOpen(!open)}>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6ZM9 3v15M15 6v15" /></svg>
       </ExpandableIconButton>
       <DropdownMenu>
-        <DropdownMenuTrigger className="design-navigation-zoom" aria-label={`缩放，当前 ${zoomPercent}%`}>
-          <span>{zoomPercent}%</span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
+        <DropdownMenuTrigger className="design-navigation-zoom" aria-label={t('canvasView.zoom', { percent: zoomPercent })}>
+          <span>{zoomPercent}</span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" side="top" sideOffset={10} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
-          <DropdownMenuItem onClick={() => zoomTo(scale * 1.25)}>放大<DropdownMenuShortcut>+</DropdownMenuShortcut></DropdownMenuItem>
-          <DropdownMenuItem onClick={() => zoomTo(scale / 1.25)}>缩小<DropdownMenuShortcut>−</DropdownMenuShortcut></DropdownMenuItem>
-          <DropdownMenuItem onClick={fit}>合适</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => zoomTo(scale * 1.25)}>{t('canvasView.zoomIn')}<DropdownMenuShortcut>+</DropdownMenuShortcut></DropdownMenuItem>
+          <DropdownMenuItem onClick={() => zoomTo(scale / 1.25)}>{t('canvasView.zoomOut')}<DropdownMenuShortcut>−</DropdownMenuShortcut></DropdownMenuItem>
+          <DropdownMenuItem onClick={fit}>{t('canvasView.fit')}</DropdownMenuItem>
           <DropdownMenuSeparator />
-          {[0.5, 1, 2].map(value => <DropdownMenuItem key={value} onClick={() => zoomTo(value)}>缩放至 {value * 100}%</DropdownMenuItem>)}
+          {[0.5, 1, 2].map(value => <DropdownMenuItem key={value} onClick={() => zoomTo(value)}>{t('canvasView.zoomTo', { percent: percent.format(value) })}</DropdownMenuItem>)}
         </DropdownMenuContent>
       </DropdownMenu>
-      {onClose && <button type="button" aria-label="关闭画布" title="关闭画布" onClick={onClose}><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3.5 3.5 7 7m0-7-7 7" /></svg></button>}
+      {onClose && <button type="button" aria-label={t('canvasView.close')} title={t('canvasView.close')} onClick={onClose}><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3.5 3.5 7 7m0-7-7 7" /></svg></button>}
     </div>
     {settings && <CanvasSettingsPanel appearance={appearance} onChange={onAppearance} onClose={() => setSettings(false)} />}
     {open && <div id={mapId} className={'design-canvas-minimap' + (dragProjection ? ' is-dragging' : '') + (hoverNodeId && !dragProjection ? ' is-node-target' : '')}>
-      <svg viewBox={`0 0 ${MINIMAP_WIDTH} ${MINIMAP_HEIGHT}`} tabIndex={0} role="group" aria-label="画布小地图，拖动平移，点击容器聚焦" onKeyDown={event => {
+      <svg viewBox={`0 0 ${MINIMAP_WIDTH} ${MINIMAP_HEIGHT}`} tabIndex={0} role="group" aria-label={t('canvasView.mapHint')} onKeyDown={event => {
         const delta = { ArrowLeft: [-80, 0], ArrowRight: [80, 0], ArrowUp: [0, -80], ArrowDown: [0, 80] }[event.key]
         event.stopPropagation()
         if (delta) { event.preventDefault(); onView({ x: offset.x - delta[0]!, y: offset.y - delta[1]! }, scale, 'custom') }

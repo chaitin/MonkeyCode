@@ -1,3 +1,7 @@
+// [INPUT]: 依赖随包样例、计划写入事务与附件快照读取。
+// [OUTPUT]: 验证每种语言的三类附件可保存，并拒绝未登记的样例和文件名。
+// [POS]: 入职样例文件清单与运行时读取契约回归。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package schedule
 
 import (
@@ -13,7 +17,7 @@ func TestOnboardingSampleAttachments(t *testing.T) {
 	s, err := Open(t.TempDir(), "user")
 	mustOK(t, err)
 	defer s.Close()
-	for _, lang := range []string{"zh", "en"} {
+	for _, lang := range []string{"zh", "en", "zh-TW", "ja-JP", "ko-KR", "es-419", "fr-FR", "de-DE", "ru-RU", "ar"} {
 		spec := testSpec()
 		for _, key := range []string{"checklist", "accounts", "training"} {
 			id := lang + "/" + key

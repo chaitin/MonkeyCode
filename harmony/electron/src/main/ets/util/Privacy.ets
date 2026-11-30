@@ -2,7 +2,7 @@
  * [INPUT]: 依赖 HarmonyOS 的 preferences（应用级键值）
  * [OUTPUT]: 提供 privacyAccepted() 与 acceptPrivacy()，记录用户是否同意过隐私政策
  * [POS]: 首次启动的合规拦截状态；只存一个布尔值，不涉及账号与凭据
- * [PROTOCOL]: 变更时更新此头部，然后检查 harmony/docs/guidelines.md
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';

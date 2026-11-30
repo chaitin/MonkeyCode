@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实转录、审批卡、交互协调器与隔离 DOM、可控提交回执。
- * [OUTPUT]: 验证配置等待不锁审批、按钮直接开启本会话完全信任、断线禁用、失败单处提示与同 ID 重试。
+ * [OUTPUT]: 验证会话信任和单次决定分开，十语切换保留在途决定与回执错误，重试沿用原答案和受理 ID。
  * [POS]: 会话审批从点击到持久回答的接线回归，不调用真实引擎。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,13 +10,15 @@ import { createRequire } from 'node:module'
 import { randomUUID } from 'node:crypto'
 import * as React from 'react'
 import type { InteractionAnswerRequest } from '@monkeyai/protocol'
+import type { i18n as I18n } from 'i18next'
+import { DESKTOP_LOCALES } from '../../../packages/protocol/src/desktop-locale.ts'
 import { createInteractions } from '../src/features/sessions/interactions.ts'
 import { emptyView } from '../src/features/sessions/transcript.ts'
 import type { SessionView } from '../src/features/sessions/types'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
 
-async function fixture(t: TestContext, submit: (request: InteractionAnswerRequest) => Promise<void> = async () => {}) {
+async function fixture(t: TestContext, submit: (request: InteractionAnswerRequest) => Promise<void> = async () => {}, locale?: I18n) {
   const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
   const { create } = createRequire(import.meta.url)('zustand')
   const useSessions = create(() => ({ ready: true, views: { s: emptyView('s', '/work') } }))
@@ -30,7 +32,7 @@ async function fixture(t: TestContext, submit: (request: InteractionAnswerReques
   useSessions.setState({ answer: interactions.answer, answerQuestion: interactions.answerQuestion, dismissQuestion: interactions.dismissQuestion, setMode: async (_id: string, mode: string) => { modes.push(mode) } })
   const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children)
   const loader = createSourceLoader({
-    'react-i18next': fakeTranslation(), '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
+    ...(locale ? {} : { 'react-i18next': fakeTranslation() }), '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/button': { Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => React.createElement('button', props, children) },
     'use-stick-to-bottom': { StickToBottom: Object.assign(Passthrough, { Content: Passthrough }), useStickToBottomContext: () => ({ scrollRef: { current: null }, isAtBottom: true }) },
     './store': { useSessions }, './AssistantMessage': { AssistantMessage: () => null },
@@ -89,5 +91,45 @@ test('a failed approval reports once in the card and retries the same durable an
   assert.equal(f.container.querySelector<HTMLButtonElement>('.permission-trust')!.disabled, true)
   await React.act(async () => complete())
   assert.equal(f.container.querySelector('[data-interaction=approval]'), null)
+  assert.deepEqual(f.notices, [])
+})
+
+test('拒绝提交期间和失败后切换十语，卡片保留请求，仅原决定可以重试', async t => {
+  const locale = await initTestI18n(...DESKTOP_LOCALES.map(item => item.value))
+  let fail!: (error: Error) => void, attempts = 0
+  const f = await fixture(t, async () => {
+    if (++attempts === 1) await new Promise<void>((_, reject) => { fail = reject })
+  }, locale)
+  const card = f.container.querySelector<HTMLElement>('[data-interaction=approval]')!
+  const details = card.querySelector('details')!
+  details.open = true
+  const trust = card.querySelector<HTMLButtonElement>('.permission-trust')!
+  const reject = f.button(locale.t('session.reject'))
+  await React.act(async () => reject.click())
+  await React.act(async () => { await locale.changeLanguage('ja-JP') })
+  assert.equal(card.querySelector('[role=status]')?.textContent, '送信中…')
+  assert.match(trust.getAttribute('aria-description') ?? '', /この会話で承認待ちのツール操作をすべて許可/)
+  assert.match(trust.getAttribute('aria-description') ?? '', /毎回確認せずに/)
+  assert.equal(trust.disabled, true)
+  await React.act(async () => fail(new Error('device_offline')))
+  for (const { value } of DESKTOP_LOCALES) {
+    await React.act(async () => { await locale.changeLanguage(value) })
+    assert.equal(card.querySelector('[role=alert]')?.textContent, locale.t('errors.codes.device_offline'))
+    assert.equal(trust.getAttribute('aria-description'), locale.t('session.trustConversationHint'))
+    assert.equal(f.button(locale.t('session.reject')), reject)
+    assert.equal(card.querySelector('[data-permission-purpose]')?.textContent, '检查本地服务器')
+    assert.equal(details.open, true)
+  }
+  await React.act(async () => f.button(locale.t('session.allow')).click())
+  assert.equal(card.querySelector('[role=alert]')?.textContent, locale.t('session.retryPendingAnswer'))
+  await React.act(async () => { await locale.changeLanguage('fr-FR') })
+  assert.equal(card.querySelector('[role=alert]')?.textContent, locale.t('session.retryPendingAnswer'))
+  assert.equal(f.requests.length, 1)
+  await React.act(async () => reject.click())
+  assert.equal(card.isConnected, false)
+  assert.equal(f.requests.length, 2)
+  assert.deepEqual(f.requests[0], f.requests[1])
+  assert.deepEqual(f.requests[0]!.response, { outcome: { outcome: 'selected', optionId: 'reject' } })
+  assert.deepEqual(f.modes, [])
   assert.deepEqual(f.notices, [])
 })

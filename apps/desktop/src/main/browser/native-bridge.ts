@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖本机桥接子进程、标准输入输出和共享浏览器帧协议。
- * [OUTPUT]: 提供 BrowserBridge 契约与 NativeBrowserBridge，关联请求、取消、连接及重启状态事件。
+ * [OUTPUT]: 提供 BrowserBridge 契约与 NativeBrowserBridge，关联请求、取消、连接及重启状态事件；握手与后续广播携带桌面语言。
  * [POS]: BrowserService 与浏览器扩展之间的传输及监督边界；启用后退避重启，主动停用后取消恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -135,7 +135,9 @@ export class NativeBrowserBridge extends EventEmitter implements BrowserBridge {
     }
     this.emit('unavailable', reason)
   }
-  welcome(connectionId: string, tools: BrowserToolName[] = BROWSER_TOOL_NAMES): void { this.send(connectionId, { type: 'welcome', connectionId, protocol: BROWSER_PROTOCOL_VERSION, tools }) }
+  welcome(connectionId: string, tools: BrowserToolName[] = BROWSER_TOOL_NAMES, options?: { locale?: string }): void {
+    this.send(connectionId, { type: 'welcome', connectionId, protocol: BROWSER_PROTOCOL_VERSION, tools, ...(options?.locale ? { locale: options.locale } : {}) })
+  }
   reject(connectionId: string, reason: string): void { this.send(connectionId, { type: 'rejected', reason }) }
   private accept(connectionId: string, message: Exclude<BrowserBridgeMessage, { type: 'chunk' }>): void {
     if (message.type === 'event') { this.emit('event', connectionId, message.event); return }

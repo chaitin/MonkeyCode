@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖计划草稿、执行设备能力、时间预览和保存请求。
+ * [INPUT]: 依赖本地数字归一、计划草稿、执行设备能力、计划时区的日期键、时间预览和保存请求。
  * [OUTPUT]: 提供创建与修订表单。复制时携带源修订，缺少模型目录时保留原思考档位。
  * [POS]: 工作台编辑入口，保存时提交用户保留的附件引用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -11,6 +11,7 @@ import {
   DialogContent,
   DialogTitle,
 } from '@monkeyai/ui/components/dialog'
+import { normalizeDecimalDigits } from '@/shared/i18n/numeric-input'
 import { DateRangePicker, StartTimePicker } from './ScheduleRanges'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import { isChatModel } from '@monkeyai/protocol'
@@ -30,7 +31,7 @@ import { searchWorkspaceFiles } from '@/entities/workspace-search/search'
 import { SessionControls } from '@/widgets/session-controls/SessionControls'
 import { thinkingForModel, thinkingFromValue, thinkingValue, type ThinkingChoice } from '@/features/sessions/thinking'
 import type { ResourcePreferenceChange } from '@monkeyai/protocol'
-import { dateKey } from './ScheduleWeek'
+import { scheduleDayKey, wallTimeText } from '@/features/schedules/time-text'
 import { ScheduleChevron } from './ScheduleChevron'
 import './home.css'
 import { scheduleRequest, scheduleWriteError, dateText, type Plan } from '@/features/schedules/data'
@@ -50,11 +51,12 @@ function localInput(at:number) {
 }
 
 export function ScheduleEditor({
-  plan, copyFrom,
+  plan, copyFrom, deviceName,
   close,
   saved, fields = false, customColors = false, attachmentsEnabled = false, intervals = false, mediaModelsEnabled = false,
 }: {
   plan: Plan
+  deviceName?: string
   copyFrom?: Pick<Plan, 'id' | 'revision'>
   close: () => void
   fields?: boolean
@@ -67,11 +69,11 @@ export function ScheduleEditor({
   const { t, i18n } = useTranslation(), settings = useSettingsDialog(),
     [draft, set] = useState<Plan>(() => {
       if (fields && plan.rule === 'once' && validInstant(plan.at)) {
-        const day = new Intl.DateTimeFormat('sv-SE', {timeZone:plan.zone}).format(plan.at)
+        const day = scheduleDayKey(plan.at, plan.zone)
         const clock = new Intl.DateTimeFormat('en-GB', {timeZone:plan.zone, hour:'2-digit', minute:'2-digit', hourCycle:'h23'}).format(plan.at)
         return {...plan, rule:'daily', clock, startDate:day, endDate:day, expiresAt:undefined}
       }
-      return {...plan, startDate:plan.startDate || (plan.revision ? undefined : dateKey(new Date()))}
+      return {...plan, startDate:plan.startDate || (plan.revision ? undefined : scheduleDayKey(Date.now(), plan.zone))}
     }),
     [resources, setResources] = useState<ResourcePreferenceChange[]>(() => {
       try { return plan.resources ? JSON.parse(plan.resources) : [] } catch { return [] }
@@ -93,7 +95,7 @@ export function ScheduleEditor({
   const pinned=Boolean(draft.originSession && !draft.newChat)
   const custom=cron && (!simple || editingCustom)
   const displayClock=simple?.clock??draft.clock
-  const expiration=draft.expiresAt ? new Intl.DateTimeFormat('sv-SE',{timeZone:draft.zone}).format(draft.expiresAt) : ''
+  const expiration=draft.expiresAt ? scheduleDayKey(draft.expiresAt, draft.zone) : ''
   const visibleEnd=draft.endDate && expiration ? (draft.endDate<expiration?draft.endDate:expiration) : draft.endDate || expiration
   const isInterval = draft.rule.startsWith('interval:')
   const selectedRule=isInterval?'interval':custom?'custom':simple?.preset??draft.rule
@@ -181,11 +183,11 @@ export function ScheduleEditor({
   const field = (k: keyof Plan, v: string | boolean) =>
     set((s) => ({ ...s, [k]: v }))
   const hasInput = Boolean(draft.prompt.trim() || draft.attachments?.length)
-  const today = dateKey(new Date()), start = draft.startDate || today
+  const displayZone = instant ? Intl.DateTimeFormat().resolvedOptions().timeZone : draft.zone
+  const today = scheduleDayKey(Date.now(), displayZone), start = draft.startDate || today
   const earliest = plan.revision && start < today ? start : today
   // 一次性和自动跟进保存的是绝对时刻，沿用设备当地时间编辑；仅在用户改值时重算。
   const instantLocal = instant && draft.at ? localInput(draft.at) : ''
-  const displayZone = instant ? Intl.DateTimeFormat().resolvedOptions().timeZone : draft.zone
   const instantDay = instantLocal.slice(0,10) || today, instantClock = instantLocal.slice(11) || displayClock
   const setInstant = (day:string, clock:string) => {
     if (day+'T'+clock !== instantLocal) set(s=>({...s,at:new Date(day+'T'+clock).getTime()}))
@@ -231,7 +233,7 @@ export function ScheduleEditor({
       const reason = scheduleWriteError(e)
       // 预览后跨过了有效期内最后一个时刻，以实际保存结果为准。
       if (reason === 'schedule.noFutureHint') setResult({key: previewKey, next: 0})
-      else setError(t(reason))
+      else setError(reason)
     } finally {
       lock.current = false
       setBusy(false)
@@ -241,6 +243,7 @@ export function ScheduleEditor({
   const changeModel=(model:string)=>set(s=>({...s,model,effort:effortsFor(model).includes(s.effort)?s.effort:'default'}))
   return <Dialog open onOpenChange={v=>{if(!v&&!busy)close()}}><DialogContent className="schedule-editor" data-composer-region closeLabel={t('schedule.cancel')} style={{width:'min(946px, calc(100vw - 24px))',maxWidth:'min(946px, calc(100vw - 24px))'}}>
     <DialogTitle>{t(plan.revision?'schedule.editPlan':'schedule.createPlan')}{plan.originSession && ' · '+t('schedule.fromChat')}</DialogTitle>
+    {deviceName && <p className="text-sm text-muted-foreground break-words">{t('settings.devices.executionDevice')} · <bdi>{deviceName}</bdi></p>}
     <form onSubmit={e=>{e.preventDefault();void save()}}>
       <input className="schedule-task-title composer-card-field" maxLength={48} value={draft.name??''} placeholder={t('schedule.nameHint')} aria-label={t('schedule.shortName')} onChange={e=>field('name',e.target.value)}/>
       <div className="new-session-entry schedule-prompt-entry" onKeyDown={e=>{if(e.key==='Escape' && e.defaultPrevented) e.stopPropagation()}}>
@@ -280,7 +283,17 @@ export function ScheduleEditor({
         <label className="composer-card-field schedule-repeat-field"><span>{t('schedule.rule')}</span><Select value={selectedRule} disabled={busy || (adaptive && instant)} onValueChange={value=>value&&chooseRule(value)}><SelectTrigger aria-label={t('schedule.rule')} className="schedule-select" indicator={<ScheduleChevron />}><SelectValue>{unknownRule ? t('schedule.chooseRule') : ruleText(selectedRule,i18n.language,t)}</SelectValue></SelectTrigger><SelectContent align="start" alignItemWithTrigger={false} side="top">{[...(adaptive && instant?['adaptive']:[]),...(intervals ? ['interval'] : []),'daily','weekdays','1','2','3','4','5','6','0',...(cron?['custom']:[])].map(value => <SelectItem key={value} value={value} className="schedule-rule-option">{ruleText(value, i18n.language, t)}</SelectItem>)}</SelectContent></Select></label>
         {isInterval && <div className="composer-card-field schedule-interval-field">
           <label htmlFor="schedule-interval-amount">{t('schedule.intervalLabel')}</label>
-          <input id="schedule-interval-amount" type="number" inputMode="numeric" min={1} max={9999} step={1} required value={amount} aria-invalid={invalidInterval} aria-describedby="schedule-interval-origin" onChange={e=>field('rule','interval:'+e.target.value+unit)} />
+          <input id="schedule-interval-amount" type="text" role="spinbutton" inputMode="numeric" required
+            aria-valuemin={1} aria-valuemax={9999} aria-valuenow={invalidInterval ? undefined : Number(amount)}
+            value={invalidInterval ? amount : Number(amount).toLocaleString(i18n.language, { useGrouping: false })}
+            aria-invalid={invalidInterval} aria-describedby={invalidInterval ? 'schedule-timing-note' : draft.startDate ? 'schedule-interval-origin' : undefined}
+            onChange={event => field('rule', 'interval:' + normalizeDecimalDigits(event.target.value) + unit)}
+            onKeyDown={event => {
+              if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+              event.preventDefault()
+              const next = invalidInterval ? 1 : Number(amount) + (event.key === 'ArrowUp' ? 1 : -1)
+              field('rule', 'interval:' + Math.max(1, Math.min(9999, next)) + unit)
+            }} />
           <Select value={unit} onValueChange={value=>{if(value==='m'||value==='h')field('rule','interval:'+amount+value)}}>
             <SelectTrigger className="schedule-unit-trigger" aria-label={t('schedule.intervalUnit')} aria-describedby="schedule-unit-value" indicator={<ScheduleChevron />}>
               <SelectValue id="schedule-unit-value">{t(unit==='m'?'schedule.minutes':'schedule.hours')}</SelectValue>
@@ -298,7 +311,7 @@ export function ScheduleEditor({
           start={instant ? instantDay : start} earliest={instant ? (instantDay<today?instantDay:today) : earliest} end={instant ? '' : visibleEnd || ''}
           onChange={(from,until)=>instant ? setInstant(from,instantClock) : set(s=>({...s,at:undefined,startDate:from===start?s.startDate:from,...(until!==(visibleEnd||'')?{endDate:until || undefined,expiresAt:undefined}:{})}))}
           label={t(instant?'schedule.date':'schedule.validDate')} longTerm={t('schedule.validityLong')} prevYear={t('schedule.prevYear')} nextYear={t('schedule.nextYear')} prevMonth={t('schedule.prevMonth')} nextMonth={t('schedule.nextMonth')} />}
-        {isInterval && <small id="schedule-interval-origin">{t('schedule.intervalFrom',{date:draft.startDate,clock:draft.clock})}</small>}
+        {isInterval && draft.startDate && <small id="schedule-interval-origin">{t('schedule.intervalFrom', { start: wallTimeText(draft.clock, i18n.language, draft.startDate) })}</small>}
         {endClock && <label className="composer-card-field">{t('schedule.endTime')}<input type="time" value={endClock} onChange={e=>field('endClock',e.target.value)}/></label>}
       </div>
       {fields && <div className="schedule-color-row" role="group" aria-label={t('schedule.colorLabel')}>
@@ -319,9 +332,10 @@ export function ScheduleEditor({
         </div>}
       </div>}
       <p id="schedule-timing-note" className="schedule-note" aria-live="polite">
-        {unknownRule ? t('schedule.replaceUnknownRule') : invalidInterval ? t('schedule.intervalInvalid') : checking ? t('schedule.checkingNext') : previewFailed ? <>{t('schedule.previewError')} <button type="button" className="schedule-retry-preview" onClick={()=>retryPreview(n=>n+1)}>{t('schedule.retryPreview')}</button></> : noNext ? t(instant?'schedule.futureInstantHint':'schedule.noFutureHint') : draft.enabled && typeof preview === 'number' ? t('schedule.next')+'：'+dateText(preview,i18n.language,displayZone)+' · '+displayZone : t('schedule.paused')}
+        {unknownRule ? t('schedule.replaceUnknownRule') : invalidInterval ? t('schedule.intervalInvalid') : checking ? t('schedule.checkingNext') : previewFailed ? <>{t('schedule.previewError')} <button type="button" className="schedule-retry-preview" onClick={()=>retryPreview(n=>n+1)}>{t('schedule.retryPreview')}</button></> : noNext ? t(instant?'schedule.futureInstantHint':'schedule.noFutureHint') : draft.enabled && typeof preview === 'number' ? t('schedule.nextTime', {time: dateText(preview,i18n.language,displayZone)}) : t('schedule.paused')}
+        {displayZone && <> · <span>{t('schedule.timeZone')} <bdi>{displayZone}</bdi></span></>}
       </p>
-      {(!validEffort||error)&&<p role="alert">{error||t('schedule.invalidEffort')}</p>}
+      {(!validEffort||error)&&<p role="alert">{t(error || 'schedule.invalidEffort')}</p>}
       <footer>
         <button type="button" onClick={close} disabled={busy}>{t('schedule.cancel')}</button>
         <button type="submit" className="schedule-primary" aria-describedby="schedule-timing-note" disabled={busy||pickingFiles||!validEffort||!hasInput||timingBlocked}>{action}</button>

@@ -1,13 +1,16 @@
 /**
  * [INPUT]: 依赖真实模型菜单、思考能力表、隔离 DOM 与账号设置替身。
  * [OUTPUT]: 验证分组模型展示、默认图标、弹窗内思考选择及偏好恢复；深度与模型项的焦点高亮互不串用；异步保存期间菜单忙碌、提示不插入且压缩禁用。滑板组件在这个替身里不测量。
- * [POS]: 会话控件的回归入口；能力目录升级时核对可选项与旧偏好回退。
+ * [POS]: 会话控件的回归入口。十语热切换验证模型归属与共享者回退，选择仍提交原资源 ID。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import type { i18n } from 'i18next'
+import { useTranslation } from 'react-i18next'
+import { DESKTOP_LOCALES } from '../../../packages/protocol/src/desktop-locale.ts'
 import type { ModelListing, ModelThinking } from '@monkeyai/protocol'
 import * as protocol from '@monkeyai/protocol'
 import * as resources from '../src/features/settings/resources.ts'
@@ -16,7 +19,7 @@ import * as thinking from '../src/features/sessions/thinking.ts'
 import { errorMessage } from '../src/shared/errors.ts'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
@@ -274,7 +277,7 @@ test('a preference save failure is distinguished from an already applied model c
 })
 
 // -- 真实菜单：覆盖搜索、所有者识别、键盘焦点与弹窗内思考入口。 --
-async function mountControls(t: TestContext) {
+async function mountControls(t: TestContext, locale?: i18n) {
   const dom = createMarkdownDom()
   const { createRoot } = require('react-dom/client')
   const calls: { kind: string; args: unknown[] }[] = []
@@ -283,7 +286,7 @@ async function mountControls(t: TestContext) {
   const loader = createSourceLoader({
     '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
     '@hugeicons/react': await import('@hugeicons/react'),
-    'react-i18next': fakeTranslation(),
+    'react-i18next': locale ? { useTranslation: () => useTranslation(undefined, { i18n: locale }) } : fakeTranslation(),
     '@/features/sessions/useMediaModels': { useMediaModels: () => ({ groups: [], saving: false }) },
     '@/entities/account/store': { useAuth: Object.assign((select: any) => select({ account }), { getState: () => ({ account }) }) },
     '@/entities/branding/useBranding': { useBranding: () => ({ workspaceName: '研发团队' }) },
@@ -343,8 +346,33 @@ async function mountControls(t: TestContext) {
     return input
   }
   await render()
-  return { dom, container, calls, saved, render, click, search }
+  return { dom, container, models, calls, saved, render, click, search }
 }
+
+test('十语模型菜单保留分享人原名，缺少分享人时显示模型归属', async t => {
+  const languages = DESKTOP_LOCALES.map(item => item.value)
+  const locale = await initTestI18n(...languages)
+  const f = await mountControls(t, locale)
+  await f.render({ models: f.models.map(model => model.id === 'unavailable' ? { ...model, user: { id: 'no-name', name: '' } } : model) })
+  await f.click(f.container.querySelector('.composer-model')!)
+  const menu = document.querySelector<HTMLElement>('.composer-model-menu[data-open]')!
+  const mine = menu.querySelector<HTMLElement>('[data-category="mine"]')!
+  const shared = [...menu.querySelectorAll<HTMLElement>('[data-category="shared"]')].find(row => row.textContent?.includes('小陈'))!
+  const fallback = menu.querySelector<HTMLElement>('[data-category="shared"][aria-disabled="true"] .composer-model-owner')!
+  await React.act(async () => shared.focus())
+  for (const language of languages) {
+    await React.act(async () => { await locale.changeLanguage(language) })
+    assert.ok(mine.getAttribute('aria-label')?.includes(locale.t('session.modelGroups.mine')), language)
+    assert.equal(fallback.textContent, locale.t('session.modelGroups.shared'))
+    if (language === 'ja-JP') assert.equal(fallback.textContent, '共有モデル')
+    if (language === 'ko-KR') assert.match(mine.title, /내 모델/)
+    assert.equal(shared.querySelector('.composer-model-owner')?.textContent, '小陈')
+    assert.equal(document.activeElement, shared)
+    assert.equal(f.calls.length, 0)
+  }
+  await f.click(shared)
+  assert.deepEqual(f.calls, [{ kind: 'model', args: ['shared', { enabled: false }] }])
+})
 
 test('model search keeps owners and team rates visible and keyboard selection targets the matching resource', async t => {
   const f = await mountControls(t)

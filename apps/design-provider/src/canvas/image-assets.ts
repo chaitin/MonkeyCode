@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖画布服务注入的会话、存储与操作上下文。
- * [OUTPUT]: 图片导入、派生图片与图层入画布；在产物修改前检查本地图片能力。
+ * [OUTPUT]: 空白图、裁剪图与钢笔抠图沿用调用方提供的标题。图片导入、派生图片与图层入画布；在产物修改前检查本地图片能力。
  * [POS]: 画布服务的具体协作者；上层保留调用接口，状态与持久化仍由原服务和 CanvasStore 持有。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -30,7 +30,7 @@ export class CanvasImageAssets {
   private readonly context: CanvasServiceContext
   constructor(context: CanvasServiceContext) { this.context = context }
 
-  async cropImage(sessionId: string, nodeId: string, selection: { crop?: CanvasCrop; mask?: CanvasPoint[]; path?: CanvasBezierAnchor[] }) {
+  async cropImage(sessionId: string, nodeId: string, selection: { crop?: CanvasCrop; mask?: CanvasPoint[]; path?: CanvasBezierAnchor[] }, resultTitle?: string) {
     const location = await this.context.location(sessionId)
     const target = await this.context.imageTarget(sessionId, nodeId)
     if (target.node.locked) throw RequestError.invalidParams({ reason: 'canvas_node_locked' })
@@ -43,7 +43,7 @@ export class CanvasImageAssets {
       const document = this.context.canvases.get(location)
       const node: ImageCanvasNode = {
         id: randomUUID(), type: 'image', ...groupMembership(target.node.groupId), source: this.context.canvases.importImage(location, artifact.sourcePath).source,
-        title: `${target.node.title ?? '图片'} · ${penCutout ? '钢笔抠图' : '裁切'}`, x: target.node.x + target.node.width + 32, y: target.node.y,
+        title: resultTitle?.trim() || `${target.node.title ?? '图片'} · ${penCutout ? '钢笔抠图' : '裁切'}`, x: target.node.x + target.node.width + 32, y: target.node.y,
         width: cropped.width, height: cropped.height, zIndex: Math.max(0, ...document.nodes.map(item => item.zIndex)) + 1,
         rotation: target.node.rotation ?? 0, flipX: target.node.flipX ?? false, flipY: target.node.flipY ?? false, opacity: target.node.opacity ?? 1,
       }
@@ -160,14 +160,14 @@ export class CanvasImageAssets {
     return this.context.wrap(() => this.context.canvases.importImage(location, artifact.sourcePath).source)
   }
 
-  async createBlankImage(sessionId: string, input: { groupId?: string; x: number; y: number; width?: number; height?: number }) {
+  async createBlankImage(sessionId: string, input: { groupId?: string; title?: string; x: number; y: number; width?: number; height?: number }) {
     const location = await this.context.location(sessionId)
     if (!Number.isFinite(input.x) || !Number.isFinite(input.y) || [input.width, input.height].some(value => value !== undefined && (!Number.isFinite(value) || value <= 0))) throw RequestError.invalidParams({ reason: 'invalid_canvas_image_position' })
     const width = Math.max(1, Math.round(input.width ?? 400)), height = Math.max(1, Math.round(input.height ?? 400))
     const display = input.width === undefined && input.height === undefined ? preferredContainerSize(this.context.canvases.get(location), 'image', width, height) : { width, height }
     const data = await (await imageProcessing.require())({ create: { width, height, channels: 4, background: '#00000000' } }).png().toBuffer()
     const artifact = await new MediaArtifactStore(this.context.sessions).save(sessionId, { data, mimeType: 'image/png', model: 'local-blank', prompt: '空白图片容器' })
-    return this.createImage(sessionId, { sourcePath: artifact.sourcePath, title: '图片容器', ...groupMembership(input.groupId), x: input.x, y: input.y, ...display, empty: true })
+    return this.createImage(sessionId, { sourcePath: artifact.sourcePath, title: input.title ?? '图片容器', ...groupMembership(input.groupId), x: input.x, y: input.y, ...display, empty: true })
   }
 
   async createImage(sessionId: string, input: { groupId?: string; placementNodeId?: string; sourcePath: string; replaceNodeId?: string; placeBeside?: boolean; replaceOccupied?: boolean; title?: string; x?: number; y?: number; width?: number; height?: number; empty?: boolean; beforeApply?: (operation: CanvasOperation, target?: ImageCanvasNode) => void }): Promise<{ document: CanvasApplyResponse['document']; operation: CanvasOperation; node: ImageCanvasNode }> {

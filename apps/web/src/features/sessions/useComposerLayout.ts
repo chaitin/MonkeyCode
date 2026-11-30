@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖输入节点、展开状态、候选可见性与页面标记的内容区。
- * [OUTPUT]: 在内容区与视口交集内定位候选浮层；同步展开面板、遮罩边界与内容区圆角，聚焦输入并按 Escape 收起。
+ * [OUTPUT]: 在会话正文或宿主内容区与视口的交集内定位候选浮层；同步展开面板、遮罩边界与内容区圆角，聚焦输入并按 Escape 收起。
  * [POS]: ConversationComposer 的布局副作用；将视口坐标换算到实际 fixed 包含块，兼容 Chromium 108 的容器查询布局。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -62,7 +62,7 @@ export function useComposerLayout(input: RefObject<HTMLTextAreaElement | null>, 
   useLayoutEffect(() => {
     if (!suggestionsOpen || !input.current) return
     const surface = input.current.closest('[data-slot="input-group"]') ?? input.current
-    const region = surface.closest('[data-composer-region]')
+    const region = surface.closest('.chat-main, [data-composer-region]')
     const menuHeight = (space: number) => Math.max(40, Math.min(280, space))
     const measure = () => {
       const rect = surface.getBoundingClientRect()

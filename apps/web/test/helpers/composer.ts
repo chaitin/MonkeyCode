@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖真实输入框、输入历史转换、布局与文件传入 hook、底栏控件和草稿；样式含共用附件卡片并按实际导入顺序读取，React 与宿主可控。
+ * [INPUT]: 依赖真实输入框、输入历史与设计偏好解析、布局与文件传入 hook、底栏控件和草稿；样式含共用附件卡片并按实际导入顺序读取，React 与宿主可控。
  * [OUTPUT]: 提供可指定宿主、浏览器平台和多格式剪贴板的输入框行为驱动器、样式、元素遍历与异步等待工具。目标栏与文件类型图标在展示边界使用替身。
  * [POS]: composer 行为和布局测试共用的夹具，按测试隔离草稿与宿主回调。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -90,6 +90,7 @@ export function fixture({ platform = 'darwin', browserPlatform = '' } = {}) {
     './browser-mentions': browserMentions,
     './mention-query': mentionQuery,
     './mention-search': mentionSearch,
+    './design-preference-history': require('../../src/features/sessions/design-preference-history.ts'),
     '@/entities/image-preview/BrowserAnnotationAttachment': { BrowserAnnotationAttachment: 'BrowserAnnotationAttachment' },
     '@/entities/image-preview/AttachmentImage': { AttachmentImage: 'AttachmentImage' },
     '@/shared/FileTypeIcon': { FileTypeIcon: 'FileTypeIcon' },

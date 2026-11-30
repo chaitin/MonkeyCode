@@ -22,7 +22,7 @@
 - `layers.ts`：临时会话归属到发起任务的设计会话；临时图层 Agent 的执行入口。
 - `layers.test.ts`：验证图层草案先复核再生成，临时 Agent 在同一轮完成复核与工具调用。
 - `sessions.ts`：设计会话的工作目录与创建负载归 runtime；上下文按需缓存。输入选区每次查询 runtime 当前消息投影，不缓存，不吞掉查询错误；临时会话沿原归属映射读取主会话。
-- `ui.ts`：给界面的工具（MCP 服务 monkeyai-design，经 runtime 的 /cap 转发）；`design_style_decision` 支持全部设计任务选择/清除风格，清除风格或系统直接写入任务文件，跳过风格会唤醒等待方；保存资源并通知所有界面；风格保存不受网页/PPT 首次生成门禁类型限制，决策和资源引用仍严格校验；抠图质量不足仍原位写回可见结果，并在容器标题标注「消除背景（尽力处理）」，不把质量警告当作操作报错；`canvas_import_project_source` 接受工作区 sourcePath、本地上传 name/dataUrl 或分块上传 name/uploadId（三选一），工作区文件沿用安全路径校验，本地上传校验类型、文件头和大小后准备工程资产，保护目标锁定/忙碌状态，不创建画布容器或提前保存时间轴草稿；本地上传的 SVG 走 `media/artifacts.ts` 的 `isSafeSvg`，只接受 `<svg>` 根元素且不含脚本、事件属性、外部引用与 DTD 的纯图形，因为资源会以 `image/svg+xml` 下发给浏览器执行；工程片段的效果与转场由 `canvas/store.ts` 的 `parseProjectTracks` 白名单校验：`effects` 最多 17 条、kind 需在固定集合内且不重复、强度为 (0,1]，`transition` 的 kind 需在固定集合内、时长为 (0,10000]；画布输入框通过 `canvas_generate_media` 直接绑定模型、模式、参考图和参数，不经 Agent；图片受理后异步请求会话标题，视频接单后异步复用同一 AI 标题能力并独立返回当前提示词摘要，失败不影响媒体生成；视频先从首个非空短句提取最多 32 个字素作为回退名，AI 返回后按任务身份和原始/成片源再次核对再更新，手动名称保留；1:1空容器仅作占位；图片填充读取实际元数据并保持展示长边，视频有实际像素时精确按其比例重排且保留面积/中心，无实际尺寸才使用已选比例；图片衍生结果也不拉伸回旧比例，移动而未缩放的恢复写回不撤销自动比例。画布可信 canvas_production 仅保存分镜剧本采用与片长确认，prepare_video_plan 只登记方案文稿；旧媒体参数/生成确认不可执行。`canvas_get` 返回持久任务状态，`canvas_resume_media` 按原任务 ID 恢复查询，不重新提交生成；`canvas_generate_media` 的 retry 标志区分重试与主动新生成，已完成请求重试只返回原结果；聊天仍使用引擎媒体工具。 远程生图遇到提交前的模型缺失，返回原因和 submitted=false。
+- `ui.ts`：直接 canvas_apply 可携带观察版本，在同步写入前拒绝过期版本。按请求命名裁剪、钢笔与处理副本，去背景质量不足时采用复核标题。给界面的工具（MCP 服务 monkeyai-design，经 runtime 的 /cap 转发）；`design_style_decision` 支持全部设计任务选择/清除风格，清除风格或系统直接写入任务文件，跳过风格会唤醒等待方；保存资源并通知所有界面；风格保存不受网页/PPT 首次生成门禁类型限制，决策和资源引用仍严格校验；抠图质量不足仍原位写回可见结果，并在容器标题标注「消除背景（尽力处理）」，不把质量警告当作操作报错；`canvas_import_project_source` 接受工作区 sourcePath、本地上传 name/dataUrl 或分块上传 name/uploadId（三选一），工作区文件沿用安全路径校验，本地上传校验类型、文件头和大小后准备工程资产，保护目标锁定/忙碌状态，不创建画布容器或提前保存时间轴草稿；本地上传的 SVG 走 `media/artifacts.ts` 的 `isSafeSvg`，只接受 `<svg>` 根元素且不含脚本、事件属性、外部引用与 DTD 的纯图形，因为资源会以 `image/svg+xml` 下发给浏览器执行；工程片段的效果与转场由 `canvas/store.ts` 的 `parseProjectTracks` 白名单校验：`effects` 最多 17 条、kind 需在固定集合内且不重复、强度为 (0,1]，`transition` 的 kind 需在固定集合内、时长为 (0,10000]；画布输入框通过 `canvas_generate_media` 直接绑定模型、模式、参考图和参数，不经 Agent；图片受理后异步请求会话标题，视频接单后异步复用同一 AI 标题能力并独立返回当前提示词摘要，失败不影响媒体生成；视频先从首个非空短句提取最多 32 个字素作为回退名，AI 返回后按任务身份和原始/成片源再次核对再更新，手动名称保留；1:1空容器仅作占位；图片填充读取实际元数据并保持展示长边，视频有实际像素时精确按其比例重排且保留面积/中心，无实际尺寸才使用已选比例；图片衍生结果也不拉伸回旧比例，移动而未缩放的恢复写回不撤销自动比例。画布可信 canvas_production 仅保存分镜剧本采用与片长确认，prepare_video_plan 只登记方案文稿；旧媒体参数/生成确认不可执行。`canvas_get` 返回持久任务状态，`canvas_resume_media` 按原任务 ID 恢复查询，不重新提交生成；`canvas_generate_media` 的 retry 标志区分重试与主动新生成，已完成请求重试只返回原结果；聊天仍使用引擎媒体工具。 远程生图遇到提交前的模型缺失，返回原因和 submitted=false。
 
 子模块：
 
@@ -67,7 +67,7 @@
 
 画布节点运行保护：`canvas/activity.ts` 使用独立的临时任务计数，不修改用户的 `node.locked`；按会话发布带单调 revision 的 `CanvasActivityNotification` 并在 `canvas_get` 返回快照，任务失败/结束/会话释放均清理，旧任务不能释放新生命周期的保护。`ui.ts` 的媒体生成/恢复、图片处理、HTML 写入与视频素材追加只保护实际目标；UI 修改忙碌节点返回 `canvas_node_busy`，重复生成仍返回 `canvas_generation_in_progress`，恢复可以加入已有生成。HTML 属性保存必须携带界面上次读取到的真实文件正文 `expectedContent`，缺少该字段直接判为非法参数；存储层写入前重新读取 Artifact 入口文件并逐字比较，不一致时返回 `canvas_html_content_conflict` 且不改动画布版本，避免 Agent 直接写文件但尚未 commit 时被旧编辑面板的保存覆盖。Agent 媒体工具的可选 `anchor_node_id` 显式绑定目标，仅参考原图不绑定；子 Agent 任务按 owner 会话归属并允许嵌套写回，结束时不能提前解锁外层任务。`canvas/activity.test.ts` 覆盖隔离、嵌套计数、失败清理及旧任务迟到完成。
 
-- `canvas/image-assets.ts`：图片导入、裁剪、切片、空白图和图层写回；需要像素时先检查图片能力。
+- `canvas/image-assets.ts`：图片导入、裁剪、切片、保留创建标题的空白图与裁剪结果和图层写回；需要像素时先检查图片能力。
 
 - `canvas/media-assets.ts`：GIF 分帧及音视频/工程素材导入；按具体分支加载图片模块，工程图片导入保留能力错误，坏图仍返回输入错误；安全 SVG 与音视频分支不加载图片模块。
 
@@ -85,7 +85,7 @@
 - `canvas/command-context.ts`：用 AsyncLocalStorage 携带操作、观察者和预期修订；写边界核对并推进修订，记录已提交状态以区分确定冲突与部分写入。
 - `canvas/remote-command.test.ts`：真实文件验证旧画布 revision=0、持久增量、异步准备后的冲突不覆盖、部分写入不冒充确定失败及上传观察者隔离。
 
-远程 canvas_get 跳过旧 HTML 业务迁移及任务恢复写入；返回的生成任务不触发控制端自动恢复。正常执行写入仍通过 CanvasStore 的原子提交推进 revision，旧文档默认 0。task/task.ts 的风格与设计系统共用独立状态修订。export-uploads.ts 的槽位绑定观察者，提供确认偏移并支持图片上传引用，失活导出文件按十五分钟回收。capability.ts 注册第四个私有命令服务；PPTX、字体与页面截图委托执行端 render。
+远程 canvas_get 跳过旧 HTML 业务迁移及任务恢复写入；返回的生成任务不触发控制端自动恢复。正常执行写入仍通过 CanvasStore 的原子提交推进 revision，旧文档默认 0。task/task.ts 的风格与设计系统共用独立状态修订。export-uploads.ts 的槽位绑定观察者，提供确认偏移并支持图片上传引用，失活导出文件按十五分钟回收。capability.ts 注册第四个私有命令服务；PPTX、字体与页面截图委托执行端 render。界面主动校对的调用传递窗口语言，自动工作流沿用执行设备语言。
 
 截图保存通过统一画布回执交付新修订。连续导出可据回执推进版本，不依赖通知先到达。
 
@@ -96,5 +96,7 @@ canvas/export-uploads.ts 通过可信命令上下文消费 runtime 已核验的�
 - `standalone-host.ts`：从私有管道接收启动参数，用独立进程探测图片库，管道关闭时退出。
 
 [任务文件与模板](task/guidelines.md)记录整图任务和桌面设计任务的工作区契约。
+
+[画布模块](canvas/guidelines.md)列出存储、节点与制作协作者。桌面创建工具接收可选物件标题、首条轨道名、空白 HTML 语言及 GIF 序列的创建语言，服务与画布存储沿用创建时的值。旧调用沿用已有默认名称。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

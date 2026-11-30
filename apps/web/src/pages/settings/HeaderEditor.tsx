@@ -86,12 +86,12 @@ export function HeaderEditor({ idPrefix, rows, onChange, masked = [], hint, labe
               <div key={row.id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_2rem] items-start gap-2">
                 <Field className="min-w-0 gap-1" data-invalid={name.props['aria-invalid']}>
                   <FieldLabel className="sr-only" htmlFor={`${idPrefix}-header-${index}`}>{t('settings.tools.headerName')} {index + 1}</FieldLabel>
-                  <Input {...name.props} className="bg-background shadow-none" value={row.key} spellCheck={false} autoCapitalize="none" autoComplete="off" placeholder="X-API-Key" onChange={(event) => update(index, { key: event.target.value })} />
+                  <Input {...name.props} dir="ltr" className="bg-background shadow-none" value={row.key} spellCheck={false} autoCapitalize="none" autoComplete="off" placeholder="X-API-Key" onChange={(event) => update(index, { key: event.target.value })} />
                   {name.error}
                 </Field>
                 <Field className="min-w-0 gap-1" data-invalid={value.props['aria-invalid']}>
                   <FieldLabel className="sr-only" htmlFor={`${idPrefix}-value-${index}`}>{t('settings.tools.headerValue')} {index + 1}</FieldLabel>
-                  <SecretInput {...value.props} className="shadow-none" placeholder={t(keep ? 'settings.tools.maskedValuePlaceholder' : 'settings.credentials.valuePlaceholder')} value={row.value} onChange={(event) => update(index, { value: event.target.value })} />
+                  <SecretInput {...value.props} dir="ltr" className="shadow-none" placeholder={t(keep ? 'settings.tools.maskedValuePlaceholder' : 'settings.credentials.valuePlaceholder')} value={row.value} onChange={(event) => update(index, { value: event.target.value })} />
                   {value.error}
                 </Field>
                 <Button type="button" size="icon-sm" variant="ghost" className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive" aria-label={t('settings.credentials.removeHeader', { index: index + 1 })} title={t('settings.common.remove')} onClick={() => onChange(rows.filter((_, i) => i !== index))}>

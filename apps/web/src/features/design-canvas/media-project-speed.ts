@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 读取媒体片段、变速曲线、定格与音量关键帧。
+ * [OUTPUT]: 提供固定预设 ID、速度积分、播放时间映射与片段速度更新。
+ * [POS]: 预览、导出与时间线检查器共用的数值规则。预设文案归界面词表。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { MediaProjectMediaClip, MediaProjectSpeedKeyframe, MediaProjectSpeedRamp } from '@monkeyai/protocol'
 import { scaleMediaProjectVolumeKeyframes } from './media-project-volume'
 
@@ -8,12 +14,12 @@ export const CURVE_MIN_SPEED = .1
 export const CURVE_MAX_SPEED = 20
 const point = (time: number, speed: number, easing: MediaProjectSpeedKeyframe['easing'] = 'linear') => ({ time, speed, easing })
 export const SPEED_CURVE_PRESETS = [
-  { id: 'flash', name: '闪速', description: '中段快速加速', keyframes: [point(0, .5, 'easeInQuad'), point(.3, 4, 'easeOutQuad'), point(.7, 4, 'easeInQuad'), point(1, .5)] },
-  { id: 'smooth-slow-mo', name: '平滑慢动作', description: '逐渐减速后再加速', keyframes: [point(0, 1, 'easeInOutCubic'), point(.3, .3), point(.7, .3, 'easeInOutCubic'), point(1, 1)] },
-  { id: 'jump-cut', name: '跳切', description: '快速与正常速度交替', keyframes: [point(0, 1), point(.2, 3), point(.4, 1), point(.6, 3), point(.8, 1), point(1, 3)] },
-  { id: 'montage', name: '蒙太奇', description: '全程逐步加速', keyframes: [point(0, 1, 'easeInQuart'), point(.5, 1.5, 'easeInQuart'), point(1, 3)] },
-  { id: 'hero-moment', name: '高光时刻', description: '高潮处戏剧性减速', keyframes: [point(0, 1.5, 'easeInCubic'), point(.35, .2), point(.65, .2, 'easeOutCubic'), point(1, 1.5)] },
-  { id: 'bullet-time', name: '子弹时间', description: '中间接近定格', keyframes: [point(0, 2, 'easeInExpo'), point(.4, .1), point(.6, .1, 'easeOutExpo'), point(1, 2)] },
+  { id: 'flash', keyframes: [point(0, .5, 'easeInQuad'), point(.3, 4, 'easeOutQuad'), point(.7, 4, 'easeInQuad'), point(1, .5)] },
+  { id: 'smooth-slow-mo', keyframes: [point(0, 1, 'easeInOutCubic'), point(.3, .3), point(.7, .3, 'easeInOutCubic'), point(1, 1)] },
+  { id: 'jump-cut', keyframes: [point(0, 1), point(.2, 3), point(.4, 1), point(.6, 3), point(.8, 1), point(1, 3)] },
+  { id: 'montage', keyframes: [point(0, 1, 'easeInQuart'), point(.5, 1.5, 'easeInQuart'), point(1, 3)] },
+  { id: 'hero-moment', keyframes: [point(0, 1.5, 'easeInCubic'), point(.35, .2), point(.65, .2, 'easeOutCubic'), point(1, 1.5)] },
+  { id: 'bullet-time', keyframes: [point(0, 2, 'easeInExpo'), point(.4, .1), point(.6, .1, 'easeOutExpo'), point(1, 2)] },
 ]
 
 export function speedEasing(value: number, easing: MediaProjectSpeedKeyframe['easing']) {

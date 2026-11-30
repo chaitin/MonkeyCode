@@ -4,12 +4,14 @@
  * [POS]: 统一工作区分栏交互回归；真实浏览器另外验证抓手的可见范围和命中区域。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { test } from 'node:test'
+import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createElement, act } from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 test('the chat width resize grip is vertically centered on the full panel', () => {
   const css = readFileSync(new URL('../src/features/workspace/session-workspace.css', import.meta.url), 'utf8')
@@ -277,7 +279,6 @@ test('closing the chat keeps the draft and the reopen control brings it back', a
   })
   const prefs = { hydrated: true, workspaceChatSide: 'left', workspaceChatWidth: 420, update(patch: Record<string, unknown>) { Object.assign(prefs, patch) } }
   const loader = createSourceLoader({
-    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '@hugeicons/react': { HugeiconsIcon: () => createElement('svg') },
     '@hugeicons/core-free-icons': { BubbleChatIcon: {} },
     '@/shared/prefs/store': { usePrefs: Object.assign((select: (state: typeof prefs) => unknown) => select(prefs), { getState: () => prefs }) },
@@ -328,7 +329,6 @@ test('the close control stays away when no tool panel can host the way back', as
   const { createRoot } = await import('react-dom/client')
   const prefs = { hydrated: true, workspaceChatSide: 'right', update() {} }
   const loader = createSourceLoader({
-    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': { BubbleChatIcon: {} },
     '@/shared/prefs/store': { usePrefs: Object.assign((select: (state: typeof prefs) => unknown) => select(prefs), { getState: () => prefs }) },

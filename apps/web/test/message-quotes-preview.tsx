@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 真实消息流、输入框、多段引用、混合附件与成果入口和隔离运行时。
  * [OUTPUT]: 提供不访问账号和真实模型的引用与原文下划线浏览器验收页；mixed 包含混合附件，annotation-only 验证单个批注附件，input-attachments 验证队列和视频参考附件，position 提供短列表，navigation 提供深处选段及首末滚动边界。
- * [POS]: message-quotes.browser.mjs 的独立夹具。
+ * [POS]: message-quotes.browser.mjs 的独立夹具。草稿编辑走宿主定位回调，记录选中的标签和批注编号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -23,7 +23,16 @@ const annotationOnly = new URLSearchParams(location.search).has('annotation-only
 const navigation = new URLSearchParams(location.search).has('navigation')
 const boundary = navigation ? new URLSearchParams(location.search).get('boundary') : null
 const imageData = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="100"><rect width="160" height="100" fill="#dbe5da"/><circle cx="80" cy="50" r="30" fill="#7c9878"/></svg>')
-window.monkeyai = { ...createBrowserHost(), kind: 'electron', platform: 'darwin', getRuntimeEndpoint: async () => PREVIEW_ENDPOINT,
+const previewHost = createBrowserHost()
+window.monkeyai = { ...previewHost, kind: 'electron', platform: 'darwin', getRuntimeEndpoint: async () => PREVIEW_ENDPOINT,
+  browser: { ...previewHost.browser,
+    annotate: async (scope, command) => {
+      if (command.type === 'locate' && command.id === previewAnnotation.id && previewAnnotation.items.some(item => item.id === command.itemId)) {
+        return { ...scope, tabId: 'preview-page' }
+      }
+    },
+    saveAnnotation: async (_scope, browserAnnotation) => ({ name: '网页批注.png', uri: 'file:///preview/annotation.png', browserAnnotation }),
+  },
   previewAttachment: async () => ({ kind: 'image', dataUrl: imageData }) }
 document.documentElement.classList.toggle('dark', new URLSearchParams(location.search).has('dark'))
 installSelectScope()
@@ -121,6 +130,7 @@ function Preview() {
         </div>}
         <div className="chat-column shrink-0 pb-4 pt-2">
           <ConversationComposer ref={composer} draftKey="quote-preview:s:s" sessionId="s" mode="auto" modelControl={null} onModeChange={() => {}} quotesAvailable annotationsAvailable
+            onAnnotationEdit={(target, id, itemId) => { document.documentElement.dataset.editedAnnotation = JSON.stringify({ target, id, itemId }) }}
             multipleQuotesAvailable selectedCanvasNodes={canvasNodes} onDismissCanvasNode={id => setCanvasNodes(nodes => nodes.filter(node => node.id !== id))}
             quoteControl={(quote, remove) => <MessageQuoteCard compact quote={quote} onRemove={remove} onViewSource={viewSource} />}
             onSubmit={async (text, _files, options) => {

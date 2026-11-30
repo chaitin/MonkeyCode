@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 依赖协议类型与显式注入的传输（config/token/本机桥接/hub）。
  * [OUTPUT]: 提供三源（respub、monkeyai、ohmyinspire）快照、列表、详情、下载、媒体与 taxonomy；同一身份共享探测，退避期间保留签发拒绝原因。风格静图支持无扩展名地址；所有来源的系统列表按快照缓存补全详情或资源包 metadata.json 中的色板与分类。
+ * 基础名称和说明保留目录原文，翻译映射单独传给使用者。
  * [POS]: design-provider 的远程资源客户端；网络与身份全部由调用方注入，不读全局配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -718,8 +719,8 @@ function catalogItem(value: unknown, kind: DesignResourceKind, snapshot: DesignR
   const label = localized(value.localizedLabel, 'zh') || localized(value.localized_label, 'zh')
   return {
     ref,
-    name: title || (typeof value.name === 'string' ? value.name : '') || (typeof value.title === 'string' ? value.title : '') || label || id,
-    description: description || (typeof value.description === 'string' ? value.description : ''),
+    name: (typeof value.name === 'string' ? value.name : '') || (typeof value.title === 'string' ? value.title : '') || title || label || id,
+    description: (typeof value.description === 'string' ? value.description : '') || description,
     ...(previewUrl ? { previewUrl } : {}),
     ...(previewVideoUrl ? { previewVideoUrl } : {}),
     ...(typeof card?.width === 'number' ? { previewWidth: card.width } : {}),

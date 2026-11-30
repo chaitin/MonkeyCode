@@ -36,4 +36,6 @@ runtime 建会话只初始化缺省绑定，不覆盖后来确认的选择。
 
 CapabilityPickers.tsx 通过轻量 availability 订阅远程设计准入；不以 relay 传输方式直接隐藏可用的设计专家。
 
+连接器详情和凭据选项按自定义名称自身的方向排版。
+
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md

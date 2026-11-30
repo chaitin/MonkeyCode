@@ -1,8 +1,8 @@
 /**
  * [INPUT]: 依赖真实工作台预览、Vite、生产样式与 Chromium。
- * [OUTPUT]: 验证新建会话下方的远程连接直达设备设置、行尾的系统图标与短名称、账号菜单内的设备子菜单、可切换设备筛选、当前设备勾选与无操作、独立窗口与返回本机、目录刷新及原位重试、长名称、键盘和四主题；保留状态、改名、x64/ARM64 安装选择与 root 权限提示回归。
+ * [OUTPUT]: 验证新建会话下方的远程连接直达设备设置、行尾的系统图标与短名称、账号菜单内的设备子菜单、可切换设备筛选、当前设备勾选与无操作、独立窗口与返回本机、目录刷新及原位重试、长名称、键盘和四主题；保留状态、改名、x64/ARM64 安装选择与 root 权限提示回归；窄窗确认移除时切换阿语并取消。
  * [POS]: 使用合成账号和设备验证设置归属。设备齿轮读取目标机器的代理路径、配置、断线重试与独立设备的账号目录入口；设备目录仍使用应用窗口。
- *        按真实布局测量宽窄窗口的开关与标题间距。
+ *        按真实布局测量宽窄窗口的开关与标题间距。核对前台运行时保持终端连接的指引。在阿语下核对 ARM64、下载状态和左向右的原始安装命令。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
@@ -128,7 +128,7 @@ try {
   await page.getByRole('menuitemradio', { name: /办公电脑/ }).waitFor()
   assert.equal(await page.getByRole('menuitemradio', { name: /Windows 工作站/ }).count(), 0)
 
-  await page.goto(base + '&sidebar&installer=ready')
+  await page.goto(base + '&sidebar&installer=ready&resource-locale')
   await page.getByRole('button', { name: '设置', exact: true }).click()
   await page.getByRole('navigation', { name: '设置', exact: true }).getByRole('button', { name: '设备', exact: true }).click()
   await page.getByRole('button', { name: '添加设备', exact: true }).click()
@@ -146,6 +146,22 @@ try {
   await page.screenshot({ animations: 'disabled', path: join(output, 'add-standalone-arm64.png') })
   await page.getByRole('button', { name: '下载安装文件', exact: true }).click()
   await page.getByText('将安装文件传到 Linux ARM64 设备，保留下载时的文件名，再执行安装命令。', { exact: true }).waitFor()
+  const installDialog = page.getByRole('dialog').last()
+  const localCommand = await installDialog.locator('pre').textContent()
+  for (const [locale, foreground] of Object.entries({
+    'de-DE': 'im Vordergrund', 'es-419': 'en primer plano', 'fr-FR': 'au premier plan',
+    'ja-JP': 'フォアグラウンド', 'ko-KR': '포그라운드', 'ru-RU': 'на переднем плане',
+  })) {
+    await page.evaluate(locale => window.resourceLocalePreview.setLocale(locale), locale)
+    await installDialog.getByText(foreground, { exact: false }).waitFor()
+    assert.equal(await installDialog.locator('pre').textContent(), localCommand, locale)
+  }
+  await page.evaluate(() => window.resourceLocalePreview.setLocale('ar'))
+  await installDialog.getByText(/احتفظ باسم الملف كما نُزّل، ثم نفّذ أمر التثبيت/).waitFor()
+  assert.equal(await installDialog.getByRole('button', { name: 'Linux ARM64' }).getAttribute('aria-pressed'), 'true')
+  assert.equal(await installDialog.locator('pre').evaluate(el => getComputedStyle(el).direction), 'ltr')
+  assert.equal(await installDialog.locator('pre').textContent(), localCommand)
+  await page.evaluate(() => window.resourceLocalePreview.setLocale('zh-CN'))
   await page.getByRole('button', { name: '查看已有设备', exact: true }).click()
   await page.waitForFunction(() => document.querySelectorAll('[role="dialog"]').length === 1)
   assert.equal(await page.getByRole('dialog').count(), 1, 'finishing installation returns to the device list')
@@ -315,7 +331,7 @@ try {
   for (const [label, viewport, query] of [
     ['devices-light', { width: 1280, height: 850 }, ''],
     ['devices-dark', { width: 1000, height: 760 }, '&dark'],
-    ['devices-narrow', { width: 390, height: 844 }, ''],
+    ['devices-narrow', { width: 390, height: 844 }, '&resource-locale'],
   ]) {
     await page.setViewportSize({ width: 1280, height: 850 })
     await page.goto(base + '&sidebar&many-devices' + query)
@@ -357,12 +373,29 @@ try {
   await page.getByRole('menuitem', { name: '重命名', exact: true }).waitFor()
   await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem')
   await page.keyboard.press('ArrowDown')
+  await page.waitForFunction(() => document.activeElement?.textContent === '从列表移除')
+  await page.keyboard.press('ArrowUp')
+  await page.waitForFunction(() => document.activeElement?.textContent === '重命名')
   await page.keyboard.press('Enter')
   await page.getByLabel('设备名称', { exact: true }).waitFor()
   assert.equal(await page.getByLabel('设备名称', { exact: true }).evaluate(el => document.activeElement === el), true)
   await page.screenshot({ animations: 'disabled', path: join(output, 'rename-narrow.png') })
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => document.querySelectorAll('[role="dialog"]').length === 1)
+  await manage.click()
+  await page.getByRole('menuitem', { name: '从列表移除', exact: true }).click()
+  const removal = page.getByRole('dialog').last()
+  await removal.getByRole('button', { name: '从列表移除', exact: true }).waitFor()
+  await page.evaluate(() => window.resourceLocalePreview.setLocale('ar'))
+  const action = removal.getByRole('button', { name: 'إزالة من القائمة', exact: true })
+  await action.waitFor()
+  assert.ok((await removal.innerText()).includes('Windows 工作站'))
+  assert.equal(await removal.evaluate(el => getComputedStyle(el).direction), 'rtl')
+  await action.click({ trial: true })
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => document.querySelectorAll('[role="dialog"]').length === 1)
+  await page.evaluate(() => window.resourceLocalePreview.setLocale('zh-CN'))
+  await manage.waitFor()
   assert.deepEqual(errors, [])
   process.stdout.write(`设备菜单与设置浏览器回归通过，截图：${output}\n`)
 } finally {

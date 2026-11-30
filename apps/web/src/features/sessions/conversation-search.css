@@ -8,7 +8,7 @@
   position: absolute;
   z-index: 20;
   top: 8px;
-  right: 12px;
+  inset-inline-end: 12px;
   width: 320px;
   max-width: calc(100% - 24px);
   overflow: hidden;
@@ -36,12 +36,13 @@
 .conversation-search-input:focus-visible { outline: 2px solid var(--ring); }
 .conversation-search-status { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 2px 12px 8px; color: var(--muted-foreground); font-size: 12px; }
 .conversation-search-results { max-height: min(176px, 28vh); overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: 4px; list-style: none; border-top: 1px solid var(--border); }
-.conversation-search-result { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 6px 8px; border-radius: 6px; text-align: left; cursor: pointer; }
+.conversation-search-result { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 6px 8px; border-radius: 6px; text-align: start; cursor: pointer; }
 .conversation-search-result:hover { background: var(--accent); color: var(--accent-foreground); }
 .conversation-search-result[aria-current="true"] { background: color-mix(in oklab, var(--primary) 10%, var(--popover)); color: var(--popover-foreground); box-shadow: inset 2px 0 #fbbc04; }
 .conversation-search-result:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .conversation-search-role { color: var(--muted-foreground); font-size: 11px; }
 .conversation-search-excerpt { overflow-wrap: anywhere; white-space: pre-wrap; }
+[dir="rtl"] .conversation-search .conversation-search-result[aria-current="true"] { box-shadow: inset -2px 0 #fbbc04; }
 /* 查找标记固定用黄底深字，避免随主题强调色变成黑白。 */
 .conversation-search mark { border-radius: 2px; background: #fff4b3; color: #202124; }
 .conversation-search-result[aria-current="true"] mark { background: #ffff00; color: #202124; }

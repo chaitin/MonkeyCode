@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖积分协议的十进制字符串、百万分之一整数转换及 Intl 本地化能力。
- * [OUTPUT]: 提供完整精度及两位小数余额格式化、日期格式化、余额状态和筛选查询转换。
+ * [OUTPUT]: 按窗口语言显示完整精度的积分及两位小数余额，保留正负号方向。提供账务日期、余额状态和筛选查询转换。
  * [POS]: 积分模块的纯函数边界；展示和查询共用，不发起请求或修改账户数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,13 +8,27 @@ import { creditUnits, type BillingOverview, type CreditAmount, type CreditEntrie
 
 const CREDIT_SCALE = 1_000_000n
 
+/** 整数部分可以超过安全整数范围。小数单独排版，保留前导零和当地数字。 */
+function creditParts(whole: bigint, digits: string, sign: '' | '+' | '−', locale: string) {
+  const formatter = new Intl.NumberFormat(locale, { signDisplay: sign === '+' ? 'always' : 'auto' })
+  const value = sign === '−' ? (whole === 0n ? -0 : -whole) : whole
+  const integer = formatter.formatToParts(value).map(part => part.type === 'minusSign' ? '−' : part.value).join('')
+  if (!digits) return { integer, fraction: '' }
+  const fraction = new Intl.NumberFormat(locale, { minimumFractionDigits: digits.length, maximumFractionDigits: digits.length })
+    .formatToParts(Number('0.' + digits)).filter(part => part.type === 'decimal' || part.type === 'fraction').map(part => part.value).join('')
+  return { integer, fraction }
+}
+
 export function formatCredits(value: CreditAmount, locale: string, signed = false): string {
-  const units = creditUnits(value)
-  const absolute = units < 0n ? -units : units
-  const fraction = (absolute % CREDIT_SCALE).toString().padStart(6, '0').replace(/0+$/, '')
-  const formatter = new Intl.NumberFormat(locale)
-  const decimal = formatter.formatToParts(1.1).find(part => part.type === 'decimal')?.value ?? '.'
-  return (units < 0n ? '−' : signed && units > 0n ? '+' : '') + formatter.format(absolute / CREDIT_SCALE) + (fraction ? decimal + fraction : '')
+  // 估价由单价乘规格得到，整数位数可以超过单笔账务字段的上限。
+  const match = /^(-?)(\d+)(?:\.(\d{1,6}))?$/.exec(value)
+  if (!match) return value
+  const whole = BigInt(match[2]!)
+  const digits = (match[3] ?? '').replace(/0+$/, '')
+  const nonzero = whole !== 0n || digits.length > 0
+  const sign = nonzero && match[1] ? '−' : nonzero && signed ? '+' : ''
+  const { integer, fraction } = creditParts(whole, digits, sign, locale)
+  return integer + fraction
 }
 
 /** 余额卡片四舍五入到两位；非零微额保留方向，不能显示成零余额。 */
@@ -24,12 +38,9 @@ export function formatCreditBalance(value: CreditAmount, locale: string) {
   const unitsPerCent = CREDIT_SCALE / 100n
   const tiny = absolute > 0n && absolute < unitsPerCent
   const cents = tiny ? 1n : (absolute + unitsPerCent / 2n) / unitsPerCent
-  const formatter = new Intl.NumberFormat(locale)
-  const decimal = formatter.formatToParts(1.1).find(part => part.type === 'decimal')?.value ?? '.'
   return {
     comparison: tiny ? (units < 0n ? '>' : '<') : '',
-    integer: (units < 0n ? '−' : '') + formatter.format(cents / 100n),
-    fraction: decimal + (cents % 100n).toString().padStart(2, '0'),
+    ...creditParts(cents / 100n, (cents % 100n).toString().padStart(2, '0'), units < 0n ? '−' : '', locale),
   }
 }
 
@@ -45,7 +56,9 @@ export function creditStatus(overview: BillingOverview): CreditStatus {
 }
 
 export function formatBillingDate(value: string, locale: string, precise = false): string {
-  return new Intl.DateTimeFormat(locale, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', ...(precise ? { second: '2-digit', timeZoneName: 'short' } as const : {}) }).format(new Date(value))
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime())) return value
+  return new Intl.DateTimeFormat(locale, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', ...(precise ? { second: '2-digit', timeZoneName: 'short' } as const : {}) }).format(date)
 }
 
 export interface BillingFilters {

@@ -1,0 +1,11 @@
+{
+  "extensionName": {
+    "message": "MonkeyAI ブラウザー"
+  },
+  "extensionNameDevelopment": {
+    "message": "MonkeyAI ブラウザー（開発版）"
+  },
+  "extensionDescription": {
+    "message": "MonkeyAI との会話からブラウザーのタブを操作できます。操作はいつでも一時停止または終了できます。"
+  }
+}

@@ -1,10 +1,18 @@
-import test, { type TestContext } from 'node:test'
+/**
+ * [INPUT]: 依赖真实工程组件、桌面语言资源与隔离 DOM。
+ * [OUTPUT]: 验证媒体工程草稿重开、时间轴恢复与保存。
+ * [POS]: 桌面媒体工程交互回归，由宿主替身提供素材与保存结果。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import test, { before, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import type { MediaProjectCanvasNode, MediaProjectTrack } from '@monkeyai/protocol'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 const project = (): MediaProjectCanvasNode => ({
   id: 'project', type: 'media-project', projectKind: 'video', width: 640, height: 360, x: 0, y: 0, zIndex: 0, durationMs: 8_000,
@@ -171,10 +179,10 @@ test('acknowledging an in-flight save preserves edits made while waiting for it'
   await h.addEffect()
   h.waitForSave()
   await h.save()
-  await h.click('视频静音')
+  await h.click('将视频静音')
   await h.finishSave()
   assert.equal(h.dirty(), true, '保存期间的新编辑仍然未保存')
   assert.equal(h.host.querySelector('[role="alert"]'), null, '自己的保存回传不是外部冲突')
   assert.equal(h.button('应用效果 暖色').getAttribute('aria-pressed'), 'true')
-  assert.equal(h.button('视频取消静音').getAttribute('aria-pressed'), 'true')
+  assert.equal(h.button('取消视频静音').getAttribute('aria-pressed'), 'true')
 })

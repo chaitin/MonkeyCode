@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖按设备分派的目录选择、项目 store、共享弹窗与提交校验。
+ * [INPUT]: 依赖共享错误翻译、按设备分派的目录选择、项目 store、共享弹窗与提交校验。
  * [OUTPUT]: 提供 CreateProjectDialog，创建项目后将结果交回调用方。
  * [POS]: projects 的创建表单；目录变化时为未自定义的名称填入文件夹名。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -15,11 +15,10 @@ import { Input } from '@monkeyai/ui/components/input'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@monkeyai/ui/components/input-group'
 import { Label } from '@monkeyai/ui/components/label'
 import { useFormValidation } from '@/shared/ui/useFormValidation'
-import { errorMessage } from '@/shared/errors'
+import { errorMessage, friendlyError } from '@/shared/errors'
 import { useFolderPicker } from './useFolderPicker'
 import { useProjects } from './store'
-
-const folderName = (path: string) => path.trim().replace(/[\\/]+$/, '').split(/[\\/]/).pop()?.slice(0, 80) ?? ''
+import { folderName, projectNameTooLong } from './project-name'
 
 export function CreateProjectDialog({ onClose, onCreated }: { onClose(): void; onCreated(project: Project): void }) {
   const { t } = useTranslation()
@@ -34,7 +33,8 @@ export function CreateProjectDialog({ onClose, onCreated }: { onClose(): void; o
   const disabled = busy || picking
   const { field, validate } = useFormValidation()
   const folderField = field('project-folder', cwd.trim() ? undefined : t('settings.resources.fieldRequired', { field: t('composer.projectFolder') }))
-  const nameField = field('project-name', name.trim() ? undefined : t('settings.resources.fieldRequired', { field: t('projects.name') }))
+  const nameTooLong = projectNameTooLong(name)
+  const nameField = field('project-name', nameTooLong ? t('projects.errors.project_name_invalid') : name.trim() ? undefined : t('settings.resources.fieldRequired', { field: t('projects.name') }))
   const setFolder = (path: string, chosen = false) => {
     setName(value => !value || value === folderName(cwd) ? folderName(path) : value)
     setCwd(path)
@@ -67,7 +67,7 @@ export function CreateProjectDialog({ onClose, onCreated }: { onClose(): void; o
       // 原因码在 ACP 错误的结构化字段里；读 err.message 只会拿到 Invalid params / Internal error 这类信封
       const message = errorMessage(err)
       const code = message.match(/project_(name_invalid|folder_invalid|folder_exists)/)?.[0]
-      setError(code ? t('projects.errors.' + code) : message)
+      setError(code ?? message)
       setBusy(false)
     }
   }
@@ -95,6 +95,7 @@ export function CreateProjectDialog({ onClose, onCreated }: { onClose(): void; o
             <InputGroup>
               <InputGroupInput
                 {...folderField.props}
+                dir="ltr"
                 required
                 autoFocus
                 value={cwd}
@@ -123,18 +124,18 @@ export function CreateProjectDialog({ onClose, onCreated }: { onClose(): void; o
             <Label htmlFor="project-name">{t('projects.name')}</Label>
             <Input
               {...nameField.props}
+              dir="auto"
               required
               value={name}
               onChange={(event) => setName(event.target.value)}
               placeholder={t('projects.namePlaceholder')}
-              maxLength={80}
               disabled={disabled}
             />
             {nameField.error}
           </div>
           {error && (
             <p role="alert" className="text-xs break-all text-destructive">
-              {error}
+              {friendlyError(error, t)}
             </p>
           )}
           <DialogFooter>

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖知识库客户端、真实 React 页面与隔离 DOM，替换账号传输。
- * [OUTPUT]: 验证账号隔离、按类别刷新总数与分页、文本导入、只读权限、原生窗口与目录、原 ETag，以及功能缺失空态、网络重试和轮询刷新。
+ * [OUTPUT]: 验证账号隔离、按类别刷新总数与分页、导入的精确边界及五种失败、只读权限、原生窗口与目录、原 ETag，以及功能缺失空态、网络重试和轮询刷新。
  * [POS]: 桌面知识库资源接入回归；不写真实服务器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -44,7 +44,7 @@ test('knowledge client pins account, discards late responses and never retries w
 
 test('knowledge import preserves UTF-8 Markdown and rejects binary, oversized and empty input', async () => {
   const loader = createSourceLoader({ '@monkeyai/protocol': protocol, './account': {} })
-  const { readKnowledgeFile } = loader.load(loader.source('services/knowledge-bases.ts'))
+  const { readKnowledgeFile, KnowledgeFileError } = loader.load(loader.source('services/knowledge-bases.ts'))
   const content = '# 规则\n\n保持原文。'
   const result = await readKnowledgeFile(new File([content], '规则.md', { type: 'text/markdown' }))
   assert.equal(result.content, content)
@@ -57,8 +57,18 @@ test('knowledge import preserves UTF-8 Markdown and rejects binary, oversized an
       assert.equal(imported.content, content)
     }
   }
-  for (const file of [new File(['pdf'], 'a.pdf'), new File([' '], 'a.txt'), new File([new Uint8Array([255])], 'a.md'), new File(['a\0b'], 'a.txt'), new File([new Uint8Array(protocol.KNOWLEDGE_DOCUMENT_MAX_BYTES + 1)], 'large.txt')]) {
-    await assert.rejects(readKnowledgeFile(file), /knowledge_file_invalid/)
+  const limit = protocol.KNOWLEDGE_DOCUMENT_MAX_BYTES
+  const boundary = new File(['é'.repeat(limit / 2)], 'guide.MARKDOWN')
+  assert.equal((await readKnowledgeFile(boundary)).size_bytes, limit)
+  const unreadable = new File(['valid'], 'closed.txt')
+  Object.defineProperty(unreadable, 'arrayBuffer', { value: async () => { throw new Error('NotReadableError') } })
+  for (const [file, reason] of [
+    [new File(['pdf'], 'a.pdf'), 'extension'], [new File([' \n'], 'a.txt'), 'empty'],
+    [new File([new Uint8Array([255])], 'a.md'), 'text'], [new File(['a\0b'], 'a.txt'), 'text'],
+    [new File([boundary, 'a'], 'large.txt'), 'size'], [unreadable, 'unreadable'],
+  ] as const) {
+    await assert.rejects(readKnowledgeFile(file), error => error instanceof KnowledgeFileError &&
+      (error as { reason: string }).reason === reason)
   }
 })
 
@@ -133,7 +143,15 @@ test('knowledge UI opens a native window, preserves the catalog and reads docume
     assert.deepEqual(requests.slice(listsBefore).map(row => row.owner), ['mine'])
     assert.deepEqual(countReads.slice(countsBefore), ['mine'])
     const { KnowledgeBaseDetails } = loader.load(loader.source('pages/settings/sections/KnowledgeBaseDetails.tsx'))
-    await React.act(async () => { root.render(React.createElement(KnowledgeBaseDetails, { client, kb: team, userId: 'me' })) })
+    let finishDirectory!: (rows: Awaited<ReturnType<typeof client.directory>>) => void
+    const waitingClient = { ...client, directory: () => new Promise<Awaited<ReturnType<typeof client.directory>>>(resolve => { finishDirectory = resolve }) }
+    const details = (source: typeof client) => React.createElement(KnowledgeBaseDetails, { client: source, kb: team, userId: 'me' })
+    await React.act(async () => { root.render(details(waitingClient)) })
+    assert.ok(container.querySelector('.knowledge-reader-header h2'))
+    assert.equal(container.querySelector('.knowledge-reader-header p'), null, '目录返回前不宣告零项')
+    await React.act(async () => { finishDirectory([]) })
+    assert.ok(container.querySelector('.knowledge-reader-header p'), '已加载的空目录显示计数')
+    await React.act(async () => { root.render(details(client)) })
     assert.equal(document.querySelector('[role=dialog]'), null, 'the whole knowledge base is a page')
     assert.equal(document.querySelector('[data-node-id=doc]')?.getAttribute('aria-level'), '2')
     assert.ok(document.body.textContent?.includes('settings.knowledgeBases.readOnly'))

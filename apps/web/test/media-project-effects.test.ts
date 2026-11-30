@@ -4,13 +4,16 @@
  * [POS]: 媒体功能回归；纯计算用例不读取真实宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import test from 'node:test'
+import test, { before } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import * as React from 'react'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+
+let i18n: Awaited<ReturnType<typeof initTestI18n>>
+before(async () => { i18n = await initTestI18n('zh-CN', 'fr-FR') })
 
 const loader = createSourceLoader({ '@/services/host': { windowTarget: () => null, host: {} },
   '@/services/acp': { connect: async () => ({ request: async () => ({}) }) },
@@ -38,9 +41,12 @@ test('效果与转场沿用素材卡片的圆角预览和无底色文字布局',
 test('effect catalogue groups the reference effects with unique kinds', () => {
   const kinds = MEDIA_PROJECT_EFFECTS.map((item: { kind: string }) => item.kind)
   assert.equal(new Set(kinds).size, kinds.length, '效果 kind 不应重复')
-  assert.deepEqual(MEDIA_PROJECT_EFFECT_GROUPS.map((group: { title: string }) => group.title), ['基础', '风格', '模糊与锐化', '动态模糊', '光效'])
-  for (const label of ['亮度', '对比度', '饱和度', '暖色', '冷色', '复古', '黑白', '反转', '模糊', '锐化', '颗粒', '暗角', '辉光', '运动模糊', '径向模糊', '色差', '投影']) assert.ok(kinds.includes(MEDIA_PROJECT_EFFECTS.find((item: { label: string }) => item.label === label)?.kind), `${label} 应存在于效果目录`)
-  for (const item of MEDIA_PROJECT_EFFECTS) { assert.ok(item.description.trim(), `${item.label} 需要描述`); assert.equal(item.swatch.length, 2) }
+  assert.deepEqual(MEDIA_PROJECT_EFFECT_GROUPS.map((group: { id: string }) => i18n.t('mediaInspector.fx.catalog.' + group.id)), ['基础', '风格', '模糊与锐化', '动态模糊', '光效'])
+  assert.deepEqual(kinds.map((kind: string) => i18n.t('mediaInspector.fx.names.' + kind)), ['亮度', '对比度', '饱和度', '暖色', '冷色', '复古', '黑白', '反转', '模糊', '锐化', '颗粒', '暗角', '辉光', '运动模糊', '径向模糊', '色差', '投影'])
+  for (const item of MEDIA_PROJECT_EFFECTS) {
+    assert.ok(i18n.exists('mediaInspector.fx.descriptions.' + item.kind))
+    assert.equal(item.swatch.length, 2)
+  }
 })
 
 test('effect previews prefer the selected visual clip and sample inside its trimmed source window', () => {
@@ -94,8 +100,8 @@ test('all effects restore the original grading when intensity is zero', () => {
   for (const item of MEDIA_PROJECT_EFFECTS) {
     const preview = mediaProjectEffectGrading([{ kind: item.kind, intensity: 0 }])
     const normalized = Object.fromEntries(Object.entries(preview.grading).map(([key, value]) => [key, value === 0 ? 0 : value]))
-    assert.deepEqual(normalized, original.grading, `${item.label} 的强度0必须还原原画面`)
-    assert.ok(Object.values(preview.extras).every(value => value === 0), `${item.label} 的额外着色器通道也必须归零`)
+    assert.deepEqual(normalized, original.grading, `${item.kind} 的强度0必须还原原画面`)
+    assert.ok(Object.values(preview.extras).every(value => value === 0), `${item.kind} 的额外着色器通道也必须归零`)
   }
 })
 
@@ -180,4 +186,13 @@ test('effects panel searches, groups, applies and explains why it is disabled', 
   await render({ effects: [], disabled: true, dragDisabled: true, reason: '工程已锁定', onApply: (kind: string) => toggled.push(kind) })
   assert.equal(warm().draggable, false)
   assert.equal((await startDrag()).defaultPrevented, true)
+  search.focus()
+  await React.act(async () => { await i18n.changeLanguage('fr-FR') })
+  assert.equal(document.activeElement, search)
+  assert.equal(search.getAttribute('aria-label'), 'Rechercher des effets')
+  await React.act(async () => { setter.call(search, 'TRAÎNÉES'); search.dispatchEvent(new window.Event('input', { bubbles: true })) })
+  assert.deepEqual([...container.querySelectorAll('.media-project-effect-card strong')].map(item => item.textContent), ['Flou de mouvement'])
+  await render({ effects: [], disabled: false, reason: '', onApply: (kind: string) => toggled.push(kind) })
+  await React.act(async () => container.querySelector('button.media-project-effect-card')!.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true })))
+  assert.equal(toggled.at(-1), 'motion-blur')
 })

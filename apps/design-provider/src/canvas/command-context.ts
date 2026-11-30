@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 runtime 注入的操作身份、观察者、已核验上传引用和画布修订。
- * [OUTPUT]: 提供异步身份、同步提交版本检查和未提交冲突分类。
+ * [OUTPUT]: 提供异步身份、命令与直接画布编辑共用的同步提交版本检查和未提交冲突分类。
  * [POS]: UI 命令和画布提交之间的边界；Agent 写入仍推进同一持久版本。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,9 +8,8 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { RequestError } from '@agentclientprotocol/sdk'
 export interface CanvasCommandContext { operationId: string; sessionId: string; observer?: string; remote?: boolean; uploads?: Record<string, { path: string; size: number; purpose: 'design-import' | 'design-export' }>; expectedRevision?: number; expectedStateRevision?: number; committedRevision?: number }
 export const canvasCommandContext = new AsyncLocalStorage<CanvasCommandContext>()
-export function checkCanvasRevision(revision: number): void {
-  const context = canvasCommandContext.getStore()
-  if (context?.expectedRevision !== undefined && context.expectedRevision !== revision) throw RequestError.invalidParams({ reason: 'canvas_revision_conflict', revision })
+export function checkCanvasRevision(revision: number, expected = canvasCommandContext.getStore()?.expectedRevision): void {
+  if (expected !== undefined && expected !== revision) throw RequestError.invalidParams({ reason: 'canvas_revision_conflict', revision })
 }
 export function committedCanvasRevision(revision: number): void {
   const context = canvasCommandContext.getStore()

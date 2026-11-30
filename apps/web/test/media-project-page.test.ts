@@ -4,14 +4,16 @@
  * [POS]: 工程页面回归；远程上传边界由媒体导出与上传协调器测试覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import test from 'node:test'
+import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import * as React from 'react'
 import type { MediaProjectCanvasNode, MediaProjectTrack } from '@monkeyai/protocol'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 const project: MediaProjectCanvasNode = { id: 'project', type: 'media-project', projectKind: 'video', title: '雨夜短片', x: 0, y: 0, width: 640, height: 360, zIndex: 1, durationMs: 0, tracks: [] }
 

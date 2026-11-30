@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享 ResourceCreateWizard、翻译文案与创建回调。
- * [OUTPUT]: 提供手动创建入口，仅在允许本机导入时展示 ZIP。
+ * [OUTPUT]: 提供手动创建入口，本机窗口同时展示 ZIP 导入，远程窗口说明导入位置。
  * [POS]: 专家分区“新建专家”按钮的目标；只负责选路，具体流程由调用方接手。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,7 +19,7 @@ export function ExpertCreateWizard({ allowImport, onPick, onClose }: { allowImpo
   const { t } = useTranslation()
   return <ResourceCreateWizard
     title={t('settings.experts.createWizardTitle')}
-    description={t('settings.experts.createWizardHint')}
+    description={t(allowImport ? 'settings.experts.createWizardHint' : 'settings.experts.importLocalOnly')}
     options={OPTIONS.filter(option => allowImport || option.kind !== 'import').map(option => ({ ...option, title: t(option.title), description: t(option.description) }))}
     onPick={onPick}
     onClose={onClose}

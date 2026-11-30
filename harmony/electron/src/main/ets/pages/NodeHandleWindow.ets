@@ -27,6 +27,12 @@
  * ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
  
+/**
+ * [INPUT]: 读取 EntryAbility 的同意状态和 web_engine 注入的窗口样式。
+ * [OUTPUT]: 首次启动展示 PrivacyOverlay，同意后挂载 WebNodeHandleWindow。
+ * [POS]: 支持 NodeHandle 的鸿蒙桌面主窗口，与传统主窗口共用同意记录。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { WebNodeHandleWindow } from 'web_engine';
 import CustomChildProcess from '../process/CustomChildProcess';
 import { PrivacyOverlay } from './PrivacyOverlay';

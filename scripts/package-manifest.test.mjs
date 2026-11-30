@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖产物清单、electron-builder 配置与真实的 FileMatcher。
- * [OUTPUT]: 验证 bin 过滤器与清单一致、过滤器只放行清单文件、Resources 与 bin 的核验结果，以及鸿蒙 HAP 对 netdns 的收录。
+ * [OUTPUT]: 验证 bin 过滤器与清单一致、过滤器只放行清单文件、Resources 与 bin 的核验结果，macOS 站点权限用途资源，以及鸿蒙 HAP 对 netdns 的收录。
  * [POS]: 产物清单回归；新增二进制漏改 YAML 或清单、目录里混进残留文件都在这里失败。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +10,8 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync }
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { DESKTOP_LOCALES } from '../packages/protocol/src/desktop-locale.ts'
 import { BIN_FILTER, BIN_PROGRAMS, GO_PROGRAMS, RUST_PROGRAMS, WINDOWS_PROGRAMS, LINUX_PROGRAMS, OHOS_LIBS, ohosLibsProblems, binDirectoryProblems, binFiles, goPrograms, programFile, resourceEntryAllowed, resourcesProblems } from './package-manifest.mjs'
 
 const load = createRequire(new URL('../apps/desktop/package.json', import.meta.url))
@@ -55,6 +57,35 @@ function touch(file) {
   writeFileSync(file, 'fixture')
   return statSync(file)
 }
+
+test('macOS 权限用途按系统语言装包，英语在没有 en.lproj 的包中仍可被系统选中', () => {
+  const desktop = fileURLToPath(new URL('../apps/desktop/', import.meta.url))
+  const config = doMergeConfigs([configuration()])
+  const base = config.mac.extendInfo
+  assert.equal(base.CFBundleDevelopmentRegion, 'en')
+  assert.ok(base.CFBundleLocalizations.includes('en'))
+  const fields = ['NSCameraUsageDescription', 'NSMicrophoneUsageDescription']
+  for (const key of fields) assert.match(base[key], /website in the built-in browser/)
+  const dest = join(desktop, 'Resources')
+  const matchers = getFileMatchers(config, 'extraResources', dest, {
+    macroExpander: value => value, defaultSrc: desktop, customBuildOptions: config.mac, globalOutDir: join(desktop, 'dist'),
+  })
+  const root = join(desktop, 'resources/mac')
+  const localizations = matchers.find(item => item.from === root)
+  assert.equal(localizations?.to, dest)
+  const filter = localizations.createFilter()
+  const directory = { 'zh-CN': 'zh_CN', 'zh-TW': 'zh_TW' }
+  for (const { value } of DESKTOP_LOCALES.filter(item => item.value !== 'en-US')) {
+    const name = directory[value] ?? value.split('-')[0]
+    const file = join(root, name + '.lproj', 'InfoPlist.strings')
+    assert.ok(filter(file, statSync(file)), value)
+    const strings = readFileSync(file, 'utf8')
+    for (const key of fields) assert.ok(new RegExp('^"' + key + '" = "[^"]+";$', 'm').test(strings), value + ' ' + key)
+    if (value.startsWith('zh-')) assert.match(strings, /"CFBundleDisplayName" = "百智办公"/)
+  }
+  assert.equal(filter(join(root, 'guidelines.md'), statSync(join(root, 'guidelines.md'))), false)
+  assert.ok(matchers.some(item => item.from === join(root, 'es.lproj/InfoPlist.strings') && item.to === join(dest, 'es_419.lproj/InfoPlist.strings')))
+})
 
 test('the bin filter in electron-builder.yml is exactly the manifest, and the manifest names every shipped program', () => {
   const bin = configuration().extraResources.find(entry => entry.to === 'bin')

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前账号、宿主远程访问接口、状态通知、页面刷新序号与共享 Switch、Label、Spinner。
- * [OUTPUT]: 返回状态或错误时通知设备页。标题左侧的开关反映已确认的设置，说明在设备上线后给出连接步骤。
+ * [OUTPUT]: 设备页展示已确认的访问开关及上线后的连接步骤。等待撤销同步时同时说明本机状态和服务器返回的原因。
  * [POS]: 设备设置的本机入口；状态归 runtime，账号变化后丢弃旧响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -91,7 +91,7 @@ export function RemoteAccessSection({ refreshKey = 0, onRead }: { refreshKey?: n
               nativeButton render={<button type="button" />} id={id}
               aria-labelledby={`${id}-label`} aria-describedby={`${id}-hint`}
               checked={enabled} disabled={disabled} onCheckedChange={value => { void change(value) }}
-              className="origin-top-left scale-125 cursor-pointer data-unchecked:bg-foreground/50 dark:data-unchecked:bg-foreground/50"
+              className="origin-top-left scale-125 cursor-pointer rtl:origin-top-right data-unchecked:bg-foreground/50 dark:data-unchecked:bg-foreground/50"
             />}
         <Label htmlFor={id} className={`w-fit min-w-0 flex-col items-start gap-1 ${disabled || enabled === undefined ? '' : 'cursor-pointer'}`}>
           <span id={`${id}-label`} className="leading-6">{t('settings.remoteAccess.allow')}</span>
@@ -99,8 +99,8 @@ export function RemoteAccessSection({ refreshKey = 0, onRead }: { refreshKey?: n
         </Label>
       </div>
       {(pending || message) && <div className="space-y-2 pb-4">
-        {message ? <p role="alert" className="text-xs leading-relaxed text-destructive">{message}</p>
-          : <p role="status" aria-live="polite" className="text-xs text-muted-foreground">{saving ? t('settings.remoteAccess.saving') : t(`settings.remoteAccess.phases.${phase}`)}</p>}
+        {(!message || phase === 'revocation_pending') && <p role="status" aria-live="polite" className="text-xs text-muted-foreground">{saving ? t('settings.remoteAccess.saving') : t(`settings.remoteAccess.phases.${phase}`)}</p>}
+        {message && <p role="alert" className="text-xs leading-relaxed text-destructive">{message}</p>}
         {/* 权限只在登录时申请；刷新 token 不会补上。 */}
         {account && (reason === 'permission_denied' || reason === 'device_identity_required') && <Button variant="outline" size="sm" disabled={saving} onClick={() => openReauthentication(account.id, () => { void refresh(true) })}>{t('settings.remoteAccess.relogin')}</Button>}
         {status?.reason === 'credentials_unavailable' && <Button variant="outline" size="sm" disabled={saving} onClick={() => { void retryCredentials() }}>{t('settings.remoteAccess.retryCredentials')}</Button>}

@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 依赖设计目录、会话查询与页面给出的任务可用性。
  * [OUTPUT]: 提供任务类型、柱面模板轮播与设计资源选择及目录查询，保留详情和模板使用流程。分类快捷入口放在输入框下方，只铺已开放的六类，按钮用短名、悬停与读屏给全称，换行而不横向滚动；选中后留在原位并高亮，不在输入框里再放标签；未开放的类型收进「更多」菜单并标明尚未开放。案例卡片按栏目真实留白缩进输入框下方，不把标题重新居中。
+ * 目录示例及详情按当前语言显示原始资源的名称与说明。
  * [POS]: 设计入口展示层；设计不可用时保留普通任务切换并说明原因。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,6 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { DEFAULT_DESIGN_OHMYINSPIRE_BASE_URL, type DesignCatalog, type DesignCatalogItem, type DesignTaskSelection, type DesignType } from '@monkeyai/protocol'
 import { Album02Icon, AlertCircleIcon, BubbleChatIcon, GameControllerIcon, Image02Icon, MoreHorizontalIcon, MusicNote01Icon, PaintBoardIcon, PenTool03Icon, Presentation01Icon, Refresh01Icon, SparklesIcon, VideoAiIcon, WebDesign01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { designResourceCopy } from './design-resource-copy'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@monkeyai/ui/components/button'
 import { CylinderCarousel } from '@monkeyai/ui/components/cylinder-carousel'
@@ -149,7 +151,7 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse, onRet
   onUse(item: DesignCatalogItem): void
   onRetry?(): void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const loadDetail = useSessions((state) => state.designCatalogDetail)
   const sectionRef = useRef<HTMLElement>(null)
   const [stageLimit, setStageLimit] = useState<number>()
@@ -160,6 +162,8 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse, onRet
   const [detailError, setDetailError] = useState<string | null>(null)
   const [detailVideoFailed, setDetailVideoFailed] = useState(false)
   const items = catalog?.templates ?? []
+  const picked = detail ?? selectedItem
+  const summary = picked ? designResourceCopy(picked, i18n.language) : undefined
   const slides = `${value.designType}:${items.map(item => item.ref.id).join('|')}`
   const [roll, setRoll] = useState({ slides, index: 0 })
   if (roll.slides !== slides) setRoll({ slides, index: 0 })
@@ -270,39 +274,40 @@ export function DesignExamples({ value, onChange, catalog, loading, onUse, onRet
         onIndexChange={index => setRoll({ slides, index })}
       >
           {items.map((item, index) => {
+            const copy = designResourceCopy(item, i18n.language)
             const selected = value.templateRef?.id === item.ref.id
             return <button
               key={item.ref.id}
               type="button"
               className="design-example-card"
               aria-pressed={selected}
-              aria-label={item.name}
-              title={item.description || item.name}
+              aria-label={copy.name}
+              title={copy.description || copy.name}
               onClick={() => openDetail(item)}
             >
-              <TemplatePreview item={item} index={index} playOnHover={value.designType === 'prototype' || value.designType === 'slide_deck' || value.designType === 'video'} />
+              <TemplatePreview item={{ ...item, ...copy }} index={index} playOnHover={value.designType === 'prototype' || value.designType === 'slide_deck' || value.designType === 'video'} />
             </button>
           })}
       </CylinderCarousel>
-      <p className="design-example-caption">{items[centered]?.name}</p>
+      <p className="design-example-caption">{items[centered] && designResourceCopy(items[centered], i18n.language).name}</p>
       <p id="design-example-carousel-hint" className="design-example-carousel-hint">{t('design.carouselHint')}</p>
     </>}
   </section>
     <Dialog open={selectedItem !== null} onOpenChange={(open) => { if (!open) closeDetail() }}>
       {selectedItem && <DialogContent className="design-example-dialog">
         <div className="design-example-detail-media">
-          <DetailPreview item={detail ?? selectedItem} key={selectedItem.ref.id} onVideoError={() => setDetailVideoFailed(true)} videoFailed={detailVideoFailed} />
+          <DetailPreview item={{ ...(detail ?? selectedItem), ...summary }} key={selectedItem.ref.id} onVideoError={() => setDetailVideoFailed(true)} videoFailed={detailVideoFailed} />
         </div>
         <div className="design-example-detail-copy">
-          <DialogTitle>{(detail ?? selectedItem).name}</DialogTitle>
+          <DialogTitle>{summary?.name}</DialogTitle>
           {detailLoading && <DialogDescription>{t('design.templateDetailLoading')}</DialogDescription>}
           {detailError && <DialogDescription>{t('design.templateDetailError')}: {detailError}</DialogDescription>}
-          {detail && (detail.examplePrompt || detail.description) && <DialogDescription className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap text-left">
-            {normalizeTemplatePrompt(detail.examplePrompt || detail.description)}
+          {detail && (detail.examplePrompt || summary?.description || '') && <DialogDescription className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap text-left">
+            {normalizeTemplatePrompt(detail.examplePrompt || summary?.description || '')}
           </DialogDescription>}
           <Button type="button" disabled={!detail || detailLoading || Boolean(detailError)} onClick={() => {
             if (!detail) return
-            const prompt = normalizeTemplatePrompt(detail.examplePrompt || detail.description)
+            const prompt = normalizeTemplatePrompt(detail.examplePrompt || summary?.description || '')
             onChange({ ...value, templateRef: detail.ref })
             onUse({ ...detail, examplePrompt: prompt })
             closeDetail()

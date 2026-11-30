@@ -1,0 +1,11 @@
+{
+  "extensionName": {
+    "message": "MonkeyAI-Browser"
+  },
+  "extensionNameDevelopment": {
+    "message": "MonkeyAI-Browser (Entwicklung)"
+  },
+  "extensionDescription": {
+    "message": "Gib einen Browsertab für einen MonkeyAI-Chat frei. Du kannst die Steuerung jederzeit pausieren oder beenden."
+  }
+}

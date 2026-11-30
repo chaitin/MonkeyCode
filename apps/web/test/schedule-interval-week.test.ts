@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖工作台周历与次日跨零点的间隔计划。
+ * [OUTPUT]: 验证周历按日合并计划、打开所选计划并排除手动运行。
+ * [POS]: 周视图的间隔计划交互回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {act, createElement as h} from 'react'

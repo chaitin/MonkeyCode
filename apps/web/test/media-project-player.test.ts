@@ -1,11 +1,19 @@
-import test, { type TestContext } from 'node:test'
+/**
+ * [INPUT]: 依赖真实工程组件、桌面语言资源与隔离 DOM。
+ * [OUTPUT]: 验证工程播放、音量、分辨率、全屏与画布悬浮预览。
+ * [POS]: 桌面媒体工程交互回归，由宿主替身提供素材与保存结果。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import test, { before, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import * as React from 'react'
 import type { MediaProjectTrack } from '@monkeyai/protocol'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 const source = fileURLToPath(new URL('../src/features/design-canvas/MediaProjectTools.tsx', import.meta.url))
 
@@ -46,7 +54,7 @@ for (const compact of [true, false]) test(`imported subtitles render in the ${co
   const { MediaProjectEditor, MediaProjectNodeContent } = editor()
   const node = { id: 'project-subtitle', type: 'media-project', projectKind: 'video', width: 1080, height: 1920, durationMs: 2_000, tracks: [{ id: 'v', kind: 'video', name: '视频', clips: [{ id: 'c', kind: 'video', source: 'assets/videos/a.mp4', startMs: 0, durationMs: 2_000, sourceStartMs: 1_000, sourceEndMs: 3_000, subtitles: [{ id: 's', text: '周一的我', x: .5, y: .12, fontFamily: 'Arial', fontSize: 48, fontWeight: 600, color: '#ffffff', backgroundColor: '#000000', startMs: 500, endMs: 1_500 }] }] }] }
   await React.act(async () => root.render(React.createElement(compact ? MediaProjectNodeContent : MediaProjectEditor, { sessionId: 's', designPath: 'design', node, nodes: [], onClose() {}, onConfirm() {} })))
-  const overlay = container.querySelector<HTMLCanvasElement>('canvas[aria-label="视频片段字幕"]')
+  const overlay = container.querySelector<HTMLCanvasElement>('canvas[aria-label="视频字幕"]')
   assert.ok(overlay, '两种工程预览都必须挂载字幕层')
   assert.ok(overlay.closest('.media-project-media-window'), '字幕跟随素材窗口裁剪和片段变换')
   assert.equal(overlay.style.pointerEvents, 'none')
@@ -59,6 +67,7 @@ for (const compact of [true, false]) test(`imported subtitles render in the ${co
 })
 
 test('the playback bar splits the rail from the transport bar and keeps the readout in sync', async t => {
+  const locale = await initTestI18n('zh-CN', 'ar', 'fr-FR')
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   window.HTMLMediaElement.prototype.pause = function () {}
@@ -104,7 +113,18 @@ test('the playback bar splits the rail from the transport bar and keeps the read
   const ratioMenu = document.querySelector<HTMLElement>('.media-project-ratio-menu')!
   assert.ok(ratioMenu, '工程分辨率使用独立比例菜单')
   assert.equal(ratioMenu.querySelectorAll('[data-slot="dropdown-menu-separator"]').length, 2, '比例菜单按参考图分组')
-  assert.deepEqual([...ratioMenu.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].map(item => item.textContent?.trim()), ['16:9', '4:3', '2.35:1', '2:1', '1.85:1', '9:16', '3:4', '5.8寸', '1:1', '1:2'])
+  const beforeSwitch = container.querySelector<HTMLInputElement>('.media-project-player-progress input')!
+  await React.act(async () => { await locale.changeLanguage('ar') })
+  assert.equal(document.querySelector('.media-project-ratio-menu'), ratioMenu)
+  assert.ok(ratioMenu.textContent?.includes('استعادة أبعاد المشروع الأصلية'))
+  assert.equal(button('موضع تشغيل المشروع'), beforeSwitch)
+  assert.equal(beforeSwitch.dir, 'ltr')
+  await React.act(async () => { await locale.changeLanguage('fr-FR') })
+  assert.ok(ratioMenu.textContent?.includes('Écran de 5,8 pouces'))
+  assert.match(beforeSwitch.getAttribute('aria-valuetext')!, /^\d+:\d{2},\d$/)
+  assert.equal(dirty, false)
+  await React.act(async () => { await locale.changeLanguage('zh-CN') })
+  assert.deepEqual([...ratioMenu.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].map(item => item.textContent?.trim()), ['16:9', '4:3', '2.35:1', '2:1', '1.85:1', '9:16', '3:4', '5.8 英寸', '1:1', '1:2'])
   await React.act(async () => button('工程分辨率').click())
   // 读数与播放键共用同一个时钟：跳结尾后进度条与读数一起到头。
   await React.act(async () => button('跳至工程结尾').click())

@@ -1,9 +1,17 @@
-import { test } from 'node:test'
+/**
+ * [INPUT]: 依赖桌面词表、真实音频工具和隔离的画布、文件与媒体接口。
+ * [OUTPUT]: 验证音频播放、跨语言的键盘选区与焦点，以及确认时提交的原始毫秒。
+ * [POS]: 桌面音频节点的交互回归。素材文件与工程更新独立验证。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+beforeEach(async () => { await initTestI18n('zh-CN') })
 
 test('audio container exposes waveform editing and saves a non-destructive trim', async (t) => {
   const dom = createMarkdownDom()
@@ -135,4 +143,51 @@ test('audio trim uses the shared modal and restores the opening control after Es
   await dom.settle()
   assert.equal(document.querySelector('.audio-trim-dialog'), null)
   assert.ok(document.activeElement === opener, '关闭后焦点回到打开按钮')
+})
+
+test('剪辑期间切换日语和阿语保留键盘选区、音频来源以及确认时的毫秒值', async t => {
+  const i18n = await initTestI18n('ja-JP', 'ar')
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  let reads = 0
+  const confirmed: number[][] = []
+  const loader = createSourceLoader({
+    '@/services/acp': { connect: async () => ({}) },
+    '@/services/acp/files': { clientFiles: { readBlob: async () => { reads++; return new Blob([], { type: 'audio/wav' }) } } },
+    '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
+  })
+  const { AudioTrimDialog } = loader.load(loader.source('features/design-canvas/AudioNodeContent.tsx'))
+  const mount = document.createElement('div')
+  document.body.append(mount)
+  const root = createRoot(mount)
+  window.HTMLMediaElement.prototype.pause = () => {}
+  t.after(async () => { await React.act(async () => root.unmount()); mount.remove(); dom.close() })
+  const node = { id: 'voice', title: '京都 · صوت.wav', source: 'voice.wav', durationMs: 7000, trimStartMs: 1000, trimEndMs: 4500 }
+  await React.act(async () => root.render(React.createElement(AudioTrimDialog, {
+    sessionId: 's', designPath: 'd', node, onClose() {}, onConfirm: (...bounds: number[]) => confirmed.push(bounds),
+  })))
+  const dialog = document.querySelector<HTMLElement>('.audio-trim-dialog')!
+  const handle = dialog.querySelector<HTMLElement>('.audio-trim-handle.is-start')!
+  const move = async (key: string, shiftKey = false) => React.act(async () => {
+    handle.dispatchEvent(new window.KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }))
+  })
+  assert.equal(handle.getAttribute('aria-label'), 'トリミングの開始位置')
+  handle.focus()
+  await move('ArrowRight')
+  await React.act(async () => { await i18n.changeLanguage('ar') })
+  assert.equal(document.activeElement, handle)
+  assert.equal(dialog.querySelector('bdi')!.textContent, node.title)
+  assert.equal(dialog.querySelector('.audio-trim-scroll')!.getAttribute('dir'), 'ltr')
+  assert.equal(handle.getAttribute('aria-label'), 'بداية المقطع')
+  assert.equal(handle.getAttribute('aria-valuenow'), '1100')
+  await move('ArrowRight', true)
+  const seconds = new Intl.NumberFormat('ar', { style: 'unit', unit: 'second', minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  assert.equal(handle.getAttribute('aria-valuetext'), seconds.format(1.11))
+  assert.deepEqual(confirmed, [])
+  assert.equal(dialog.querySelector('.audio-trim-duration strong')!.textContent, seconds.format(3.39))
+  const apply = dialog.querySelector<HTMLButtonElement>('footer .is-primary')!
+  assert.equal(apply.textContent, 'تطبيق القص')
+  await React.act(async () => apply.click())
+  assert.deepEqual(confirmed, [[1110, 4500]])
+  assert.equal(reads, 1)
 })

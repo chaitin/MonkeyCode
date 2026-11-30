@@ -50,11 +50,11 @@
 | 托盘提示与菜单 | `apps/desktop/src/main/index.ts`、`tray-menu.ts` |
 | 应用菜单（关于/隐藏/退出/官网） | `apps/desktop/src/main/app-menu.ts` |
 | 更新通知标题 | `apps/desktop/src/main/updater.ts` |
-| macOS Finder/Dock/启动台显示名 | `apps/desktop/resources/mac/InfoPlist.strings`（zh_CN / zh_TW），可执行文件仍是 `MonkeyAI.app` |
+| macOS Finder/Dock/启动台显示名 | `apps/desktop/resources/mac/{zh_CN,zh_TW}.lproj/InfoPlist.strings`，可执行文件仍是 `MonkeyAI.app` |
 | Windows 安装器显示名 | NSIS LangString `$(monkeyaiName)`，中文安装器为 百智办公（`apps/desktop/scripts/windows-installer.nsh`）；Win7 为 百智办公兼容版 |
 | exe / 安装目录 / 包标识 | `apps/desktop/electron-builder.yml`：`productName: MonkeyAI`、`appId: com.chaitin.monkeyai`、`executableName: monkeyai`、deb 包名 `monkeyai` |
 | 发布者 | `publisherName: 北京长亭未来科技有限公司` |
-| Linux 菜单入口 | `Name[zh]=百智办公`、`Comment[zh_CN]`；AppImage 场景由 `desktop-entry.ts` 写用户级入口 |
+| Linux 菜单入口 | `resources/linux-desktop-entry.json` 提供中文名称和十语简介，AppImage 的 `desktop-entry.ts` 使用同一配置写用户级入口 |
 | Web 初始标题 | `apps/web/index.html` 的 `<title>MonkeyAI</title>`，挂载前按语言覆盖 |
 | 官网 / 咨询 / 仓库链接 | `apps/web/src/shared/links.ts`（`work.baizhi.cloud`、GitHub） |
 | 支持二维码 | `apps/web/src/shared/support/wechat-group.png` |
@@ -193,7 +193,7 @@ Win7 没有独立的图标源：打包前 `prepare-resources.mjs` 会把 `apps/d
 - `scripts/brand.mjs`、`apps/desktop/resources/guidelines.md`
 - `apps/desktop/src/main/{locale.ts,index.ts,app-menu.ts,tray-menu.ts,updater.ts,desktop-entry.ts}`
 - `apps/desktop/electron-builder.yml`、`apps/desktop-win7/electron-builder.yml`
-- `apps/desktop/resources/mac/InfoPlist.strings`
+- [macOS 本地化名称](../../apps/desktop/resources/mac/guidelines.md)
 - `apps/desktop/scripts/windows-installer.nsh`、`apps/desktop-win7/build/installer.nsh`
 - `apps/web/index.html`、`apps/web/src/shared/links.ts`
 

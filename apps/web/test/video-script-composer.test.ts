@@ -1,11 +1,18 @@
+/**
+ * [INPUT]: 载入真实桌面词表、视频模型配置与脚本附件，捕获生成请求。
+ * [OUTPUT]: 核对画面绑定、种子、音频选项和时长，检查切换语言后的请求。
+ * [POS]: 视频生成输入框的 DOM 回归。模型由本地样例提供。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 
 async function setup(t: TestContext) {
+  const i18n = await initTestI18n('zh-CN', 'ja-JP', 'ar')
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const loader = createSourceLoader({
@@ -29,7 +36,7 @@ async function setup(t: TestContext) {
   }
   const match = () => click([...container.querySelectorAll('button')].find(button => button.textContent === '按脚本匹配参考图'))
   const submit = () => container.querySelector<HTMLButtonElement>('[type="submit"]')!
-  return { container, model, render, click, attach, match, submit, submissions }
+  return { i18n, container, model, render, click, attach, match, submit, submissions }
 }
 
 const image = (id: string) => ({ id, title: id, sourcePath: `.monkeyai/design/c/assets/images/${id}.png` })
@@ -99,6 +106,49 @@ test('declared start and end images select the matching frame mode instead of re
   assert.deepEqual(f.submissions[0][2], { mode: 'first_last_to_video', references: [{ role: 'first_frame', sourcePath: image('start').sourcePath }, { role: 'last_frame', sourcePath: image('end').sourcePath }] })
 })
 
+test('旧脚本在日语与阿语下提交相同正文、时长和首尾帧，选择器随语言更新', async t => {
+  const f = await setup(t)
+  const original = script(`${slot('start', '起始帧')}；${slot('end', '结束帧', 2)}`)[0]!
+  const note = { ...original, title: 'EP-01 · مشهد', content: original.content.replace('- 输入参考图', '- 时长：8 秒\n- 输入参考图') }
+  const plain = { id: 'notes', title: 'My notes', content: '窓辺の光 · ضوء الصباح' }
+  const model = { ...f.model, video_config: { ...f.model.video_config, params: [{ name: 'duration_seconds', type: 'integer', min: 1, max: 10 }] } }
+  const props = { models: [model], textOptions: [note, plain], frameOptions: [image('end'), image('start')] }
+  for (const locale of ['ja-JP', 'ar']) {
+    await f.render(props)
+    await f.click(f.container.querySelector('.design-video-add'))
+    await React.act(async () => { await f.i18n.changeLanguage(locale) })
+    const list = document.querySelector('.design-video-frame-picker')!
+    assert.equal(list.getAttribute('aria-label'), f.i18n.t('videoEdit.materials.picker'))
+    await f.click(list.querySelector('[aria-label="EP-01 · مشهد"]'))
+    await f.click(f.container.querySelector('.design-video-add'))
+    await f.click(document.querySelector('[role="option"][aria-label="My notes"]'))
+    await f.click(f.container.querySelector('.design-video-reference-summary button'))
+    const first = f.container.querySelector<HTMLButtonElement>('.design-video-frame-slot[title="start"]')!
+    assert.equal(first.getAttribute('aria-label'), f.i18n.t('videoEdit.materials.configureFirst'))
+    await f.click(f.submit())
+  }
+  const expected = ['猫从左侧走向灶口。\n保留环境声。\n\n' + plain.content, { model: 'model', durationSeconds: 8 }, {
+    mode: 'first_last_to_video', references: [{ role: 'first_frame', sourcePath: image('start').sourcePath }, { role: 'last_frame', sourcePath: image('end').sourcePath }],
+  }]
+  assert.deepEqual(f.submissions, [expected, expected])
+})
+
+test('已打开的错误提示随语言更新，缺失路径和当前草稿保留原值', async t => {
+  const f = await setup(t)
+  const note = script(slot('not-on-canvas'))[0]!
+  await f.render({ textOptions: [note], frameOptions: [] })
+  await f.attach()
+  await f.match()
+  await React.act(async () => { await f.i18n.changeLanguage('ar') })
+  const path = 'assets/images/not-on-canvas.png'
+  assert.equal(f.container.querySelector('[role="alert"]')!.textContent, f.i18n.t('videoEdit.bindings.missing', { title: note.title, path }))
+  assert.equal(f.submit().disabled, true)
+  assert.deepEqual(f.submissions, [])
+  await f.render({ textOptions: [note], frameOptions: [image('not-on-canvas')] })
+  await f.click(f.container.querySelector('.design-video-reference-summary button'))
+  assert.equal(f.submit().disabled, false)
+})
+
 test('script task duration is selected when legal and cannot silently drift after parameter changes', async t => {
   const f = await setup(t)
   const textOptions = script(slot('cat')).map(text => ({ ...text, content: text.content.replace('- 输入参考图', '- 时长：10 秒\n- 输入参考图') }))
@@ -107,7 +157,7 @@ test('script task duration is selected when legal and cannot silently drift afte
   await f.attach()
   await f.match()
   assert.equal(f.submit().disabled, false)
-  assert.match(f.container.querySelector('.design-video-settings-trigger')!.textContent!, /10s/)
+  assert.match(f.container.querySelector('.design-video-settings-trigger')!.textContent!, /10\s*秒/)
   await f.click(f.container.querySelector('.design-video-settings-trigger'))
   await f.click(f.container.querySelector('[aria-label="减少视频时长"]'))
   assert.equal(f.submit().disabled, true)
@@ -136,7 +186,7 @@ test('Agnes configuration stays compact, infers tail-frame mode and submits offi
   const model = agnesModel()
   const placeholder = { id: 'video', type: 'video', empty: true, x: 0, y: 0, width: 800, height: 450, zIndex: 0, parameters: { durationSeconds: 6 } }
   await f.render({ node: placeholder, models: [model], frameOptions: [image('end')] })
-  assert.match(f.container.querySelector('.design-video-settings-trigger')!.textContent!, /16:9.*720P.*5s/)
+  assert.match(f.container.querySelector('.design-video-settings-trigger')!.textContent!, /16:9.*720P.*5\s*秒/)
   await f.click(f.container.querySelector('.design-video-settings-trigger'))
   assert.deepEqual([...f.container.querySelectorAll('[role="tab"]')].map(item => item.textContent), ['全能参考', '首尾帧'])
   assert.deepEqual([...f.container.querySelectorAll('.design-video-resolution-options button')].map(item => item.textContent), ['720P', '1080P', '1K', '2K'])
@@ -195,6 +245,16 @@ test('Agnes reference configuration selects audio and video separately and Flash
   await f.click(f.container.querySelector('[aria-label="添加参考素材"]'))
   assert.equal(document.querySelector<HTMLButtonElement>('[role="option"][aria-label="image-5"]')!.disabled, true)
   assert.equal(document.querySelector<HTMLButtonElement>('[role="option"][aria-label="配音参考"]')!.disabled, false, '图片满额不影响音频参考')
+  for (const locale of ['ja-JP', 'ar']) {
+    await React.act(async () => { await f.i18n.changeLanguage(locale) })
+    const header = document.querySelector('.design-video-material-header span')!.textContent!
+    const listLabel = document.querySelector('[role="listbox"]')!.getAttribute('aria-label')
+    assert.ok(header.includes(f.i18n.t('canvasItem.audio')))
+    assert.ok(!header.includes(f.i18n.t('canvasResults.video')))
+    assert.equal(f.container.querySelector('.design-video-add')!.getAttribute('title'), listLabel)
+    assert.ok(listLabel?.includes(f.i18n.t('canvasResults.image')))
+    assert.ok(!listLabel?.includes(f.i18n.t('canvasResults.video')))
+  }
 })
 
 test('switching from H3 to Agnes does not inherit H3 parameters and mode limits remain catalog-driven', async t => {
@@ -206,11 +266,37 @@ test('switching from H3 to Agnes does not inherit H3 parameters and mode limits 
   await f.render({ node, models: [h3, agnes] })
   await f.click(f.container.querySelector('.design-video-model'))
   await f.click([...f.container.querySelectorAll('.design-video-model-options button')].find(item => item.textContent === 'Agnes 2.5'))
-  assert.match(f.container.querySelector('.design-video-settings-trigger')!.textContent!, /16:9.*720P.*5s/)
+  assert.match(f.container.querySelector('.design-video-settings-trigger')!.textContent!, /16:9.*720P.*5\s*秒/)
   await f.click(f.container.querySelector('.design-video-settings-trigger'))
   await f.click([...f.container.querySelectorAll('[role="tab"]')].find(item => item.textContent === '全能参考'))
   assert.equal(f.container.querySelector<HTMLInputElement>('[aria-label="视频时长"]')!.max, '8')
   assert.equal(f.container.querySelector<HTMLInputElement>('[aria-label="视频时长"]')!.step, '2')
+})
+
+test('切换日语和阿语时保留模型、比例、时长、零种子和用户输入', async t => {
+  const f = await setup(t)
+  await f.render({ models: [agnesModel(false)] })
+  await f.click(f.container.querySelector('.design-video-settings-trigger'))
+  const control = (selector: string) => f.container.querySelector<HTMLInputElement>(selector)!
+  const change = async (input: HTMLInputElement | HTMLTextAreaElement, value: string) => React.act(async () => {
+    const prototype = input.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype
+    Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(input, value)
+    input.dispatchEvent(new window.Event('input', { bubbles: true }))
+  })
+  await f.click([...f.container.querySelectorAll('button')].find(b => b.textContent === '9:16'))
+  await change(control('.design-video-duration-range'), '8')
+  await change(control('.design-video-seed input'), '0')
+  await change(f.container.querySelector('textarea')!, '窓辺の光 · ضوء الصباح')
+  for (const [lang, heading] of [['ja-JP', '動画生成の設定'], ['ar', 'إعدادات توليد الفيديو']]) {
+    await React.act(async () => { await f.i18n.changeLanguage(lang) })
+    assert.equal(f.container.querySelector('.design-video-settings')?.getAttribute('aria-label'), heading)
+    assert.equal(control('.design-video-duration-range').value, '8')
+    assert.equal(control('.design-video-seed input').value, '0')
+    assert.equal(f.container.querySelector('.design-video-ratio-grid [aria-pressed="true"]')?.textContent, '9:16')
+    assert.equal(f.submit().getAttribute('aria-label'), f.i18n.t('videoEdit.generation.generate'))
+  }
+  await f.click(f.submit())
+  assert.deepEqual(f.submissions, [['窓辺の光 · ضوء الصباح', { model: 'agnes', aspectRatio: '9:16', resolution: '720P', durationSeconds: 8, seed: 0 }, { mode: 'text_to_video', references: [] }]])
 })
 
 test('resolution-dependent duration limits update immediately and existing Agnes parameters remain intact', async t => {
@@ -219,7 +305,7 @@ test('resolution-dependent duration limits update immediately and existing Agnes
   model.video_config.param_rules = [{ when: { param_equals: { resolution: '2K' } }, name: 'duration_seconds', max: 6 }]
   const node = { id: 'video', type: 'video', empty: false, x: 0, y: 0, width: 800, height: 450, zIndex: 0, parameters: { model: 'agnes', durationSeconds: 12, resolution: '720P', aspectRatio: '9:16', seed: 17 } }
   await f.render({ node, models: [model] })
-  assert.match(f.container.querySelector('.design-video-settings-trigger')!.textContent!, /9:16.*12s/)
+  assert.match(f.container.querySelector('.design-video-settings-trigger')!.textContent!, /9:16.*12\s*秒/)
   await f.click(f.container.querySelector('.design-video-settings-trigger'))
   assert.equal(f.container.querySelector<HTMLInputElement>('[aria-label="随机种子"]')!.value, '17')
   await f.click([...f.container.querySelectorAll('.design-video-resolution-options button')].find(item => item.textContent === '2K'))

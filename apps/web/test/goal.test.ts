@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实输入框、目标快照排序与共享组件夹具。
- * [OUTPUT]: 验证按语言资源渲染的输入框目标模式标签、加号菜单目标入口与正文开头的选中态、设置阶段无浮条、目标确认后浮条与输入框独立组合、/goal 模式、创建失败恢复、普通聊天隔离、暂停路由及旧快照拒绝；编辑态隐藏重复正文与详情信息，取消恢复原展开状态；所有状态的单行摘要同时保留耗时和紧凑用量且不展示续跑次数，部分用量不冒充确定总量；所有目标头部摘要保持单行，完整正文在下方展开区显示，无验收结果或仅有验收要求时不渲染空报告，有结果后单层展开；受阻或等待说明默认收起，摘要和箭头都可切换，快照与编辑保留展开选择，继续入口始终可用；首页与会话的普通、设计、视频及展开输入框中，Goal 入口、设置中和已启动标记均不分隔专家与设计控件；耗时秒级刷新、分钟边界、快照校准、暂停及完成停止计时。
+ * [OUTPUT]: 验证目标创建、快照与控制路由、输入框及目标摘要的交互，覆盖计时校准、十语预算与部分计量。
  * [POS]: 目标交互回归；不启动模型或模拟前端续跑。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,7 +9,8 @@ import assert from 'node:assert/strict'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { latestGoal, type SessionGoal } from '@monkeyai/protocol'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { DESKTOP_LOCALES } from '@monkeyai/host-bridge'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { elements, fixture, tick } from './helpers/composer.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 import enUS from '../src/shared/i18n/locales/en-US.ts'
@@ -216,7 +217,7 @@ test('目标卡片保持单行，不展开全文或验收要求，编辑后恢�
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const loader = createSourceLoader({
-    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    'react-i18next': { useTranslation: () => ({ i18n: { language: 'en-US' }, t: (key: string) => key }) },
     '@monkeyai/ui/components/button': { Button: ({ variant: _variant, size: _size, ...props }: any) => React.createElement('button', props) },
     '@monkeyai/ui/components/spinner': { Spinner: () => null },
     '@hugeicons/react': { HugeiconsIcon: () => null },
@@ -248,7 +249,7 @@ test('目标不足一分钟显示秒数并实时刷新，快照校准且暂停�
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 50_000 })
   const { createRoot } = await import('react-dom/client')
   const loader = createSourceLoader({
-    'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+    'react-i18next': { useTranslation: () => ({ i18n: { language: 'en-US' }, t: (key: string) => key }) },
     '@monkeyai/ui/components/button': { Button: ({ variant: _variant, size: _size, ...props }: any) => React.createElement('button', props) },
     '@monkeyai/ui/components/spinner': { Spinner: () => null },
     '@hugeicons/react': { HugeiconsIcon: () => null },
@@ -257,7 +258,7 @@ test('目标不足一分钟显示秒数并实时刷新，快照校准且暂停�
   })
   const { GoalPanel, goalDuration } = loader.load(loader.source('features/sessions/GoalPanel.tsx'))
   for (const [seconds, expected] of [[-1, '0s'], [0, '0s'], [0.9, '0s'], [1, '1s'], [59, '59s'], [59.9, '59s'], [60, '1m'], [119, '1m'], [120, '2m'], [3599, '59m'], [3600, '1h 0m'], [3660, '1h 1m']] as const) {
-    assert.equal(goalDuration(seconds), expected)
+    assert.equal(goalDuration(seconds, 'en-US'), expected)
   }
   const container = document.createElement('div')
   document.body.append(container)
@@ -306,13 +307,13 @@ test('目标不足一分钟显示秒数并实时刷新，快照校准且暂停�
   assert.equal(elapsed(), undefined)
 })
 
-test('所有目标状态的单行摘要同时显示耗时与用量，完成后不显示预算分母', async t => {
+test('目标摘要按状态显示耗时或用量，完成后保留预算', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
+  const locales = DESKTOP_LOCALES.map(({ value }) => value)
+  const i18n = await initTestI18n(...locales)
+  await i18n.changeLanguage('en-US')
   const loader = createSourceLoader({
-    'react-i18next': { useTranslation: () => ({ t: (key: string, values: any) => key === 'goal.tokenBudget'
-      ? values.used + ' / ' + values.budget
-      : key === 'goal.tokensCompact' ? values.value + ' Token' : key }) },
     '@monkeyai/ui/components/button': { Button: ({ variant: _variant, size: _size, ...props }: any) => React.createElement('button', props) },
     '@monkeyai/ui/components/spinner': { Spinner: () => null },
     '@hugeicons/react': { HugeiconsIcon: () => null },
@@ -332,7 +333,7 @@ test('所有目标状态的单行摘要同时显示耗时与用量，完成后�
   await render({ effective_limits: limits, usage: { charged_tokens: 12_500 } })
   assert.equal(summary(), '12.5K / 50K', container.innerHTML)
   assert.equal(container.querySelector('.composer-goal-elapsed'), null, '有预算时不同时显示用时')
-  assert.equal(container.querySelector('.composer-goal-tokens')!.getAttribute('title'), 'goal.tokenUsage: goal.tokens / 50000')
+  assert.equal(container.querySelector('.composer-goal-tokens')!.getAttribute('title'), 'Goal token usage: 12,500 goal-metered tokens / 50,000')
   assert.equal(container.textContent!.includes('goal.turns'), false)
   assert.equal(container.textContent!.includes('100'), false, '运行时续跑上限不在界面充当进度')
   await render({ effective_limits: limits, usage: { charged_tokens: 0 } })
@@ -344,8 +345,17 @@ test('所有目标状态的单行摘要同时显示耗时与用量，完成后�
   for (const status of ['active', 'complete', 'budget_limited'] as const) {
     await render({ status, effective_limits: limits, usage: { charged_tokens: 12_500 }, usage_uncertain: true })
     assert.equal(summary(), '12.5K / 50K', '用量不完整时也显示已记录用量和总额度')
-    assert.equal(container.querySelector('.composer-goal-tokens')!.getAttribute('title'), 'goal.tokenUsage: goal.tokensPartial / 50000')
+    assert.equal(container.querySelector('.composer-goal-tokens')!.getAttribute('title'), 'Goal token usage: 12,500 tokens recorded · usage incomplete / 50,000')
   }
+  for (const locale of locales) {
+    await React.act(async () => { await i18n.changeLanguage(locale) })
+    const compact = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 })
+    assert.equal(summary(), i18n.t('goal.tokenBudget', { used: compact.format(12500), budget: compact.format(50000) }))
+    const title = container.querySelector('.composer-goal-tokens')!.getAttribute('title')!
+    assert.ok(title.includes((12500).toLocaleString(locale)), title)
+    assert.ok(title.includes((50000).toLocaleString(locale)), title)
+  }
+  await React.act(async () => { await i18n.changeLanguage('en-US') })
   for (const status of ['paused', 'blocked', 'usage_limited'] as const) {
     await render({ status, effective_limits: limits })
     assert.equal(container.querySelector('.composer-goal-tokens'), null, '暂停及受阻时不显示用量')
@@ -368,7 +378,7 @@ test('停止原因留在状态提示里，卡片不再展开说明和下一步',
   let resource: typeof zhCN | typeof enUS = zhCN
   const translate = (key: string) => key.split('.').reduce<any>((value, part) => value?.[part], resource) ?? key
   const loader = createSourceLoader({
-    'react-i18next': { useTranslation: () => ({ t: translate }) },
+    'react-i18next': { useTranslation: () => ({ i18n: { language: 'en-US' }, t: translate }) },
     '@monkeyai/ui/components/button': { Button: ({ variant: _variant, size: _size, ...props }: any) => React.createElement('button', props) },
     '@monkeyai/ui/components/spinner': { Spinner: () => null },
     '@hugeicons/react': { HugeiconsIcon: () => null },

@@ -9,6 +9,7 @@
     "./models": "./src/models.ts",
     "./billing": "./src/billing.ts",
     "./resource-writes": "./src/resource-writes.ts",
+    "./desktop-locale": "./src/desktop-locale.ts",
     "./devices": "./src/devices.ts",
     "./device-tunnel": "./src/device-tunnel.ts",
     "./thinking": "./src/thinking.ts",

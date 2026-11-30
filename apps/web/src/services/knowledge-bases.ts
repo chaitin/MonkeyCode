@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号请求代理、调用方注入的身份守卫和知识库协议。
- * [OUTPUT]: 提供绑定账号的知识库、图标、正文图片与文档客户端；移动、删除和重新学习返回逐项回执，单篇失败由 runtime 拒绝；目录分页可中止，导入接受有界 UTF-8 文本。
+ * [OUTPUT]: 提供绑定账号的知识库、图标、正文图片与文档客户端。目录分页可中止，文本导入按后缀、字节上限、正文和编码报告具体原因。
  * [POS]: 设置页到账号控制面的接缝；请求前后核对身份，不重放写操作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -51,12 +51,21 @@ export function knowledgeClient(scope: EnvironmentScope, isCurrent: () => boolea
 }
 export type KnowledgeClient = ReturnType<typeof knowledgeClient>
 
+export class KnowledgeFileError extends Error {
+  constructor(readonly reason: 'extension' | 'size' | 'text' | 'empty' | 'unreadable') {
+    super('knowledge_file_invalid')
+  }
+}
+
 export async function readKnowledgeFile(file: File): Promise<KnowledgeDocumentInput> {
-  if (!/\.(md|markdown|txt)$/i.test(file.name) || file.size > KNOWLEDGE_DOCUMENT_MAX_BYTES) throw new Error('knowledge_file_invalid')
+  if (!/\.(md|markdown|txt)$/i.test(file.name)) throw new KnowledgeFileError('extension')
+  if (file.size > KNOWLEDGE_DOCUMENT_MAX_BYTES) throw new KnowledgeFileError('size')
+  const buffer = await file.arrayBuffer().catch(() => { throw new KnowledgeFileError('unreadable') })
   let content: string
-  try { content = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()) }
-  catch { throw new Error('knowledge_file_invalid') }
-  if (!content.trim() || content.includes('\0')) throw new Error('knowledge_file_invalid')
+  try { content = new TextDecoder('utf-8', { fatal: true }).decode(buffer) }
+  catch { throw new KnowledgeFileError('text') }
+  if (content.includes('\0')) throw new KnowledgeFileError('text')
+  if (!content.trim()) throw new KnowledgeFileError('empty')
   const mimeType = /\.txt$/i.test(file.name) ? 'text/plain' : 'text/markdown'
   return { title: file.name.slice(0, 200), content, source_type: 'file', file_name: file.name, mime_type: mimeType, size_bytes: file.size }
 }

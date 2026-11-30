@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖共享按钮、完整值复制按钮、路径规则、组合搜索框、文件图标、滚动监听、目录树节点、分页状态与调用方的来源目录和选择状态。
- * [OUTPUT]: 展示可键盘导航的目录树、文件类型图标、范围说明与分页重试；文件、文件夹和来源目录可复制完整路径并通知结果，复制不触发选择或展开；滚动条空闲时隐藏，图片拖动保留来源会话。
- * [POS]: FilesWorkspace 的左栏；不读取文件正文，不用目录切换替换右侧预览。
+ * [OUTPUT]: 展示依阅读方向用方向键展开或收起的目录树、文件类型图标、范围说明与分页重试；文件、文件夹和来源目录可复制完整路径并通知结果，复制不触发选择或展开；滚动条空闲时隐藏，图片拖动保留来源会话。
+ * [POS]: FilesWorkspace 的目录栏。文件选择和展开回调由外层持有，文件正文交给读取器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
@@ -29,7 +29,7 @@ export function FilesPane({ cwd, nodes, outsideNodes = [], directories, fileScop
   onScope(scope: FileScope): void; onQuery(query: string): void; onToggle(path: string): void
   onSelect(node: FileTreeNode): void; onLoad(path: string, offset?: number): void; onRefresh(): void; onOpenWorkspace?(): void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const tree = useRef<HTMLUListElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   useEffect(() => observeScrollActivity(scroller.current!), [])
@@ -41,19 +41,20 @@ export function FilesPane({ cwd, nodes, outsideNodes = [], directories, fileScop
   const focusPath = focused && visiblePaths.includes(focused) ? focused : selected && visiblePaths.includes(selected) ? selected : visiblePaths[0]
   const scopeLabel = (value: FileScope) => t('workspace.fileTree.' + value)
   const copyPathButton = (path: string, name: string, className?: string) => <ToolCopyButton key={path} text={path} className={className} label={`${t('files.copyFullPath')}: ${name}`} tooltipSide="bottom"
-    onCopyResult={copied => { if (copied) toast.success(t('files.pathCopied')); else toast.error(t('files.reference.copyFailed')) }} />
+    onCopyResult={copied => { if (copied) toast.success(i18n.t('files.pathCopied')); else toast.error(i18n.t('files.reference.copyFailed')) }} />
   const keyboard = (event: KeyboardEvent<HTMLButtonElement>, node: FileTreeNode) => {
     const rows = [...tree.current!.querySelectorAll<HTMLButtonElement>('[role="treeitem"]')].filter(row => !row.disabled)
     const index = rows.indexOf(event.currentTarget)
+    const rtl = document.documentElement.dir === 'rtl'
     let target: HTMLButtonElement | undefined
     if (event.key === 'ArrowDown') target = rows[index + 1]
     else if (event.key === 'ArrowUp') target = rows[index - 1]
     else if (event.key === 'Home') target = rows[0]
     else if (event.key === 'End') target = rows.at(-1)
-    else if (event.key === 'ArrowRight' && node.kind === 'directory') {
+    else if (event.key === (rtl ? 'ArrowLeft' : 'ArrowRight') && node.kind === 'directory') {
       if (!expanded.has(node.path)) onToggle(node.path)
       else if (Number(rows[index + 1]?.getAttribute('aria-level')) > Number(event.currentTarget.getAttribute('aria-level'))) target = rows[index + 1]
-    } else if (event.key === 'ArrowLeft') {
+    } else if (event.key === (rtl ? 'ArrowRight' : 'ArrowLeft')) {
       if (expanded.has(node.path)) onToggle(node.path)
       else target = rows.slice(0, index).reverse().find(row => Number(row.getAttribute('aria-level')) < Number(event.currentTarget.getAttribute('aria-level')))
     } else return
@@ -71,11 +72,14 @@ export function FilesPane({ cwd, nodes, outsideNodes = [], directories, fileScop
   const render = (items: FileTreeNode[], depth = 1) => items.map(node => {
     const folder = node.kind === 'directory'
     const open = folder && expanded.has(node.path)
+    const operation = node.operation && t('workspace.changes.operation.' + node.operation)
+    const staged = node.staged && t('workspace.changes.staged')
+    const description = [operation, staged].filter(Boolean).join(' · ')
     const draggable = !folder && node.kind !== 'symlink' && isWorkspaceImagePath(node.file?.path ?? node.path)
     return <li key={node.path} role="none">
       <div className="files-tree-entry">
-        <Button variant="ghost" className="files-tree-row" role="treeitem" aria-label={node.name} tabIndex={node.path === focusPath ? 0 : -1} onFocus={() => setFocused(node.path)} aria-level={depth} aria-expanded={folder ? open : undefined} aria-selected={!folder && selected === node.path} data-path={node.path} data-current-branch={folder && selected?.startsWith(node.path + '/') || undefined}
-          style={{ paddingLeft: 8 + (depth - 1) * 14 }} disabled={node.kind === 'symlink'} title={node.kind === 'symlink' ? t('workspace.files.symlink') : node.path}
+        <Button variant="ghost" className="files-tree-row" role="treeitem" aria-label={node.name} aria-description={description || undefined} tabIndex={node.path === focusPath ? 0 : -1} onFocus={() => setFocused(node.path)} aria-level={depth} aria-expanded={folder ? open : undefined} aria-selected={!folder && selected === node.path} data-path={node.path} data-current-branch={folder && selected?.startsWith(node.path + '/') || undefined}
+          style={{ paddingInlineStart: 8 + (depth - 1) * 14 }} disabled={node.kind === 'symlink'} title={node.kind === 'symlink' ? t('workspace.files.symlink') : node.path}
           draggable={draggable} onDragStart={event => {
             if (!draggable) return
             event.dataTransfer.effectAllowed = 'copy'
@@ -83,10 +87,10 @@ export function FilesPane({ cwd, nodes, outsideNodes = [], directories, fileScop
           }} onKeyDown={event => keyboard(event, node)} onClick={() => folder ? onToggle(node.path) : onSelect(node)}>
           <HugeiconsIcon icon={open ? ArrowDown01Icon : ArrowRight01Icon} size={11} className={folder ? undefined : 'invisible'} aria-hidden="true" />
           {folder ? <HugeiconsIcon icon={Folder01Icon} size={15} aria-hidden="true" /> : <FileTypeIcon path={node.name} />}
-          <span className="files-tree-name">{node.name}</span>
+          <span className="files-tree-name"><bdi>{node.name}</bdi></span>
           {folder && !open && selected?.startsWith(node.path + '/') && <span className="files-tree-current-dot" title={t('workspace.fileTree.containsCurrent')} />}
-          {node.operation && <span className="files-tree-operation" data-operation={node.operation} title={t('workspace.changes.operation.' + node.operation)}>{t('workspace.changes.operation.' + node.operation)}</span>}
-          {node.staged && <span title={t('workspace.changes.staged')}>●</span>}
+          {operation && <span className="files-tree-operation" data-operation={node.operation} title={operation}>{operation}</span>}
+          {staged && <span title={staged}>●</span>}
         </Button>
         {copyPathButton(workspaceAbsolutePath(node.file?.path ?? node.path, cwd), node.name, 'files-tree-copy')}
       </div>

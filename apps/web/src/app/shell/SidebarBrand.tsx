@@ -14,7 +14,8 @@ import { IconButtonTip } from '@/shared/ui/IconButtonTip'
 export function SidebarBrand({ compact, children }: { compact: boolean; children?: ReactNode }) {
   const branding = useBranding()
   const { t } = useTranslation()
-  const { toggleSidebar } = useSidebar()
+  const { toggleSidebar, open, isMobile, openMobile } = useSidebar()
+  const expanded = isMobile ? openMobile : open
   return (
     <SidebarHeader className="sidebar-brand h-12 flex-row items-center gap-2 px-3">
       {compact ? (
@@ -30,7 +31,7 @@ export function SidebarBrand({ compact, children }: { compact: boolean; children
       </span>
       <div className="sidebar-brand-actions flex shrink-0 items-center gap-0.5">
         {children}
-        <SidebarTrigger className="shrink-0" />
+        <SidebarTrigger className="shrink-0" aria-expanded={expanded} aria-label={t(expanded ? 'nav.hideSidebar' : 'nav.showSidebar')} />
       </div>
     </SidebarHeader>
   )

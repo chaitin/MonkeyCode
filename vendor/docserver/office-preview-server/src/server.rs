@@ -1,3 +1,8 @@
+//! [INPUT]: 接收预览会话凭据、上传文件及 HTTP Range 请求。
+//! [OUTPUT]: 提供受会话保护的预览页、进度与产物，以及随包十语和 PDF.js 脚本。
+//! [POS]: 本机 Office 服务的路由入口；会话保存转换结果，页面负责语言选择。
+//! [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+
 use crate::session::{Phase, Session, SessionStore};
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
@@ -45,6 +50,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/p/{id}/events", get(crate::events::events))
         .route("/p/{id}/doc", get(doc))
         .route("/preview.js", get(preview_js))
+        .route("/preview-locale.js", get(preview_locale))
         .route("/vendor/pdf.js", get(vendor_pdf))
         .route("/vendor/pdf.worker.js", get(vendor_pdf_worker))
         .with_state(state)
@@ -106,6 +112,13 @@ async fn preview_js() -> impl IntoResponse {
             "application/javascript; charset=utf-8",
         )],
         include_str!("../static/preview.js"),
+    )
+}
+
+async fn preview_locale() -> impl IntoResponse {
+    (
+        [(axum::http::header::CONTENT_TYPE, "application/javascript; charset=utf-8")],
+        include_str!("../static/preview-locale.js"),
     )
 }
 

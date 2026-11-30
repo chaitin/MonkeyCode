@@ -1,0 +1,41 @@
+/**
+ * [INPUT]: 读取系统配色偏好及正文声明的书写方向。
+ * [OUTPUT]: 提供鸿蒙桌面十份离线政策的排版、列表缩进和深浅配色。
+ * [POS]: 随 ArkWeb 正文打包的公共样式。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #1a1a1a;
+  --fg-dim: #5c5c5c;
+  --line: #e6e6e6;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121212;
+    --fg: #f2f2f2;
+    --fg-dim: #a8a8a8;
+    --line: #2e2e2e;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: system-ui, -apple-system, "HarmonyOS Sans SC", "Noto Sans CJK SC", sans-serif;
+  font-size: 15px;
+  line-height: 1.85;
+  -webkit-text-size-adjust: 100%;
+}
+main { max-width: 40em; margin: 0 auto; padding: 32px 24px 64px; }
+
+h1 { margin: 0; font-size: 24px; line-height: 1.35; font-weight: 600; }
+.lead { margin: 12px 0 0; color: var(--fg-dim); }
+
+section { margin-top: 28px; padding-top: 28px; border-top: 1px solid var(--line); }
+h2 { margin: 0; font-size: 17px; line-height: 1.5; font-weight: 600; }
+p { margin: 10px 0 0; color: var(--fg-dim); }
+ul { margin: 10px 0 0; padding-inline-start: 1.35em; }
+li { margin-top: 6px; color: var(--fg-dim); }

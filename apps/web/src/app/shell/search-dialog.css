@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖 SearchDialog 的选项、分组、命中片段与主题变量。
+ * [OUTPUT]: 控制侧栏搜索弹窗的位置、列表滚动与键盘选中状态的样式。
+ * [POS]: 侧栏搜索专用样式。选项随界面阅读方向对齐，路径保留自身方向。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 /* 搜索弹窗：靠上居中（像 Spotlight），宽度给长标题留够；弹窗本身不滚，只有结果列表滚。
    DialogContent 默认是垂直居中、带内边距的表单弹窗，这几项在这里整体换掉。 */
 .search-dialog {
@@ -62,7 +68,7 @@
   background: transparent;
   color: var(--foreground);
   font-size: var(--text-sm);
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 .search-dialog-option[aria-selected='true'] {

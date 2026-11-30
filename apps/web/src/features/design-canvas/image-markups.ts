@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 读取图片标注和原素材尺寸，使用文字墨迹与指针路径。
+ * [OUTPUT]: 提供标注创建、命中、变换、分段擦除和导出绘制。
+ * [POS]: 图片标注图层与图片下载共用的几何和绘制规则。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { CanvasPoint, ImageMarkup } from '@monkeyai/protocol'
 
 export type MarkupTool = 'select' | 'brush' | 'rectangle' | 'ellipse' | 'line' | 'arrow' | 'text' | 'erase'
@@ -125,6 +131,11 @@ export function textMarkupAt(point: CanvasPoint, text: string, color: string, fo
   return clampMarkup({ id, kind: 'text', color, text, fontSize, fontWeight: 600, x: clamp(point.x, -0.5, 1.5 - width), y: clamp(point.y, -0.5, 1.5 - height), width, height })
 }
 
+// 与界面的 dir="auto" 一致。隔离符只参与 Canvas 排版，原文原样留在工程里。
+function isolatedMarkupText(text: string): string {
+  return '\u2068' + text + '\u2069'
+}
+
 export interface MarkupTextInk {
   ascent: number
   descent: number
@@ -138,7 +149,8 @@ export function markupTextInk(fontPx: number, fontWeight: number, sample: string
   const context = document.createElement('canvas').getContext('2d')
   if (!context) return fallback
   context.font = `${fontWeight} ${fontPx}px sans-serif`
-  return inkFromMetrics(context.measureText(sample || '国'), fallback)
+  context.textAlign = 'left'
+  return inkFromMetrics(context.measureText(isolatedMarkupText(sample || '国')), fallback)
 }
 
 export function markupTextBaseline(boxHeight: number, ink: Pick<MarkupTextInk, 'ascent' | 'descent'>): number {
@@ -240,6 +252,49 @@ function charWidth(char: string, fontPx: number): number {
   return /[\u2e80-\u9fff\uac00-\ud7af\u3040-\u30ff\uff00-\uffef]/.test(char) ? fontPx : fontPx * 0.56
 }
 
+type TextMark = Extract<ImageMarkup, { kind: 'text' }>
+interface GlyphBox { text: string; left: number; right: number }
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+const measuredGlyphs = new WeakMap<TextMark, { fontPx: number; boxes: GlyphBox[] }>()
+
+/** DOM 按字素测出混排后的实际位置。指针移动时，同一标注复用测量。 */
+function markupGlyphBoxes(mark: TextMark, fontPx: number): GlyphBox[] {
+  const cached = measuredGlyphs.get(mark)
+  if (cached?.fontPx === fontPx) return cached.boxes
+  const segments = [...graphemes.segment(mark.text)]
+  let cursor = 0
+  const boxes = segments.map(({ segment }) => {
+    const left = cursor
+    cursor += charWidth(segment, fontPx)
+    return { text: segment, left, right: cursor }
+  })
+  if (typeof document !== 'undefined' && document.body) {
+    const range = document.createRange()
+    if (typeof range.getBoundingClientRect === 'function') {
+      const sample = document.createElement('span')
+      sample.dir = 'auto'
+      sample.style.cssText = 'position:fixed;left:0;top:0;width:max-content;visibility:hidden;pointer-events:none;white-space:pre;letter-spacing:normal;'
+      sample.style.font = `${mark.fontWeight} ${fontPx}px sans-serif`
+      const content = document.createTextNode(mark.text)
+      sample.append(content)
+      document.body.append(sample)
+      try {
+        const origin = sample.getBoundingClientRect().left
+        for (const [i, { index, segment }] of segments.entries()) {
+          range.setStart(content, index)
+          range.setEnd(content, index + segment.length)
+          const rect = range.getBoundingClientRect()
+          boxes[i] = { text: segment, left: rect.left - origin, right: rect.right - origin }
+        }
+      } finally {
+        sample.remove()
+      }
+    }
+  }
+  measuredGlyphs.set(mark, { fontPx, boxes })
+  return boxes
+}
+
 function rectHits(box: { x: number; y: number; w: number; h: number }, eraser: CanvasPoint[], radiusPx: number, width: number, height: number): boolean {
   return eraser.some(point => {
     const x = point.x * width, y = point.y * height
@@ -255,30 +310,29 @@ export function eraseMarkups(markups: ImageMarkup[], eraserPoints: CanvasPoint[]
   return markups.flatMap(mark => {
     if (mark.kind === 'text') {
       const fontPx = Math.max(1, mark.fontSize * height)
-      const chars = [...mark.text]
-      const widths = chars.map(char => charWidth(char, fontPx))
+      const boxes = markupGlyphBoxes(mark, fontPx)
       const ink = markupTextInk(fontPx, mark.fontWeight, mark.text)
-      const boxHeight = mark.height * height
-      let cursor = mark.x * width
-      const top = mark.y * height + (boxHeight - ink.ascent - ink.descent) / 2
-      const kept = chars.map((_, index) => {
-        const box = { x: cursor, y: top, w: widths[index]!, h: ink.ascent + ink.descent }
-        cursor += widths[index]!
-        return !rectHits(box, eraser, radiusPx, width, height)
+      const top = mark.y * height + (mark.height * height - ink.ascent - ink.descent) / 2
+      const removed = boxes.map(({ left, right }) => {
+        const start = Math.max(0, left + ink.left)
+        const end = Math.min(mark.width * width, right + ink.left)
+        return end > start && rectHits({ x: mark.x * width + start, y: top, w: end - start, h: ink.ascent + ink.descent }, eraser, radiusPx, width, height)
       })
-      if (kept.every(Boolean)) return [mark]
+      if (!removed.some(Boolean)) return [mark]
+      // 在视觉顺序上分段，再按逻辑顺序取原文。反向文字的首字可能位于最右边。
       const pieces: ImageMarkup[] = []
-      let index = 0
-      let offset = 0
-      while (index < chars.length) {
-        if (!kept[index]) { offset += widths[index]!; index += 1; continue }
-        const start = index
-        let run = 0
-        while (index < chars.length && kept[index]) { run += widths[index]!; index += 1 }
-        const text = chars.slice(start, index).join('')
-        const next = clampMarkup({ ...mark, id: start === 0 ? mark.id : newMarkupId(), text, x: mark.x + offset / width, width: run / width })
+      const visual = boxes.map((box, i) => ({ ...box, i })).sort((a, b) => a.left - b.left || a.i - b.i)
+      let start = 0
+      while (start < visual.length) {
+        if (removed[visual[start]!.i]) { start++; continue }
+        let end = start + 1
+        while (end < visual.length && !removed[visual[end]!.i]) end++
+        const run = visual.slice(start, end)
+        const left = Math.min(...run.map(box => box.left)), right = Math.max(...run.map(box => box.right))
+        const text = run.sort((a, b) => a.i - b.i).map(box => box.text).join('')
+        const next = clampMarkup({ ...mark, id: run[0]!.i === 0 ? mark.id : newMarkupId(), text, x: mark.x + left / width, width: (right - left) / width })
         if (next) pieces.push(next)
-        offset += run
+        start = end
       }
       return pieces
     }
@@ -399,12 +453,13 @@ export function paintImageMarkups(context: CanvasRenderingContext2D | MarkupPain
       context.textAlign = 'left'
       context.textBaseline = 'alphabetic'
       const measurable = context as CanvasRenderingContext2D
+      const display = isolatedMarkupText(mark.text)
       const fallback = markupTextInk(fontPx, mark.fontWeight, mark.text)
-      const ink = typeof measurable.measureText === 'function' ? inkFromMetrics(measurable.measureText(mark.text), fallback) : fallback
+      const ink = typeof measurable.measureText === 'function' ? inkFromMetrics(measurable.measureText(display), fallback) : fallback
       context.beginPath()
       context.rect(boxX, boxY, mark.width * width, boxHeight)
       context.clip()
-      context.fillText(mark.text, boxX + ink.left, boxY + markupTextBaseline(boxHeight, ink))
+      context.fillText(display, boxX + ink.left, boxY + markupTextBaseline(boxHeight, ink))
     } else {
       const stroke = markupStrokePixels(mark.strokeWidth, width, height)
       context.lineWidth = stroke

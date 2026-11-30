@@ -1,10 +1,11 @@
 /**
- * [INPUT]: 依赖会话移除通知、国际化与 toast。
+ * [INPUT]: 依赖会话移除记录、当前窗口的翻译上下文和 Sonner 通知。
  * [OUTPUT]: 导出技能移除通知的去重、标题与展示函数。
- * [POS]: 会话资源移除的用户提示；过期通知不重复展示。
+ * [POS]: 会话资源移除的用户提示；同一通知只展示一次，标题与说明随窗口语言更新。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import i18next from 'i18next'
+import { createElement } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import type { RemovedSkill, SessionResourceState } from '@monkeyai/protocol'
 
@@ -27,10 +28,24 @@ export function takeRemovedSkillsNotice(state: SessionResourceState, now = Date.
   return removed
 }
 
+function RemovedSkillsTitle({ skills }: { skills: RemovedSkill[] }) {
+  const { t, i18n } = useTranslation()
+  return removedSkillsTitle(skills, t, i18n.language)
+}
+
+function RemovedSkillsHint() {
+  const { t } = useTranslation()
+  return t('capabilities.skills.removedHint')
+}
+
 /** 运行时自动移除已确认删除的技能后提示用户 */
 export function announceRemovedSkills(state: SessionResourceState): void {
   const removed = takeRemovedSkillsNotice(state)
   if (!removed) return
-  const t = (key: string, options?: Record<string, unknown>) => String(i18next.t(key, options))
-  toast.info(removedSkillsTitle(removed.skills, t, i18next.language), { id: 'removed-skills:' + removed.notice, description: t('capabilities.skills.removedHint'), closeButton: true, duration: 8000 })
+  toast.info(createElement(RemovedSkillsTitle, { skills: removed.skills }), {
+    id: 'removed-skills:' + removed.notice,
+    description: createElement(RemovedSkillsHint),
+    closeButton: true,
+    duration: 8000,
+  })
 }

@@ -70,12 +70,12 @@ export function LoginPage() {
   return (
     <main className="app-viewport relative mt-(--titlebar-height) flex items-center justify-center bg-background text-foreground">
       {adding && (
-        <Button variant="ghost" size="sm" className="absolute top-4 left-4" disabled={signIn.busy} onClick={back}>
-          <HugeiconsIcon icon={ArrowLeft01Icon} size={16} />
+        <Button variant="ghost" size="sm" className="absolute top-4 start-4" disabled={signIn.busy} onClick={back}>
+          <HugeiconsIcon icon={ArrowLeft01Icon} size={16} className="rtl:rotate-180" />
           {t('login.backToApp')}
         </Button>
       )}
-      <LanguageSwitch className="absolute top-4 right-4" />
+      <LanguageSwitch className="absolute top-4 end-4" />
 
       {/* noValidate：地址允许不带协议，校验由 resolveServer 做，不让浏览器的 type=url 规则拦截提交 */}
       <form
@@ -129,9 +129,9 @@ export function LoginPage() {
 
         <div className="flex flex-col gap-2">
           <Button type="submit" className="w-full" disabled={!canLogin}>
-            {signIn.busy ? t(signIn.authorizeUrl ? 'login.busy' : 'login.preparing') : t('login.button')}
+            {t(signIn.progressKey)}
           </Button>
-          {signIn.busy && <LoginProgress url={signIn.authorizeUrl} onCancel={signIn.cancel} centered />}
+          {signIn.busy && !signIn.cancelling && <LoginProgress url={signIn.authorizeUrl} onCancel={signIn.cancel} centered />}
           {signIn.error && <p className="text-center text-xs break-all text-destructive select-text">{signIn.error}</p>}
         </div>
       </form>

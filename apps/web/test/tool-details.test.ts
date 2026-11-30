@@ -31,7 +31,7 @@ function load(url: URL, dependencies: Record<string, unknown> = {}, navigator?: 
   const module = { exports: {} as any }
   new Function('require', 'exports', 'module', 'navigator', code)((name: string) => {
     if (name in dependencies) return dependencies[name]
-    if (name === '@/shared/source-language' || name === '@/shared/ui/use-code-syntax') return syntaxLoader.load(syntaxLoader.source(name.slice(2) + '.ts'))
+    if (name === '@/shared/text-search' || name === '@/shared/source-language' || name === '@/shared/ui/use-code-syntax') return syntaxLoader.load(syntaxLoader.source(name.slice(2) + '.ts'))
     if (name.endsWith('.css')) return {}
     if (name === './ToolSearchContext' || name === './tool-search') return load(new URL(name + '.ts', url), dependencies, navigator)
     if (name === './ToolName' || name === './disclosure-motion') return load(new URL(name + '.tsx', url), dependencies, navigator)
@@ -102,7 +102,8 @@ test('real detail components render translated command, file, search, and edit v
     assert.ok(grep.includes(i18n.t('tools.matchCount', { count: 1 })))
     assert.ok(grep.includes('class="tool-match-meta">:41</span>'))
     assert.ok(grep.includes('<pre>const a = 1</pre>'))
-    assert.ok(grep.includes('title="."><span>.</span>'), 'a dot search expression is not a directory label')
+    const fields: DocumentFragment = require('jsdom').JSDOM.fragment(grep)
+    assert.equal(fields.querySelector('.tool-fields dd[title="."] span')?.textContent, '.', 'a dot search expression is not a directory label')
     assert.ok(!grep.includes('tools.'))
 
     const edit = render(
@@ -497,6 +498,15 @@ test('browser history renders what an operation recorded, and keeps opaque handl
     assert.match(summary, /tool-result-title/)
     assert.match(summary, /tool-result-chevron tool-disclosure-chevron/)
     assert.ok(summary.indexOf('tool-result-title') < summary.indexOf('tool-disclosure-chevron'), '复用其他结果的文字后置箭头')
+  }
+
+  i18n.addResourceBundle('ar', 'translation', require('../src/shared/i18n/locales/ar.ts').default)
+  await i18n.changeLanguage('ar')
+  for (const [count, caption] of [[0, 'لا نتائج'], [1, 'نتيجة واحدة'], [2, 'نتيجتان'], [5, (5).toLocaleString('ar') + ' نتائج']] as const) {
+    const hits = Array.from({ length: count }, (_, i) => ({ title: 'example ' + i, url: 'https://example.com/' + i, snippet: '' }))
+    const html = render({ call: call('mcp__monkeyai_browser__browser_research', {}), operation: record({ tool: 'browser_research', data: [{ query: 'example', hits }] }) })
+    assert.ok(html.includes('<span>' + caption + '</span>'), html)
+    assert.equal((html.match(/class="browser-research-hit-text/g) ?? []).length, Math.min(count, 3))
   }
 })
 

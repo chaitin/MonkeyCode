@@ -4,14 +4,18 @@
  * [POS]: 图片生成交互回归；不调用实际模型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { test } from 'node:test'
+import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 test('image prompt composer opens generation settings and submits selected options', async (t) => {
+  const i18n = await initTestI18n('zh-CN', 'ar')
+  t.after(async () => { await i18n.changeLanguage('zh-CN') })
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const submissions: any[] = []
@@ -78,7 +82,12 @@ test('image prompt composer opens generation settings and submits selected optio
   await React.act(async () => (container.querySelector('[aria-label="收起输入框"]') as HTMLButtonElement).click())
   assert.equal(form.classList.contains('is-expanded'), false)
   assert.equal(textarea.value, '给花朵添加手绘花边')
-  await React.act(async () => (container.querySelector('[aria-label="开始重新生成图片"]') as HTMLButtonElement).click())
+  textarea.focus()
+  await React.act(async () => { await i18n.changeLanguage('ar') })
+  assert.equal(document.activeElement, textarea)
+  assert.equal(textarea.placeholder, 'صِف التعديلات التي تريد إجراءها على هذه الصورة…')
+  assert.deepEqual(ratios, ['16:9'])
+  await React.act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="إعادة إنشاء الصورة"]')!.click())
   assert.deepEqual(submissions, [{ prompt: '给花朵添加手绘花边', parameters: { aspectRatio: '16:9', quality: '2K', model: 'image-model' } }])
 })
 
@@ -141,7 +150,7 @@ test('image prompt composer follows container dimensions instead of the model de
   node = { ...node, width: 700, height: 1000 }
   await render()
   assert.match(summary(), /≈.*3:4/, 'nonstandard dimensions must not claim an exact preset')
-  assert.match(container.querySelector('.design-image-settings-trigger')?.getAttribute('title') ?? '', /700.*1000/)
+  assert.match(container.querySelector('.design-image-settings-trigger')?.getAttribute('title') ?? '', /700 × 1,000/)
 
   await React.act(async () => ([...container.querySelectorAll<HTMLButtonElement>('.design-image-quality-options button')].find(button => button.textContent === '2k')!).click())
   assert.equal(changes.at(-1), '1:1', 'quality changes must still choose a supported ratio')

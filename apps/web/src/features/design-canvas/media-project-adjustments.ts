@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 读取工程变换、素材尺寸与文字样式。
+ * [OUTPUT]: 提供画中画位置、对齐、适配布局与文字渲染样式。
+ * [POS]: 预览与导出共用的几何计算。预设标识与界面语言独立。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { CSSProperties } from 'react'
 import type { MediaProjectTextStyle, MediaProjectTransform } from '@monkeyai/protocol'
 
@@ -7,17 +13,17 @@ export const DEFAULT_MEDIA_PROJECT_TRANSFORM: MediaProjectTransform = {
 
 // MiniMax Design 3.0.21：fi / x0。中心偏移比例转换为本工程的中心点比例。
 export const MEDIA_PROJECT_PIP_PRESETS = [
-  { id: 'top-left', label: '左上', group: '角落位置', x: -.35, y: -.35, scaleX: .3, scaleY: .3 },
-  { id: 'top-right', label: '右上', group: '角落位置', x: .35, y: -.35, scaleX: .3, scaleY: .3 },
-  { id: 'bottom-left', label: '左下', group: '角落位置', x: -.35, y: .35, scaleX: .3, scaleY: .3 },
-  { id: 'bottom-right', label: '右下', group: '角落位置', x: .35, y: .35, scaleX: .3, scaleY: .3 },
-  { id: 'split-left', label: '左半屏', group: '分屏', x: -.25, y: 0, scaleX: .5, scaleY: 1 },
-  { id: 'split-right', label: '右半屏', group: '分屏', x: .25, y: 0, scaleX: .5, scaleY: 1 },
-  { id: 'split-top', label: '上半屏', group: '分屏', x: 0, y: -.25, scaleX: 1, scaleY: .5 },
-  { id: 'split-bottom', label: '下半屏', group: '分屏', x: 0, y: .25, scaleX: 1, scaleY: .5 },
-  { id: 'center-small', label: '居中小', group: '居中与全屏', x: 0, y: 0, scaleX: .5, scaleY: .5 },
-  { id: 'center-medium', label: '居中中', group: '居中与全屏', x: 0, y: 0, scaleX: .7, scaleY: .7 },
-  { id: 'fullscreen', label: '全屏', group: '居中与全屏', x: 0, y: 0, scaleX: 1, scaleY: 1 },
+  { id: 'top-left', group: 'corners', x: -.35, y: -.35, scaleX: .3, scaleY: .3 },
+  { id: 'top-right', group: 'corners', x: .35, y: -.35, scaleX: .3, scaleY: .3 },
+  { id: 'bottom-left', group: 'corners', x: -.35, y: .35, scaleX: .3, scaleY: .3 },
+  { id: 'bottom-right', group: 'corners', x: .35, y: .35, scaleX: .3, scaleY: .3 },
+  { id: 'split-left', group: 'split', x: -.25, y: 0, scaleX: .5, scaleY: 1 },
+  { id: 'split-right', group: 'split', x: .25, y: 0, scaleX: .5, scaleY: 1 },
+  { id: 'split-top', group: 'split', x: 0, y: -.25, scaleX: 1, scaleY: .5 },
+  { id: 'split-bottom', group: 'split', x: 0, y: .25, scaleX: 1, scaleY: .5 },
+  { id: 'center-small', group: 'center', x: 0, y: 0, scaleX: .5, scaleY: .5 },
+  { id: 'center-medium', group: 'center', x: 0, y: 0, scaleX: .7, scaleY: .7 },
+  { id: 'fullscreen', group: 'center', x: 0, y: 0, scaleX: 1, scaleY: 1 },
 ] as const
 
 export function mediaProjectPipPreset(transform: MediaProjectTransform, id: string): MediaProjectTransform {

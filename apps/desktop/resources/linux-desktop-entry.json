@@ -1,0 +1,21 @@
+{
+  "linux": {
+    "description": "Chat with AI, work with files, and automate tasks",
+    "desktop": {
+      "entry": {
+        "Name[zh]": "百智办公",
+        "Comment[zh]": "与 AI 对话、处理文件并自动执行任务",
+        "Comment[zh_TW]": "與 AI 對話、處理檔案，讓工作自動化",
+        "Comment[zh_HK]": "與 AI 對話、處理檔案，讓工作自動化",
+        "Comment[zh_MO]": "與 AI 對話、處理檔案，讓工作自動化",
+        "Comment[ja]": "AI とチャットしながら、ファイルを編集したり、タスクを自動化したりできます",
+        "Comment[ko]": "AI와 대화하고 파일을 편집하고 작업을 자동화하세요",
+        "Comment[es]": "Conversa con la IA, trabaja con archivos y automatiza tareas",
+        "Comment[fr]": "Discutez avec l’IA, travaillez sur vos fichiers et automatisez vos tâches",
+        "Comment[de]": "Mit KI chatten, Dateien bearbeiten und Aufgaben automatisieren",
+        "Comment[ru]": "Общайтесь с ИИ, работайте с файлами и автоматизируйте задачи",
+        "Comment[ar]": "تحدّث مع الذكاء الاصطناعي واعمل على ملفاتك وأتمت مهامك"
+      }
+    }
+  }
+}

@@ -1,12 +1,13 @@
 /**
  * [INPUT]: 依赖真实设置与知识库整页、默认资源偏好、原生窗口入口、全局 Provider 和隔离账号内存资料及支持离开阻止的数据路由。
- * [OUTPUT]: 提供中英文、嵌套目录、自定义图标上传与回显、正文图片及失败回退、长名称与简介、明暗主题、空态、功能缺失、网络失败及多层分组读写授权的可操作预览。
+ * [OUTPUT]: 提供十语知识库预览，支持文档导入、正文与图标图片、双向文字嵌套路径与分组授权，模拟空态和请求失败。
  * [POS]: 知识库浏览器夹具；新增、编辑、删除、移动、批量与共享仅修改内存，不访问真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createRoot } from 'react-dom/client'
 import { createMemoryRouter, RouterProvider, Outlet } from 'react-router'
 import { createBrowserHost, type HostApi } from '@monkeyai/host-bridge'
+import { isDesktopLocale } from '@monkeyai/protocol/desktop-locale'
 import type { Theme } from '../src/shared/prefs/store'
 import type { ConfigView } from '../src/features/settings/store'
 import { ROOT_GROUP_ID, type KnowledgeBase, type KnowledgeBaseInput, type KnowledgeDocument, type KnowledgeDocumentInput, type ShareTargets, type KnowledgeDocumentMove, type KnowledgeDocumentBatch, type KnowledgeGrant, type KnowledgeGrantInput } from '@monkeyai/protocol'
@@ -21,7 +22,9 @@ document.documentElement.classList.toggle('dark', theme === 'dark')
 if (['century-blue', 'textured-gray'].includes(theme)) document.documentElement.dataset.theme = theme
 const uuid = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const userId = uuid(1), serverUrl = 'https://knowledge-preview.invalid'
-const en = params.get('lang') === 'en'
+const language = params.get('lang')
+const locale = language === 'en' ? 'en-US' : isDesktopLocale(language) ? language : 'zh-CN'
+const en = locale === 'en-US'
 const shareUsers = [{ id: uuid(200), name: en ? 'Lin Xia' : '林夏', email: 'lin.xia@example.test' }, { id: uuid(201), name: en ? 'Zhou Ning' : '周宁', email: 'zhou.ning@example.test' }]
 const shareGroups = [
   { id: ROOT_GROUP_ID, name: en ? 'All members' : '全部成员' },
@@ -91,6 +94,12 @@ documents.push(...bases.flatMap(kb => Array.from({ length: 3 }, (_, i): Knowledg
   source_type: 'text', file_name: null, content: '', status: 'learned', error_message: null,
 }))))
 for (const doc of documents.filter(doc => doc.node_type === 'document')) doc.content += '\n\n> **重点说明**\n\n| 场景 | 能力 |\n| --- | --- |\n| 办公 | 文档 |\n\n```ts\nconst ready = true\n```'
+if (params.get('scene') === 'mixed-path') {
+  for (const doc of documents) {
+    if (doc.node_type === 'folder' && doc.position === 0) doc.title = 'أرشيف'
+    if (doc.node_type === 'document' && doc.position === 0) doc.title = 'Release-2026.pdf'
+  }
+}
 if (params.get('scene') === 'images') {
   for (const doc of documents.filter(doc => doc.node_type === 'document')) doc.content = `# 首页\n\n个人学习知识库的入口。\n\n![知识结构](/api/kb/${doc.kb_id}/assets/${assetName})\n\n## 正在学\n\n图片引用保留服务端原始地址。`
 }
@@ -173,7 +182,9 @@ window.monkeyai = {
     else if (method.endsWith('/documents/save')) {
       const previous = documents.find(doc => doc.id === p.documentId)
       if (previous && params.has('permissions') && (params.has('fail-document') || p.input.expected_revision !== previous.revision)) return { error: { code: -32600, message: 'Invalid request', data: { reason: 'document_revision_conflict' } } }
-      const doc: KnowledgeDocument = { ...documents[0], parent_id: null, node_type: 'document', ...previous, ...p.input, id: p.documentId || crypto.randomUUID(), kb_id: p.id!, revision: (previous?.revision ?? 0) + 1, status: p.input.node_type === 'folder' ? 'learned' : 'pending', error_message: null }
+      const sameContent = previous?.content === p.input.content && previous !== undefined
+      const status = p.input.node_type === 'folder' ? 'learned' : sameContent ? previous.status : 'pending'
+      const doc: KnowledgeDocument = { ...documents[0], parent_id: null, node_type: 'document', ...previous, ...p.input, id: p.documentId || crypto.randomUUID(), kb_id: p.id!, revision: (previous?.revision ?? 0) + 1, status, error_message: sameContent ? previous.error_message : null }
       documents = [doc, ...documents.filter(value => value.id !== doc.id)]; result = doc
     } else if (method.endsWith('/documents/delete')) { documents = documents.filter(doc => doc.id !== p.documentId); result = {} }
     else if (method.endsWith('/list')) {
@@ -193,7 +204,7 @@ window.monkeyai = {
   },
 }
 const { initI18n } = await import('../src/shared/i18n')
-await initI18n(en ? 'en-US' : 'zh-CN')
+await initI18n(locale)
 const { useAuth } = await import('../src/entities/account/store')
 useAuth.setState({ status: 'authenticated', account: { id: userId, user: { id: userId, name: '预览账号' }, server: { kind: 'private', url: serverUrl }, lastUsedAt: '' } })
 const { useSettings } = await import('../src/features/settings/store')

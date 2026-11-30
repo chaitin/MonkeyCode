@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 依赖 ACP 问答类型、共享 UI 控件、国际化与错误文案。
- * [OUTPUT]: 提供 QuestionCard、问答展示类型、选项样式与 InteractionReadStatus；回答框包含输入法结束后 500ms 一次性回车保护。
+ * [OUTPUT]: 提供 QuestionCard、仅供显示的题干与选项译文、选项样式与 InteractionReadStatus；回答框包含输入法结束后 500ms 一次性回车保护。
+ * 自定义回答另附各题输入时的语言，供调用方解释数字。保存失败时保留原因，按当前语言展示，已有选择可供重试。
  * [POS]: 会话与设计确认共用的逐题问答控件；调用方负责保存，app/styles.css 提供卡片布局。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -32,7 +33,8 @@ export type QuestionDetailsRenderer = (onReviewReady: (ready: boolean) => void) 
 export type QuestionOptionView = { value: string; label: string; description?: string }
 /** 返回 null 时仍用默认单选/多选；返回节点则整组替换，不能改提交值。 */
 export type QuestionOptionsRenderer = (input: { questionIndex: number; question: Question; options: QuestionOptionView[]; selected: string[]; disabled: boolean; onSelect: (value: string) => void }) => ReactNode | null
-export type QuestionCardProps = { ask: QuestionCardAsk; renderQuestionDetails?: QuestionDetailsRenderer; renderOptions?: QuestionOptionsRenderer; onSubmit: (answers: Answer[]) => void | Promise<void>; onSkip: () => void }
+export interface QuestionDisplay { header: string; subject: string; body: string; options: Question['options'] }
+export type QuestionCardProps = { ask: QuestionCardAsk; presentQuestion?: (question: Question) => QuestionDisplay | undefined; renderQuestionDetails?: QuestionDetailsRenderer; renderOptions?: QuestionOptionsRenderer; onSubmit: (answers: Answer[], inputLanguages?: readonly string[]) => void | Promise<void>; onSkip: () => void }
 
 const OTHER = '__other__'
 const questionShell = 'question-card'
@@ -48,8 +50,9 @@ export function questionOptionClass(selected: boolean, described: boolean) {
 }
 
 /** 引擎的提问：逐题展示选择或纯输入，直接输入保留为自定义回答。 */
-export function QuestionCard({ ask, renderQuestionDetails, renderOptions, onSubmit, onSkip }: QuestionCardProps) {
-  const { t } = useTranslation()
+export function QuestionCard({ ask, presentQuestion, renderQuestionDetails, renderOptions, onSubmit, onSkip }: QuestionCardProps) {
+  const { t, i18n } = useTranslation()
+  const inputLanguages = useRef<string[]>([])
   const [step, setStep] = useState(0)
   const titleId = useId()
   const titleRef = useRef<HTMLParagraphElement>(null)
@@ -70,7 +73,7 @@ export function QuestionCard({ ask, renderQuestionDetails, renderOptions, onSubm
   const [picked, setPicked] = useState<Record<number, string[]>>({})
   const [custom, setCustom] = useState<Record<number, string>>({})
   const [submitting, setSubmitting] = useState(false)
-  const [saveError, setSaveError] = useState('')
+  const [failure, setFailure] = useState<{ error: unknown }>()
   const [invalidated, setInvalidated] = useState(false)
   const [reviewReady, setReviewReady] = useState(true)
   if (ask.loading || ask.error) return <div data-interaction="question" className={questionShell}><div className="question-card-content"><div className="text-sm font-medium">{t('question.title')}</div><InteractionReadStatus ask={ask} />{ask.error && !ask.loading && <Button size="sm" variant="outline" onClick={onSkip}>{t('question.skip')}</Button>}</div></div>
@@ -85,6 +88,7 @@ export function QuestionCard({ ask, renderQuestionDetails, renderOptions, onSubm
     })
   }
   const typeAnswer = (i: number, q: Question, value: string) => {
+    inputLanguages.current[i] = i18n.language
     setCustom(c => ({ ...c, [i]: value }))
     setPicked(p => {
       const choices = (p[i] ?? []).filter(label => label !== OTHER)
@@ -106,15 +110,20 @@ export function QuestionCard({ ask, renderQuestionDetails, renderOptions, onSubm
   const submit = async () => {
     if (submitLock.current || !complete) return
     submitLock.current = true
-    setSubmitting(true); setSaveError('')
+    setSubmitting(true); setFailure(undefined)
     try {
-      await onSubmit(ask.questions.map((q, i) => {
+      const answers = ask.questions.map((q, i) => {
         const sel = selectedOf(i)
         const isCustom = sel.includes(OTHER)
         const selected = isCustom ? [...sel.filter((x) => x !== OTHER), (custom[i] ?? '').trim()] : sel
         return { header: q.header, question: q.question, selected, ...(isCustom ? { custom: true } : {}) }
-      }))
-    } catch (error) { setSaveError(error instanceof Error ? error.message : String(error)); setInvalidated(error instanceof Error && 'code' in error && error.code === 'production_confirmation_changed') }
+      })
+      if (answers.some(answer => answer.custom)) await onSubmit(answers, inputLanguages.current.slice())
+      else await onSubmit(answers)
+    } catch (error) {
+      setFailure({ error })
+      setInvalidated(error instanceof Error && 'code' in error && error.code === 'production_confirmation_changed')
+    }
     finally { submitLock.current = false; setSubmitting(false) }
   }
 
@@ -125,9 +134,10 @@ export function QuestionCard({ ask, renderQuestionDetails, renderOptions, onSubm
         {ask.questions.slice(currentStep, currentStep + 1).map((q) => {
           const i = currentStep
           const sel = selectedOf(i)
-          const presented = questionPresentation(q.question)
-          const context = [q.header, presented.subject].filter(Boolean).join(' · ')
-          const options = q.options.map(o => ({ value: o.label, label: o.label, description: o.description }))
+          const display = presentQuestion?.(q)
+          const presented = display ?? questionPresentation(q.question)
+          const context = [display?.header ?? q.header, presented.subject].filter(Boolean).join(' · ')
+          const options = q.options.map((option, index) => ({ ...(display?.options[index] ?? option), value: option.label }))
           const customOptions = options.length > 0 && renderOptions?.({ questionIndex: i, question: q, options, selected: sel, disabled, onSelect: value => toggle(i, q, value) })
           return (
             <div key={i} className="question-step flex min-w-0 flex-col gap-2.5">
@@ -190,7 +200,7 @@ export function QuestionCard({ ask, renderQuestionDetails, renderOptions, onSubm
           )
         })}
         {renderQuestionDetails?.(setReviewReady)}
-        {saveError && <p role="alert" className="text-sm text-destructive">{saveError}</p>}
+        {failure && <p role="alert" className="text-sm text-destructive">{friendlyError(failure.error, t)}</p>}
         <div className="question-actions">
           {ask.questions.length > 1 && <>
             <Button size="icon-sm" variant="ghost" className="question-nav" aria-label={t('question.previous')} disabled={submitting || currentStep === 0} onClick={() => setStep(currentStep - 1)}>

@@ -1,11 +1,11 @@
-; [INPUT]: 依赖共享 windows-branding.nsh 与 windows-update-temp.nsh、installer-payload-defines.mjs 生成的版本与哈希、
+; [INPUT]: 依赖共享安装语言映射、windows-update-copy.nsh 与 windows-update-temp.nsh、installer-payload-defines.mjs 生成的版本与哈希、
 ;          electron-builder 升级标志、安装范围、上游的进程检查与卸载结果钩子、MUI/Win32 控件与 Web 构建入口。
 ; [OUTPUT]: 主动更新显示活动进度和关闭、移除、复制、检查各阶段的文案，校验后填满并短暂显示完成，再自动启动；后台更新静默；
 ;           更新时安装目录与临时目录不同卷，旧版卸载程序用安装目录旁边的临时目录，卸载完还原；
 ;           旧版卸载程序运行后失败即中止并照上游弹窗（静默安装也弹，带退出码），启动不了时照上游继续；
 ;           装上的 exe 文件版本或 app.asar 与本次构建不符时重新解压一次，仍不符就报错退出、不启动；
 ;           核对通过后给安装目录追加 S-1-15-2-2 的可继承读取与执行，让 Chromium 沙箱子进程读得到程序文件（失败只记日志）；
-;           各阶段写进 install.log；按安装器语言提供产品名 LangString。
+;           各阶段写进 install.log，安装界面按系统选择的语言显示品牌、进度和恢复操作。
 ; [POS]: Windows NSIS 扩展；复用上游卸载、解压、复制及提权，不复制安装流程；快捷方式和卸载条目的名字交给上游按 LangString 处理。
 ; [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 
@@ -15,6 +15,7 @@
 ; -WX 下打包的每种语言都得有一条（installer-fixtures.test.mjs 核对与 electron-builder 的语言表一致）。
 ; exe、安装目录、卸载程序文件名仍是 ${PRODUCT_NAME}。
 !include "${__FILEDIR__}\windows-branding.nsh"
+!include "${__FILEDIR__}\windows-update-copy.nsh"
 ; 旧版卸载程序挪文件用的临时目录：更新时换到安装目录所在的卷上（只在安装器里展开）
 !include "${__FILEDIR__}\windows-update-temp.nsh"
 
@@ -79,20 +80,7 @@ Var MonkeyAILaunched
 Var MonkeyAIFailure
 Var MonkeyAILogPath
 Var MonkeyAIStarted
-Var MonkeyAIUpdateTitle
-Var MonkeyAIUpdateSubtitle
-Var MonkeyAIVerifyingText
-Var MonkeyAICompleteTitle
-Var MonkeyAIStartingText
-Var MonkeyAIFailureText
-Var MonkeyAILaunchFailureText
 Var MonkeyAIIdentityFailure
-Var MonkeyAIClosingText
-Var MonkeyAIRemovingText
-Var MonkeyAICopyingText
-Var MonkeyAIRepairingText
-Var MonkeyAIUninstallFailedText
-Var MonkeyAIIdentityFailedText
 
 ; --- 旧客户端已经发送 --updated /S --force-run，无需先升级客户端调用方式 ---
 !macro customInit
@@ -166,12 +154,12 @@ Var MonkeyAIIdentityFailedText
   ${If} $5 != "ok"
   ${AndIf} $5 != "launch-failed"
     Call MonkeyAIRestoreUpdateTemp
-    MessageBox MB_OK|MB_ICONEXCLAMATION "$MonkeyAIUninstallFailedText$\r$\n$\r$\nUninstaller exit code: $R0$\r$\nLog: $MonkeyAILogPath"
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(MonkeyAIUpdateUninstallFailedText)$\r$\n$\r$\n$(MonkeyAIUpdateUninstallExitLabel) $R0$\r$\n$(MonkeyAIUpdateLogLabel) $MonkeyAILogPath"
     SetErrorLevel 2
     Quit
   ${EndIf}
   ${If} $MonkeyAIVisibleUpdate == "1"
-    !insertmacro MUI_HEADER_TEXT "$MonkeyAIUpdateTitle" "$MonkeyAICopyingText"
+    !insertmacro MUI_HEADER_TEXT "$(MonkeyAIUpdateTitle)" "$(MonkeyAIUpdateCopyingText)"
   ${EndIf}
   Pop $5
 !macroend
@@ -190,7 +178,7 @@ Var MonkeyAIIdentityFailedText
     Push "identity-mismatch kind=$MonkeyAIIdentityFailure repair=extract"
     Call MonkeyAIInstallLog
     ${If} $MonkeyAIVisibleUpdate == "1"
-      !insertmacro MUI_HEADER_TEXT "$MonkeyAIUpdateTitle" "$MonkeyAIRepairingText"
+      !insertmacro MUI_HEADER_TEXT "$(MonkeyAIUpdateTitle)" "$(MonkeyAIUpdateRepairingText)"
     ${EndIf}
     ; 提权后的内层实例没跑过上游的进程检查，$pid 与 PowerShell 探测结果都没有：不查杀，只重解
     ${IfNot} ${UAC_IsInnerInstance}
@@ -215,13 +203,13 @@ Var MonkeyAIIdentityFailedText
   Push "files-installed scope=$installMode directory=$INSTDIR"
   Call MonkeyAIInstallLog
   ${If} $MonkeyAIVisibleUpdate == "1"
-    !insertmacro MUI_HEADER_TEXT "$MonkeyAIUpdateTitle" "$MonkeyAIVerifyingText"
+    !insertmacro MUI_HEADER_TEXT "$(MonkeyAIUpdateTitle)" "$(MonkeyAIUpdateVerifyingText)"
   ${EndIf}
   Call MonkeyAIVerifyPayload
   ${If} $MonkeyAIFailure != ""
     Push "verification-failed path=$MonkeyAIFailure"
     Call MonkeyAIInstallLog
-    MessageBox MB_OK|MB_ICONSTOP "$MonkeyAIFailureText$\r$\n$MonkeyAIFailure$\r$\n$\r$\nLog: $MonkeyAILogPath" /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "$(MonkeyAIUpdateFailureText)$\r$\n$MonkeyAIFailure$\r$\n$\r$\n$(MonkeyAIUpdateLogLabel) $MonkeyAILogPath" /SD IDOK
     SetErrorLevel 2
     Quit
   ${EndIf}
@@ -233,7 +221,7 @@ Var MonkeyAIIdentityFailedText
     ; 混着新旧文件的程序启动即被 asar 完整性校验拒绝：报错退出，不启动
     Push "identity-failed kind=$MonkeyAIIdentityFailure"
     Call MonkeyAIInstallLog
-    MessageBox MB_OK|MB_ICONSTOP "$MonkeyAIIdentityFailedText$\r$\n$\r$\nInstaller: $EXEPATH$\r$\nLog: $MonkeyAILogPath" /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "$(MonkeyAIUpdateIdentityFailedText)$\r$\n$\r$\n$(MonkeyAIUpdateInstallerLabel) $EXEPATH$\r$\n$(MonkeyAIUpdateLogLabel) $MonkeyAILogPath" /SD IDOK
     SetErrorLevel 2
     Quit
   ${EndIf}
@@ -271,7 +259,7 @@ Var MonkeyAIIdentityFailedText
 !macro customCheckAppRunning
   !ifndef BUILD_UNINSTALLER
     ${If} $MonkeyAIVisibleUpdate == "1"
-      !insertmacro MUI_HEADER_TEXT "$MonkeyAIUpdateTitle" "$MonkeyAIClosingText"
+      !insertmacro MUI_HEADER_TEXT "$(MonkeyAIUpdateTitle)" "$(MonkeyAIUpdateClosingText)"
     ${EndIf}
     Push "closing-old-version"
     Call MonkeyAIInstallLog
@@ -282,13 +270,13 @@ Var MonkeyAIIdentityFailedText
     Push "old-version-closed powershell=$IsPowerShellAvailable"
     Call MonkeyAIInstallLog
     ${If} $MonkeyAIVisibleUpdate == "1"
-      !insertmacro MUI_HEADER_TEXT "$MonkeyAIUpdateTitle" "$MonkeyAIRemovingText"
+      !insertmacro MUI_HEADER_TEXT "$(MonkeyAIUpdateTitle)" "$(MonkeyAIUpdateRemovingText)"
     ${EndIf}
   !endif
 !macroend
 
 !macro customHeader
-  !insertmacro MonkeyAILangStrings "MonkeyAI" "百智办公"
+  !insertmacro MonkeyAILangStrings "MonkeyAI" "百智办公" MonkeyAIUpdate
   !ifndef BUILD_UNINSTALLER
   Function MonkeyAIInstFilesPre
     ${IfNot} ${isUpdated}
@@ -323,36 +311,6 @@ Var MonkeyAIIdentityFailedText
     ${IfNot} ${Errors}
       FileWriteWord $1 65279
       FileClose $1
-    ${EndIf}
-    StrCpy $MonkeyAIUpdateTitle "Updating $(monkeyaiName)"
-    StrCpy $MonkeyAIUpdateSubtitle "The app will open automatically when the update is complete. Please wait."
-    StrCpy $MonkeyAIVerifyingText "Checking the installed files..."
-    StrCpy $MonkeyAICompleteTitle "Update complete"
-    StrCpy $MonkeyAIStartingText "Starting $(monkeyaiName)..."
-    StrCpy $MonkeyAIFailureText "Installation is incomplete. An application file is missing, empty, or unreadable. Please run the installer again."
-    StrCpy $MonkeyAILaunchFailureText "The update is installed, but the app could not be opened. Please start it from the shortcut."
-    StrCpy $MonkeyAIClosingText "Closing the previous version..."
-    StrCpy $MonkeyAIRemovingText "Removing the previous version's files..."
-    StrCpy $MonkeyAICopyingText "Copying the new files..."
-    StrCpy $MonkeyAIRepairingText "Some files were not replaced. Copying them again..."
-    ; 上游各语言的卸载失败文案；它没有简体中文，中文在下面单独给
-    StrCpy $MonkeyAIUninstallFailedText "$(uninstallFailed)"
-    StrCpy $MonkeyAIIdentityFailedText "Installation is incomplete: some files are still from the previous version. End $(monkeyaiName) in Task Manager, then run the installer again."
-    IntOp $0 $LANGUAGE & 0x3ff
-    ${If} $0 == 4
-      StrCpy $MonkeyAIUpdateTitle "正在更新$(monkeyaiName)"
-      StrCpy $MonkeyAIUpdateSubtitle "更新完成后将自动打开应用，请稍候。"
-      StrCpy $MonkeyAIVerifyingText "正在检查安装文件…"
-      StrCpy $MonkeyAICompleteTitle "更新完成"
-      StrCpy $MonkeyAIStartingText "正在启动$(monkeyaiName)…"
-      StrCpy $MonkeyAIFailureText "安装未完成：应用文件缺失、为空或暂时无法读取。请重新运行安装包。"
-      StrCpy $MonkeyAILaunchFailureText "更新已安装，但无法自动打开应用。请通过快捷方式启动。"
-      StrCpy $MonkeyAIClosingText "正在关闭旧版本…"
-      StrCpy $MonkeyAIRemovingText "正在移除旧版本的文件…"
-      StrCpy $MonkeyAICopyingText "正在复制新文件…"
-      StrCpy $MonkeyAIRepairingText "有文件没能替换，正在重新复制…"
-      StrCpy $MonkeyAIUninstallFailedText "旧版本没能移除，更新没有安装。请关闭$(monkeyaiName)后重新运行安装包。"
-      StrCpy $MonkeyAIIdentityFailedText "安装未完成：部分文件仍是旧版本。请在任务管理器中结束$(monkeyaiName)后重新运行安装包。"
     ${EndIf}
     Push "begin requested-progress=$MonkeyAIVisibleUpdate scope=$installMode directory=$INSTDIR"
     Call MonkeyAIInstallLog
@@ -406,7 +364,7 @@ Var MonkeyAIIdentityFailedText
     Push $4
     Push $5
     Push $6
-    !insertmacro MUI_HEADER_TEXT "$MonkeyAIUpdateTitle" "$MonkeyAIUpdateSubtitle"
+    !insertmacro MUI_HEADER_TEXT "$(MonkeyAIUpdateTitle)" "$(MonkeyAIUpdateSubtitle)"
     ; NSIS 会持续向原控件发送 PBM_SETPOS，不能把原控件改成 marquee。
     ; 在同一位置创建独立控件；原控件仍接收引擎消息，随页面一起销毁。
     StrCpy $0 $mui.InstFilesPage.ProgressBar
@@ -451,7 +409,7 @@ Var MonkeyAIIdentityFailedText
     Push $0
     Push $1
     Push $2
-    !insertmacro MUI_HEADER_TEXT "$MonkeyAICompleteTitle" "$MonkeyAIStartingText"
+    !insertmacro MUI_HEADER_TEXT "$(MonkeyAIUpdateCompleteTitle)" "$(MonkeyAIUpdateStartingText)"
     GetDlgItem $0 $mui.InstFilesPage ${MONKEYAI_MARQUEE_ID}
     ${If} $0 != 0
       ; 先停止动画并移除 marquee 样式，再设置确定进度；不能向 marquee 发送 PBM_SETPOS。
@@ -591,7 +549,7 @@ Var MonkeyAIIdentityFailedText
       Call MonkeyAIInstallLog
       ${If} $0 != "ok"
       ${AndIf} $0 != "fallback"
-        MessageBox MB_OK|MB_ICONEXCLAMATION "$MonkeyAILaunchFailureText$\r$\n$\r$\nLog: $MonkeyAILogPath"
+        MessageBox MB_OK|MB_ICONEXCLAMATION "$(MonkeyAIUpdateLaunchFailureText)$\r$\n$\r$\n$(MonkeyAIUpdateLogLabel) $MonkeyAILogPath"
       ${EndIf}
     ${EndIf}
     Abort

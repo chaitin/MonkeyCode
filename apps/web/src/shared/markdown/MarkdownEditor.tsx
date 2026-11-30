@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖受控 Markdown 草稿、Tiptap 编辑扩展、上层图片能力、共享阅读组件与双语标签。
+ * [INPUT]: 依赖受控 Markdown 草稿、Tiptap 编辑扩展、上层图片能力、共享阅读组件与当前语言的控件标签。
  * [OUTPUT]: 导出编辑器与视图类型；真实编辑才回传 Markdown，fill 填满父容器，view 将模式切换交给页面菜单。
- * [POS]: 共享正文编辑边界；保存、容量、权限和冲突由调用方控制。
+ * [POS]: 共享正文编辑边界；正文按原文决定书写方向，保存、容量、权限和冲突由调用方控制。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
@@ -32,7 +32,7 @@ export function MarkdownEditor({ value, onChange, disabled = false, fill = false
   const preview = useDeferredValue(value)
   const editor = useEditor({
     extensions: markdownEditorExtensions(), content: '', immediatelyRender: false,
-    editorProps: { attributes: { id: mode === 'rich' ? id : id + '-rich', role: 'textbox', 'aria-label': label, 'aria-multiline': 'true', 'aria-describedby': describedBy ?? '', 'aria-invalid': String(Boolean(invalid)), 'aria-readonly': String(disabled) } },
+    editorProps: { attributes: { dir: 'auto', id: mode === 'rich' ? id : id + '-rich', role: 'textbox', 'aria-label': label, 'aria-multiline': 'true', 'aria-describedby': describedBy ?? '', 'aria-invalid': String(Boolean(invalid)), 'aria-readonly': String(disabled) } },
     onUpdate: ({ editor: current }) => {
       if (!baseline.current) return
       const next = current.state.doc.eq(baseline.current.doc) ? baseline.current.source : current.getMarkdown()
@@ -68,7 +68,7 @@ export function MarkdownEditor({ value, onChange, disabled = false, fill = false
       {editor && <MarkdownEditorToolbar editor={editor} disabled={disabled} labels={labels} />}
       <MarkdownImageContext.Provider value={images ?? null}><EditorContent editor={editor} className="markdown-editor-body" /></MarkdownImageContext.Provider>
     </div>
-    {mode === 'source' && <Textarea id={id} aria-label={label} aria-describedby={describedBy} aria-invalid={invalid || undefined} readOnly={disabled} value={value} onChange={event => { emitted.current = null; onChange(event.target.value) }} className="markdown-editor-source" spellCheck={false} />}
-    {mode === 'preview' && <div className="markdown-editor-preview">{preview.trim() ? <Markdown text={preview} images={images} /> : <p className="text-muted-foreground">{labels('empty')}</p>}</div>}
+    {mode === 'source' && <Textarea dir="auto" id={id} aria-label={label} aria-describedby={describedBy} aria-invalid={invalid || undefined} readOnly={disabled} value={value} onChange={event => { emitted.current = null; onChange(event.target.value) }} className="markdown-editor-source" spellCheck={false} />}
+    {mode === 'preview' && <div className="markdown-editor-preview" dir={preview.trim() ? 'auto' : undefined}>{preview.trim() ? <Markdown text={preview} images={images} /> : <p className="text-muted-foreground">{labels('empty')}</p>}</div>}
   </div>
 }

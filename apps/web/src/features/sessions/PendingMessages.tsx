@@ -1,9 +1,11 @@
 /**
  * [INPUT]: 依赖队列快照、附件预览、错误本地化与调用方的队列变更入口。
  * [OUTPUT]: 展示可复制的排队正文，引用、文件、图片和批注共用 180px × 28px 附件条与只读预览，提供手柄/键盘排序、编辑、删除和立即发送动作。
+ * 队列正文和文件名保留原始方向；计数、上传进度和操作提示随窗口语言更新。
  * [POS]: 会话队列视图；附件预览沿用执行设备给出的文件身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { readDesignPreferences } from './design-preference-history'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -45,8 +47,17 @@ interface Props {
   onOpenWorkspaceFile?: OpenWorkspaceFile
 }
 
+function PendingText({ text }: { text: string }) {
+  const { body, tags } = readDesignPreferences(text)
+  const display = browserDisplay(body)
+  return <>
+    {tags.map((tag, index) => <small key={index} className="truncate text-muted-foreground" title={tag} dir="auto">{tag}</small>)}
+    {display && <p className="pending-text" dir="auto" title={display}>{display}</p>}
+  </>
+}
+
 export function PendingMessages({ sessionId, queue, local, creationPreview, directId, error, disabled, running, onAction, onEdit, onViewQuoteSource, onOpenWorkspaceFile }: Props) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [pending, setPending] = useState(false)
   const inFlight = useRef(false)
   const [collapsed, setCollapsed] = useState(false)
@@ -75,13 +86,13 @@ export function PendingMessages({ sessionId, queue, local, creationPreview, dire
   const upload = local && submissionUpload(local)
   return <section className="pending-messages" aria-label={t('session.queue.title')}>
     {local && <div className="pending-item" role="status"><Spinner className="size-3" /><div className="pending-content">
-      <p className="pending-text">{browserDisplay(local.text) || local.attachments.map(file => file.name).join(' · ')}</p>
+      <PendingText text={local.text || local.attachments.map(file => file.name).join(' · ')} />
       {!!local.fileSelections?.length && <div className="pending-files composer-attachments attachment-grid">{local.fileSelections.map((s, i) => <FileSelectionCard key={i} selection={s} />)}</div>}
-      <span className="pending-state">{upload ? t(upload.count > 1 ? 'session.queue.uploadingMany' : 'session.queue.uploading', { ...upload, sent: formatBytes(upload.sent), total: formatBytes(upload.total) }) : t('session.queue.submitting')}</span>
+      <span className="pending-state">{upload ? t(upload.count > 1 ? 'session.queue.uploadingMany' : 'session.queue.uploading', { ...upload, sent: formatBytes(upload.sent, i18n.language), total: formatBytes(upload.total, i18n.language) }) : t('session.queue.submitting')}</span>
     </div></div>}
     {messages.length > 0 && <div className="pending-header">
       <button type="button" className="pending-title" aria-expanded={!collapsed} onClick={() => { reorder.reset(); setCollapsed(value => !value) }}>
-        {t('session.queue.title')}<span className="pending-count">{messages.length}</span><HugeiconsIcon icon={ArrowDown01Icon} size={11} className={collapsed ? '-rotate-90' : ''} />
+        {t('session.queue.title')}<span className="pending-count">{messages.length.toLocaleString(i18n.language)}</span><HugeiconsIcon icon={ArrowDown01Icon} size={11} />
       </button>
       {queue?.paused && <><span className="pending-state" role="status">{t('session.queue.paused')}</span><Button className="pending-resume" size="xs" variant="ghost" disabled={locked || Boolean(uncertain)} onClick={() => void act({ sessionId, action: 'resume' })}><HugeiconsIcon icon={PlayIcon} size={12} />{t('session.queue.resume')}</Button></>}
     </div>}
@@ -103,7 +114,7 @@ export function PendingMessages({ sessionId, queue, local, creationPreview, dire
           <ListDropIndicator placement={reorder.placement(message.id)} />
           <span className="pending-grip" draggable={handle.draggable} title={t('session.queue.reorderHint')} aria-hidden="true">{submitting ? <Spinner className="size-3" /> : <HugeiconsIcon icon={DragDropVerticalIcon} size={13} />}</span>
           <div className="pending-content">
-            {message.text && <p className="pending-text" title={browserDisplay(message.text)}>{browserDisplay(message.text)}</p>}
+            <PendingText text={message.text} />
             {(quotes.length > 0 || message.attachments.length > 0) && <div className="pending-files composer-attachments attachment-grid">
               {quotes.map((quote, index) => <div key={'quote:' + index}><MessageQuoteCard compact quote={quote} onViewSource={onViewQuoteSource} /></div>)}
               {message.attachments.map(file => file.fileSelection
@@ -114,7 +125,7 @@ export function PendingMessages({ sessionId, queue, local, creationPreview, dire
                   : <><span className="attachment-card-preview">{file.isImage
                     ? <AttachmentImage variant="chip" source={{ kind: 'workspace', sessionId, path: file.path, fileRef: file.fileRef }} name={file.name}><FileTypeIcon path={file.name} size={16} variant="attachment" /></AttachmentImage>
                     : <FileTypeIcon path={file.name} size={16} variant="attachment" />}</span>
-                    <span className="pending-file-name attachment-card-title">{file.name}</span></>}
+                    <span className="pending-file-name attachment-card-title"><bdi>{file.name}</bdi></span></>}
               </span>)}
             </div>}
             {(submitting || unknown) && <span className="pending-state" role="status">{t(submitting ? 'session.queue.submitting' : 'session.queue.uncertain')}</span>}

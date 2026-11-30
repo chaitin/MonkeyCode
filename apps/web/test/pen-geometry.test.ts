@@ -1,10 +1,18 @@
-import test from 'node:test'
+/**
+ * [INPUT]: 真实贝塞尔几何、钢笔覆盖层、窗口词表与模拟指针。
+ * [OUTPUT]: 验证锚点拖动、边缘吸附、闭合与手柄坐标。
+ * [POS]: 桌面钢笔选区回归，覆盖图片边界内外的指针事件。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import test, { before } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { bezierPath, clampHandle, mirrorHandle, moveBezierAnchor, penOverlayFrame, snapEdgeAnchor } from '../src/features/design-canvas/pen-geometry.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 test('pen geometry mirrors handles and moves a complete anchor', () => {
   const mirrored = mirrorHandle({ x: 0.5, y: 0.5 }, { x: 0.7, y: 0.4 })

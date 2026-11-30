@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖原生菜单与启动恢复文案的纯数据模块。
- * [OUTPUT]: 验证语言选择、更新入口和安全存储指引动作；安装复检期间不提供重复操作。
+ * [OUTPUT]: 验证十语下载百分数、语言选择、更新入口和安全存储指引动作；安装复检期间不提供重复操作。
  * [POS]: 原生托盘的行为回归；不启动 Electron 窗口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -11,9 +11,10 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// 托盘菜单文案按 prefs 的 locale 取中英两套；主进程没有 i18n 库，这里核对映射与语言解析。
+// 托盘菜单按设备偏好切换语言；主进程没有 i18n 库，这里核对映射与语言解析。
 
 const require = createRequire(import.meta.url)
+const { DESKTOP_LOCALES } = require('@monkeyai/host-bridge')
 const ts = require('typescript')
 const desktop = fileURLToPath(new URL('../src/main/', import.meta.url))
 
@@ -38,8 +39,8 @@ test('locale resolution prefers the saved preference and falls back to the syste
   assert.equal(resolveLocale('en-US', 'zh-CN'), 'en-US')
   assert.equal(resolveLocale(undefined, 'zh-Hans-CN'), 'zh-CN')
   assert.equal(resolveLocale('', 'zh'), 'zh-CN')
-  assert.equal(resolveLocale(undefined, 'fr-FR'), 'en-US')
-  assert.equal(resolveLocale(42, 'ja'), 'en-US')
+  assert.equal(resolveLocale(undefined, 'fr-FR'), 'fr-FR')
+  assert.equal(resolveLocale(42, 'ja'), 'ja-JP')
 })
 
 test('tray menu labels follow the locale and keep the same actions', () => {
@@ -51,6 +52,18 @@ test('tray menu labels follow the locale and keep the same actions', () => {
   zh[0].click()
   en[2].click()
   assert.deepEqual(calls, ['show', 'quit'])
+})
+
+test('tray downloads show the device locale percentage from start to finish', () => {
+  const { actions: handlers } = actions()
+  for (const { value: locale } of DESKTOP_LOCALES) {
+    for (const percent of [0, 41.6, 100]) {
+      const item = trayUpdateItem(locale, handlers, { state: 'downloading', progress: { percent } })
+      const label = (percent / 100).toLocaleString(locale, { style: 'percent' })
+      assert.ok(item.label.includes(label), item.label)
+      assert.equal(item.enabled, false)
+    }
+  }
 })
 
 test('secure storage help appears only when the host supplies the action and remains available without updates', () => {

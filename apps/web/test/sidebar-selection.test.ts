@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖侧栏组件、会话 store、真实设计能力协商、完整设备目标与 DOM 替身。
- * [OUTPUT]: 验证组合键选择、范围选择与批量删除；远程只读标记随设计协商更新，断线保留布局，保留画布的普通任务不置灰。
+ * [INPUT]: 依赖侧栏组件、会话 store、真实设计能力协商、完整设备目标、十语词表与 DOM 替身。
+ * [OUTPUT]: 验证组合键选择、范围选择及十语删除确认中的执行设备、文件范围与提交次数；远程只读标记随设计协商更新，断线保留布局，保留画布的普通任务不置灰。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,7 +10,8 @@ import { createRequire } from 'node:module'
 import * as React from 'react'
 import { CAPABILITY_INVOKE_METHOD, CAPABILITY_WRITE_MAX_BYTES, type DeviceTarget } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { DESKTOP_LOCALES } from '../../../packages/protocol/src/desktop-locale.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import * as errors from '../src/shared/errors.ts'
 import { UI_TEST_TIMEOUT } from './helpers/timeouts.ts'
 
@@ -21,10 +22,12 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   const { createRoot } = await import('react-dom/client')
   const { create } = require('zustand')
   const { methods } = require('@agentclientprotocol/sdk')
+  const language = await initTestI18n(...DESKTOP_LOCALES.map(item => item.value))
+  const label = language.t.bind(language)
   const { createMemoryRouter, Outlet, useParams } = require('react-router')
   let router: any
   let remote = false
-  const remoteTarget: DeviceTarget = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003', transport: 'relay', name: '远程测试设备' }
+  const remoteTarget: DeviceTarget = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003', transport: 'relay', name: 'Studio — القاهرة' }
   const roots: ReturnType<typeof createRoot>[] = []
   const requests: { method: string; params: any }[] = []
   const Pass = ({ children }: any) => React.createElement('div', null, children)
@@ -36,7 +39,6 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   const projects = { projects: [], loaded: true, error: null, load() {}, setExpanded: async () => {} }
   const dependencies: Record<string, any> = {
     'react-dom/client': { createRoot: (...args: Parameters<typeof createRoot>) => { const root = createRoot(...args); roots.push(root); return root } },
-    'react-i18next': fakeTranslation(),
     zustand: { create },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
@@ -54,8 +56,8 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ isOpen: false, show() {} }) },
     '@/features/sessions/SessionStatus': { SessionStatusBadge: () => null },
     '@/entities/account/store': { useAuth: Object.assign((select: (state: unknown) => unknown) => select({ account: null, accounts: [] }), { getState: () => ({ hydrate: async () => {} }) }) },
-    '@/shared/prefs/store': { usePrefs: Object.assign((select: any) => select({ hideIdentity: false, update() {} }), { getState: () => ({ hydrate: async () => {}, locale: 'en' }) }) },
-    '@/shared/i18n': { initI18n: async () => {} },
+    '@/shared/prefs/store': { usePrefs: Object.assign((select: any) => select({ hideIdentity: false, update() {} }), { getState: () => ({ hydrate: async () => {}, locale: 'en-US' }), subscribe: () => () => {} }) },
+    '@/shared/i18n': { initI18n: async (locale: string) => locale },
     './compose': { composeStores() {} },
     './providers': { Providers: Pass },
     './router': { get router() { return router } },
@@ -97,8 +99,8 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   const link = (id: string) => container.querySelector<HTMLAnchorElement>(`a[href="/sessions/${id}"]`)!
   const selected = () => [...container.querySelectorAll<HTMLAnchorElement>('a[data-selected="true"]')].map(node => node.getAttribute('href')!.slice('/sessions/'.length))
   const toolbar = () => container.querySelector<HTMLElement>('[role="toolbar"]')
-  const toolbarButton = (label: string) => [...toolbar()!.querySelectorAll('button')].find(node => node.getAttribute('aria-label') === label)!
-  const menuItem = (id: string, label: string) => [...link(id).parentElement!.querySelectorAll('button')].find(node => node.textContent === label)!
+  const toolbarButton = (label: string) => [...toolbar()!.querySelectorAll('button')].find(node => node.getAttribute('aria-label') === language.t(label))!
+  const menuItem = (id: string, label: string) => [...link(id).parentElement!.querySelectorAll('button')].find(node => node.textContent === language.t(label))!
   const click = async (node: Element, init: MouseEventInit = {}) => React.act(async () => { node.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init })) })
   // 异步动作（请求、store 更新）在并发跑测试时可能超过一个 tick，按条件轮询等待
   const until = async (check: () => boolean) => {
@@ -110,7 +112,7 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   await click(link('a'), { ctrlKey: true })
   assert.deepEqual(selected(), ['a'])
   assert.equal(active(), 'a', 'a modifier click selects without opening')
-  assert.match(toolbar()!.textContent!, /count=1/)
+  assert.ok(toolbar()!.textContent!.includes(label('nav.selectedCount', { count: 1 })))
   await React.act(async () => { window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
   assert.deepEqual(selected(), [])
   assert.equal(toolbar(), null, 'Escape clears the selection')
@@ -118,7 +120,7 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   await click(link('a'), { metaKey: true })
   await click(link('d'), { shiftKey: true })
   assert.deepEqual(selected(), ['a', 'c', 'd'], 'Shift selects the visible range and skips the running session')
-  assert.match(toolbar()!.textContent!, /count=3/)
+  assert.ok(toolbar()!.textContent!.includes(label('nav.selectedCount', { count: 3 })))
   await click(link('c'), { ctrlKey: true })
   assert.deepEqual(selected(), ['a', 'd'])
   await click(link('c'), { shiftKey: true })
@@ -148,10 +150,11 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   assert.equal(container.querySelector('[role="alertdialog"]'), null)
   await click(toolbarButton('nav.delete'))
   const dialog = container.querySelector('[role="alertdialog"]')!
-  assert.match(dialog.textContent!, /nav.deleteManyTitle count=3/)
-  assert.match(dialog.textContent!, /nav.deleteManyDesc/)
+  assert.ok(dialog.textContent!.includes(label('nav.deleteManyTitle', { count: 3 })))
+  assert.equal(dialog.querySelector('bdi')?.textContent, label('nav.thisMachine'))
+  assert.ok(dialog.textContent!.includes(label('nav.deleteManyDesc')))
   assert.equal(dialog.querySelector('[role="checkbox"]'), null, 'project and folder sessions have no workspace to offer for deletion')
-  await click([...dialog.querySelectorAll('button')].find(node => node.textContent === 'nav.delete')!)
+  await click([...dialog.querySelectorAll('button')].find(node => node.textContent === label('nav.delete'))!)
   assert.equal(active(), 'home', 'the open session was among the deleted ones, so the page left first')
   await until(() => useSessions.getState().sessions.length === 1 && toolbar() === null)
   assert.deepEqual(requests.filter(r => r.method === '_monkeyai/sessions/delete').map(r => r.params), [{ sessionIds: ['a', 'c', 'd'] }], 'one request carries every selected id')
@@ -160,16 +163,25 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   assert.ok(link('b'))
 
   // 普通对话的工作区默认保留：勾选框默认不勾，勾上才带 deleteWorkspace；单删走 session/delete 的 _meta
+  remote = true
   await React.act(async () => { useSessions.setState({ sessions: [...useSessions.getState().sessions, session('e'), plain('f'), plain('g')] }) })
   await click(menuItem('f', 'nav.delete'))
   const single = container.querySelector('[role="alertdialog"]')!
-  assert.match(single.textContent!, /nav.deleteWorkspaceDesc/)
+  assert.ok(single.textContent!.includes(label('nav.deleteWorkspaceDesc')))
   const option = single.querySelector<HTMLButtonElement>('[role="checkbox"]')!
   assert.equal(option.getAttribute('aria-checked'), 'false', 'keeping the workspace is the default')
-  assert.match(single.textContent!, /nav.deleteWorkspaceOption/)
+  assert.ok(single.textContent!.includes(label('nav.deleteWorkspaceOption')))
   await click(option)
-  assert.equal(single.querySelector('[role="checkbox"]')!.getAttribute('aria-checked'), 'true')
-  await click([...single.querySelectorAll('button')].find(node => node.textContent === 'nav.delete')!)
+  const writesBeforeSwitch = requests.length
+  for (const { value } of DESKTOP_LOCALES) {
+    await React.act(async () => { await language.changeLanguage(value) })
+    assert.equal(single.querySelector('bdi')?.textContent, remoteTarget.name)
+    assert.ok(single.textContent!.includes(label('nav.deleteWorkspaceDesc')))
+    assert.ok(single.textContent!.includes(label('nav.deleteWorkspaceOption')))
+    assert.equal(option.getAttribute('aria-checked'), 'true')
+  }
+  assert.equal(requests.length, writesBeforeSwitch)
+  await click([...single.querySelectorAll('button')].find(node => node.textContent === label('nav.delete'))!)
   await until(() => useSessions.getState().sessions.every((s: any) => s.id !== 'f'))
   assert.deepEqual(requests.filter(r => r.params?.sessionId === 'f').map(r => r.params), [{ sessionId: 'f', _meta: { deleteWorkspace: true } }], 'the single deletion carries the switch in _meta')
 
@@ -178,13 +190,13 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   await click(link('g'), { ctrlKey: true })
   await click(toolbarButton('nav.delete'))
   const mixed = container.querySelector('[role="alertdialog"]')!
-  assert.match(mixed.textContent!, /nav.deleteManyWorkspaceDesc/)
-  assert.match(mixed.textContent!, /nav.deleteManyWorkspaceOption/)
+  await React.act(async () => { await language.changeLanguage('de-DE') })
+  assert.ok(mixed.textContent!.includes('Projektordner und selbst gewählte Ordner bleiben erhalten.'))
+  assert.ok(mixed.textContent!.includes(label('nav.deleteManyWorkspaceOption')))
   assert.equal(mixed.querySelector('[role="checkbox"]')!.getAttribute('aria-checked'), 'false', 'the previous choice does not leak into the next dialog')
-  await click([...mixed.querySelectorAll('button')].find(node => node.textContent === 'nav.delete')!)
+  await click([...mixed.querySelectorAll('button')].find(node => node.textContent === label('nav.delete'))!)
   await until(() => useSessions.getState().sessions.length === 1)
   assert.deepEqual(requests.filter(r => r.method === '_monkeyai/sessions/delete').map(r => r.params).at(-1), { sessionIds: ['e', 'g'] }, 'unchecked means the request carries no workspace switch at all')
-  remote = true
   const design = { canvasId: 'canvas', localDesignPath: '.monkeyai/design/canvas', templateRef: null }
   await React.act(async () => useSessions.setState({ sessions: [
     { ...session('design'), expertId: 'monkeyai-design', configurationRevision: 1, design },
@@ -192,7 +204,7 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   ], views: {} }))
   assert.equal(link('design').getAttribute('data-remote-readonly'), 'true')
   assert.equal(link('coding').hasAttribute('data-remote-readonly'), false)
-  assert.match(link('design').textContent!, /design.remoteReadOnly/)
+  assert.ok(link('design').textContent!.includes(label('design.remoteReadOnly')))
   await click(link('design'))
   assert.equal(active(), 'design', '置灰设计任务仍能打开历史')
   const agent = await dependencies['@/services/acp'].connect()
@@ -201,8 +213,8 @@ test('modifier clicks select sessions without navigating, Shift selects a range,
   const operations = { version: 1, methods: [CAPABILITY_INVOKE_METHOD] }
   await React.act(async () => clientCapabilityWrites.attach(agent, endpoint, support, operations, { servers: ['monkeyai-design','monkeyai-design-write'] }))
   assert.equal(link('design').hasAttribute('data-remote-readonly'), false, '能力协商通过后，现有会话行立即移除只读标记')
-  assert.doesNotMatch(link('design').textContent!, /design.remoteReadOnly/)
-  assert.doesNotMatch(link('design').getAttribute('aria-label')!, /design.remoteReadOnly/)
+  assert.ok(!link('design').textContent!.includes(label('design.remoteReadOnly')))
+  assert.ok(!link('design').getAttribute('aria-label')!.includes(label('design.remoteReadOnly')))
   assert.equal(link('design').classList.contains('opacity-50'), false)
   await React.act(async () => clientCapabilityWrites.detach())
   assert.equal(link('design').hasAttribute('data-remote-readonly'), false, '短暂断线保留已协商布局，与设计页面一致')

@@ -1,11 +1,19 @@
-import test, { type TestContext } from 'node:test'
+/**
+ * [INPUT]: 依赖真实工程组件、桌面语言资源与隔离 DOM。
+ * [OUTPUT]: 验证转场叠加期间的可见区间、帧时钟与定位。
+ * [POS]: 桌面媒体工程交互回归，由宿主替身提供素材与保存结果。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import test, { before, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import type { MediaProjectCanvasNode, MediaProjectTransitionKind } from '@monkeyai/protocol'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createMediaProjectExportMock } from './helpers/media-project-export-mock.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 function mediaHarness(t: TestContext) {
   const dom = createMarkdownDom()

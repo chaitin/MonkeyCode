@@ -10,9 +10,9 @@ import * as React from 'react'
 import { deviceFileKey, type SessionDelivery } from '@monkeyai/protocol'
 import type { SessionChatSide } from '../src/shared/session-ui-state.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
 
-async function fixture(t: TestContext, remote = false, side: SessionChatSide = 'right') {
+async function fixture(t: TestContext, remote = false, side: SessionChatSide = 'right', language?: string) {
   const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
   const saved = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   const storage = new Map<string, string>()
@@ -23,8 +23,9 @@ async function fixture(t: TestContext, remote = false, side: SessionChatSide = '
   const prefWrites: Record<string, unknown>[] = []
   const prefs = { hydrated: true, workspaceChatSide: side, workspaceChatWidth: 440, workspaceChatHeight: 310, update(patch: Record<string, unknown>) { prefWrites.push(patch) } }
   const container = ({ children }: { children: React.ReactNode }) => React.createElement('div', null, children)
+  if (language) await initTestI18n(language)
   const loader = createSourceLoader({
-    'react-i18next': fakeTranslation(),
+    ...(language ? {} : { 'react-i18next': fakeTranslation() }),
     sonner: { toast: { success() {}, error() {} } },
     '@/shared/prefs/store': { usePrefs: Object.assign((select: (state: typeof prefs) => unknown) => select(prefs), { getState: () => prefs }) },
     'react-router': { useMatch: () => ({ params: { id: scope.sessionId } }) },
@@ -79,12 +80,14 @@ async function fixture(t: TestContext, remote = false, side: SessionChatSide = '
 }
 
 test('查看更多产物打开完整去重列表，文件与网址复用工作区导航且聊天始终一项', async t => {
-  const f = await fixture(t)
-  assert.equal(f.mount.querySelector('.deliverables-toggle')!.textContent, 'deliverables.showAll count=8')
+  const f = await fixture(t, false, 'right', 'ar')
+  const count = new Intl.NumberFormat('ar').format(8)
+  assert.equal(f.mount.querySelector('.deliverables-toggle')!.textContent, 'عرض كل النتائج (' + count + ')')
   await React.act(async () => f.store.getState().showTool(f.scope, 'terminal'))
   await f.click('.deliverables-toggle')
   assert.equal(f.mount.querySelectorAll('.session-workspace-chat .deliverables-list .deliverable').length, 1)
   assert.equal(f.mount.querySelectorAll('.workspace-deliverable').length, 8)
+  assert.equal(f.mount.querySelector('.workspace-deliverables-count')!.textContent, count + ' عناصر')
   assert.equal(f.mount.querySelector('.workspace-deliverable')!.textContent!.includes('最新报告'), true)
   assert.equal(f.view().directory, '')
   assert.deepEqual(f.view().directoryOrigin, { sessionId: 'child', cwd: '/source' })

@@ -11,6 +11,7 @@ import { app, clipboard, dialog, safeStorage } from 'electron'
 import { isSecureStorageAvailable, isWsl } from './credentials'
 import { desktopEntryPasswordStore } from './secure-storage-backend'
 import { resolveLocale } from './locale'
+import { storageCopy } from './secure-storage-copy.ts'
 import { writeLog } from './logging'
 import { readPrefs } from './prefs'
 import { secureStorageHelp, type StorageHelpEnvironment, type StorageSessionBus } from './secure-storage-help'
@@ -124,39 +125,31 @@ export function showSecureStorageHelp(automatic = false): Promise<void> {
 
 async function show(automatic: boolean): Promise<void> {
   const locale = resolveLocale(readPrefs().locale, app.getLocale())
-  const zh = locale === 'zh-CN'
+  const copy = storageCopy[locale]
   if (isSecureStorageAvailable()) {
     if (!automatic) await dialog.showMessageBox({
       type: 'info',
-      title: zh ? '百智办公安全存储设置' : 'MonkeyAI Secure Storage Settings',
-      message: zh ? '系统安全存储已就绪，无需安装或配置。' : 'Secure storage is ready. No installation or configuration is needed.',
-      buttons: [zh ? '关闭' : 'Close'],
+      title: copy.title,
+      message: copy.ready,
+      buttons: [copy.close],
       noLink: true,
     })
     return
   }
   let guide = secureStorageHelp(locale, await environment())
-  const labels = zh ? {
-    copyInstall: '复制安装命令', copySteps: '复制完整步骤', next: '下一步', first: '回到第一步',
-    quit: '退出百智办公', later: '稍后', copied: '已复制到剪贴板。请按指引完成配置。',
-    copyFailed: '无法复制到剪贴板，请按窗口中的步骤手动操作。',
-  } : {
-    copyInstall: 'Copy Install Command', copySteps: 'Copy All Steps', next: 'Next', first: 'Back to Start',
-    quit: 'Quit MonkeyAI', later: 'Later', copied: 'Copied to clipboard. Follow the steps to finish setup.',
-    copyFailed: 'Could not copy to clipboard. Follow the steps shown in this dialog manually.',
-  }
+  const number = new Intl.NumberFormat(locale)
   let page = 0
   let notice: string | null = null
   while (true) {
     const install = page === 0 && guide.installCommand
     const copyText = install || `${guide.title}\n\n${guide.detail}`
-    const copyLabel = install ? labels.copyInstall : labels.copySteps
-    const nextLabel = page < guide.pages.length - 1 ? labels.next : labels.first
-    const buttons = [copyLabel, nextLabel, labels.quit, labels.later]
+    const copyLabel = install ? copy.copyInstall : copy.copySteps
+    const nextLabel = page < guide.pages.length - 1 ? copy.next : copy.first
+    const buttons = [copyLabel, nextLabel, copy.quit, copy.later]
     const current = guide.pages[page]
     const { response } = await dialog.showMessageBox({
       type: 'warning',
-      title: `${guide.title} (${page + 1}/${guide.pages.length})`,
+      title: `${guide.title} (${number.format(page + 1)}/${number.format(guide.pages.length)})`,
       message: notice ?? current.title,
       detail: `${page === 0 ? `${guide.message}\n\n` : ''}${current.detail}`,
       buttons,
@@ -168,10 +161,10 @@ async function show(automatic: boolean): Promise<void> {
       try {
         // Electron 44 返回 Promise，Win7 的 Electron 22 则同步写入。
         await Promise.resolve(clipboard.writeText(copyText))
-        notice = labels.copied
+        notice = copy.copied
       } catch (error) {
         writeLog('warn', 'main', `secure storage guide clipboard failed: ${String(error)}`)
-        notice = labels.copyFailed
+        notice = copy.copyFailed
       }
       continue
     }

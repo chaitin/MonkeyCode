@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 真实画布状态、节点操作与隔离的设计服务。
+ * [OUTPUT]: 验证活动、并发编辑、选区同步和新旧合成结果的识别。
+ * [POS]: 桌面画布实体回归，以节点身份与源路径校验选区变化。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createSourceLoader } from './helpers/load-source.ts'
@@ -13,6 +19,23 @@ function fixture(call: (tool: string, input: any) => Promise<any>) {
 
 const image = (id: string) => ({ id, type: 'image', source: `${id}.png`, x: 0, y: 0, width: 100, height: 100, zIndex: 0 })
 const initial = () => ({ id: 'canvas', nodes: [image('a'), image('b')], updatedAt: 1 })
+
+test('creation notifications select only successful composites in an empty selection', () => {
+  const uuid = '3a324726-5c22-4b70-ad7a-7c2a9a29806f'
+  const legacy = { ...image(uuid), source: `assets/images/${uuid}.png`, title: 'Affiche — ملصق' }
+  const modern = { ...image('new-result'), compositeKey: 'current:bg,text', title: '京都' }
+  const ordinary = { ...image('imported'), source: legacy.source, title: '合成海报' }
+  for (const [node, selected, expectId] of [
+    [legacy, [], legacy.id], [modern, [], modern.id], [ordinary, [], undefined],
+    [{ ...modern, compositeError: 'render_failed' }, [], undefined], [modern, ['b'], 'b'],
+  ] as const) {
+    const { store } = fixture(async () => ({}))
+    const original = initial()
+    store.setState({ documents: { s: original }, selected: { s: { nodeIds: [...selected], focusedNodeId: selected.at(0) } } })
+    store.getState().changed({ sessionId: 's', document: { ...original, updatedAt: 2, nodes: [...original.nodes, node] }, operation: { type: 'node.create', node } })
+    assert.deepEqual(store.getState().selected.s.nodeIds, expectId ? [expectId] : [])
+  }
+})
 
 test('canvas reveal recognizes writes but excludes reads, pending calls and unrelated media', () => {
   const { loader } = fixture(async () => ({}))

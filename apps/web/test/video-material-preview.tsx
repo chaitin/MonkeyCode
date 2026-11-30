@@ -1,14 +1,22 @@
+/**
+ * [INPUT]: 使用模型配置样例、真实桌面词表与本地测试宿主。
+ * [OUTPUT]: 渲染视频生成输入框并展示提交参数。
+ * [POS]: 视频素材及生成设置的浏览器测试入口。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import React, { useState } from 'react'
 import { createBrowserHost } from '@monkeyai/host-bridge'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import { installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
 import { MEDIA_MODEL_PRESETS } from '../src/features/settings/media-models'
+import { initI18n } from '../src/shared/i18n'
 import { createRoot } from 'react-dom/client'
 import type { ModelListing, VideoCanvasNode } from '@monkeyai/protocol'
 import { VideoPromptComposer } from '../src/features/design-canvas/VideoTools'
 import '../src/app/styles.css'
 import '../src/features/design-canvas/design-canvas.css'
 
+await initI18n('zh-CN')
 const query = new URLSearchParams(location.search)
 document.documentElement.classList.toggle('dark', query.get('theme') === 'dark')
 installPreviewRuntime(request => request.method === 'initialize' ? { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {} } : request.method.includes('workspace/link') ? { url: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="#608482"/></svg>') } : {})

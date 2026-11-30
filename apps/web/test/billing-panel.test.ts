@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实积分组件、Base UI、隔离 DOM 与查询和剪贴板替身。
- * [OUTPUT]: 验证余额详情及精确复制、明细展开、错误恢复与轮询生命周期。
+ * [OUTPUT]: 验证余额详情及精确复制、明细展开、错误恢复与轮询生命周期；验证十语历史交易、分页、跨语言复制回执。
  * [POS]: 积分页面的交互回归；剪贴板和账号服务均在本地替换。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,10 +9,11 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import type { StoreApi, UseBoundStore } from 'zustand'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import type { BillingState } from '../src/features/billing/store.ts'
-import type { BillingOverview } from '@monkeyai/protocol'
+import type { BillingOverview, CreditEntriesQuery, CreditEntry } from '@monkeyai/protocol'
+import { DESKTOP_LOCALES } from '@monkeyai/protocol/desktop-locale'
 
 test('balance details expose and copy the original precision, including updates and clipboard failures', async t => {
   const dom = createMarkdownDom()
@@ -26,7 +27,10 @@ test('balance details expose and copy the original precision, including updates 
   const loader = createSourceLoader({
     '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
     '@hugeicons/react': await import('@hugeicons/react'),
-    'react-i18next': fakeTranslation('en-US'),
+    'react-i18next': { useTranslation: () => {
+      const { t } = fakeTranslation('en-US').useTranslation()
+      return { t, i18n: { t, language: 'en-US' } }
+    } },
     sonner: { toast: { success: (value: string) => messages.push(value), error: (value: string) => messages.push(value) } },
   })
   const { CreditBalance } = loader.load(loader.source('features/billing/CreditBalance.tsx'))
@@ -59,6 +63,67 @@ test('balance details expose and copy the original precision, including updates 
   assert.equal(copied.length, 2)
 })
 
+test('十语热切换保留展开的上一期扣费和原始交易编号，数量、余额与复制回执跟随窗口语言', async t => {
+  const dom = createMarkdownDom()
+  const root = createRequire(import.meta.url)('react-dom/client').createRoot(document.body.appendChild(document.createElement('div')))
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const i18n = await initTestI18n(...DESKTOP_LOCALES.map(option => option.value))
+  const entry: CreditEntry = { id: 'charge', transaction_id: 'pay-0123ABC', category: 'environment', mode: 'remote', item_name: 'Atlas — أرشيف',
+    entry_type: 'charge', credit_delta: '-0.000125', balance_after: '98.000125', occurred_at: '2026-08-31T23:59:59Z' }
+  const queries: CreditEntriesQuery[] = []
+  const copied: string[] = [], messages: string[] = []
+  let completeCopy: () => void = () => assert.fail('no clipboard request')
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (v: string) => {
+    copied.push(v)
+    return new Promise<void>(resolve => { completeCopy = resolve })
+  } } })
+  const loader = createSourceLoader({
+    '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
+    '@hugeicons/react': await import('@hugeicons/react'),
+    sonner: { toast: { success: (message: string) => messages.push(message) } },
+    '@/services/billing': {
+      getBillingOverview: async () => ({ data: { account: { balance: '-0.000001', quota: '100', period_end_at: '2026-10-01T00:00:00Z' }, policy: { enabled: true } }, error: null }),
+      getCreditEntries: async (query: CreditEntriesQuery) => {
+        queries.push(query)
+        return { data: { items: [entry], total: 12_345, page: query.page, page_size: 20 }, error: null }
+      },
+    },
+  })
+  const billing = loader.load(loader.source('features/billing/store.ts')).useBilling as UseBoundStore<StoreApi<BillingState>>
+  billing.getState().setFilters({ period: 'all' })
+  billing.getState().setPage(2)
+  const { BillingPanel } = loader.load(loader.source('features/billing/BillingPanel.tsx'))
+  const { TooltipProvider } = loader.load(createRequire(import.meta.url).resolve('@monkeyai/ui/components/tooltip'))
+  await React.act(async () => root.render(React.createElement(TooltipProvider, null, React.createElement(BillingPanel, { ready: true, onSignIn: () => undefined }))))
+  const button = document.querySelector<HTMLButtonElement>('tbody button[aria-controls], tbody button[aria-expanded]')!
+  await React.act(async () => button.click())
+  const details = document.getElementById(button.getAttribute('aria-controls')!)!
+  assert.ok(details)
+  const copy = details.querySelector<HTMLButtonElement>('button[title]')!
+  await React.act(async () => copy.click())
+  for (const { value: language } of DESKTOP_LOCALES) {
+    await React.act(async () => { await i18n.changeLanguage(language) })
+    assert.equal(button.getAttribute('aria-expanded'), 'true')
+    assert.equal(document.getElementById(details.id), details)
+    assert.equal(details.querySelector('bdi.font-mono')?.textContent, 'pay-0123ABC')
+    assert.ok(details.textContent!.includes(i18n.t('billing.entryTypes.charge')), language)
+    assert.ok(details.textContent!.includes(i18n.t('billing.balanceAfter')), language)
+    assert.ok(details.textContent!.includes(new Intl.NumberFormat(language, { maximumFractionDigits: 6 }).format(98.000125)), language)
+    assert.ok(document.body.textContent!.includes(i18n.t('billing.total', { count: 12345 })), language)
+    assert.ok(document.body.textContent!.includes(`${(2).toLocaleString(language)} / ${(618).toLocaleString(language)}`))
+    assert.equal(document.querySelector('tbody bdi')?.textContent, entry.item_name)
+    if (language === 'ru-RU') assert.equal(i18n.t('billing.periods.30d'), 'Последние 30 дней')
+    if (language === 'fr-FR') assert.equal(i18n.t('billing.entryTypes.charge'), 'Débit')
+  }
+  assert.equal(i18n.language, 'ar')
+  assert.equal(i18n.t('billing.entryTypes.charge'), 'خصم')
+  assert.equal(i18n.t('billing.total', { count: 2 }), 'معاملتان')
+  await React.act(async () => completeCopy())
+  assert.deepEqual(messages, ['تم نسخ رقم المعاملة'])
+  assert.deepEqual(copied, ['pay-0123ABC'])
+  assert.deepEqual(queries, [{ page: 2, page_size: 20 }])
+})
+
 test('the real billing panel expands precise records, shows stale balances, and offers reauthentication', async t => {
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
@@ -70,7 +135,7 @@ test('the real billing panel expands precise records, shows stale balances, and 
   const loader = createSourceLoader({
     '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
     '@hugeicons/react': await import('@hugeicons/react'),
-    'react-i18next': { useTranslation: () => ({ ...translation, i18n: { language: 'en-US' } }) },
+    'react-i18next': { useTranslation: () => ({ ...translation, i18n: { language: 'en-US', t: translation.t } }) },
     './store': { useBilling: billing },
   })
   const { BillingPanel } = loader.load(loader.source('features/billing/BillingPanel.tsx'))

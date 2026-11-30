@@ -1,15 +1,18 @@
 /**
  * [INPUT]: 依赖共享错误解包、中文文案和 RPC 错误信封。
  * [OUTPUT]: 设计素材拒绝签发时保留资源 ID 并翻译原因。知识库详情 403 显示设备访问指引。验证目标内部停止不误报目标变更，业务错误展示为可操作提示，保留依赖名称和具体原因且不泄漏堆栈。 验证网关嵌套错误解包不改写服务端原文。
+ * 使用真实十语词表核对技能校验提示中的文件名、YAML 字段、边界符、编码和大小上限。
  * [POS]: 界面错误文案的集成回归。验证专家必需连接器的两种引擎错误和目录缺失时的去向。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
+import type { ReactNode } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import * as errors from '../src/shared/errors.ts'
 import { KNOWLEDGE_BASE_CONNECTOR_ID } from '@monkeyai/protocol'
+import { DESKTOP_LOCALES } from '@monkeyai/protocol/desktop-locale'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
 
 const reason = 'thinking effort "max" is not supported by this model (supported: minimal, low, medium, high, xhigh)'
@@ -17,6 +20,14 @@ const t = (key: string, values: Record<string, unknown> = {}) => {
   const text = key.split('.').reduce((value: any, key: string) => value?.[key], zhCN) as string
   return String(text ?? key).replace(/{{(\w+)}}/g, (_, key: string) => String(values[key] ?? ''))
 }
+
+test('GIF 错误从执行端信封或本机异常匹配完整原因码，未知消息保留原文', () => {
+  const reasons = zhCN.videoEdit.importFrames
+  assert.equal(errors.friendlyError({ message: 'Invalid params', data: { reason: 'invalid_canvas_gif_range' } }, t), reasons.invalidRange)
+  assert.equal(errors.friendlyError(new Error('canvas_gif_timeline_too_large'), t), reasons.gifLarge)
+  assert.equal(errors.friendlyError('invalid_canvas_gif_frames', t), reasons.decodeFailed)
+  assert.equal(errors.friendlyError('invalid_canvas_gif_frames: decoder detail', t), 'invalid_canvas_gif_frames: decoder detail')
+})
 
 test('目标内部停止错误显示真实原因，真实版本冲突不指称用户修改了目标', () => {
   assert.equal(errors.friendlyError('usage_unknown: Provider usage could not be determined; inspect the previous invocation before resuming.', t), zhCN.goal.stopReasons.usage_unknown)
@@ -228,19 +239,19 @@ test('skill preparation errors explain recovery without exposing internal IDs', 
 })
 
 test('the shared reporter displays a detailed operation error and skips a previously reported turn failure', () => {
-  const require = createRequire(import.meta.url)
-  const ts = require('typescript')
-  const calls: any[] = []
-  const dependencies: Record<string, unknown> = { './errors': errors, i18next: { __esModule: true, default: { t } }, sonner: { toast: { error: (...args: unknown[]) => calls.push(args) } } }
-  const code = ts.transpileModule(readFileSync(new URL('../src/shared/notify-error.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-  const module = { exports: {} as any }
-  new Function('require', 'exports', 'module', code)((name: string) => dependencies[name], module.exports, module)
-  module.exports.notifyError({ message: 'Internal error', data: { details: reason } }, '无法修改思考深度')
+  const calls: { title: string; description: ReactNode; closeButton: boolean }[] = []
+  const loader = createSourceLoader({
+    './errors': errors,
+    'react-i18next': { useTranslation: () => ({ t }) },
+    sonner: { toast: { error: (title: string, options: { description: ReactNode; closeButton: boolean }) => calls.push({ title, ...options }) } },
+  })
+  const { notifyError } = loader.load(loader.source('shared/notify-error.ts')) as typeof import('../src/shared/notify-error')
+  notifyError({ message: 'Internal error', data: { details: reason } }, '无法修改思考深度')
   assert.equal(calls.length, 1)
-  assert.equal(calls[0][0], '无法修改思考深度')
-  assert.equal(calls[0][1].description, '当前模型不支持「最高」。可选档位：最低、较低、中等、较高、更高。')
-  assert.equal(calls[0][1].closeButton, true)
-  module.exports.notifyError(new errors.ReportedError('Task already notified'))
+  assert.equal(calls[0]!.title, '无法修改思考深度')
+  assert.equal(renderToStaticMarkup(calls[0]!.description), '当前模型不支持「最高」。可选档位：最低、较低、中等、较高、更高。')
+  assert.equal(calls[0]!.closeButton, true)
+  notifyError(new errors.ReportedError('Task already notified'))
   assert.equal(calls.length, 1)
 })
 
@@ -248,8 +259,32 @@ test('friendly errors translate shared error codes, including codes wrapped by E
   assert.equal(errors.friendlyError(new Error("Error invoking remote method 'runtime:endpoint': Error: runtime_failed"), t), '运行时反复崩溃，稍后会自动重试。')
   assert.equal(errors.friendlyError(new Error('login_timeout'), t), '登录超时，请重试。')
   assert.equal(errors.friendlyError(new Error('attachment_unavailable: report.pdf'), t), '附件不存在或无法读取。')
-  assert.equal(errors.friendlyError({ code: 'credentials_locked', message: 'anything' }, t), '无法解锁系统密钥库中的凭据，请解锁钥匙串后重试。')
+  assert.equal(errors.friendlyError({ code: 'credentials_locked', message: 'anything' }, t), '无法读取已保存的凭据。请解锁原系统密钥库后重试。')
+  assert.match(errors.friendlyError(new Error('linux_secure_storage_unavailable'),t), /托盘菜单.*安全存储设置/)
+  assert.match(errors.friendlyError(new Error('wsl_secure_storage_unavailable'),t), /同一个 WSL D-Bus 会话/)
+  assert.match(errors.friendlyError(new Error('secure_storage_unavailable'),t), /解锁系统凭据存储/)
   // 没有文案的码退回原样，未知文案保持原样
   assert.equal(errors.friendlyError(new Error('invalid_sender'), t), 'invalid_sender')
   assert.equal(errors.friendlyError(new Error('a plain message'), t), 'a plain message')
+})
+
+
+test('十种语言的技能导入恢复提示使用执行端实际读取的文件和 YAML 字段', async () => {
+  const i18n = await initTestI18n(...DESKTOP_LOCALES.map(option => option.value))
+  const checks: [string, string[]][] = [
+    ['skill_manifest_encoding', ['SKILL.md', 'UTF-8']],
+    ['skill_manifest_bom', ['SKILL.md', 'BOM', 'UTF-8']],
+    ['skill_manifest_frontmatter_missing', ['SKILL.md', '---', 'name', 'description']],
+    ['skill_manifest_frontmatter_unclosed', ['SKILL.md', '---']],
+    ['skill_manifest_yaml_invalid', ['SKILL.md', 'YAML']],
+    ['skill_import_missing_description', ['SKILL.md', 'description']],
+    ['skill_content_too_large', ['SKILL.md', '512']],
+  ]
+  for (const { value } of DESKTOP_LOCALES) {
+    await i18n.changeLanguage(value)
+    for (const [code, terms] of checks) {
+      const detail = errors.friendlyError(code, i18n.t.bind(i18n))
+      for (const term of terms) assert.ok(detail.includes(term), value + ' ' + code + ' 缺少 ' + term)
+    }
+  }
 })

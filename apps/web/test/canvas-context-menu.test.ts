@@ -9,8 +9,8 @@ import test from 'node:test'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
-import { canvasContextActions, revealContainerLabel } from '../src/features/design-canvas/canvas-context-menu.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+import { canvasContextActions, revealContainerLabelKey } from '../src/features/design-canvas/canvas-context-menu.ts'
 
 test('canvas context actions follow single and multi-selection rules', () => {
   assert.deepEqual(canvasContextActions(1), ['copy', 'rename', 'reveal', 'delete'])
@@ -19,6 +19,7 @@ test('canvas context actions follow single and multi-selection rules', () => {
 })
 
 test('only actual busy containers are protected during agent replies, independently of selection', async t => {
+  const locale = await initTestI18n('zh-CN', 'en-US', 'ar')
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const text = { id: 'note', type: 'text', title: '文本容器', content: '', x: 0, y: 0, width: 400, height: 400, zIndex: 0 }
@@ -61,23 +62,33 @@ test('only actual busy containers are protected during agent replies, independen
     await render()
     await React.act(async () => container.querySelector(`[data-canvas-node="${id}"]`)!.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, clientX: 100, clientY: 100 })))
   }
-  const action = (label: string) => [...container.querySelectorAll<HTMLButtonElement>('[aria-label="容器操作"] button')].find(button => button.textContent === label)!
+  const action = (label: string) => [...container.querySelectorAll<HTMLButtonElement>('.design-canvas-context-menu button')].find(button => button.textContent === label)!
   await open('note')
   assert.equal(container.querySelector('.design-canvas-agent-running'), null, '不再显示全局运行提示')
   assert.equal(container.querySelector('[data-canvas-node="note"]')!.getAttribute('aria-disabled'), 'false', '正文编辑也不随会话运行锁定')
-  for (const label of ['复制', '重命名', '删除']) assert.equal(action(label).disabled, false, `空文本的${label}不应被 Agent 回复锁定`)
-  assert.equal(action('在 Finder 中打开').disabled, true, '文本没有独立文件，即使在桌面宿主也不能打开 Finder')
-  await React.act(async () => action('复制').click())
+  for (const label of ['创建副本', '重命名', '删除']) assert.equal(action(label).disabled, false, `空文本的${label}不应被 Agent 回复锁定`)
+  assert.equal(action('在访达中显示').disabled, true, '文本没有独立文件，即使在桌面宿主也不能打开 Finder')
+  await React.act(async () => { await locale.changeLanguage('en-US') })
+  assert.equal(container.querySelector('[role="menu"][aria-label="Item actions"]')?.contains(action('Duplicate')), true)
+  assert.equal(action('Show in Finder').title, 'No local file to show for this item')
+  await React.act(async () => action('Duplicate').click())
   assert.deepEqual(copies, [{ sessionId: 's', nodeIds: ['note'] }])
   await open('note')
-  await React.act(async () => action('重命名').click())
-  const input = container.querySelector('[aria-label="容器名称"]') as HTMLInputElement
+  await React.act(async () => action('Rename').click())
+  const input = container.querySelector('[aria-label="Item name"]') as HTMLInputElement
   await React.act(async () => {
     Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, '新名称')
     input.dispatchEvent(new window.Event('input', { bubbles: true }))
   })
+  await React.act(async () => { await locale.changeLanguage('ar') })
+  assert.equal(container.querySelector('[role="dialog"] input'), input)
+  assert.equal(input.value, '新名称')
+  assert.equal(input.getAttribute('dir'), 'auto')
+  assert.equal(input.getAttribute('aria-label'), locale.t('canvasItem.name'))
+  assert.deepEqual(state.selected.s.nodeIds, ['note'])
   await React.act(async () => input.closest('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })))
   assert.deepEqual(operations.pop(), { type: 'node.update', nodeId: 'note', patch: { type: 'text', title: '新名称' } })
+  await React.act(async () => { await locale.changeLanguage('zh-CN') })
   await open('note')
   await React.act(async () => action('删除').click())
   assert.deepEqual(operations.pop(), { type: 'node.delete', nodeId: 'note' }, '右键删除必须真正提交操作，而非仅启用按钮')
@@ -85,7 +96,7 @@ test('only actual busy containers are protected during agent replies, independen
   assert.equal(action('删除').disabled, false, '文本管理不应依赖正文是否为空')
   for (const id of ['locked', 'processing', 'image']) {
     await open(id)
-    for (const label of ['复制', '重命名', '删除']) assert.equal(action(label).disabled, true, `${id} 的${label}应保留保护`)
+    for (const label of ['创建副本', '重命名', '删除']) assert.equal(action(label).disabled, true, `${id} 的${label}应保留保护`)
     await React.act(async () => container.querySelector('.design-canvas-viewport')!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Delete', bubbles: true })))
     assert.deepEqual(operations, [], '快捷键也不能绕过节点保护')
   }
@@ -130,8 +141,44 @@ test('only actual busy containers are protected during agent replies, independen
   assert.equal(action('删除').disabled, false, 'Agent 结束后未锁定的媒体恢复操作')
 })
 
+test('物件菜单随法语文案和画布宽度变化保持在可见区域', async t => {
+  const locale = await initTestI18n('zh-CN', 'fr-FR')
+  const dom = createMarkdownDom()
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const loader = createSourceLoader({})
+  const { CanvasActionMenu } = loader.load(loader.source('features/design-canvas/CanvasActionMenu.tsx'))
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  let width = 450, labelWidth = 168, measure = () => {}
+  const observer = globalThis.ResizeObserver
+  globalThis.ResizeObserver = class implements ResizeObserver {
+    constructor(cb: ResizeObserverCallback) { measure = () => cb([], this) }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  Object.defineProperties(host, { clientWidth: { get: () => width }, clientHeight: { value: 240 } })
+  t.after(async () => { await React.act(async () => root.unmount()); globalThis.ResizeObserver = observer; dom.close() })
+  const render = () => React.act(async () => root.render(React.createElement(CanvasActionMenu, {
+    label: locale.t('canvasItem.menu'), className: 'design-canvas-context-menu', left: 442, top: 230,
+  }, React.createElement('button', null, locale.t('canvasItem.fileManager')))))
+  await render()
+  const menu = host.querySelector<HTMLElement>('[role=menu]')!
+  Object.defineProperties(menu, { offsetWidth: { get: () => labelWidth }, offsetHeight: { value: 90 } })
+  measure()
+  assert.equal(menu.style.left, '274px')
+  assert.equal(menu.style.top, '142px')
+  await locale.changeLanguage('fr-FR')
+  labelWidth = 236; width = 290
+  await render()
+  measure()
+  assert.equal(menu.style.left, '46px')
+  assert.equal(menu.textContent, locale.t('canvasItem.fileManager'))
+})
+
 test('reveal action uses the native file manager name', () => {
-  assert.equal(revealContainerLabel('darwin'), '在 Finder 中打开')
-  assert.equal(revealContainerLabel('win32'), '在文件资源管理器中打开')
-  assert.equal(revealContainerLabel('linux'), '在文件管理器中打开')
+  assert.equal(revealContainerLabelKey('darwin'), 'canvasItem.finder')
+  assert.equal(revealContainerLabelKey('win32'), 'canvasItem.explorer')
+  assert.equal(revealContainerLabelKey('linux'), 'canvasItem.fileManager')
 })

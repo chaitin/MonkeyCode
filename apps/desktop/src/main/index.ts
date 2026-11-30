@@ -2,7 +2,7 @@
  * [INPUT]: 依赖 Electron 生命周期、窗口创建与显示策略、已安装平台、账号与运行时、隔离设备工作台、图片 worker 监督器、界面协议、服务器证书策略及原生恢复策略。
  * [OUTPUT]: 启动宿主，在同窗口切换或独立窗口承载工作台与知识库并恢复界面缩放；新设备窗口在当前窗口所在屏幕错开，装配原生接口与退出清理；
  * 原生标题栏与页面共用高度；Windows / Linux 标题栏按钮按宿主采用透明或主题实色底色，符号色跟随主题；Windows 会话结束时这次退出不安装更新（只是要求关闭应用时不算），更新安装与数据位置迁移互斥。
- * [POS]: 桌面主进程装配入口；数据目录在 ready 前定下，安全存储检测和恢复界面不依赖 renderer 或 runtime。
+ * [POS]: 桌面主进程装配入口；data-startup 在 ready 前选定数据目录并开启日志，安全存储检测和恢复界面不依赖 renderer 或 runtime。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { homedir } from 'node:os'
@@ -31,7 +31,7 @@ import { encodeCapture } from './capture'
 import { HTML_PREVIEW_SCHEME } from './html-preview'
 import { handle, integer, none, rendererAlive, text, trustedWindow } from './ipc'
 import { setDesignMediaOrigins } from './design-csp'
-import { flushLogs, setupDiagnosticsIpc, setupLogging, writeLog } from './logging'
+import { flushLogs, setupDiagnosticsIpc, writeLog } from './logging'
 import { desktopPlatform } from '../platform'
 import { fetchWithServerCertificate, setupWorkbenchCertificates } from './server-certificates'
 import { isTrustedNavigation, WEB_SCHEME, WEB_URL, webOrigin } from './web-security'
@@ -70,7 +70,7 @@ import { setupSessionNotifications } from './session-notifications'
 import { persistFileAccess, restoreProjectAccess } from './ohos-file-access'
 import { deviceName, osName as platformOsName, osVersion } from './os-info'
 import { listSystemFonts } from './fonts'
-import { locationPaths, resolveStartup, type Startup } from './data-location'
+import { prepareDataStartup } from './data-startup'
 import { runMigration, runRecovery } from './data-migration'
 import { migrationScheduled, setupDataStorage } from './data-storage'
 import { createAppWindow } from './app-window'
@@ -322,37 +322,7 @@ function createTray(): void {
 // 位置记录放在任何数据目录之外：Windows 上是 %LOCALAPPDATA%\MonkeyAI\（不随漫游配置文件到别的机器），其他平台在默认数据目录旁边。
 if (!app.isPackaged) app.setName(platform.appName + ' Dev')
 
-/**
- * Electron 的 appData 在鸿蒙适配层里没有实现（`app.getPath('appData')` 抛
- * Failed to get 'appData' path），而位置记录必须放在任何数据目录之外。
- * 鸿蒙的 userData 在 <沙箱>/base/files，取它的上一级正好是沙箱根，语义对得上；
- * 位置记录本身也不使用：鸿蒙上数据目录不可改（没有自定义数据位置的功能）。
- */
-function appDataDirectory(): string {
-  try {
-    return app.getPath('appData')
-  } catch {
-    return join(app.getPath('userData'), '..')
-  }
-}
-
-const appData = appDataDirectory()
-const defaultDataDir = app.isPackaged ? app.getPath('userData') : join(appData, app.getName())
-const location = locationPaths({ platform: process.platform, localAppData: process.env.LOCALAPPDATA, appData, name: app.getName() })
-const dataPaths = { defaultDir: defaultDataDir, locationFile: location.file, recoveryDir: location.recoveryDir }
-function resolveDataStartup(): Startup {
-  try {
-    return resolveStartup({ env: process.env[platform.userDataEnvironment], defaultDir: defaultDataDir, ...location })
-  } catch (error) {
-    // 连位置记录都读写不了（多半是系统盘满了）：说明原因后退出，不带着一个猜出来的目录启动
-    dialog.showErrorBox(platform.appName, `${platform.appName} cannot start: ${error instanceof Error ? error.message : String(error)}`)
-    return process.exit(1)
-  }
-}
-const startup = resolveDataStartup()
-if (startup.userData !== app.getPath('userData')) app.setPath('userData', startup.userData)
-// 应用名和数据目录定好之后再开文件日志：日志目录跟着应用名走，之后的 console 输出都进文件
-setupLogging()
+const { startup, dataPaths } = prepareDataStartup(process.env[platform.userDataEnvironment])
 // 崩溃转储只留在本机（userData/Crashpad），不上传：渲染进程再消失时能从 dump 和 main.log 里分清是 OOM 还是崩溃
 crashReporter.start({ uploadToServer: false })
 // GPU、运行时这类子进程没了也记一笔：渲染进程白屏往往不是孤立事件，要能和同一时刻的其它崩溃对上

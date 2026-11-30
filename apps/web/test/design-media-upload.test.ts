@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设计上传和 runtimeFetch、动态宿主凭据及可控 Fetch。
- * [OUTPUT]: 验证二进制、当前凭据、目标隔离、取消、错误确认与不重试。
+ * [OUTPUT]: 验证二进制、当前凭据、目标隔离、取消、错误确认及 HTTP 状态的结构化错误。
  * [POS]: 界面媒体传输回归，不触碰 MCP 客户端或订阅。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -44,12 +44,12 @@ test('upload HTTP errors and incorrect acknowledgements fail explicitly without 
   let status = 413, requests = 0
   t.mock.method(globalThis, 'fetch', async () => { requests++; return status === 200 ? Response.json({ receivedBytes: 0 }) : new Response('private backend detail', { status }) })
   const upload = setup(), blob = new Blob(['data']), signal = new AbortController().signal
-  for (const code of [413, 400, 500]) {
+  for (const [code, reason] of [[413, 'uploadPartTooLarge'], [400, 'uploadRejected'], [500, 'uploadHttp']] as const) {
     status = code
-    await assert.rejects(upload('s', 'upload', 0, blob, signal), new RegExp('HTTP ' + code))
+    await assert.rejects(upload('s', 'upload', 0, blob, signal), { message: 'mediaExport.errors.' + reason, values: { status: code } })
   }
   status = 200
-  await assert.rejects(upload('s', 'upload', 0, blob, signal), /上传进度确认不一致/)
+  await assert.rejects(upload('s', 'upload', 0, blob, signal), { message: 'mediaExport.errors.uploadProgress' })
   assert.equal(requests, 4)
 })
 
@@ -81,4 +81,21 @@ test('cancelling an in-flight binary chunk aborts fetch without a retry', async 
   })
   await assert.rejects(setup()('s', 'u', 0, new Blob(['data']), controller.signal), { name: 'AbortError' })
   assert.equal(requests, 1)
+})
+
+test('浏览器返回 AbortError 时仍可区分媒体上传超时', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let started!: () => void
+  const sending = new Promise<void>(resolve => { started = resolve })
+  t.mock.method(globalThis, 'fetch', async (_input: unknown, init: RequestInit) => {
+    return new Promise<Response>((_resolve, reject) => {
+      init.signal!.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true })
+      started()
+    })
+  })
+  const pending = setup()('s', 'u', 0, new Blob(['bytes']), new AbortController().signal)
+  const observed = assert.rejects(pending, { message: 'mediaExport.errors.uploadTimeout' })
+  await sending
+  t.mock.timers.tick(60_000)
+  await observed
 })

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实画布、隔离 DOM 与可控的 PPT 导出和保存接口。
- * [OUTPUT]: 验证底部整稿预览、生成门禁、进度与重复点击保护，以及校对和下载相互独立。
+ * [OUTPUT]: 验证下载与校对各自的门禁和进度。校对中切换十语不重复提交，完成通知使用当前语言。
  * [POS]: PPT 交付操作的组件回归；宿主显式提供本机设备目标，不执行真实导出或文件写入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,11 +9,12 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
-import zhCN from '../src/shared/i18n/locales/zh-CN.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+import { DESKTOP_LOCALES } from '@monkeyai/protocol/desktop-locale'
 
 for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailable', 'unchanged', 'running', 'draft', 'download-cancelled', 'download-missing'] as const) test(`PPT ${scenario} 下载只另存已有文件，预览与校对独立`, async t => {
   const dom = createMarkdownDom()
+  const locale = await initTestI18n(...DESKTOP_LOCALES.map(item => item.value))
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const state: any = { documents: { s: { nodes: [], title: 'PPT', updatedAt: 1 } }, loading: {}, errors: {}, splitting: {}, processing: {}, generating: {}, selected: { s: { nodeIds: [] } }, load: async () => {} }
   const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
@@ -26,7 +27,6 @@ for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailab
   let holdPreview = false, finishPreview: (() => void) | undefined
   const loader = createSourceLoader({
     '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
-    'react-i18next': { useTranslation: () => ({ t: (key: string) => key.split('.').reduce<any>((value, part) => value?.[part], zhCN) ?? key }) },
     '@/entities/design-canvas/store': { useDesignCanvas },
     '@/services/host': { windowTarget: () => undefined, host: { kind: 'electron', platform: 'darwin' } },
     '@/shared/notify-error': { notifyError: (error: Error, title: string) => errors.push({ message: error.message, title }) },
@@ -122,7 +122,16 @@ for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailab
   if (scenario === 'success') {
     assert.ok(action('正在校对排版 1/3…')?.disabled)
     assert.equal(preview().disabled, true)
+    const repairButton = action('正在校对排版 1/3…')
+    for (const { value } of DESKTOP_LOCALES) {
+      await React.act(async () => { await locale.changeLanguage(value) })
+      assert.equal(repairButton.textContent, locale.t('pptx.repair.fixing', { round: 1, max: 3 }))
+      assert.equal(repairButton.disabled, true)
+    }
+    assert.equal(prompts.length, 1, '切换语言不重发修复请求')
     await React.act(async () => finishRepair!())
+    assert.equal(notices.at(-1)?.message, locale.t('pptx.repair.fixed'))
+    await React.act(async () => { await locale.changeLanguage('zh-CN') })
   }
   assert.ok(!action('校对排版').disabled)
   assert.equal(prompts.length, scenario === 'unavailable' ? 0 : 1)
@@ -130,7 +139,7 @@ for (const scenario of ['success', 'preview-failed', 'repair-failed', 'unavailab
   assert.deepEqual(opened.map(file => file.path), ['presentation.pptx'], '校对不自动打开报告或预览')
   assert.ok(requests.every(input => input.saveDialog === false))
   if (scenario === 'repair-failed') assert.equal(errors.at(-1)!.title, '排版校对已停止')
-  else assert.match(notices.at(-1)!.message, scenario === 'success' ? /排版校对完成，检查通过/ : scenario === 'unavailable' ? /检查未完成/ : /未产生有效排版修改/)
+  else assert.match(notices.at(-1)!.message, scenario === 'success' ? /اجتاز التخطيط الفحص بعد التصحيح/ : scenario === 'unavailable' ? /检查未完成/ : /未产生有效排版修改/)
   if (scenario === 'success') {
     assert.ok(requests.slice(1).every(input => !input.reuseExisting))
     holdPreview = true

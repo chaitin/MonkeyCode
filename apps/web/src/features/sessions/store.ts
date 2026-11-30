@@ -4,6 +4,8 @@
  * [POS]: 未缓存会话读取前沿用摘要身份，等待与失败保留画布布局。会话功能的编排层；远程输入先记录，远程断线保留执行状态，本机断线清除两类后台运行标记，界面消费确认后清理恢复记录；新建请求遵循宿主设计能力开关。
  * 搜索菜单仅递增本会话的唤起请求，不持久化或联动工具布局。
  * 历史、补读和实时通知共用任务修订；无修订的操作回执只更新发起时的任务记录。
+ * 排队添加或更新批注前核对执行设备的能力，向界面返回稳定的失败原因。
+ * 问答保存接收每题输入时的语言，回复沿用用户原文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
@@ -114,7 +116,7 @@ interface SessionsState {
   goalAction(id: string, action: SessionGoalRequest['action'], objective?: string): Promise<void>
   cancel(id: string): Promise<void>
   answer(id: string, optionId: string): void | Promise<void>
-  answerQuestion(id: string, answers: Answer[]): Promise<void>
+  answerQuestion(id: string, answers: Answer[], inputLanguages?: readonly string[]): Promise<void>
   dismissQuestion(id: string): void
   setExpert(id: string, expertId: string): Promise<void>
   recoverExpert(id: string): Promise<void>
@@ -861,7 +863,7 @@ export const useSessions = create<SessionsState>((set, get) => {
         const agent = await connect()
         if (!connection.current(current)) throw new Error('Account changed')
         if (request.action === 'add' || request.action === 'update') {
-          if (request.attachments?.some(file => file.browserAnnotation) && !supportsBrowserAnnotations()) throw new Error('当前运行时不支持网页批注，草稿已保留')
+          if (request.attachments?.some(file => file.browserAnnotation) && !supportsBrowserAnnotations()) throw new Error('annotation_runtime_unsupported')
           if (request.action === 'add' && request.fileSelections?.length && !supportsFileSelections()) throw new Error(i18next.t('fileSelection.unavailable'))
           const count = 'quotes' in request ? Math.max(2, request.quotes?.length ?? 0) : messageQuotes(request).length
           if (messageQuotes(request).some(q => q.attachments?.length) && !supportsMessageQuotes(1, true)) throw new Error(i18next.t('quote.filesUnavailable'))

@@ -1,4 +1,9 @@
-// 设计产物 HTML 的纯字符串处理：界面渲染与设计能力截图共用（docs/RUNTIME-ARCHITECTURE.md 第 6 节）。
+/**
+ * [INPUT]: 读取 HTML 源码、文件预览和受保护的图片链接，使用 parse5 定位引用。
+ * [OUTPUT]: 提供字节预算、图片资源转换、媒体展示适配，以及带路径和原因的引用错误。
+ * [POS]: 桌面预览和设计执行端截图共用同一份文档转换。界面按当前语言展示错误。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { parse, type DefaultTreeAdapterTypes } from 'parse5'
 import type { SessionFilePreview } from './sessions'
 
@@ -13,6 +18,20 @@ export const WORKSPACE_IMAGE_CSP_SOURCES = 'http://127.0.0.1:*/files/ http://loc
 
 type ReadAsset = (path: string) => Promise<SessionFilePreview>
 type LinkAsset = (path: string) => Promise<string>
+
+export class HtmlArtifactImageError extends Error {
+  readonly kind: 'read' | 'linkRequest' | 'link' | 'unavailable'
+  readonly path: string
+  readonly reason?: SessionFilePreview['reason']
+
+  constructor(kind: HtmlArtifactImageError['kind'], path: string, reason?: SessionFilePreview['reason'], cause?: unknown) {
+    const label = kind === 'unavailable' ? `图片资源不可用（${reason ?? 'unavailable'}）` : kind === 'link' ? '图片资源链接无效' : '图片资源读取失败'
+    super(kind === 'linkRequest' && cause instanceof Error ? cause.message : `${label}：${path}`, { cause })
+    this.kind = kind
+    this.path = path
+    this.reason = reason
+  }
+}
 
 // CSS 字符串与注释先作为完整 token 消费，避免把 content:"url(...)" 当成资源。
 const CSS_TOKEN = /\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\burl\(\s*(?:(["'])(.*?)\1|([^)'"\s][^)]*?))\s*\)/gi
@@ -82,15 +101,17 @@ export async function hydrateHtmlAssets(entryPath: string, content: string, read
     if (!path) return
     const isImage = /\.(?:png|jpe?g|gif|webp|svg|avif|bmp|ico)$/i.test(path)
     const asset = await read(path).catch(error => {
-      if (isImage) throw new Error(`图片资源读取失败：${path}`, { cause: error })
+      if (isImage) throw new HtmlArtifactImageError('read', path, undefined, error)
       return undefined
     })
     if (asset?.kind === 'image' && asset.imageUrl) hydrated.set(reference, asset.imageUrl)
     else if (isImage && asset?.kind === 'unavailable' && asset.reason === 'too_large' && link) {
-      const url = new URL(await link(path))
-      if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(url.hostname) || !url.pathname.startsWith('/files/') || url.username || url.password) throw new Error(`图片资源链接无效：${path}`)
+      const address = await link(path).catch(error => { throw new HtmlArtifactImageError('linkRequest', path, undefined, error) })
+      let url: URL
+      try { url = new URL(address) } catch (error) { throw new HtmlArtifactImageError('link', path, undefined, error) }
+      if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(url.hostname) || !url.pathname.startsWith('/files/') || url.username || url.password) throw new HtmlArtifactImageError('link', path)
       hydrated.set(reference, url.href)
-    } else if (isImage) throw new Error(`图片资源不可用（${asset?.reason ?? 'unavailable'}）：${path}`)
+    } else if (isImage) throw new HtmlArtifactImageError('unavailable', path, asset?.reason)
   }))
   const output: string[] = []
   let cursor = 0

@@ -1,10 +1,17 @@
 /**
  * [INPUT]: HTML 原稿与真实 PPTX 渲染的文字位置、页尺寸和像素差异。
- * [OUTPUT]: 用可读内部诊断拒绝尺寸不匹配的位图；生成逐页的缺字、越界、位置/换行及视觉差异问题，不把像素不一致直接判为损坏。
+ * [OUTPUT]: 用可读内部诊断拒绝尺寸不匹配的位图；生成逐页问题代码和原始计数或像素差异比例，不把像素不一致直接判为损坏。
  * [POS]: PPTX 排版校验的纯判断逻辑；不读取文件、不调用模型、不把产物转为图片版。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { SlideDeckValidationIssue } from '@monkeyai/host-bridge'
+import type { ImageCapabilityFailure } from '@monkeyai/protocol'
+
+export type LayoutFinding = { slide: number; severity: 'error' | 'warning' } & (
+  | { code: 'invalid_page_size' | 'page_aspect_ratio' | 'editable_text_missing' | 'text_outside_page' | 'page_missing' | 'page_validation_unavailable' | 'validation_unavailable' }
+  | { code: 'text_missing' | 'text_layout_changed' | 'text_reflowed' | 'visual_difference'; value: number }
+  | { code: 'page_count_mismatch'; expected: number; actual: number }
+  | { code: ImageCapabilityFailure['error']; imageFailure: ImageCapabilityFailure }
+)
 
 export interface LayoutRect { x: number; y: number; width: number; height: number }
 export interface LayoutText extends LayoutRect { text: string; lines?: number }
@@ -36,14 +43,13 @@ export function intersects(a: LayoutRect, b: LayoutRect): boolean {
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
 }
 
-export function compareSlideLayout(slide: number, source: SlideLayout, rendered: SlideLayout, visualDifference: number): SlideDeckValidationIssue[] {
-  const issues: SlideDeckValidationIssue[] = []
-  const add = (severity: 'error' | 'warning', code: string, message: string) => issues.push({ slide, severity, code, message })
+export function compareSlideLayout(slide: number, source: SlideLayout, rendered: SlideLayout, visualDifference: number): LayoutFinding[] {
+  const issues: LayoutFinding[] = []
   if (![source.width, source.height, rendered.width, rendered.height].every(value => Number.isFinite(value) && value > 0)) {
-    add('error', 'invalid_page_size', '页面尺寸无效，无法完成排版校验。')
+    issues.push({ slide, severity: 'error', code: 'invalid_page_size' })
     return issues
   }
-  if (Math.abs(source.width / source.height - rendered.width / rendered.height) > 0.015) add('error', 'page_aspect_ratio', '导出后的页面宽高比与 HTML 原稿不同。')
+  if (Math.abs(source.width / source.height - rendered.width / rendered.height) > 0.015) issues.push({ slide, severity: 'error', code: 'page_aspect_ratio' })
   const normalize = (rect: LayoutRect, layout: SlideLayout): LayoutRect => ({ x: rect.x / layout.width, y: rect.y / layout.height, width: rect.width / layout.width, height: rect.height / layout.height })
   const masks = source.masks.map(rect => normalize(rect, source))
   const visible = (rect: LayoutRect) => !masks.some(mask => intersects(rect, mask))
@@ -53,9 +59,9 @@ export function compareSlideLayout(slide: number, source: SlideLayout, rendered:
   const actual = renderedTexts.map(text => text.text).join('')
   const length = [...layoutText(expected)].length
   const missing = missingText(expected, actual)
-  if (length > 0 && !layoutText(actual)) add('error', 'editable_text_missing', '原稿中的文字未出现在 PPTX 渲染中，可能缺字、不可见或被裁切。')
-  else if (missing > 0) add(missing / Math.max(length, 1) > 0.05 ? 'error' : 'warning', 'text_missing', `与原稿相比有 ${missing} 个文字字符未匹配，请检查缺字或截断。`)
-  if (renderedTexts.some(text => text.x < -0.005 || text.y < -0.015 || text.x + text.width > 1.005 || text.y + text.height > 1.015)) add('error', 'text_outside_page', 'PPTX 渲染中的文字超出页面边界。')
+  if (length > 0 && !layoutText(actual)) issues.push({ slide, severity: 'error', code: 'editable_text_missing' })
+  else if (missing > 0) issues.push({ slide, severity: missing / Math.max(length, 1) > 0.05 ? 'error' : 'warning', code: 'text_missing', value: missing })
+  if (renderedTexts.some(text => text.x < -0.005 || text.y < -0.015 || text.x + text.width > 1.005 || text.y + text.height > 1.015)) issues.push({ slide, severity: 'error', code: 'text_outside_page' })
   let displaced = 0
   let reflowed = 0
   for (const text of sourceTexts) {
@@ -70,9 +76,9 @@ export function compareSlideLayout(slide: number, source: SlideLayout, rendered:
       if (tops.some(top => top - (tops[0] ?? top) > Math.max(text.height * 0.6, 0.015))) reflowed++
     }
   }
-  if (displaced) add('warning', 'text_layout_changed', `有 ${displaced} 处文字的位置、大小或换行与 HTML 原稿不同。`)
-  if (reflowed) add('warning', 'text_reflowed', `有 ${reflowed} 处原稿单行文字在 PPTX 中疑似重新换行。`)
-  if (visualDifference > 0.035) add('warning', 'visual_difference', `页面约 ${(visualDifference * 100).toFixed(1)}% 的区域存在明显视觉差异，请对照图片、裁切、颜色和元素位置。`)
+  if (displaced) issues.push({ slide, severity: 'warning', code: 'text_layout_changed', value: displaced })
+  if (reflowed) issues.push({ slide, severity: 'warning', code: 'text_reflowed', value: reflowed })
+  if (visualDifference > 0.035) issues.push({ slide, severity: 'warning', code: 'visual_difference', value: visualDifference })
   return issues
 }
 

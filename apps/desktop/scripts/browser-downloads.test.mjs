@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器宿主、下载事件与支持原生圆角的视图替身。
- * [OUTPUT]: 用 POSIX 和 Windows 路径验证重名避让、下载目录、在途路径预留、通知与语言切换。
+ * [OUTPUT]: 用 POSIX 和 Windows 路径验证重名避让、下载目录、在途路径预留；十语通知按完成时的偏好显示，并保留混排文件名。
  * [POS]: 宿主与界面边界的行为回归；依赖由测试替身注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -76,7 +76,7 @@ function fixture({ locale = 'zh-CN', pathApi, downloads }) {
     sessions.get(partition).emit('will-download', {}, item, {})
     return item
   }
-  return { module, host, owner, sessions, notifications, revealed, download, existing }
+  return { module, host, owner, sessions, notifications, revealed, download, existing, setLocale(value) { locale = value } }
 }
 
 for (const { name, pathApi, directory, downloads } of [
@@ -137,7 +137,33 @@ for (const { name, pathApi, directory, downloads } of [
     f.host.navigate(f.owner, { accountId: 'other', sessionId: 's3' }, 'https://example.net/')
     assert.equal(f.sessions.get('persist:monkeyai-browser-acc').listenerCount('will-download'), 1)
     assert.equal(f.sessions.get('persist:monkeyai-browser-other').listenerCount('will-download'), 1)
-    f.download('persist:monkeyai-browser-other', 'file.txt').emit('done', {}, 'completed')
-    assert.equal(f.notifications[0].title, 'Download complete')
+    const partition = 'persist:monkeyai-browser-other'
+    for (const [locale, complete, interrupted] of [
+      ['ar', 'اكتمل التنزيل', 'تعذّر تنزيل الملف'],
+      ['de-DE', 'Download abgeschlossen', 'Download fehlgeschlagen'],
+      ['en-US', 'Download complete', 'Download failed'],
+      ['es-419', 'Descarga completada', 'No se pudo descargar el archivo'],
+      ['fr-FR', 'Téléchargement terminé', 'Échec du téléchargement'],
+      ['ja-JP', 'ダウンロードが完了しました', 'ダウンロードできませんでした'],
+      ['ko-KR', '다운로드 완료', '다운로드 실패'],
+      ['ru-RU', 'Скачивание завершено', 'Не удалось скачать файл'],
+      ['zh-CN', '下载完成', '下载失败'],
+      ['zh-TW', '下載完成', '下載失敗'],
+    ]) {
+      const filename = 'تقرير-' + locale + '.pdf'
+      const first = f.download(partition, filename)
+      const second = f.download(partition, filename)
+      f.setLocale(locale)
+      first.emit('done', {}, 'completed')
+      second.emit('done', {}, 'interrupted')
+      const [success, failure] = f.notifications.splice(0)
+      assert.equal(success.title, complete)
+      assert.equal(success.body, filename)
+      success.onClick()
+      assert.equal(f.revealed.at(-1), first.savePath)
+      assert.equal(failure.title, interrupted)
+      assert.equal(failure.body, pathApi.basename(second.savePath))
+      assert.equal(failure.onClick, undefined)
+    }
   })
 }

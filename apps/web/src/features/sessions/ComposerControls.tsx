@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 依赖国际化、共享按钮与浮层组件，接收权限投影。
  * [OUTPUT]: 提供单击切换的 PermissionControl 与带文字的 PermissionMenu；会话底栏按输入框宽度显示模式文字或仅留 16px 图标，悬浮提示对照模式并按确认值展示；创建任务的卡片底边显示当前模式名，下拉列出各模式说明。上下文用量已移入模型弹窗（widgets/session-controls）。
+ * 会话中切到完全信任时，提示复用审批卡对待审请求和后续操作的说明。
  * [POS]: 输入框底栏的权限控件；动作由调用方注入，不读取会话仓库。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -73,7 +74,7 @@ function PermissionModeHelp({ mode, nextMode }: { mode: string; nextMode: Sessio
             <span className="font-medium">{t('mode.' + item, { defaultValue: item })}</span>
             {item === mode && <span className="composer-permission-current">{t('composer.currentMode')}</span>}
           </dt>
-          <dd className="opacity-80">{t('composer.modeHelp.' + item, { defaultValue: '' })}</dd>
+          <dd className="opacity-80">{item === 'bypassPermissions' && item === nextMode ? t('session.trustConversationHint') : t('composer.modeHelp.' + item, { defaultValue: '' })}</dd>
         </div>)}
       </dl>
       <p className="opacity-60">{t('composer.switchMode', { mode: t('mode.' + nextMode) })}</p>

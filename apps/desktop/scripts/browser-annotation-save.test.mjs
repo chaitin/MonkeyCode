@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 生产批注表单、属性字段与隔离 DOM。
- * [OUTPUT]: 验证属性未失焦即上报、评论输入和属性回执更新保存状态，以及空白、字数和忙碌门禁。
+ * [OUTPUT]: 验证属性未失焦即上报、评论输入和属性回执更新保存状态，空白、字数和忙碌门禁，以及切换语言时的输入保真。
  * [POS]: 保存按钮的独立回归；可信属性事件在监听器边界注入，不访问用户网页。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,11 +17,12 @@ function load(name, dependencies = {}, extra = '') {
   new Function('require', 'exports', 'module', code + extra)(id => id in dependencies ? dependencies[id] : require(id), module.exports, module)
   return module.exports
 }
-const propertiesModule = load('annotation-properties')
+const copy = load('annotation-copy')
+const propertiesModule = load('annotation-properties', { './annotation-copy': copy })
 const { ANNOTATION_PROPERTY_FIELDS: fields } = propertiesModule
-const { surfaceHtml, surfaceRuntime } = load('annotation-surface', {
-  electron: {}, '../../platform': {}, './annotation-properties': propertiesModule,
-}, '\nmodule.exports.surfaceHtml = surfaceHtml; module.exports.surfaceRuntime = surfaceRuntime;')
+const { surfaceHtml, surfaceRuntime, surfaceLanguage } = load('annotation-surface', {
+  electron: {}, '../../platform': {}, './annotation-properties': propertiesModule, './annotation-copy': copy,
+}, '\nmodule.exports.surfaceLanguage = surfaceLanguage; module.exports.surfaceHtml = surfaceHtml; module.exports.surfaceRuntime = surfaceRuntime;')
 function fixture(t) {
   const dom = new JSDOM(surfaceHtml('editor'), { runScripts: 'outside-only' })
   t.after(() => dom.window.close())
@@ -30,8 +31,9 @@ function fixture(t) {
   const add = propertyFields.addEventListener.bind(propertyFields)
   propertyFields.addEventListener = (type, listener, options) => { listeners.set(type, listener); add(type, listener, options) }
   window.testBinding = value => events.push(JSON.parse(value))
+  window.initialLanguage = surfaceLanguage('zh-CN')
   window.fields = fields
-  vm.runInContext('(' + surfaceRuntime.toString() + ')("testBinding","editor",fields)', dom.getInternalVMContext())
+  vm.runInContext('(' + surfaceRuntime.toString() + ')("testBinding","editor",fields,initialLanguage)', dom.getInternalVMContext())
   const properties = { tag: 'button', textEditable: true, changes: [], values: Object.fromEntries(fields.map(field => [
     field.key, field.key === 'text' ? '开始游戏' : field.kind === 'color' ? 'rgb(4, 18, 26)' : field.kind === 'font' ? 'Arial' : field.kind === 'weight' ? '400' : field.key === 'opacity' ? '1' : '15px',
   ])) }
@@ -52,7 +54,7 @@ test('评论输入立即启用保存，清空或只留空白后禁用', t => {
   assert.equal(f.save.disabled, true)
 })
 for (const field of fields) {
-  test(field.label + '在输入框仍聚焦时上报修改并更新保存状态', t => {
+  test(field.key + '在输入框仍聚焦时上报修改并更新保存状态', t => {
     const f = fixture(t), control = f.document.querySelector('[data-property="' + field.key + '"]')
     control.focus()
     control.value = field.kind === 'font' ? 'serif' : field.kind === 'weight' ? '600' : field.kind === 'color' ? '#123456' : field.key === 'text' ? '开始游戏啊' : '0.5'
@@ -101,4 +103,29 @@ test('保存状态和提交共用空白、字数及忙碌限制，属性回执�
   assert.equal(f.save.disabled, false)
   submit()
   assert.equal(f.events.filter(event => event.type === 'save').at(-1).text, '请修改')
+})
+
+test('切换语言时保留未提交的属性值和评论，并重新显示字段错误', t => {
+  const f = fixture(t)
+  f.text('Tap here → مرحبًا')
+  const width = f.document.querySelector('[data-property="width"]')
+  width.focus()
+  width.value = '-.'
+  f.update({ error: { key: 'invalidProperty', field: 'width' } })
+  for (const locale of ['ar', 'ja-JP', 'fr-FR']) {
+    const language = surfaceLanguage(locale)
+    f.window.__annotationSurface.language(language)
+    assert.equal(f.document.activeElement, width)
+    assert.equal(width.value, '-.')
+    assert.equal(f.input.value, 'Tap here → مرحبًا')
+    assert.equal(f.document.getElementById('error').textContent, language.copy.invalidProperty.replace('{{field}}', language.copy.fields.width))
+    assert.equal(f.document.querySelector('[data-property="padding-right"]').getAttribute('aria-label'), language.labels['padding-right'])
+    assert.equal(f.document.getElementById('element-tag').textContent, '<button>')
+    assert.ok(f.events.every(event => ['resize', 'text'].includes(event.type)))
+  }
+})
+test('按保存时的语言生成属性说明，保留原始输入和 CSS 值', () => {
+  const draft = { changes: [{ key: 'text', before: 'الاسم', after: 'Your name' }, { key: 'width', before: '', after: '17.5px' }] }
+  assert.equal(propertiesModule.annotationPropertyText('Check', draft, 'en-US'), 'Check\n\nProperty changes:\nText: الاسم → Your name\nWidth: (empty) → 17.5px')
+  assert.match(propertiesModule.annotationPropertyText('Check', draft, 'ja-JP'), /幅：.* → 17.5px/u)
 })

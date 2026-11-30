@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设置仓库、会话连接状态、宿主路径入口与统一错误提示。
- * [OUTPUT]: 导出账号目录管理入口、配置加载 hook（按界面语言本地化）、加载提示、单类目录刷新入口、重启提示与可复制的路径行。
+ * [OUTPUT]: 导出账号目录管理入口、配置加载 hook（按界面语言本地化）、加载提示、单类目录刷新入口、重启提示，以及从左到右显示原文的可复制路径行。
  * [POS]: 设置分区的共享交互；区分正在连接与连接失败，运行时就绪后读取配置；手动刷新失败交给共享通知。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -137,7 +137,7 @@ export function PathRow({ label, path }: { label: string; path: string }) {
   return (
     <div className="flex items-center gap-2 text-sm">
       <span className="w-32 shrink-0 text-muted-foreground">{label}</span>
-      <code className="min-w-0 flex-1 truncate font-mono text-xs select-text" title={path}>
+      <code dir="ltr" className="min-w-0 flex-1 truncate font-mono text-xs select-text" title={path}>
         {path || '-'}
       </code>
       {path && (

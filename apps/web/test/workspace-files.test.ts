@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖实际工作区组件、文件协议、设备目标与可控宿主边界。
- * [OUTPUT]: 验证目录树调宽与取消、对话新文件自动刷新、范围切换与空筛选恢复、空目录打开与远程隔离、收起保留读取器、分页与差异，以及文件名相对路径提示、完整路径复制、来源会话、PPTX、目标终端能力与远程浏览器隔离。
+ * [OUTPUT]: 验证左右两种界面方向下的目录树调宽与取消、对话新文件自动刷新、范围切换与空筛选恢复、空目录打开与远程隔离、收起保留读取器、分页与差异，以及文件名相对路径提示、完整路径复制、来源会话、PPTX、目标终端能力与远程浏览器隔离。
  * [POS]: 工作区界面回归；保留目标文件访问，显式隔离不支持的原生交互。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -43,7 +43,7 @@ test('workspace paths produce clickable ancestors and retain workspace boundarie
   for (const path of ['/outside/a.md', '/project-copy/a.md', '../private.txt', '/']) assert.equal(workspaceRelativePath(path, '/project'), null)
 })
 
-async function fixture(t: TestContext, options: { git?: boolean; gitCount?: number; emptySession?: boolean; emptyWorkspace?: boolean; content?: string; paginated?: boolean; office?: boolean; remote?: boolean; terminal?: boolean; design?: boolean; deck?: boolean; onShowCanvas?(): void } = {}) {
+async function fixture(t: TestContext, options: { git?: boolean; gitCount?: number; untracked?: boolean; emptySession?: boolean; emptyWorkspace?: boolean; content?: string; paginated?: boolean; office?: boolean; remote?: boolean; terminal?: boolean; design?: boolean; deck?: boolean; onShowCanvas?(): void } = {}) {
   const dom = createMarkdownDom()
   const window = document.defaultView!
   const keys = ['HTMLInputElement', 'HTMLButtonElement', 'HTMLDivElement', 'HTMLAnchorElement', 'SVGElement', 'Document', 'ShadowRoot']
@@ -89,9 +89,9 @@ async function fixture(t: TestContext, options: { git?: boolean; gitCount?: numb
     }
     if (method === '_monkeyai/workspace/changes') {
       if (failChanges) { failChanges = false; throw new Error('Changes failed') }
-      return { git: options.git !== false, files: options.git === false ? [] : Array.from({ length: options.gitCount ?? 1 }, (_, index) => ({ path: index ? '/project/other.md' : '/project/docs/git.md', operation: 'updated', staged: false })) }
+      return { git: options.git !== false, files: options.git === false ? [] : Array.from({ length: options.gitCount ?? 1 }, (_, index) => ({ path: index ? '/project/other.md' : '/project/docs/git.md', operation: options.untracked ? 'created' : 'updated', staged: !options.untracked })) }
     }
-    if (method === '_monkeyai/workspace/diff') return { path: params.path, diff: '@@ change @@\n-old\n+new', truncated: false, untracked: false }
+    if (method === '_monkeyai/workspace/diff') return { path: params.path, diff: options.untracked ? '' : '@@ change @@\n-old\n+new', truncated: false, untracked: Boolean(options.untracked) }
     if (method === '_monkeyai/workspace/read' || method === '_monkeyai/session/files/preview') {
       if (failRead) { failRead = false; throw new Error('Refresh failed') }
       if (options.office && /\.(docx|pptx)$/i.test(params.path)) return { path: params.path, kind: 'unavailable', reason: 'binary' }
@@ -104,7 +104,7 @@ async function fixture(t: TestContext, options: { git?: boolean; gitCount?: numb
   if (options.terminal) terminals.attach(agent as unknown as ClientContext, endpoint, { version: 1, profile: TERMINAL_PROFILE, runtimeInstanceId: terminalState.runtimeInstanceId, maxTerminals: 8, maxAttachmentsPerTerminal: 4, maxInputBytes: 16384 })
   const dependencies: Record<string, any> = {
     '@hugeicons/core-free-icons': await import('@hugeicons/core-free-icons'),
-    'react-i18next': { useTranslation: () => ({ t: i18n.t }) },
+    'react-i18next': { useTranslation: () => ({ t: i18n.t, i18n }) },
     'sonner': { toast: { success: (text: string) => notices.push({ kind: 'success', text }), error: (text: string) => notices.push({ kind: 'error', text }) } },
     '@/services/acp': { connect: async () => agent },
     '@/services/terminal/index.ts': { clientTerminals: terminals },
@@ -276,6 +276,21 @@ test('file tree resizing commits on release, cancels cleanly and keeps the reade
   assert.equal(f.current().treeWidth, 180)
   await React.act(async () => handle().dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true })))
   assert.equal(f.current().treeWidth, 208)
+  document.documentElement.dir = 'rtl'
+  await key('ArrowLeft')
+  assert.equal(f.current().treeWidth, 232)
+  await key('ArrowRight')
+  assert.equal(f.current().treeWidth, 208)
+  await pointer('pointerdown', 400, handle())
+  await pointer('pointermove', 348)
+  await pointer('pointerup', 348)
+  assert.equal(f.current().treeWidth, 260, '向左拖动右侧目录树的边缘应增宽')
+  await React.act(async () => handle().dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true })))
+  await pointer('pointerdown', 400, handle())
+  await pointer('pointermove', 348)
+  document.documentElement.dir = 'ltr'
+  await pointer('pointerup', 348)
+  assert.equal(f.current().treeWidth, 208, '拖动途中切换阅读方向时保留原宽度')
   await pointer('pointerdown', 208, handle())
   await pointer('pointermove', 320)
   await React.act(async () => window.dispatchEvent(new window.Event('blur')))
@@ -424,6 +439,16 @@ test('one refresh action reloads the current folder/file, retains content on fai
   assert.equal(f.current().files.path, 'docs/Architecture.md')
 })
 
+test('an untracked Git file shows its current lines with no prior version', async t => {
+  const f = await fixture(t, { untracked: true, content: 'أصل / source' })
+  await f.show('changes')
+  await f.click('git.md')
+  assert.equal(f.active('.files-diff-basis').textContent, 'Git 未跟踪文件的当前内容')
+  assert.equal(f.active('.file-diff-lines').dir, 'ltr')
+  assert.equal(f.active('.file-diff-line[data-diff="add"] code').textContent, 'أصل / source')
+  assert.equal(f.active('.file-diff-line[data-diff="remove"]'), undefined)
+})
+
 test('Git and conversation scopes use one file selection and retain exact operation references', async t => {
   const f = await fixture(t)
   await f.show('changes')
@@ -432,6 +457,7 @@ test('Git and conversation scopes use one file selection and retain exact operat
   assert.equal(f.current().files.mode, 'changes')
   assert.ok(f.active('.workspace-diff [data-diff="add"] code')?.textContent?.includes('new'))
   assert.ok(f.active('.files-diff-basis')?.textContent?.includes('Git HEAD'))
+  assert.match(f.button('git.md').getAttribute('aria-description')!, /已暂存/)
   await f.click('文件范围')
   const choices = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')]
   assert.deepEqual(choices.map(item => item.querySelector('.files-scope-option > span')?.textContent), ['工作区文件', '本次对话改动', 'Git 未提交改动'])

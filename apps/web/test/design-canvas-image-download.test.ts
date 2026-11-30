@@ -1,9 +1,18 @@
+/**
+ * [INPUT]: 使用隔离画布、日语词表和可控 Blob，读取原图下载入口。
+ * [OUTPUT]: 核对原图、标注位图和原始 SVG 的导出内容与资源释放。
+ * [POS]: 画布图片下载的回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import type { ImageCanvasNode } from '@monkeyai/protocol'
 import { downloadCanvasImage } from '../src/features/design-canvas/download-image.ts'
 
+import { initTestI18n } from './helpers/load-source.ts'
+
+const { t: translate } = await initTestI18n('ja-JP')
 const poster: ImageCanvasNode = { id: 'poster', type: 'image', title: '合成海报', source: 'assets/images/poster.png', preview: 'previews/poster.png', compositeKey: 'align:bg,text', x: 0, y: 0, width: 1080, height: 1440, zIndex: 1 }
 
 function fixture(t: TestContext, decodeFails = false) {
@@ -55,7 +64,7 @@ test('large image downloads read the original blob, not its thumbnail, for every
     await downloadCanvasImage(poster, [], '.monkeyai/design/s', async path => {
       assert.equal(path, '.monkeyai/design/s/assets/images/poster.png')
       return original
-    }, format)
+    }, format, translate)
     assert.equal(f.blobs[start], original)
     assert.equal(f.canvases.at(-1)?.width, 2160)
     assert.equal(f.canvases.at(-1)?.height, 2880)
@@ -69,7 +78,7 @@ test('large image downloads read the original blob, not its thumbnail, for every
 test('file-channel image exports preserve crop, rotation, flips and mask operations', async t => {
   const f = fixture(t)
   const node: ImageCanvasNode = { ...poster, crop: { x: 0.25, y: 0.25, width: 0.5, height: 0.5 }, rotation: 90, flipX: true, mask: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0.5, y: 1 }] }
-  await downloadCanvasImage(node, [], '', async () => new Blob(['original'], { type: 'image/png' }), 'png')
+  await downloadCanvasImage(node, [], '', async () => new Blob(['original'], { type: 'image/png' }), 'png', translate)
   assert.ok(f.calls.some(([name, angle]) => name === 'rotate' && angle === Math.PI / 2))
   assert.ok(f.calls.some(([name, x, y]) => name === 'scale' && x === -1 && y === 1))
   assert.ok(f.calls.some(([name]) => name === 'clip'))
@@ -84,17 +93,18 @@ test('raster downloads paint editable marks on top and SVG source stays unmarked
     { id: 'stroke-1', kind: 'brush' as const, color: '#E23D3D', size: 0.02, opacity: 1, points: [{ x: 0.2, y: 0.3 }, { x: 0.4, y: 0.5 }] },
     { id: 'label-1', kind: 'text' as const, color: '#111111', x: 0.1, y: 0.1, width: 0.3, height: 0.08, text: '新品', fontSize: 0.05, fontWeight: 600 as const },
   ] }
-  await downloadCanvasImage(marked, [], '', async () => new Blob(['original'], { type: 'image/png' }), 'png')
+  await downloadCanvasImage(marked, [], '', async () => new Blob(['original'], { type: 'image/png' }), 'png', translate)
   assert.ok(f.calls.some(([name]) => name === 'stroke'))
-  assert.deepEqual(f.calls.find(([name]) => name === 'fillText')?.slice(1, 2), ['新品'])
+  assert.deepEqual(f.calls.find(([name]) => name === 'fillText')?.slice(1, 2), ['\u2068新品\u2069'])
+  assert.equal(marked.markups[1]!.text, '新品')
   f.calls.length = 0
-  await downloadCanvasImage({ ...marked, source: 'assets/images/poster.svg' }, [], '', async () => new Blob(['<svg xmlns="http://www.w3.org/2000/svg"></svg>'], { type: 'image/svg+xml' }), 'svg')
+  await downloadCanvasImage({ ...marked, source: 'assets/images/poster.svg' }, [], '', async () => new Blob(['<svg xmlns="http://www.w3.org/2000/svg"></svg>'], { type: 'image/svg+xml' }), 'svg', translate)
   assert.equal(f.calls.some(([name]) => name === 'fillText'), false)
 })
 
 test('failed original decoding releases its Blob URL and creates no download', async t => {
   const f = fixture(t, true)
-  await assert.rejects(downloadCanvasImage(poster, [], '', async () => new Blob(['broken']), 'png'), /无法读取图片内容/)
+  await assert.rejects(downloadCanvasImage(poster, [], '', async () => new Blob(['broken']), 'png', translate), /画像を読み込めませんでした/)
   assert.deepEqual(f.revoked, ['blob:download-1'])
   assert.deepEqual(f.downloads, [])
 })

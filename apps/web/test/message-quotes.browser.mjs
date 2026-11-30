@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 真实多段引用预览和本机 Chromium 或 Electron 22。
+ * [INPUT]: 真实引用输入框、批注、IndexedDB、十语词包与本机 Chromium 或 Electron 22。
  * [OUTPUT]: 验证连续引用、选段与整条来源跳转只闪两次黄色细虚线、结束恢复原色且不铺黄底、混合附件宽栏并排且窄栏换行、输入框所有附件统一为 180px、历史保持 240px、批注固定图和全文预览、队列与视频全部参考附件等宽、首尾帧和参考视频设置、窄栏删除及滚动。
  * [POS]: node apps/web/test/message-quotes.browser.mjs [--electron22]；不连接真实账号，不代替 Win7 真机。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -13,6 +13,7 @@ import { createRequire } from 'node:module'
 import { build, createServer, preview } from 'vite'
 import { buildWin7Css } from '../../../scripts/build-win7-css.mjs'
 import { electronEnvironment } from '../../desktop/scripts/electron-environment.mjs'
+import { DESKTOP_LOCALES } from '@monkeyai/protocol/desktop-locale'
 const { chromium, _electron } = createRequire(import.meta.url)('playwright')
 const root = fileURLToPath(new URL('..', import.meta.url))
 const output = fileURLToPath(new URL('../../../.cache/message-quotes-browser/', import.meta.url))
@@ -21,11 +22,168 @@ const legacy = process.argv.includes('--electron22')
 const config = { root, configFile: join(root, 'vite.config.ts'), logLevel: 'error' }
 let server, browser, app, window
 const errors = []
+const localeCopy = lang => createRequire(import.meta.url)('../src/shared/i18n/locales/' + lang + '.ts').default
+async function switchLanguage(page, lang) {
+  await page.getByRole('combobox', { name: '预览界面语言' }).selectOption(lang)
+  await page.waitForFunction(lang => document.documentElement.lang === lang, lang)
+}
+
+async function verifyAnnotationLimits(page, origin) {
+  await page.goto(origin + 'test/message-quotes-gaps-preview.html?annotations&scope=annotation-limits')
+  const input = page.locator('textarea.composer-input')
+  const add = page.getByRole('button', { name: '添加批注截图' })
+  const available = page.getByRole('checkbox', { name: '执行设备支持批注' })
+  const cards = page.locator('.composer-attachments [data-attachment-kind="annotation"]')
+  const original = 'Atlas · 源文 · تعليق'
+  await input.fill(original)
+  for (let index = 0; index < 8; index++) await add.click()
+  const notices = page.locator('[data-sonner-toast] [data-title]')
+  for (const { value } of DESKTOP_LOCALES) {
+    await switchLanguage(page, value)
+    const copy = localeCopy(value).webAnnotation
+    const limit = await page.evaluate(({ pattern, lang }) => {
+      const caps = { screenshots: 8, items: 32, characters: 16000 }
+      const format = new Intl.NumberFormat(lang)
+      return pattern.replace(/{{(\w+), number}}/g, (_, key) => format.format(caps[key]))
+    }, { pattern: copy.messageLimit, lang: value })
+    await add.click()
+    await notices.and(page.getByText(limit, { exact: true })).first().waitFor()
+    await available.uncheck()
+    await input.press('Enter')
+    await notices.and(page.getByText(copy.draftUnsupported, { exact: true })).first().waitFor()
+    assert.equal(await input.inputValue(), original)
+    assert.equal(await cards.count(), 8)
+    assert.equal(await page.locator('html').getAttribute('data-attempts'), null)
+    await available.check()
+  }
+  await input.press('Enter')
+  await page.waitForFunction(() => document.documentElement.dataset.sending === 'true')
+  const sent = await page.evaluate(() => JSON.parse(document.documentElement.dataset.sentQuote))
+  assert.equal(sent.text, original)
+  assert.deepEqual(sent.annotations, Array.from({ length: 8 }, (_, i) => 'capture-' + (i + 1)))
+  await page.evaluate(() => document.dispatchEvent(new Event('quote-test:accept')))
+}
+
+async function verifyQuoteStorage(page, origin) {
+  await page.addInitScript(() => {
+    if (!new URLSearchParams(location.search).has('deny-storage')) return
+    const open = IDBFactory.prototype.open
+    IDBFactory.prototype.open = function (name, ...options) {
+      if (name === 'monkeyai-quote-recovery' && !document.documentElement.dataset.allowStorage) {
+        const data = document.documentElement.dataset
+        data.denied = String(Number(data.denied ?? 0) + 1)
+        throw new DOMException('Storage unavailable', 'QuotaExceededError')
+      }
+      return open.call(this, name, ...options)
+    }
+  })
+  await page.goto(origin + 'test/message-quotes-gaps-preview.html?files&deny-storage&scope=storage')
+  const alert = page.locator('[data-quote-recovery] [role=alert]')
+  const input = page.locator('textarea.composer-input')
+  await alert.waitFor()
+  await page.getByRole('button', { name: '添加测试引用' }).click()
+  await input.fill('Keep the draft and both references.')
+  const count = () => page.locator('html').getAttribute('data-denied')
+  const initial = await count()
+  for (const { value } of DESKTOP_LOCALES) {
+    await switchLanguage(page, value)
+    assert.equal(await alert.innerText(), localeCopy(value).quote.recoveryStorage)
+    assert.equal(await count(), initial)
+  }
+  await input.press('Enter')
+  await page.waitForFunction(n => Number(document.documentElement.dataset.denied) > n, Number(initial))
+  assert.equal(await input.inputValue(), 'Keep the draft and both references.')
+  assert.equal(await page.locator('.composer-attachments .message-quote-files li').count(), 2)
+  assert.equal(await page.locator('html').getAttribute('data-attempts'), null)
+  await page.evaluate(() => { document.documentElement.dataset.allowStorage = '1' })
+  await page.getByRole('button', { name: localeCopy('ar').session.retry, exact: true }).click()
+  await alert.waitFor({ state: 'hidden' })
+  await input.press('Enter')
+  await page.waitForFunction(() => document.documentElement.dataset.sending === 'true')
+  assert.equal(await page.locator('html').getAttribute('data-attempts'), '1')
+  await page.evaluate(() => document.dispatchEvent(new Event('quote-test:accept')))
+}
+
+async function verifyQuoteRecovery(page, origin) {
+  const url = origin + 'test/message-quotes-gaps-preview.html?files&scope=locale'
+  const file = 'تفاصيل (2).pdf', otherFile = 'Atlas 7.txt'
+  const original = 'Please check both files.', newer = '草稿 · مسودة'
+  const input = page.locator('textarea.composer-input')
+  const backup = page.locator('[data-quote-recovery-entry]')
+  const draft = page.locator('.composer-attachments')
+  const attempts = () => page.evaluate(() => Number(document.documentElement.dataset.attempts ?? 0))
+  const respond = result => page.evaluate(result => document.dispatchEvent(new Event('quote-test:' + result)), result)
+  await page.goto(url)
+  await page.getByRole('button', { name: '添加测试引用' }).click()
+  await input.fill(original)
+  await input.press('Enter')
+  await page.waitForFunction(() => document.documentElement.dataset.sending === 'true')
+  await input.fill(newer)
+  await respond('fail')
+  await backup.waitFor()
+  await backup.getByRole('button', { name: '恢复到草稿' }).click()
+  const error = page.locator('[data-quote-recovery] [role=alert]')
+  const messages = new Set()
+  for (const { value } of DESKTOP_LOCALES) {
+    await switchLanguage(page, value)
+    const copy = localeCopy(value).quote
+    await backup.getByRole('button', { name: copy.recoveryRestore, exact: true }).waitFor()
+    assert.equal(await error.innerText(), copy.recoveryDraftExists)
+    messages.add(await error.innerText())
+    assert.equal(await input.inputValue(), newer)
+    assert.deepEqual(await backup.locator('.message-quote-files span').evaluateAll(nodes =>
+      nodes.map(n => [n.textContent, getComputedStyle(n).direction])), [[otherFile, 'ltr'], [file, 'rtl']])
+    assert.ok((await backup.innerText()).includes(original))
+    assert.equal(await attempts(), 1)
+  }
+  assert.equal(messages.size, DESKTOP_LOCALES.length)
+  // --- 重新打开同一会话：从 IndexedDB 取回原备份，再单独操作草稿和备份。 ---
+  await page.reload()
+  await input.fill('')
+  await backup.getByRole('button', { name: '恢复到草稿' }).click()
+  assert.equal(await input.inputValue(), original)
+  await switchLanguage(page, 'ar')
+  const removeReference = draft.getByRole('button', { name: 'إزالة «\u2068' + file + '\u2069» من هذا الاقتباس' })
+  await removeReference.click()
+  assert.deepEqual(await draft.locator('.message-quote-files span').allTextContents(), [otherFile])
+  assert.deepEqual(await backup.locator('.message-quote-files span').allTextContents(), [otherFile, file])
+  await backup.getByRole('button', { name: 'حذف النسخة المحلية' }).click()
+  await backup.waitFor({ state: 'detached' })
+  assert.equal(await input.inputValue(), original)
+  assert.equal(await attempts(), 0)
+  await input.press('Enter')
+  await page.waitForFunction(() => document.documentElement.dataset.sending === 'true')
+  const sent = await page.evaluate(() => JSON.parse(document.documentElement.dataset.sentQuote))
+  assert.equal(sent.text, original)
+  assert.deepEqual(sent.quote.attachments, [{ name: otherFile, index: 0 }])
+  await respond('accept')
+  // --- 文件内容已变：选择只更新草稿，再次发送才提交所选版本。 ---
+  for (const current of [true, false]) {
+    await page.goto(url + '&changed&case=' + current)
+    await page.getByRole('button', { name: '添加测试引用' }).click()
+    await input.fill(original)
+    await input.press('Enter')
+    const review = page.getByRole('alert').filter({ has: page.getByRole('button') })
+    await review.waitFor()
+    await switchLanguage(page, 'ja-JP')
+    assert.ok((await review.innerText()).includes('「' + file + '」の内容が変わっています'))
+    await review.getByRole('button', { name: current ? '今回は現在のバージョンを使う' : 'この引用の添付ファイルを外す' }).click()
+    assert.equal(await attempts(), 0)
+    await input.press('Enter')
+    await page.waitForFunction(() => document.documentElement.dataset.sending === 'true')
+    const payload = await page.evaluate(() => JSON.parse(document.documentElement.dataset.sentQuote))
+    assert.equal(payload.text, original)
+    assert.equal(payload.quote.messageId, 'source')
+    assert.deepEqual(payload.quote.attachments, current ? [{ name: otherFile, index: 0 }, { name: file, index: 1, acceptedSha256: 'a'.repeat(64) }] : undefined)
+    await respond('accept')
+  }
+}
 try {
   if (legacy) {
     const temporary = mkdtempSync(join(tmpdir(), 'monkeyai-multi-quotes-')), outDir = join(temporary, 'dist-win7')
-    await build({ ...config, mode: 'win7', build: { outDir, cssCodeSplit: false, reportCompressedSize: false, rollupOptions: { input: join(root, 'test/message-quotes-preview.html') } } })
-    await buildWin7Css(outDir, { reportFile: join(temporary, 'win7-css.json'), pages: ['test/message-quotes-preview.html'] })
+    const pages = ['test/message-quotes-preview.html', 'test/message-quotes-gaps-preview.html']
+    await build({ ...config, mode: 'win7', build: { outDir, cssCodeSplit: false, reportCompressedSize: false, rollupOptions: { input: pages.map(path => join(root, path)) } } })
+    await buildWin7Css(outDir, { reportFile: join(temporary, 'win7-css.json'), pages })
     server = await preview({ ...config, build: { outDir }, preview: { host: '127.0.0.1', port: 0 } })
     const main = join(temporary, 'electron22.cjs')
     writeFileSync(main, [
@@ -47,6 +205,12 @@ try {
     assert.ok(executablePath, '需要本机 Chromium')
     browser = await chromium.launch({ executablePath, headless: true })
   }
+  const recoveryPage = app ? window : await browser.newPage()
+  await verifyQuoteRecovery(recoveryPage, server.resolvedUrls.local[0])
+  await verifyQuoteStorage(recoveryPage, server.resolvedUrls.local[0])
+  await verifyAnnotationLimits(recoveryPage, server.resolvedUrls.local[0])
+  console.log((legacy ? 'Electron 22' : 'Chromium') + ' 十语引用备份、存储恢复、附件版本与批注发送验证通过')
+  if (!app) await recoveryPage.close()
   for (const dark of [false, true]) for (const width of [1080, 390]) {
     const page = app ? window : await browser.newPage({ viewport: { width, height: 900 } })
     if (app) await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setContentSize(width, 900), width)
@@ -246,10 +410,12 @@ try {
     await annotationDialog.waitFor()
     assert.equal(await annotationDialog.locator('.browser-annotation-preview-image img').getAttribute('src'), fixedImage, '预览必须沿用附件的固定截图')
     assert.equal(await annotationDialog.locator('.browser-annotation-comments li').count(), 2)
-    assert.equal(await annotationDialog.locator('.browser-annotation-comments li').first().textContent(), '1把按钮改成深蓝色。\n保留圆角。')
-    assert.equal(await annotationDialog.getByRole('button', { name: '编辑批注', exact: true }).isVisible(), true)
-    await page.keyboard.press('Escape')
+    assert.equal(await annotationDialog.locator('.browser-annotation-comment-text').first().innerText(), '把按钮改成深蓝色。\n保留圆角。')
+    await annotationDialog.getByRole('button', { name: '修改批注 2', exact: true }).click()
     await annotationDialog.waitFor({ state: 'hidden' })
+    assert.deepEqual(await page.evaluate(() => JSON.parse(document.documentElement.dataset.editedAnnotation)), {
+      target: { accountId: 'quote-preview', sessionId: 's', tabId: 'preview-page' }, id: 'preview-annotation', itemId: 'title',
+    })
     await mixedImage.click()
     await page.getByRole('dialog').waitFor()
     await page.keyboard.press('Escape')
@@ -257,7 +423,7 @@ try {
     const historyAnnotation = page.locator('[data-message-id="preview-attachments"] [data-attachment-kind="annotation"]')
     await historyAnnotation.locator('.browser-annotation-chip').click()
     await page.getByRole('dialog').waitFor()
-    assert.equal(await page.getByRole('dialog').getByRole('button', { name: '编辑批注', exact: true }).count(), 0, '历史批注仍只读')
+    assert.equal(await page.getByRole('dialog').getByRole('button', { name: /^(修改批注|编辑截图标记|删除批注) \d+$/ }).count(), 0, '历史批注仍只读')
     await page.keyboard.press('Escape')
     await page.getByRole('dialog').waitFor({ state: 'hidden' })
     await annotation.scrollIntoViewIfNeeded()
@@ -329,7 +495,7 @@ try {
     await checkInputAttachments(queueFiles, 5)
     await queueFiles.locator('.browser-annotation-chip').click()
     await page.getByRole('dialog').waitFor()
-    assert.equal(await page.getByRole('dialog').getByRole('button', { name: '编辑批注', exact: true }).count(), 0, '排队批注保留只读预览')
+    assert.equal(await page.getByRole('dialog').getByRole('button', { name: /^(修改批注|编辑截图标记|删除批注) \d+$/ }).count(), 0, '排队批注保留只读预览')
     await page.keyboard.press('Escape')
     await page.getByRole('dialog').waitFor({ state: 'hidden' })
     await queue.hover()

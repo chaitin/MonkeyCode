@@ -1,4 +1,21 @@
+/**
+ * [INPUT]: 读取本地文件名、字节数、媒体元数据及取消信号。
+ * [OUTPUT]: 提供素材格式判定、字节校验、元数据探测和内联数据读取；返回稳定的失败原因。
+ * [POS]: 工程导入、预览与视频导出共用文件规则。调用方决定如何展示错误。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { MediaProjectSource } from './media-project-sources'
+
+type FileIssue = 'format' | 'size' | 'noDimensions' | 'noDuration' | 'timeout' | 'readError'
+
+export class MediaProjectFileError extends Error {
+  readonly reason: FileIssue
+
+  constructor(reason: FileIssue) {
+    super(reason)
+    this.reason = reason
+  }
+}
 
 export function projectFileKind(name: string): MediaProjectSource['kind'] | undefined {
   if (/\.(png|jpe?g|webp|gif|svg)$/i.test(name)) return 'image'
@@ -21,9 +38,9 @@ export function readProjectFileMetadata(url: string, kind: 'video' | 'audio' | '
       media.removeAttribute('src')
       if (kind !== 'image') (media as HTMLMediaElement).load()
     }
-    const failed = () => { cleanup(); reject(new Error(kind === 'image' ? '无法读取图片尺寸，请检查文件格式' : '无法读取素材时长，请检查文件格式')) }
+    const failed = () => { cleanup(); reject(new MediaProjectFileError(kind === 'image' ? 'noDimensions' : 'noDuration')) }
     const cancelled = () => { cleanup(); reject(new DOMException('已取消', 'AbortError')) }
-    const timer = window.setTimeout(() => { cleanup(); reject(new Error('读取素材超时，请重试')) }, 30_000)
+    const timer = window.setTimeout(() => { cleanup(); reject(new MediaProjectFileError('timeout')) }, 30_000)
     if (kind === 'image') media.onload = () => {
       const image = media as HTMLImageElement
       const result = { width: image.naturalWidth, height: image.naturalHeight }
@@ -59,9 +76,9 @@ export const isSvgFile = (name: string) => /\.svg$/i.test(name)
 
 export function projectLocalFileMime(file: File): string {
   const mime = localMime[file.name.split('.').at(-1)?.toLowerCase() ?? '']
-  if (!mime) throw new Error('本地上传支持 PNG、JPG、WebP、GIF、SVG、MP4、WebM、MP3、WAV、M4A')
+  if (!mime) throw new MediaProjectFileError('format')
   const limit = mime.startsWith('image/') ? 10 : 30
-  if (!file.size || file.size > limit * 1024 * 1024) throw new Error(`文件不能为空，图片不超过 10 MB，视频和音频不超过 30 MB`)
+  if (!file.size || file.size > limit * 1024 * 1024) throw new MediaProjectFileError('size')
   return mime
 }
 
@@ -72,7 +89,7 @@ export function readProjectFileDataUrl(file: File, signal: AbortSignal): Promise
     const cleanup = () => { signal.removeEventListener('abort', cancelled); reader.onload = null; reader.onerror = null; reader.onabort = null }
     const cancelled = () => { cleanup(); reader.abort(); reject(new DOMException('已取消', 'AbortError')) }
     reader.onload = () => { const result = String(reader.result); cleanup(); resolve(`data:${mime};base64,${result.slice(result.indexOf(',') + 1)}`) }
-    reader.onerror = () => { cleanup(); reject(new Error('读取本地文件失败')) }
+    reader.onerror = () => { cleanup(); reject(new MediaProjectFileError('readError')) }
     reader.onabort = cancelled
     signal.addEventListener('abort', cancelled, { once: true })
     if (signal.aborted) { cancelled(); return }

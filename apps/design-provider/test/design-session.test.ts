@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 runtime、设计提供方、媒体替身和会话引擎夹具。
- * [OUTPUT]: 验证设计创建、风格选择、画布工具、媒体任务和附件契约；普通与隔离会话不再注册或预加载交付 MCP。
+ * [OUTPUT]: 验证裁剪与消除结果的提交语言、设计创建、风格选择、画布工具、媒体任务和附件契约；普通与隔离会话不再注册或预加载交付 MCP。
  * [POS]: 设计会话端到端回归；真实引擎场景显式选择。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -697,10 +697,22 @@ test('canvas crop persists a new PNG node and preserves the original without a m
   const cropped = result.document.nodes.find(node => node.id === result.nodeIds[0]) as ImageCanvasNode
   assert.deepEqual([cropped.width, cropped.height], [120, 200])
   assert.notEqual(cropped.source, source)
+  assert.equal(cropped.title, '图片 · 裁切')
   assert.equal(cropped.mask, undefined)
   assert.equal(cropped.crop, undefined)
   const metadata = await sharp(readFileSync(join(directory, cropped.source))).metadata()
   assert.deepEqual([metadata.width, metadata.height], [60, 100])
+  const resultTitle = '京都の写真 · قص بالقلم'
+  const cutout = await f.ui<CanvasMediaResponse>('canvas_media', {
+    sessionId, nodeId: original.id, action: 'pen_cutout', resultTitle,
+    path: [{ x: 0.2, y: 0.25 }, { x: 0.8, y: 0.5 }, { x: 0.2, y: 0.75 }].map(point => ({ point })),
+  })
+  const reopened = await f.ui<CanvasMediaResponse>('canvas_get', { sessionId })
+  const saved = reopened.document.nodes.find(node => node.id === cutout.nodeIds[0]) as ImageCanvasNode
+  assert.equal(saved.title, resultTitle)
+  assert.deepEqual(reopened.document.nodes.find(node => node.id === original.id), original)
+  const pixels = await sharp(readFileSync(join(directory, saved.source))).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  assert.equal(pixels.data[(pixels.info.width - 1) * 4 + 3], 0)
   assert.deepEqual(readFileSync(join(directory, source)), data)
 })
 
@@ -715,11 +727,12 @@ test('canvas erase reconstructs the brushed region with the media model', async 
   const original = imported.document.nodes[0] as ImageCanvasNode
   const copy: ImageCanvasNode = { ...original, id: 'erase-copy', x: original.x + original.width + 40, zIndex: original.zIndex + 1 }
   await f.ui('canvas_apply', { sessionId, operation: { type: 'node.create', node: copy } })
-  const result = await f.ui<CanvasMediaResponse>('canvas_media', { sessionId, nodeId: original.id, replaceNodeId: copy.id, action: 'erase', points: [{ x: 0.2, y: 0.5 }, { x: 0.8, y: 0.5 }], radius: 0.1 })
+  const result = await f.ui<CanvasMediaResponse>('canvas_media', { sessionId, nodeId: original.id, replaceNodeId: copy.id, resultTitle: '京都 · إزالة العناصر', action: 'erase', points: [{ x: 0.2, y: 0.5 }, { x: 0.8, y: 0.5 }], radius: 0.1 })
   const erased = result.document.nodes[1] as ImageCanvasNode
   assert.equal(result.document.nodes.length, 2, '擦除结果应替换预建副本而不是创建第三个节点')
   assert.equal((result.document.nodes[0] as ImageCanvasNode | undefined)?.source, original.source)
   assert.equal(erased.id, copy.id)
+  assert.equal(erased.title, '京都 · إزالة العناصر')
   assert.notEqual(erased.source, original.source)
   assert.deepEqual([erased.x, erased.y, erased.width, erased.height], [copy.x, copy.y, copy.width, copy.height])
   const directory = join(f.workspace, '.monkeyai/design', result.document.id)
@@ -851,12 +864,14 @@ for (const retainSource of [false, true]) {
     const source = await sharp({ create: { width, height, channels: 3, background: '#708090' } }).png().toBuffer()
     const imported = await f.ui<CanvasMediaResponse>('canvas_import_image', { sessionId, name: 'source.png', dataUrl: `data:image/png;base64,${source.toString('base64')}`, x: 13, y: 27 })
     const nodeId = imported.nodeIds[0]!
-    const result = await f.ui<CanvasMediaResponse>('canvas_media', { sessionId, nodeId, action: 'remove_background' })
+    const titles = retainSource ? { resultTitle: '京都 · Ohne Hintergrund', bestEffortTitle: '京都 (Freistellung prüfen)' } : {}
+    const result = await f.ui<CanvasMediaResponse>('canvas_media', { sessionId, nodeId, action: 'remove_background', ...titles })
     assert.equal(calls, 2)
     assert.deepEqual(result.nodeIds, [nodeId])
     assert.equal(result.document.nodes.length, 1)
     const written = result.document.nodes[0] as ImageCanvasNode
-    assert.match(written.title ?? '', /消除背景（尽力处理）/)
+    if (retainSource) assert.equal(written.title, titles.bestEffortTitle)
+    else assert.match(written.title ?? '', /消除背景（尽力处理）/)
     assert.deepEqual([written.x, written.y, written.width, written.height], [13, 27, width, height])
     const rgba = await sharp(readFileSync(join(f.workspace, '.monkeyai/design', result.document.id, written.source))).ensureAlpha().raw().toBuffer()
     assert.deepEqual(rgba, retainSource ? await sharp(source).ensureAlpha().raw().toBuffer() : pixels)

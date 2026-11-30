@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖宿主选择的路径、技能发现与导入接口、个人技能目录和共享错误文案。
- * [OUTPUT]: 导出 SkillImportDialog，预览导入项、逐项展示结果，有成功项时通知列表。
+ * [OUTPUT]: 导出 SkillImportDialog，用当前语言的分类名称说明新技能去向和同名跳过原因、按当地数字格式区分已处理数量和成功数量，有成功项时通知列表。
  * [POS]: 技能分区的导入表单；排除重名技能，提交期间阻止关闭，保留部分失败结果。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -23,6 +23,7 @@ const nameKey = (name: string) => name.trim().toLowerCase()
 
 export function SkillImportDialog({ paths, onCreated, onClose }: { paths: string[]; onCreated?: () => void; onClose: () => void }) {
   const { t } = useTranslation()
+  const category = t('settings.skills.categories.mine')
   const userId = useAuth((s) => s.account?.user.id)
   const skills = useSettings((s) => s.config?.server.skills)
   const discover = useSettings((s) => s.discoverSkills)
@@ -119,13 +120,13 @@ export function SkillImportDialog({ paths, onCreated, onClose }: { paths: string
       else onClose()
     }}>
       <DialogContent showCloseButton={false} className="flex max-h-[min(42rem,calc(100svh-var(--titlebar-height)-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
-        <DialogHeader className="px-6 pt-6 pb-4 pr-12">
+        <DialogHeader className="px-6 pt-6 pb-4 pe-12">
           <DialogTitle>{t('settings.skills.import')}</DialogTitle>
           <DialogDescription>
-            {t(phase === 'done' ? 'settings.skills.importFinishedHint' : 'settings.skills.confirmImportHint')}
+            {phase === 'done' ? t('settings.skills.importFinishedHint') : t('settings.skills.confirmImportHint', { category })}
           </DialogDescription>
         </DialogHeader>
-        <DialogClose render={<Button variant="ghost" size="icon-sm" className="absolute top-4 right-4" disabled={busy} aria-label={t('settings.common.close')} />}>
+        <DialogClose render={<Button variant="ghost" size="icon-sm" className="absolute top-4 end-4" disabled={busy} aria-label={t('settings.common.close')} />}>
           <HugeiconsIcon icon={Cancel01Icon} size={16} />
         </DialogClose>
 
@@ -154,9 +155,9 @@ export function SkillImportDialog({ paths, onCreated, onClose }: { paths: string
               <div className="space-y-3 border-y bg-muted/30 px-6 py-3">
                 <p role="status" className="flex items-center gap-2 text-sm">
                   {busy && <Spinner />}
-                  {busy
-                    ? t('settings.skills.importProgress', { current: progress?.current ?? '', completed: progress?.completed ?? 0, total: submitted.length })
-                    : t('settings.skills.importSummary', { success: results.length - failures, failed: failures })}
+                  {phase === 'done' ? t('settings.skills.importSummary', { success: results.length - failures, failed: failures })
+                    : progress?.current ? t('settings.skills.importProgress', { current: progress.current, completed: progress.completed, total: submitted.length })
+                    : t('settings.skills.importingLabel')}
                 </p>
                 <div role="progressbar" aria-label={t('settings.skills.importProgressLabel')} aria-valuemin={0} aria-valuemax={submitted.length} aria-valuenow={results.length} className="h-1.5 overflow-hidden rounded-full bg-muted">
                   <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${results.length / Math.max(submitted.length, 1) * 100}%` }} />
@@ -194,12 +195,12 @@ export function SkillImportDialog({ paths, onCreated, onClose }: { paths: string
                         />
                       ) : <HugeiconsIcon icon={BookOpen01Icon} size={18} className="mt-0.5 text-muted-foreground" />}
                       <div className="min-w-0 space-y-1">
-                        <p className="truncate text-sm font-medium" title={skillName(source)}>{skillName(source)}</p>
+                        <p className="truncate text-sm font-medium" title={skillName(source)}><bdi>{skillName(source)}</bdi></p>
                         {source.description && <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">{source.description}</p>}
                         <p className="truncate text-xs text-muted-foreground" title={source.path}>
-                          {source.name}{source.fileCount !== undefined && <> · {t('settings.skills.importFileCount', { count: source.fileCount })}</>}
+                          <bdi>{source.name}</bdi>{source.fileCount !== undefined && <> · {t('settings.skills.importFileCount', { count: source.fileCount })}</>}
                         </p>
-                        {exists && !source.error && <p className="text-xs text-muted-foreground">{t('settings.skills.importExistsHint')}</p>}
+                        {exists && !source.error && <p className="text-xs text-muted-foreground">{t('settings.skills.importExistsHint', { category })}</p>}
                         {message && <p className="break-words text-xs text-destructive select-text">{errorText(message)}</p>}
                       </div>
                       <Badge variant={message ? 'destructive' : preview ? 'outline' : 'secondary'}>{t('settings.skills.' + status)}</Badge>

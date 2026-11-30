@@ -1,10 +1,17 @@
+/**
+ * [INPUT]: 读取窗口数字格式和时分分段值，通过 shared/i18n 解析键入或粘贴的数字。
+ * [OUTPUT]: 提供 ScheduleClockSegment 和协议使用的 twoDigits。
+ * [POS]: 计划编辑器用两个分段调整时刻，提交固定的 24 小时制时间。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { normalizeNumericInput } from '@/shared/i18n/numeric-input'
 
-const digits = '0123456789'.split('')
 export const twoDigits = (n: number) => String(n).padStart(2, '0')
 
-export function ScheduleClockSegment({ id, label, value, max, input, previous, next, onChange, onPasteClock }: {
+export function ScheduleClockSegment({ id, label, value, max, digits, unit, input, previous, next, onChange, onPasteClock }: {
   id?: string; label: string; value: number; max: number; input: RefObject<HTMLInputElement | null>
+  digits: readonly string[]; unit: Intl.NumberFormat
   previous?: RefObject<HTMLInputElement | null>; next?: RefObject<HTMLInputElement | null>
   onChange: (n: number) => void; onPasteClock: (clock: string) => void
 }) {
@@ -23,18 +30,18 @@ export function ScheduleClockSegment({ id, label, value, max, input, previous, n
   }
   return <span className="schedule-clock-segment">
     <input id={id} ref={input} type="text" role="spinbutton" inputMode="numeric" autoComplete="off" maxLength={2}
-      aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={value} aria-valuetext={value + ' ' + label}
-      value={prefix ?? formatted} onFocus={e => e.currentTarget.select()} onBlur={() => setPrefix(null)}
+      aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={value} aria-valuetext={unit.format(value)}
+      value={prefix ?? formatted.split('').map(digit => digits[Number(digit)]).join('')} onFocus={e => e.currentTarget.select()} onBlur={() => setPrefix(null)}
       onChange={e => {
-        const text = e.target.value
+        const text = normalizeNumericInput(e.target.value)
         if (text === '') { setPrefix(''); onChange(0); return }
         if (!/^[0-9]{1,2}$/.test(text) || +text > max) { setPrefix(null); e.target.select(); return }
         onChange(+text)
-        if (text.length === 1 && +text * 10 <= max) setPrefix(text)
+        if (text.length === 1 && +text * 10 <= max) setPrefix(e.target.value)
         else { setPrefix(null); e.target.select(); next?.current?.focus() }
       }}
       onPaste={e => {
-        const clock = /^([0-9]{1,2}):?([0-9]{2})$/.exec(e.clipboardData.getData('text').trim())
+        const clock = /^([0-9]{1,2}):?([0-9]{2})$/.exec(normalizeNumericInput(e.clipboardData.getData('text')).trim())
         if (!clock) return
         e.preventDefault()
         if (+clock[1]! < 24 && +clock[2]! < 60) { setPrefix(null); onPasteClock(twoDigits(+clock[1]!) + ':' + clock[2]) }

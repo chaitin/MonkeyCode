@@ -38,7 +38,7 @@ export function LoginProgress({ url, onCancel, centered = false }: { url: string
       </div>
       {url && current?.copied === false && <div className="w-full">
         <p role="alert" className="mb-1 text-xs text-destructive">{t('login.copyFailed')}</p>
-        <Input aria-label={t('login.link')} readOnly value={url} onFocus={event => event.currentTarget.select()} className="select-text text-xs" />
+        <Input aria-label={t('login.link')} dir="ltr" readOnly value={url} onFocus={event => event.currentTarget.select()} className="select-text text-xs" />
       </div>}
     </div>
   )

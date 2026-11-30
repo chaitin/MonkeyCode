@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖媒体工程速度映射、轨道片段和持久化的转场类型。
+ * [OUTPUT]: 提供七种转场的目录、接缝判定、时长限制与两侧片段的逐帧采样。
+ * [POS]: 播放器和导出器共用几何与透明度；编辑器按窗口语言读取目录文案。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { mediaProjectSpeedEngine } from './media-project-speed'
 import type { MediaProjectClip, MediaProjectMediaClip, MediaProjectTrack, MediaProjectTransition, MediaProjectTransitionKind } from '@monkeyai/protocol'
 
@@ -8,15 +14,22 @@ export interface MediaProjectTransitionEntry {
   swatch: [string, string]
 }
 
-export const MEDIA_PROJECT_TRANSITIONS: MediaProjectTransitionEntry[] = [
-  { kind: 'cross-dissolve', label: '交叉淡化', description: '在片段之间平滑混合', swatch: ['#3a4a63', '#8fa4c4'] },
-  { kind: 'fade-black', label: '淡入黑场', description: '通过黑色淡化过渡', swatch: ['#0a0a0c', '#4a4d55'] },
-  { kind: 'fade-white', label: '淡入白场', description: '通过白色淡化过渡', swatch: ['#f2f4f8', '#aab4c4'] },
-  { kind: 'wipe', label: '擦除', description: '从一个片段擦除至另一个片段', swatch: ['#2f3a4d', '#9fb0c9'] },
-  { kind: 'slide', label: '滑动', description: '新片段滑入并覆盖原片段', swatch: ['#33405a', '#a9bad6'] },
-  { kind: 'push', label: '推动', description: '新片段将原片段推出', swatch: ['#2b3648', '#93a8c8'] },
-  { kind: 'zoom', label: '缩放', description: '在片段之间缩放过渡', swatch: ['#354157', '#b3c4de'] },
+export const MEDIA_PROJECT_TRANSITIONS: Array<Pick<MediaProjectTransitionEntry, 'kind' | 'swatch'>> = [
+  { kind: 'cross-dissolve', swatch: ['#3a4a63', '#8fa4c4'] },
+  { kind: 'fade-black', swatch: ['#0a0a0c', '#4a4d55'] },
+  { kind: 'fade-white', swatch: ['#f2f4f8', '#aab4c4'] },
+  { kind: 'wipe', swatch: ['#2f3a4d', '#9fb0c9'] },
+  { kind: 'slide', swatch: ['#33405a', '#a9bad6'] },
+  { kind: 'push', swatch: ['#2b3648', '#93a8c8'] },
+  { kind: 'zoom', swatch: ['#354157', '#b3c4de'] },
 ]
+
+export function mediaProjectTransitionEntries(t: (key: string) => string): MediaProjectTransitionEntry[] {
+  return MEDIA_PROJECT_TRANSITIONS.map(item => ({ ...item,
+    label: t('mediaTimeline.transitions.names.' + item.kind),
+    description: t('mediaTimeline.transitions.descriptions.' + item.kind),
+  }))
+}
 
 export const MEDIA_PROJECT_TRANSITION_DEFAULT_MS = 1_000
 export const MEDIA_PROJECT_TRANSITION_MIN_MS = 200

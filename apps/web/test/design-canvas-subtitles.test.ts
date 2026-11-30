@@ -1,9 +1,17 @@
-import { test } from 'node:test'
+/**
+ * [INPUT]: 使用真实字幕面板、叠加画布和轨道草稿。
+ * [OUTPUT]: 验证字幕样式、直接编辑、时长和清空后预览。
+ * [POS]: 设计画布的视频字幕交互回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 function drawingContext() {
   const text: Array<{ text: string; x: number; y: number; font: string }> = []
@@ -219,7 +227,7 @@ test('subtitle export composites on source frames, keeps audio and trim and comb
   await exportColorGradedVideo(blob, { subtitles: [subtitle], colorGrading: { ...DEFAULT_COLOR_GRADING, exposure: 10 } })
   assert.equal(graded, 2)
   invalid = true
-  await assert.rejects(exportColorGradedVideo(blob, { subtitles: [subtitle] }), /不完整视频/)
+  await assert.rejects(exportColorGradedVideo(blob, { subtitles: [subtitle] }), { reason: 'exportCodec' })
   assert.equal(disposed, 3)
 })
 
@@ -361,7 +369,7 @@ test('one-click subtitle removal clears every draft cue and preview, respects di
   document.body.append(host)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   await React.act(async () => root.render(React.createElement(Harness)))
-  const clear = [...host.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '一键去除字幕')!
+  const clear = [...host.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '清空已添加的字幕')!
   assert.ok(clear)
   assert.equal(host.querySelectorAll('.video-subtitle-hit').length, 3)
   await React.act(async () => disable(true))

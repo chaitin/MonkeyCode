@@ -1,7 +1,8 @@
 /**
  * [INPUT]: 依赖协议包的领域类型、文件引用验证、图片状态/错误契约与常量。
- * [OUTPUT]: 导出显式交付与展示回执契约；提供知识库、云电脑控制面、设备与终端、设计画布及媒体制作契约的公共导出。 导出目标契约、默认预算设置与快照排序。 导出 SessionGoalSummary。 导出专家导入进度与客户端配色契约。
+ * [OUTPUT]: 导出桌面分镜确认问题模板。导出显式交付与展示回执契约；提供知识库、云电脑控制面、设备与终端、设计画布及媒体制作契约的公共导出。 导出目标契约、默认预算设置与快照排序。 导出 SessionGoalSummary。 导出专家导入进度与客户端配色契约。
  * [POS]: 各客户端共享的协议入口，导出单段/多段引用及批注目标证据的转换与校验。
+ * 登录失败前缀供桌面宿主写入、渲染窗口识别。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 // 客户端 ↔ 运行时（ACP 扩展）、main ↔ renderer（IPC contracts）的类型与 schema 放这里。
@@ -59,7 +60,7 @@ export type { ProductionContinuity, ProductionContinuityIssue } from './producti
 export { productionContentDuration, productionDurationSource, productionDurationRecommendationState, productionPacingWarnings, validDurationRecommendation, normalizeScriptTargetDuration } from './production-duration.ts'
 export type { ProductionDurationRecommendation } from './production-duration.ts'
 export type { CanvasProduction, ProductionOperationKind, ProductionJob, ProductionJobKind, ProductionMedia, ProductionReference } from './production.ts'
-export { productionQuestionMatches, productionDurationAnswer, productionEstimate, productionQuestionOptionLimit, validProductionVideoSettings } from './production-confirmation.ts'
+export { storyboardQuestion, type StoryboardDecision, productionQuestionMatches, productionDurationAnswer, productionEstimate, productionQuestionOptionLimit, validProductionVideoSettings } from './production-confirmation.ts'
 export type { ProductionQuestion, ProductionConfirmation, ProductionVideoSettings } from './production-confirmation.ts'
 export { storyboardDuration, normalizeStoryboardDuration, productionDurationIssues, productionTimingState, shotTimingIssues, validProductionDuration, validTimingBudget } from './production-timing.ts'
 export type { ProductionTimingBudget, ProductionTimingReview, ProductionTimingIssue } from './production-timing.ts'
@@ -75,7 +76,7 @@ export { VIDEO_AUDIO_MAX_TRACKS, videoAudioProjectTracks } from './video-audio.t
 export { VIDEO_SEQUENCE_MAX_EDGE, videoSequenceCanvas, videoSequenceCrop } from './video-sequence.ts'
 export { TOOL_OUTPUT_PREVIEW_CHARS, OUTLINE_TEXT_CHARS, IMAGE_FILE_PATTERN, isImageFile, WORKSPACE_SEARCH_QUERY_MAX, WORKSPACE_SEARCH_LIMIT_DEFAULT, WORKSPACE_SEARCH_LIMIT_MAX, WORKSPACE_REFERENCE_BATCH_MAX, WORKSPACE_REFERENCE_PATH_MAX } from './sessions.ts'
 export { MONKEYAI_METHODS, InvalidParams, monkeyaiMethodNames, methodContract, MAX_SESSIONS_DELETE, MAX_MODELS_CREATE } from './methods.ts'
-export { ErrorCode, CodedError, errorCode, isErrorCode } from './errors.ts'
+export { ErrorCode, CodedError, errorCode, isErrorCode, LOGIN_FAILURE_PREFIX } from './errors.ts'
 export { codePointLength, truncateCodePoints, tailCodePoints, compareCodePoints, compareNames, collapseWhitespace, WHITESPACE } from './text.ts'
 export type { LocalMcpServer, MaskedMcpKeys, LocalMcpTestFailure, LocalMcpTestTool, LocalMcpTestResult } from './mcp'
 export type { MethodSpec, MethodDirection, MonkeyaiMethodKey, MethodContract, FieldContract } from './methods'

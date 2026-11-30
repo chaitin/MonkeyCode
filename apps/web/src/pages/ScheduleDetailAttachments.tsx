@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 读取计划的附件快照或旧文件路径，按需从执行设备获取图片预览。
+ * [OUTPUT]: 提供 ScheduleDetailAttachments，按文件类型展示附件及原名。
+ * [POS]: 计划详情复用工作台文件图标和分类，界面语言只影响组名与计数。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { scheduleRequest, type Plan, type ScheduleAttachment } from '@/features/schedules/data'
@@ -5,7 +11,8 @@ import { FileTypeIcon } from '@/shared/FileTypeIcon'
 import { fileType, type FileKind } from '@/shared/file-type'
 
 export function ScheduleDetailAttachments({ plan }: { plan: Plan }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const count = new Intl.NumberFormat(i18n.language)
   const {id, revision} = plan
   const files: ScheduleAttachment[] = plan.attachments?.length ? plan.attachments : (plan.files ?? []).map(uri => ({uri, name:uri.replaceAll('\\','/').split('/').at(-1) || uri}))
   const [images, setImages] = useState<Record<string,string>>({})
@@ -23,9 +30,9 @@ export function ScheduleDetailAttachments({ plan }: { plan: Plan }) {
     if (!groups.has(kind)) groups.set(kind, [])
     groups.get(kind)!.push(f)
   }
-  return <section className="sd-attachments"><h2>{t('schedule.attachmentHeading')} <small>{files.length}</small></h2>
+  return <section className="sd-attachments"><h2>{t('schedule.attachmentHeading')} <small>{count.format(files.length)}</small></h2>
     {[...groups].map(([kind, items]) => <div key={kind} className="sd-file-group">
-      <h3>{t('schedule.attachmentGroup.' + kind)} <small>{items.length}</small></h3>
+      <h3>{t('schedule.attachmentGroup.' + kind)} <small>{count.format(items.length)}</small></h3>
       <ul tabIndex={0} aria-label={t('schedule.attachmentGroup.' + kind)}>{items.map((f, index) => {
         const image = f.preview?.image || images[f.uri]
         return <li key={f.uri + ':' + index} title={f.name}><div className="sd-file-face">

@@ -141,6 +141,7 @@ try {
   await page.locator('.composer-goal-editor').fill('完成登录流程重构，并补充回归测试')
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await page.waitForFunction(() => document.querySelector('.composer-goal')?.getAttribute('title') === '完成登录流程重构，并补充回归测试')
+  await page.locator('.composer-goal-editor').waitFor({ state: 'detached' })
   assert.equal(await page.locator('.composer-goal-details').count(), 0, '保存编辑后不自动展开完整验收记录')
   await page.getByRole('button', { name: '展开输入框', exact: true }).click()
   await page.locator('[data-expanded] .composer-frame').waitFor()
@@ -204,15 +205,15 @@ try {
   assert.equal(await page.locator('.composer-goal-details').count(), 0, '有验收结果时仍默认收起')
   assert.equal((await visibleGoal().textContent()).includes('自动续跑'), false)
   assert.equal(await page.locator('.composer-goal-elapsed').count(), 0)
-  assert.match((await page.locator('.composer-goal-tokens').textContent()).trim(), /^[\d.]+[KMB]? Token$/)
+  assert.match((await page.locator('.composer-goal-tokens').textContent()).trim(), /^[\d.]+[万亿]? Token$/)
   assert.ok((await visibleGoal().boundingBox()).height < 60, '收起后只有一行')
   await page.locator('.composer-stack').screenshot({ path: resolve(output, 'goal-usage-compact.png') })
   assert.equal(await page.getByRole('button', { name: '展开目标详情', exact: true }).count(), 0)
   assert.equal(await page.locator('.composer-goal-evidence').count(), 0, '验收记录不铺在卡片里')
-  assert.match((await page.locator('.composer-goal-tokens').textContent()).trim(), /^[\d.]+[KMB]? Token$/)
+  assert.match((await page.locator('.composer-goal-tokens').textContent()).trim(), /^[\d.]+[万亿]? Token$/)
 
   await page.setViewportSize({ width: 360, height: 740 })
-  for (const [state, expected] of [['budgeted', '12.5K / 50K'], ['budget-complete', '40K / 50K'], ['budget-uncertain', '12.5K / 50K']]) {
+  for (const [state, expected] of [['budgeted', '1.3万 / 5万'], ['budget-complete', '4万 / 5万'], ['budget-uncertain', '1.3万 / 5万']]) {
     await open('scene=session&goal=' + state + '&background&theme=dark')
     await visibleGoal().waitFor()
     assert.equal((await page.locator('.composer-goal-tokens').textContent()).trim(), expected)

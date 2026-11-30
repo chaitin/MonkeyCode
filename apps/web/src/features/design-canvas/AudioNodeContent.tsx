@@ -1,10 +1,11 @@
 /**
- * [INPUT]: 音频节点、文件协调器与公共模态组件；读取后释放远程代理。
- * [OUTPUT]: 波形播放、非破坏性剪辑及共享焦点/键盘管理的剪辑弹窗。
- * [POS]: 画布音频内容；界面跟随应用主题，不改变源音频。
+ * [INPUT]: 依赖音频节点、文件协调器、公共模态组件与当前窗口语言。
+ * [OUTPUT]: 按窗口语言展示波形播放与剪辑。确认时提交选区的起止毫秒。
+ * [POS]: 桌面画布音频。切换语言时保留草稿、播放位置与从左到右的时间轴。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { AudioCanvasNode } from '@monkeyai/protocol'
 import { connect } from '@/services/acp'
 import { clientFiles } from '@/services/acp/files'
@@ -14,14 +15,19 @@ import { MediaProjectIcon } from './MediaProjectVisuals'
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
-export const formatAudioTime = (milliseconds: number, precise = false) => {
-  if (precise) {
-    const centiseconds = Math.round(Math.max(0, milliseconds) / 10)
-    return `${String(Math.floor(centiseconds / 6000)).padStart(2, '0')}:${(centiseconds % 6000 / 100).toFixed(2).padStart(5, '0')}`
+function makeAudioClock(locale: string) {
+  const options = { minimumIntegerDigits: 2, useGrouping: false }
+  const integer = new Intl.NumberFormat(locale, options)
+  const seconds = new Intl.NumberFormat(locale, { ...options, minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return (milliseconds: number, precise = false) => {
+    const scale = precise ? 100 : 1
+    const ticks = Math.round(Math.max(0, milliseconds) * scale / 1000)
+    const minutes = Math.floor(ticks / (60 * scale))
+    return integer.format(minutes) + ':' + (precise ? seconds : integer).format(ticks % (60 * scale) / scale)
   }
-  const seconds = Math.round(Math.max(0, milliseconds) / 1000)
-  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 }
+
+export const formatAudioTime = makeAudioClock('en-US')
 
 function audioMime(path: string, fallback: string) {
   if (fallback.startsWith('audio/')) return fallback
@@ -147,6 +153,8 @@ export function AudioClipWaveform({ sessionId, path, sourceStartMs = 0, duration
 }
 
 export function AudioNodeContent({ sessionId, path, node }: { sessionId: string; path: string; node: AudioCanvasNode }) {
+  const { t, i18n } = useTranslation()
+  const clock = useMemo(() => makeAudioClock(i18n.language), [i18n.language])
   const url = useAudioUrl(sessionId, path)
   const audio = useRef<HTMLAudioElement>(null)
   const peaks = useAudioPeaks(url, 120)
@@ -168,16 +176,16 @@ export function AudioNodeContent({ sessionId, path, node }: { sessionId: string;
     return peaks.slice(from, to)
   }, [endMs, node.durationMs, peaks, startMs])
   return <div className="design-canvas-audio">
-    <button type="button" className="design-canvas-audio-play" aria-label={playing ? '暂停音频' : '播放音频'} disabled={!url} onPointerDown={event => event.stopPropagation()} onClick={() => {
+    <button type="button" className="design-canvas-audio-play" aria-label={t(playing ? 'audioTrim.pause' : 'audioTrim.play')} disabled={!url} onPointerDown={event => event.stopPropagation()} onClick={() => {
       const element = audio.current
       if (!element) return
       if (element.paused) { if (element.currentTime * 1000 < startMs || element.currentTime * 1000 >= endMs) seek(startMs); void element.play().catch(() => setPlaying(false)) } else element.pause()
     }}><MediaProjectIcon name={playing ? 'pause' : 'play'} size={16} /></button>
-    <button type="button" className="design-canvas-audio-wave" aria-label="调整音频播放位置" disabled={!url} onPointerDown={event => event.stopPropagation()} onClick={event => {
+    <button type="button" className="design-canvas-audio-wave" aria-label={t('audioTrim.seek')} disabled={!url} onPointerDown={event => event.stopPropagation()} onClick={event => {
       const rect = event.currentTarget.getBoundingClientRect()
       seek(startMs + (event.clientX - rect.left) / rect.width * (endMs - startMs))
     }}><AudioWaveform peaks={visiblePeaks} progress={progress} /></button>
-    <span className="design-canvas-audio-duration">{formatAudioTime(endMs - startMs)}</span>
+    <span className="design-canvas-audio-duration" dir="ltr">{clock(endMs - startMs)}</span>
     {url && <audio ref={audio} src={url} preload="metadata" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onLoadedMetadata={event => { event.currentTarget.currentTime = startMs / 1000 }} onTimeUpdate={event => {
       const time = event.currentTarget.currentTime * 1000
       setCurrentMs(time)
@@ -186,15 +194,15 @@ export function AudioNodeContent({ sessionId, path, node }: { sessionId: string;
   </div>
 }
 
-function AudioTrimTimeInput({ label, value, min, max, disabled, onCommit }: { label: string; value: number; min: number; max: number; disabled: boolean; onCommit(value: number): void }) {
+function AudioTrimTimeInput({ label, unit, value, min, max, disabled, onCommit }: { label: string; unit: string | undefined; value: number; min: number; max: number; disabled: boolean; onCommit(value: number): void }) {
   const [draft, setDraft] = useState((value / 1000).toFixed(2))
   useEffect(() => { setDraft((value / 1000).toFixed(2)) }, [value])
-  return <label><span>{label}</span><div><input aria-label={label} type="number" min={min / 1000} max={max / 1000} step="0.01" value={draft} disabled={disabled} onChange={event => setDraft(event.target.value)} onBlur={() => {
+  return <label><span>{label}</span><div><input aria-label={label} dir="ltr" type="number" min={min / 1000} max={max / 1000} step="0.01" value={draft} disabled={disabled} onChange={event => setDraft(event.target.value)} onBlur={() => {
     const next = draft.trim() ? Number(draft) * 1000 : value
     const valid = Number.isFinite(next) ? clamp(Math.round(next), min, max) : value
     setDraft((valid / 1000).toFixed(2))
     if (valid !== value) onCommit(valid)
-  }} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} /><span>秒</span></div></label>
+  }} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} /><span>{unit}</span></div></label>
 }
 
 export function AudioTrimDialog({ sessionId, designPath, node, onClose, onConfirm }: {
@@ -204,6 +212,16 @@ export function AudioTrimDialog({ sessionId, designPath, node, onClose, onConfir
   onClose(): void
   onConfirm(startMs: number, endMs: number): void
 }) {
+  const { t, i18n } = useTranslation()
+  const { clock, seconds, tick, unit, number } = useMemo(() => {
+    const seconds = new Intl.NumberFormat(i18n.language, { style: 'unit', unit: 'second', minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    return {
+      clock: makeAudioClock(i18n.language), seconds,
+      tick: new Intl.NumberFormat(i18n.language, { style: 'unit', unit: 'second', minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+      unit: seconds.formatToParts(1).find(part => part.type === 'unit')?.value,
+      number: new Intl.NumberFormat(i18n.language),
+    }
+  }, [i18n.language])
   const url = useAudioUrl(sessionId, `${designPath}/${node.source}`)
   const audio = useRef<HTMLAudioElement>(null)
   const drag = useRef<{ pointerId: number; x: number; value: number; width: number } | null>(null)
@@ -242,8 +260,8 @@ export function AudioTrimDialog({ sessionId, designPath, node, onClose, onConfir
     const update = (time: number) => { if (mode === 'playhead') seek(time); else updateBoundary(mode, time) }
     return {
       role: 'slider' as const, tabIndex: url ? 0 : -1, 'aria-disabled': !url,
-      'aria-label': mode === 'start' ? '裁剪开始边界' : mode === 'end' ? '裁剪结束边界' : '当前播放位置',
-      'aria-valuemin': from, 'aria-valuemax': to, 'aria-valuenow': Math.round(value), 'aria-valuetext': `${(value / 1000).toFixed(2)} 秒`,
+      'aria-label': t(mode === 'start' ? 'videoEdit.startHandle' : mode === 'end' ? 'videoEdit.endHandle' : 'videoEdit.playhead'),
+      'aria-valuemin': from, 'aria-valuemax': to, 'aria-valuenow': Math.round(value), 'aria-valuetext': seconds.format(value / 1000),
       onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => {
         event.stopPropagation()
         if (!url || event.button !== 0) return
@@ -276,14 +294,14 @@ export function AudioTrimDialog({ sessionId, designPath, node, onClose, onConfir
       event.stopPropagation()
       if (event.key === ' ' && !(event.target as HTMLElement).closest('input,button')) { event.preventDefault(); togglePlayback() }
     }}>
-      <header><div><DialogTitle id="audio-trim-title">剪辑音频</DialogTitle><DialogDescription id="audio-trim-hint">{node.title?.trim() ? `${node.title.trim()} · ` : ''}拖动两端手柄保留片段</DialogDescription></div><DialogClose render={<Button type="button" variant="ghost" size="icon-sm" aria-label="关闭音频剪辑" />}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8" /></svg></DialogClose></header>
-      <div className="audio-trim-scroll">
+      <header><div><DialogTitle id="audio-trim-title">{t('audioTrim.title')}</DialogTitle><DialogDescription id="audio-trim-hint">{node.title?.trim() && <><bdi>{node.title.trim()}</bdi>{' · '}</>}{t('audioTrim.hint')}</DialogDescription></div><DialogClose render={<Button type="button" variant="ghost" size="icon-sm" aria-label={t('common.close')} />}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8" /></svg></DialogClose></header>
+      <div className="audio-trim-scroll" dir="ltr">
         <div className="audio-trim-timeline" style={{ width: `${zoom * 100}%` }} onPointerDown={event => {
           if (!url || event.button !== 0 || (event.target as HTMLElement).closest('.audio-trim-handle,.audio-trim-playhead')) return
           const rect = event.currentTarget.getBoundingClientRect()
           if (rect.width) seek((event.clientX - rect.left) / rect.width * durationMs)
         }}>
-          <div className="audio-trim-ruler" aria-hidden="true">{ticks.map(value => <span key={value} style={{ left: `${value / range * 100}%` }}>{durationMs < 15000 ? `${(value / 1000).toFixed(1)}s` : formatAudioTime(value)}</span>)}</div>
+          <div className="audio-trim-ruler" aria-hidden="true">{ticks.map(value => <span key={value} style={{ left: `${value / range * 100}%` }}>{durationMs < 15000 ? tick.format(value / 1000) : clock(value)}</span>)}</div>
           <div className="audio-trim-wave">
             <AudioWaveform peaks={peaks} progress={1} />
             <div className="audio-trim-wave-selected" style={{ left: `${startMs / range * 100}%`, width: `${selectionWidth / range * 100}%` }}>
@@ -292,22 +310,22 @@ export function AudioTrimDialog({ sessionId, designPath, node, onClose, onConfir
           </div>
           <div className="audio-trim-mask is-start" style={{ width: `${startMs / range * 100}%` }} aria-hidden="true" />
           <div className="audio-trim-mask is-end" style={{ left: `${endMs / range * 100}%` }} aria-hidden="true" />
-          <div className="audio-trim-handle is-start" style={{ left: `clamp(10px, ${startMs / range * 100}%, calc(100% - 10px))` }} title="拖动设置起点；方向键微调，Shift 精调" {...slider('start')}><span aria-hidden="true">Ⅱ</span></div>
-          <div className="audio-trim-handle is-end" style={{ left: `clamp(10px, ${endMs / range * 100}%, calc(100% - 10px))` }} title="拖动设置终点；方向键微调，Shift 精调" {...slider('end')}><span aria-hidden="true">Ⅱ</span></div>
-          <div className="audio-trim-playhead" style={{ left: `${currentMs / range * 100}%` }} title="拖动播放头" {...slider('playhead')} />
+          <div className="audio-trim-handle is-start" style={{ left: `clamp(10px, ${startMs / range * 100}%, calc(100% - 10px))` }} title={t('videoEdit.startHelp')} {...slider('start')}><span aria-hidden="true">Ⅱ</span></div>
+          <div className="audio-trim-handle is-end" style={{ left: `clamp(10px, ${endMs / range * 100}%, calc(100% - 10px))` }} title={t('videoEdit.endHelp')} {...slider('end')}><span aria-hidden="true">Ⅱ</span></div>
+          <div className="audio-trim-playhead" style={{ left: `${currentMs / range * 100}%` }} title={t('audioTrim.dragPlayhead')} {...slider('playhead')} />
         </div>
       </div>
       <div className="audio-trim-controls">
-        <button type="button" className="audio-trim-play" aria-label={playing ? '暂停选中片段' : '播放选中片段'} title={playing ? '暂停' : '播放'} disabled={!url} onClick={togglePlayback}><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">{playing ? <><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></> : <path d="M8 4.5v15l12-7.5z" />}</svg></button>
-        <span className="audio-trim-time">{formatAudioTime(currentMs, true)} / {formatAudioTime(durationMs, true)}</span>
-        <div className="audio-trim-zoom"><button type="button" aria-label="缩小波形" disabled={zoom === 1} onClick={() => setZoom(value => Math.max(1, value - 1))}>−</button><span>{zoom}×</span><button type="button" aria-label="放大波形" disabled={zoom === 4} onClick={() => setZoom(value => Math.min(4, value + 1))}>＋</button></div>
+        <button type="button" className="audio-trim-play" aria-label={t(playing ? 'videoEdit.pauseSelection' : 'videoEdit.playSelection')} title={t(playing ? 'videoEdit.pauseSelection' : 'videoEdit.playSelection')} disabled={!url} onClick={togglePlayback}><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">{playing ? <><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></> : <path d="M8 4.5v15l12-7.5z" />}</svg></button>
+        <span className="audio-trim-time" dir="ltr">{clock(currentMs, true)} / {clock(durationMs, true)}</span>
+        <div className="audio-trim-zoom"><button type="button" aria-label={t('audioTrim.zoomOut')} disabled={zoom === 1} onClick={() => setZoom(value => Math.max(1, value - 1))}>−</button><span dir="ltr">{number.format(zoom)}×</span><button type="button" aria-label={t('audioTrim.zoomIn')} disabled={zoom === 4} onClick={() => setZoom(value => Math.min(4, value + 1))}>＋</button></div>
       </div>
       <div className="audio-trim-fields">
-        <AudioTrimTimeInput label="开始时间" value={startMs} min={0} max={Math.max(0, endMs - minimum)} disabled={!url} onCommit={value => updateBoundary('start', value)} />
-        <AudioTrimTimeInput label="结束时间" value={endMs} min={startMs + minimum} max={durationMs} disabled={!url} onCommit={value => updateBoundary('end', value)} />
-        <div className="audio-trim-duration"><span>保留时长</span><strong>{((endMs - startMs) / 1000).toFixed(2)} 秒</strong></div>
+        <AudioTrimTimeInput label={t('videoEdit.startTime')} unit={unit} value={startMs} min={0} max={Math.max(0, endMs - minimum)} disabled={!url} onCommit={value => updateBoundary('start', value)} />
+        <AudioTrimTimeInput label={t('videoEdit.endTime')} unit={unit} value={endMs} min={startMs + minimum} max={durationMs} disabled={!url} onCommit={value => updateBoundary('end', value)} />
+        <div className="audio-trim-duration"><span>{t('videoEdit.kept')}</span><strong>{seconds.format((endMs - startMs) / 1000)}</strong></div>
       </div>
-      <footer><span className="audio-trim-footer-hint">空格播放 / 暂停 · 原音频保留不变</span><button type="button" onClick={onClose}>取消</button><button type="button" className="is-primary" disabled={!url || endMs - startMs < minimum} onClick={() => onConfirm(Math.round(startMs), Math.round(endMs))}>确认剪辑</button></footer>
+      <footer><span className="audio-trim-footer-hint">{t('audioTrim.footer')}</span><button type="button" onClick={onClose}>{t('common.cancel')}</button><button type="button" className="is-primary" disabled={!url || endMs - startMs < minimum} onClick={() => onConfirm(Math.round(startMs), Math.round(endMs))}>{t('videoEdit.applyTrim')}</button></footer>
       {url && <audio ref={audio} src={url} preload="metadata" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onLoadedMetadata={event => {
         const actual = Math.round(event.currentTarget.duration * 1000)
         if (Number.isFinite(actual) && actual > 0) { setDurationMs(actual); setEndMs(current => Math.min(current, actual)) }

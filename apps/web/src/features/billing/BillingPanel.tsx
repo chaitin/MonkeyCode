@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖积分状态、CreditBalance、格式化函数、共享 UI 和中英文文案。
- * [OUTPUT]: 提供 BillingPanel 与 BillingError，展示概览、筛选、消费明细和重试入口。
+ * [INPUT]: 依赖积分状态、CreditBalance、格式化函数、共享 UI 和十语交易词表。
+ * [OUTPUT]: 提供 BillingPanel 与 BillingError，展示积分概览、筛选、交易明细、当地页码和重试入口。
  * [POS]: 积分设置页的内容组件；通过 store 读取数据，由页面提供重新登录动作，工作台已提示账号失效时收起相同提示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -111,19 +111,19 @@ function EntryRow({ entry }: { entry: CreditEntry }) {
         if (selection && !selection.isCollapsed && (event.currentTarget.contains(selection.anchorNode) || event.currentTarget.contains(selection.focusNode))) return
         setOpen(!open)
       }}>
-        <TableCell className="w-40 pl-4 text-xs text-muted-foreground @max-lg:hidden">
+        <TableCell className="w-40 ps-4 text-xs text-muted-foreground @max-lg:hidden">
           <time dateTime={entry.occurred_at}>{formatBillingDate(entry.occurred_at, i18n.language)}</time>
         </TableCell>
-        <TableCell className="min-w-32 whitespace-normal py-3 @max-lg:pl-4">
-          <span>{entry.item_name}</span>
-          {entry.entry_type === 'refund' && <Badge variant="outline" className="ml-2">{t('billing.entryTypes.refund')}</Badge>}
+        <TableCell className="min-w-32 whitespace-normal py-3 @max-lg:ps-4">
+          <bdi>{entry.item_name}</bdi>
+          {entry.entry_type === 'refund' && <Badge variant="outline" className="ms-2">{t('billing.entryTypes.refund')}</Badge>}
           <time className="mt-1 block text-xs text-muted-foreground @lg:hidden" dateTime={entry.occurred_at}>{formatBillingDate(entry.occurred_at, i18n.language)}</time>
         </TableCell>
         <TableCell className="w-16 @max-sm:hidden"><Badge variant="secondary">{t(`billing.categories.${entry.category}`, { defaultValue: entry.category })}</Badge></TableCell>
-        <TableCell className="text-right tabular-nums">{delta}</TableCell>
-        <TableCell className="w-10 pr-3">
+        <TableCell className="text-end tabular-nums"><bdi dir="ltr">{delta}</bdi></TableCell>
+        <TableCell className="w-10 pe-3">
           <Button type="button" variant="ghost" size="icon-xs" aria-label={t('billing.entryLabel', { name: entry.item_name, delta })} aria-expanded={open} aria-controls={open ? detailId : undefined} onClick={event => { event.stopPropagation(); setOpen(!open) }}>
-            <HugeiconsIcon icon={ArrowRight01Icon} size={14} className={open ? 'rotate-90' : ''} />
+            <HugeiconsIcon icon={ArrowRight01Icon} size={14} className={open ? 'rotate-90' : 'rtl:rotate-180'} />
           </Button>
         </TableCell>
       </TableRow>
@@ -133,13 +133,13 @@ function EntryRow({ entry }: { entry: CreditEntry }) {
             <Detail label={t('billing.occurredAt')}>{formatBillingDate(entry.occurred_at, i18n.language, true)}</Detail>
             <Detail label={t('billing.category')}>{t(`billing.categories.${entry.category}`, { defaultValue: entry.category })}</Detail>
             <Detail label={t('billing.entryType')}>{t(`billing.entryTypes.${entry.entry_type}`, { defaultValue: entry.entry_type })}</Detail>
-            <Detail label={t('billing.delta')}>{delta}</Detail>
-            <Detail label={<HintLabel label={t('billing.balanceAfter')} hint={t('billing.balanceAfterHint')} />}>{formatCredits(entry.balance_after, i18n.language)}</Detail>
+            <Detail label={t('billing.delta')}><bdi dir="ltr">{delta}</bdi></Detail>
+            <Detail label={<HintLabel label={t('billing.balanceAfter')} hint={t('billing.balanceAfterHint')} />}><bdi dir="ltr">{formatCredits(entry.balance_after, i18n.language)}</bdi></Detail>
             {entry.mode && <Detail label={t('billing.mode')}>{t(`billing.modes.${entry.mode}`, { defaultValue: entry.mode })}</Detail>}
             {entry.transaction_id && <Detail label={t('billing.transaction')}>
-              <span className="font-mono">{entry.transaction_id}</span>
-              <Button variant="ghost" size="icon-xs" className="ml-1" aria-label={t('billing.copyTransaction')} title={t('billing.copyTransaction')} onClick={() => {
-                void navigator.clipboard.writeText(entry.transaction_id!).then(() => toast.success(t('billing.copied'))).catch(() => toast.error(t('billing.copyFailed')))
+              <bdi dir="ltr" className="font-mono">{entry.transaction_id}</bdi>
+              <Button variant="ghost" size="icon-xs" className="ms-1" aria-label={t('billing.copyTransaction')} title={t('billing.copyTransaction')} onClick={() => {
+                void navigator.clipboard.writeText(entry.transaction_id!).then(() => toast.success(i18n.t('billing.copied'))).catch(() => toast.error(i18n.t('billing.copyFailed')))
               }}><HugeiconsIcon icon={Copy01Icon} size={14} /></Button>
             </Detail>}
           </dl>
@@ -171,16 +171,15 @@ export function BillingPanel({ ready, onSignIn, signingIn = false, loginNotice =
             <CardDescription><HintLabel label={t('billing.balance')} hint={t('billing.balanceHint')} /></CardDescription>
             <CardTitle className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
               <CreditBalance value={overview.account.balance} />
-              <span className="text-sm font-normal text-muted-foreground">{t('billing.credits')}</span>
-              {overviewIssue && <Badge variant="outline" className="ml-1">{t('billing.stale')}</Badge>}
+              {overviewIssue && <Badge variant="outline" className="ms-1">{t('billing.stale')}</Badge>}
             </CardTitle>
             {/* 只剩余额和额度两项，额度放在同一行右侧，不再单独占一行 */}
-            <CardAction className="self-center text-right">
+            <CardAction className="self-center text-end">
               <dl className="min-w-0">
                 <dt className="flex justify-end text-xs text-muted-foreground">
                   <HintLabel label={t('billing.quota')} hint={t('billing.periodEnds', { date: formatBillingDate(overview.account.period_end_at, i18n.language, true) })} />
                 </dt>
-                <dd className="mt-1 break-all text-base font-medium tabular-nums select-text">{formatCredits(overview.account.quota, i18n.language)}</dd>
+                <dd className="mt-1 break-all text-base font-medium tabular-nums select-text"><bdi dir="ltr">{formatCredits(overview.account.quota, i18n.language)}</bdi></dd>
               </dl>
             </CardAction>
           </CardHeader>
@@ -200,10 +199,10 @@ export function BillingPanel({ ready, onSignIn, signingIn = false, loginNotice =
           <Table aria-label={t('billing.entries')}>
             <TableHeader>
               <TableRow className="bg-muted/30 hover:bg-muted/30">
-                <TableHead className="pl-4 text-xs font-normal text-muted-foreground @max-lg:hidden">{t('billing.time')}</TableHead>
-                <TableHead className="text-xs font-normal text-muted-foreground @max-lg:pl-4">{t('billing.item')}</TableHead>
-                <TableHead className="text-xs font-normal text-muted-foreground @max-sm:hidden">{t('billing.category')}</TableHead>
-                <TableHead className="text-right text-xs font-normal text-muted-foreground">{t('billing.delta')}</TableHead>
+                <TableHead className="ps-4 text-start text-xs font-normal text-muted-foreground @max-lg:hidden">{t('billing.time')}</TableHead>
+                <TableHead className="text-start text-xs font-normal text-muted-foreground @max-lg:ps-4">{t('billing.item')}</TableHead>
+                <TableHead className="text-start text-xs font-normal text-muted-foreground @max-sm:hidden">{t('billing.category')}</TableHead>
+                <TableHead className="text-end text-xs font-normal text-muted-foreground">{t('billing.delta')}</TableHead>
                 <TableHead className="w-10"><span className="sr-only">{t('billing.details')}</span></TableHead>
               </TableRow>
             </TableHeader>
@@ -223,9 +222,9 @@ export function BillingPanel({ ready, onSignIn, signingIn = false, loginNotice =
         {entries && <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
           <span>{t('billing.total', { count: entries.total })}</span>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="icon-sm" aria-label={t('billing.previous')} disabled={!ready || entriesLoading || page <= 1} onClick={() => setPage(page - 1)}><HugeiconsIcon icon={ArrowLeft01Icon} size={14} /></Button>
-            <span className="tabular-nums">{page} / {pages}</span>
-            <Button variant="outline" size="icon-sm" aria-label={t('billing.next')} disabled={!ready || entriesLoading || page >= pages} onClick={() => setPage(page + 1)}><HugeiconsIcon icon={ArrowRight01Icon} size={14} /></Button>
+            <Button variant="outline" size="icon-sm" aria-label={t('billing.previous')} disabled={!ready || entriesLoading || page <= 1} onClick={() => setPage(page - 1)}><HugeiconsIcon icon={ArrowLeft01Icon} size={14} className="rtl:rotate-180" /></Button>
+            <bdi dir="ltr" className="tabular-nums">{page.toLocaleString(i18n.language)} / {pages.toLocaleString(i18n.language)}</bdi>
+            <Button variant="outline" size="icon-sm" aria-label={t('billing.next')} disabled={!ready || entriesLoading || page >= pages} onClick={() => setPage(page + 1)}><HugeiconsIcon icon={ArrowRight01Icon} size={14} className="rtl:rotate-180" /></Button>
           </div>
         </div>}
       </section>

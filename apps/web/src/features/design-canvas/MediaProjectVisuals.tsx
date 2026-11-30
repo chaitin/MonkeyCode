@@ -1,9 +1,10 @@
 /**
- * [INPUT]: 依赖文件协调器、媒体元素和可见性观测。
+ * [INPUT]: 依赖文件协调器、媒体元素、窗口词表和可见性观测。
  * [OUTPUT]: 提供工程图标、试听、缩略图及媒体地址 hook。
  * [POS]: 工程与视频容器共用视图；本机链接短期缓存，远程代理随消费者释放。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { useTranslation } from 'react-i18next'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { connect } from '@/services/acp'
 import { clientFiles } from '@/services/acp/files'
@@ -132,9 +133,11 @@ export function MediaProjectAudition({ sessionId, path, kind, title, active, onT
   }, [active, onToggle])
   useEffect(() => { if (!active) setProgress(0) }, [active])
   const track = (element: HTMLMediaElement) => setProgress(element.duration ? Math.min(1, element.currentTime / element.duration) : 0)
-  const label = kind === 'audio' ? '试听' : '预览'
+  const { t } = useTranslation()
+  const label = t(kind === 'audio' ? 'mediaTimeline.assets.listen' : 'mediaTimeline.assets.preview', { name: title })
+  const stop = t(kind === 'audio' ? 'mediaTimeline.assets.stopListen' : 'mediaTimeline.assets.stopPreview', { name: title })
   return <>
-    <button ref={play} type="button" className="media-project-source-play" aria-label={`${label} ${title}`} aria-pressed={active} data-tooltip={active ? `停止${label}` : label} onClick={event => { event.stopPropagation(); onToggle() }}><MediaProjectIcon name={active ? 'pause' : 'play'} size={12} /></button>
+    <button ref={play} type="button" className="media-project-source-play" aria-label={label} aria-pressed={active} data-tooltip={active ? stop : label} onClick={event => { event.stopPropagation(); onToggle() }}><MediaProjectIcon name={active ? 'pause' : 'play'} size={12} /></button>
     {active && <i className="media-project-source-progress" aria-hidden="true" style={{ width: `${progress * 100}%` }} />}
     {active && url && (kind === 'audio'
       ? <audio ref={media as RefObject<HTMLAudioElement>} src={url} autoPlay onTimeUpdate={event => track(event.currentTarget)} onEnded={onToggle} />

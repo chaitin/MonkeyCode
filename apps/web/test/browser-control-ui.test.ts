@@ -6,15 +6,18 @@
  */
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { DESKTOP_LOCALES } from '@monkeyai/protocol/desktop-locale'
+import { createRequire } from 'node:module'
 import { act, createElement } from 'react'
 import { BROWSER_BUILTIN_CONNECTION_ID, type BrowserHostStatus, type BrowserSessionState, type BrowserTab } from '@monkeyai/protocol/browser'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
 
 const connection = { id: 'chrome', installationId: 'test', browser: 'Chrome', version: '1', connectedAt: 0, protocol: 3, tools: [] }
 const page: BrowserTab = { id: 'page', connectionId: 'chrome', title: 'Example', url: 'https://example.com', documentVersion: '1', state: 'ready', revision: 2, expiresAt: 0, tools: ['browser_upload'] }
 
-async function fixture(t: TestContext, options: { settings?: boolean; registered?: boolean; connected?: boolean; builtinAvailable?: boolean; tabs?: BrowserTab[] } = {}) {
+async function fixture(t: TestContext, options: { settings?: boolean; realTranslations?: boolean; platform?: 'darwin' | 'ohos'; resetResponse?: Promise<void>; registered?: boolean; connected?: boolean; builtinAvailable?: boolean; tabs?: BrowserTab[] } = {}) {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const status: BrowserHostStatus = { available: true, builtinAvailable: options.builtinAvailable ?? false, instance: 'test', stateVersion: 1, registered: options.registered ?? true, extensionId: 'test', extensionPath: '/test/extension', connections: options.connected === false ? [] : [connection] }
@@ -32,13 +35,14 @@ async function fixture(t: TestContext, options: { settings?: boolean; registered
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { calls.push(['copy', text]) } } })
   const control = (action: string, nextState?: BrowserTab['state']) => async (...args: unknown[]) => {
     calls.push([action, ...args])
+    if (action === 'reset-site-permissions') await options.resetResponse
     if (failures.has(action)) throw failures.get(action)
     if (nextState) state.tabs[0].state = nextState
     publish()
   }
   const browserState = async () => { calls.push(['session-state']); if (failures.has('refresh')) throw failures.get('refresh'); return structuredClone(state) }
   const loader = createSourceLoader({
-    'react-i18next': fakeTranslation(),
+    'react-i18next': options.realTranslations ? createRequire(import.meta.url)('react-i18next') : fakeTranslation(),
     sonner: { toast: {
       success: (message: string) => notices.push({ kind: 'success', message }),
       error: (message: string, options?: { description?: string }) => notices.push({ kind: 'error', message, description: options?.description }),
@@ -47,7 +51,7 @@ async function fixture(t: TestContext, options: { settings?: boolean; registered
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/button': { Button: 'button' },
     '@/entities/account/store': { useAuth: (select: (state: { account: { id: string } }) => unknown) => select({ account: { id: 'account' } }) },
-    '@/services/host': { host: { kind: 'electron', platform: 'darwin', browserControl: {
+    '@/services/host': { host: { kind: 'electron', platform: options.platform ?? 'darwin', browserControl: {
       status: async () => { calls.push(['host-status']); return structuredClone(status) },
       onState: (listener: (next: BrowserHostStatus) => void) => { hostListeners.add(listener); return () => hostListeners.delete(listener) },
       registerNativeHost: async () => { calls.push(['register']); status.registered = true; publish(); return structuredClone(status) },
@@ -210,4 +214,42 @@ test('网站权限重置无需扩展连接，携带当前账号并等待宿主�
   await f.click('resetSitePermissions')
   assert.deepEqual(f.calls.filter(call => call[0] === 'reset-site-permissions'), [['reset-site-permissions', 'account'], ['reset-site-permissions', 'account']])
   assert.equal(f.notices.at(-1)?.message, 'browserControl.sitePermissionsReset')
+})
+
+test('网站权限重置等待期间切换语言，回执采用完成时的语言', async t => {
+  const translations = await initTestI18n('fr-FR', 'ar')
+  let finish!: () => void
+  const resetResponse = new Promise<void>(resolve => { finish = resolve })
+  const f = await fixture(t, { settings: true, realTranslations: true, resetResponse })
+  const reset = [...f.container.querySelectorAll('button')].find(el => el.textContent === translations.t('browserControl.resetSitePermissions'))!
+  await act(async () => reset.click())
+  assert.equal(reset.disabled, true)
+  await act(async () => { await translations.changeLanguage('ar') })
+  assert.equal(reset.textContent, translations.t('browserControl.resetSitePermissions'))
+  await act(async () => finish())
+  assert.equal(f.notices.at(-1)?.message, translations.t('browserControl.sitePermissionsReset'))
+  assert.deepEqual(f.calls.filter(call => call[0] === 'reset-site-permissions'), [['reset-site-permissions', 'account']])
+})
+
+test('标准与鸿蒙桌面排查说明引用扩展显示名和同一窗口的两个实际按钮', async t => {
+  for (const platform of ['darwin', 'ohos'] as const) {
+    await t.test(platform, async t => {
+      const languages = DESKTOP_LOCALES.map(entry => entry.value)
+      const translations = await initTestI18n(...languages)
+      const f = await fixture(t, { settings: true, registered: true, connected: false, realTranslations: true, platform })
+      const help = f.container.querySelector('.browser-setup details')!
+      for (const locale of languages) {
+        await act(async () => { await translations.changeLanguage(locale) })
+        const directory = ['zh-CN','zh-TW','es-419'].includes(locale) ? locale.replace('-', '_') : locale.split('-')[0]
+        const pack = new URL('../../browser-extension/_locales/' + directory + '/messages.json', import.meta.url)
+        const extension = JSON.parse(readFileSync(pack, 'utf8')).extensionName.message
+        const hint = help.querySelector('p')!.textContent!
+        assert.ok(hint.includes(extension), locale + ' ' + hint)
+        const buttons = [...help.querySelectorAll('button')]
+        assert.equal(buttons.length, 2)
+        for (const button of buttons) assert.ok(hint.includes(button.textContent!), locale + ' ' + hint)
+        assert.match(hint, platform === 'ohos' ? /海泰|Haitai/ : /Chrome/)
+      }
+    })
+  }
 })

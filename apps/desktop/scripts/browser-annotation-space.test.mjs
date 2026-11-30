@@ -64,11 +64,12 @@ test('运行时仅在当前有效的选取请求中接收焦点通知', () => {
 test('会话只为前台可见且未编辑的选择态接回键盘', async () => {
   const runtime = {}, calls = []
   const { BrowserAnnotationSession } = load('annotation-session', {
+    './annotation-copy': load('annotation-copy'),
     '../../platform': {}, './annotation-runtime': { annotationRuntime: async () => runtime },
     './annotation-properties': {}, './annotation-surface': {}, './annotations': {}, './annotation-markers': {},
   })
   let focused = true
-  const session = new BrowserAnnotationSession({ isFocused: () => focused }, {}, { focus: () => calls.push('focus') }, async value => value, () => {}, () => {})
+  const session = new BrowserAnnotationSession({ isFocused: () => focused }, {}, { focus: () => calls.push('focus') }, async value => value, () => {}, () => {}, () => 'zh-CN')
   await session.initialize()
   assert.equal(typeof runtime.onFocus, 'function')
   runtime.onFocus()

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Node 文件系统与路径；不依赖 Electron，主进程 ready 之前和测试里都能直接加载。
- * [OUTPUT]: 导出位置记录与各标识（数据目录、未完成、删除中）的读写、复制暂存目录、启动模式解析、迁移目标与已有数据的校验、保留位置、路径比较与数据目录统计。
+ * [OUTPUT]: 提供原始错误原因链。导出位置记录与各标识（数据目录、未完成、删除中）的读写、复制暂存目录、启动模式解析、迁移目标与已有数据的校验、保留位置、路径比较与数据目录统计。
  * [POS]: 自定义数据存储位置的纯逻辑边界（docs/DATA-LOCATION-PLAN.md）；复制与清理在 data-transfer.ts，Electron 装配在 data-storage.ts 与 data-migration.ts。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -358,6 +358,15 @@ export function isBeingDeleted(dir: string): boolean {
 export function looksLikeData(dir: string): boolean {
   if (existsSync(join(dir, INCOMPLETE_FILE)) || isBeingDeleted(dir)) return false
   return readMarker(dir) !== null || (existsSync(join(dir, 'accounts.json')) && existsSync(join(dir, 'Local State')))
+}
+
+/** 保留文件系统错误与嵌套原因，供日志和恢复提示核对具体路径。 */
+export function describeDataError(error: unknown): string {
+  const parts: string[] = []
+  for (let current: unknown = error; current && parts.length < 4; current = (current as { cause?: unknown }).cause) {
+    parts.push(current instanceof Error ? current.message : String(current))
+  }
+  return parts.join(' <- ')
 }
 
 export type Startup =

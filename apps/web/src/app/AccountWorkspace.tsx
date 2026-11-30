@@ -1,4 +1,9 @@
-/** 已登录的工作台按账号重建连接；交接期间不挂载旧账号的页面和快捷键。 */
+/**
+ * [INPUT]: 订阅账号交接、会话连接和项目状态。
+ * [OUTPUT]: 提供 AccountWorkspace，按账号身份挂载工作台，交接失败时提供重试与改选账号入口。
+ * [POS]: 已登录工作台的连接边界。独立知识库由路由直接挂载。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useEffect, useState, Fragment, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useTranslation } from 'react-i18next'

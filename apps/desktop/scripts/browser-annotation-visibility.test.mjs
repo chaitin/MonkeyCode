@@ -73,28 +73,33 @@ test('目标离屏时恢复装饰层不能把编号强行显示到视口外', t 
 test('截图成功提示留在可信工具条，普通更新不清除，定时结束只收起提示', t => {
   const path = new URL('../src/main/browser/annotation-surface.ts',import.meta.url)
   const code = ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
-  const module = {exports:{}}, dependencies = {electron:{nativeTheme:{shouldUseDarkColors:false}},'../../platform':{},'./annotation-properties':{}}
-  new Function('require','exports','module',code+'\nmodule.exports.testSurface={surfaceHtml,surfaceRuntime};')(id => dependencies[id] ?? require(id),module.exports,module)
-  const {surfaceHtml,surfaceRuntime} = module.exports.testSurface
+  const module = {exports:{}}, dependencies = {electron:{nativeTheme:{shouldUseDarkColors:false}},'../../platform':{},'./annotation-properties':{ANNOTATION_PROPERTY_FIELDS:[]},'./annotation-copy':require('../src/main/browser/annotation-copy.ts')}
+  new Function('require','exports','module',code+'\nmodule.exports.testSurface={surfaceHtml,surfaceRuntime,surfaceLanguage};')(id => dependencies[id] ?? require(id),module.exports,module)
+  const {surfaceHtml,surfaceRuntime,surfaceLanguage} = module.exports.testSurface
   const dom = new JSDOM(surfaceHtml('toolbar'),{runScripts:'outside-only'})
   t.after(() => dom.window.close())
   const {window} = dom, events = [], timers = []
   window.testBinding = value => events.push(JSON.parse(value))
   window.setTimeout = (callback,delay) => { timers.push({callback,delay}); return timers.length }
   window.clearTimeout = () => {}
-  vm.runInContext('('+surfaceRuntime.toString()+')("testBinding","toolbar",[])',dom.getInternalVMContext())
+  window.initialLanguage = surfaceLanguage('zh-CN')
+  vm.runInContext('('+surfaceRuntime.toString()+')("testBinding","toolbar",[],initialLanguage)',dom.getInternalVMContext())
   const notice = window.document.getElementById('notice')
-  window.__annotationSurface.update({notice:'截图已复制到剪贴板',busy:false,count:1})
+  window.__annotationSurface.update({notice:{key:'copied'},busy:false,count:1})
+  assert.equal(notice.textContent,'截图已复制到剪贴板')
   assert.equal(notice.hidden,false)
   assert.equal(window.getComputedStyle(notice).display,'block')
   assert.equal(notice.getAttribute('role'),'status')
   window.__annotationSurface.update({busy:false,count:2,error:''})
   assert.equal(notice.hidden,false,'截图完成后的按钮恢复不能立即清掉成功提示')
+  window.__annotationSurface.language(surfaceLanguage('ar'))
+  assert.equal(notice.textContent,surfaceLanguage('ar').copy.copied)
+  assert.equal(window.document.querySelector('#total').textContent,(2).toLocaleString('ar'))
   assert.equal(timers.length,1)
   assert.equal(timers[0].delay,2500)
   timers[0].callback()
   assert.equal(notice.hidden,true)
   assert.equal(window.document.querySelector('.shell').hidden,false)
-  assert.equal(window.document.getElementById('total').textContent,'2')
+  assert.equal(window.document.getElementById('total').textContent,(2).toLocaleString('ar'))
   assert.equal(events.some(event => event.type !== 'resize'),false,'提示不得触发隐藏网页或发送批注')
 })

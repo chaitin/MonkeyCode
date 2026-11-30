@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖协议类型、工作台激活原因、宿主契约和公开品牌读取函数。
- * [OUTPUT]: 提供 HostApi、可选的知识库原生窗口及本机目录打开接口、LoginRequest 的临时授权链接与取消归属、设备改名与移除、手机配对、Linux x64/arm64 发行版本查询、安装选择与下载命令回执、读取与 ACP 超时诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离，校验问题可携带图片能力错误。
+ * [INPUT]: 依赖桌面语言匹配、协议类型、工作台激活原因、宿主契约和公开品牌读取函数。
+ * [OUTPUT]: 提供 HostApi、可选的知识库原生窗口及本机目录打开接口、LoginRequest 的临时授权链接与取消归属、设备改名与移除、手机配对、Linux x64/arm64 发行版本查询、安装选择与下载命令回执、读取与 ACP 超时诊断、共享缩放与背景校验及可选宿主能力；PPTX 原样另存与生成校验分离，新报告可指定窗口语言，校验问题可携带图片能力错误。
  * [POS]: 前端与 Electron preload 的宿主边界；更新状态包含安装复检与调度等待，会话数据另走 ACP 与 HTTP。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,6 +17,7 @@ import type { HostFiles } from './files'
 import type { AccountRequestMethod, AccountResponse } from './account'
 import type { RuntimeInstallArch, RuntimeInstallAvailability, RuntimeInstallOffer, RuntimeInstallDownloadResult } from './runtime-install'
 import type { PairingHost } from './pairing'
+import type { DesktopLocale } from '@monkeyai/protocol/desktop-locale'
 import type { ImageCapabilityFailure } from '@monkeyai/protocol'
 export type { RuntimeInstallArch, RuntimeInstallAvailability, RuntimeInstallOffer, RuntimeInstallReason, RuntimeInstallDownloadResult } from './runtime-install'
 export type { PairingSession, PairingDevice, PairingPhase, PairingStatus, PairingHost } from './pairing.ts'
@@ -27,6 +28,7 @@ export { DEFAULT_BRANDING, defaultBranding, readServerBranding, type Branding } 
 export type { BrowserControlHost } from './browser-control'
 // 值导出带 .ts 扩展名：主进程测试直接在 Node 里加载源码，不带扩展名解析不到（与 @monkeyai/protocol 一致）
 export { browserUrl } from './browser-url.ts'
+export { DESKTOP_LOCALES, desktopLanguageDirection, isDesktopLocale, resolveDesktopLocale, type DesktopLocale } from '@monkeyai/protocol/desktop-locale'
 export { comboKeys, comboMatches, normalizeCombo, strokeCombo } from './hotkeys.ts'
 export { UI_SCALES, DEFAULT_UI_SCALE, isUiScale, uiScaleFactor, stepUiScale, type UiScale } from './ui-scale.ts'
 export { BACKGROUND_IMAGE_MAX_LENGTH, DEFAULT_BACKGROUND_OPTIONS, isCustomBackground, parseWallpaperRef, wallpaperRef, type CustomBackground, type WallpaperKind } from './theme-background.ts'
@@ -47,6 +49,8 @@ export function canOpenDocumentInDefaultApp(path: string): boolean {
 }
 
 export interface SlideDeckExportRequest {
+  /** 新报告使用发起窗口语言，旧调用方省略时采用执行设备偏好。 */
+  language?: DesktopLocale
   manifestPath: string
   outputPath: string
   fileName: string

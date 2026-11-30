@@ -86,38 +86,22 @@ desktop 的 `MDD` 不补零（9 月 4 日是 `904`），但 versionCode 里必�
 
 ## 应用名称
 
-用户在桌面、终端、任务管理器里看到的名称来自资源 `app_name`，中文叫「百智办公」，
-英文叫 MonkeyAI —— 与界面里的产品名（`apps/desktop/src/main/locale.ts` 的 `productName`）一致。
-
-| 位置 | base（英文） | zh_CN |
-|---|---|---|
-| `AppScope/resources/*/element/string.json` 的 `app_name` | MonkeyAI | 百智办公 |
-| `electron/src/main/resources/*/element/string.json` 的 `EntryAbility_label` | MonkeyAI | 百智办公 |
-| 同上，`StatusBarEntryAbility_label`（托盘） | Application status bar | 百智办公 |
-
-以前只有 `base`，`app_name` 写死 MonkeyAI，中文系统里桌面图标与界面里的名字对不上。
-`en_US` 目录不是必需的：系统找不到对应语言就回落到 `base`。
+桌面启动器取 AppScope 的 `app_name`。两种中文沿用产品名「百智办公」，其余语言显示 MonkeyAI。系统未匹配到语言时读取英文 `base` 资源。桌面快捷方式、托盘入口和任务管理器分别使用 electron 模块的标签。[应用级资源](../AppScope/resources) · [桌面原生资源](../electron/src/main/resources)
 
 ## 隐私政策
 
-上架审核要求首次启动或登录界面明确提示用户阅读隐私政策。实现方式是
-`pages/Index.ets` 的条件渲染：
+`EntryAbility.ets` 在创建窗口前读取系统资源 `privacy_document` 和应用级同意记录 `monkeyai_privacy/accepted`。系统配置变化时重新读取文件名。首次启动发生在 Electron 工作台加载之前，正文和操作按钮均使用鸿蒙系统语言。
 
-```
-privacyAccepted（preferences: monkeyai_privacy/accepted）
-├── false → PrivacyOverlay：ArkWeb 加载隐私政策全文 + 「同意并继续」
-└── true  → WebWindow：正常界面
-```
+| 文件 | 职责 |
+| --- | --- |
+| `ets/pages/NodeHandleWindow.ets`、`ets/pages/Index.ets` | 两种主窗口共用同意状态。同意后分别创建 WebNodeHandleWindow 或 WebWindow。 |
+| `ets/pages/PrivacyOverlay.ets` | ArkWeb 控制器就绪后加载当前本地正文。阅读中变更系统语言时重新加载。ArkUI 提供可拖动的标题栏和底部按钮。 |
+| `ets/util/Privacy.ets` | 同意后保存记录，拒绝时页面结束当前 Ability。下次启动重新读取同意记录。 |
+| `resources/{base,zh,zh_Hant,ja,ko,es,fr,de,ru,ar}/element/string.json` | 为每种系统语言提供正文文件名、提示、同意并继续和不同意并关闭按钮，以及窗口和新建窗口快捷方式文案。 |
+| `resources/rawfile/privacy.html`、`privacy_en.html`、`privacy_zh_TW.html`、`privacy_ja.html`、`privacy_ko.html`、`privacy_es.html`、`privacy_fr.html`、`privacy_de.html`、`privacy_ru.html`、`privacy_ar.html` | 保存各自语言的完整九节政策。构包脚本逐语言核对引用文件。 |
+| `resources/rawfile/privacy.css` | 提供随包样式、系统深浅配色和随正文方向变化的列表缩进。阿语文档声明从右向左。 |
 
-关键点：未同意时 `WebWindow` 根本不创建，它的 `XComponent` 也就没有 `onLoad`，
-**Electron 主进程不会被拉起**。同意后 `@StorageLink` 变化驱动条件渲染切到主界面，
-不需要重启 ability。
-
-- 政策地址在 `electron/src/main/ets/util/Privacy.ets` 的 `PRIVACY_URL`
-- 状态存在应用级 preferences，卸载才清除
-- 隐私页用 **ArkWeb 的 `Web` 组件**渲染（应用市场对「渲染打开网页」的要求），
-  与本应用自身的 Electron 内容区分开
-- 隐私页没有 web 内容，自绘标题栏的拖动用 `PanGesture` + `moveWindowToAsync` 自己接
+表中路径相对于 [electron/src/main](../electron/src/main)。本机的桌面语言偏好由 Electron 在进入工作台后读取。
 
 ## 权限说明
 
@@ -144,13 +128,13 @@ privacyAccepted（preferences: monkeyai_privacy/accepted）
 
 上架审核会逐条检查 `user_grant` 权限的「为什么用」和「谁在什么时机用」：
 
-- `reason`：`$string:` 引用，**三种语言都要有**（`base` / `en_US` / `zh_CN`）
+- `reason` 引用原生字符串资源。打包脚本为十种桌面语言写入实际用途。
 - `usedScene.abilities`：必须写应用里**真实存在**的 UIAbility 名（这里是 `EntryAbility`）
 - `usedScene.when`：`inuse` 或 `always`
 
 官方声明里 `MICROPHONE`、`READ_PASTEBOARD` 只有 `reason` 没有 `usedScene`，而且文案是
 `xxx requires user_grant permission` 这种占位串，所以 `harmony-hap-dep-seed.mjs` 会把
-这两条整体重写成规范声明，并把三种语言的文案写进各自的 `string.json`：
+为上游实际声明的权限补齐使用场景，并将对应文案写入各语言的 `string.json`。已有地区目录中的同名占位文本随之替换。
 
 | 权限 | 文案 |
 |---|---|

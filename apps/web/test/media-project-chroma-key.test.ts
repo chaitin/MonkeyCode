@@ -1,11 +1,19 @@
-import test from 'node:test'
+/**
+ * [INPUT]: 加载媒体工程实现与真实桌面词表，在 DOM 中执行剪辑操作。
+ * [OUTPUT]: 验证色键采样、参数与实时预览。
+ * [POS]: 检查工程草稿和播放预览与用户操作的一致性。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { before, test } from 'node:test'
 import { setColorField } from './helpers/color-field.ts'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import type { MediaProjectTrack } from '@monkeyai/protocol'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 const loader = createSourceLoader({})
 const { DEFAULT_MEDIA_PROJECT_CHROMA_KEY: defaults, MEDIA_PROJECT_KEY_COLORS, mediaProjectKeyHex, mediaProjectKeyColor } = loader.load(loader.source('features/design-canvas/media-project-chroma-key.ts')) as any

@@ -1,7 +1,8 @@
-# [INPUT]: 依赖桌面构建产物、图标、Web 资源、目标 runtime 与 Linux 独立 Node 及第三方许可。
-# [OUTPUT]: 生成安装包与更新元数据；简繁中文系统的 macOS / Linux 显示名为「百智办公」；Windows 主动更新显示进度，后台更新保持静默。
+# [INPUT]: 依赖桌面构建产物、十语系统入口文案、图标、Web 资源、目标 runtime 与 Linux 独立 Node 及第三方许可。
+# [OUTPUT]: 生成安装包与更新元数据；macOS 权限用途与 Linux 入口简介使用系统语言，简繁中文显示名为「百智办公」；Windows 主动更新显示进度，后台更新保持静默。
 # [POS]: 桌面分发配置；app-links.ts 接收安装包注册的打开应用链接。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+extends: ./resources/linux-desktop-entry.json
 appId: com.chaitin.monkeyai
 productName: MonkeyAI
 protocols:
@@ -105,16 +106,22 @@ mac:
   # 图标改动后重跑 scripts/brand.mjs 并重新导出本文件（见 resources/guidelines.md）。
   icon: resources/icon-mac.icns
   category: public.app-category.productivity
-  # 中文系统的 Dock、Finder、启动台、菜单栏显示「百智办公」：同一个 InfoPlist.strings 复制进 zh_CN.lproj（简体）
-  # 和 zh_TW.lproj（繁体，港澳也命中它），其它语言回落到 Info.plist 的 MonkeyAI；LSHasLocalizedDisplayName 让 Finder 也读本地化名。
-  # 包名仍是 MonkeyAI.app，Bundle ID、数据目录、钥匙串和更新链路都不变。平台级 extraResources 与顶层的合并。
+  # 系统权限框说明发起请求的是内置浏览器中的网页。中文目录还提供 Finder 与 Dock 的品牌名。
   extendInfo:
     LSHasLocalizedDisplayName: true
+    # 英语用途在主 Info.plist。显式登记英语，打包丢弃空目录后系统仍能选回它。
+    CFBundleDevelopmentRegion: en
+    CFBundleLocalizations: [en]
+    NSCameraUsageDescription: A website in the built-in browser is requesting access to your camera.
+    NSMicrophoneUsageDescription: A website in the built-in browser is requesting access to your microphone.
   extraResources:
-    - from: resources/mac/InfoPlist.strings
-      to: zh_CN.lproj/InfoPlist.strings
-    - from: resources/mac/InfoPlist.strings
-      to: zh_TW.lproj/InfoPlist.strings
+    - from: resources/mac
+      to: .
+      filter:
+        - '*.lproj/InfoPlist.strings'
+    # Electron 另有拉美西语目录。两种系统匹配路径使用同一份拉美译文。
+    - from: resources/mac/es.lproj/InfoPlist.strings
+      to: es_419.lproj/InfoPlist.strings
   files:
     - *app_output
     - '!node_modules/@img/sharp-!(darwin-${arch}|libvips-darwin-${arch})/**/*'
@@ -184,11 +191,6 @@ linux:
   executableName: monkeyai
   # .desktop 文件名与 executableName / WM_CLASS 对齐（package.json 的 desktopName）
   syncDesktopName: true
-  # 中文桌面的应用菜单显示「百智办公」：XDG 按 lang_COUNTRY → lang 回退，Name[zh] 一行覆盖 zh_CN / zh_TW / zh_HK；
-  # AppImage 的用户级入口由 src/main/desktop-entry.ts 写同一行
-  desktop:
-    entry:
-      'Name[zh]': 百智办公
   target:
     - AppImage
     - deb

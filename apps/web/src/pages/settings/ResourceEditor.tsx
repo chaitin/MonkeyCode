@@ -1,11 +1,12 @@
 /**
- * [INPUT]: 依赖设置仓库的资源详情与写入，以及共享资源表单、弹窗和错误提示。
- * [OUTPUT]: 资源详情、操作及通用弹窗；只读详情支持局部样式与头部元信息；共享文字提供窄栏样式标记；resetKey 清除旧错误，reloadOnFailure 指定提交失败的重读条件，错误按原因本地化。 删除有独立等待文案，其他操作可提供 busyLabel。
- * [POS]: 设置资源的通用表单边界。支持调用方在提交时校验并定位无效字段，校验通过后才锁定写入；写入期间阻止关闭，失败时保留输入。删除固定用户看到的版本；旧目录缺少版本或用户选择重新加载时读取详情。
+ * [INPUT]: 依赖设置仓库的资源详情与写入、共享资源表单及当前窗口的错误译文。调用方可提供业务写入失败的译法。
+ * [OUTPUT]: 资源详情、操作及通用弹窗；只读详情支持局部样式与头部元信息；共享文字提供窄栏样式标记；resetKey 清除旧错误，reloadOnFailure 指定提交失败的重读条件，错误按原因本地化。 成功通知使用回执到达时的界面语言。删除有独立等待文案，其他操作可提供 busyLabel。
+ * [POS]: 设置资源的通用表单边界。支持调用方在提交时校验并定位无效字段，校验通过后才锁定写入；写入期间阻止关闭，失败时保留输入。账号技能删除说明共享接收者会失去访问权限。删除固定用户看到的版本；旧目录缺少版本或用户选择重新加载时读取详情。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { Children, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Children, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { MoreHorizontalIcon, Share08Icon } from '@hugeicons/core-free-icons'
 import { toast } from 'sonner'
@@ -106,6 +107,7 @@ export function ResourceDialog({
   validateFields,
   loading = false,
   error,
+  formatFailure,
   reload,
   reloadOnFailure,
   destructive = false,
@@ -127,6 +129,7 @@ export function ResourceDialog({
   validateFields?: boolean
   loading?: boolean
   error?: unknown
+  formatFailure?: (error: unknown, t: TFunction) => string
   reload?: () => void
   /** 指定提交失败后哪些错误需要重读资源；加载错误仍可直接重试。 */
   reloadOnFailure?: (error: unknown) => boolean
@@ -143,6 +146,9 @@ export function ResourceDialog({
 }) {
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
+  const successMessage = successText ?? t(destructive ? 'settings.resources.deleted' : 'settings.resources.saved')
+  const latestSuccess = useRef(successMessage)
+  useLayoutEffect(() => { latestSuccess.current = successMessage }, [successMessage])
   const [failure, setFailure] = useState<unknown>(null)
   useEffect(() => { setFailure(null) }, [resetKey])
   const sending = useRef(false),
@@ -166,7 +172,7 @@ export function ResourceDialog({
       ? t('settings.resources.conflict')
       : /HTTP 404/.test(text)
         ? t('settings.resources.notFound')
-        : friendlyError(text, t)
+        : failure && formatFailure ? formatFailure(failure, t) : friendlyError(text, t)
   return (
     <Dialog
       open
@@ -198,7 +204,7 @@ export function ResourceDialog({
               .then(() => {
                 if (!active.current) return
                 onSaved?.()
-                toast.success(successText ?? t(destructive ? 'settings.resources.deleted' : 'settings.resources.saved'))
+                toast.success(latestSuccess.current)
                 onClose()
               })
               .catch((err) => {
@@ -263,10 +269,13 @@ export function ResourceDeleteDialog({ kind, item, onClose }: { kind: ManagedRes
   const state = useResourceDetail(kind, readDetail ? listed.id : null)
   const etag = readDetail ? state.detail?.etag : `"${listed.revision}"`
   const remove = useSettings((s) => s.deleteResource)
+  const skill = kind === 'skill'
   return (
     <ResourceDialog
-      title={t('settings.resources.deleteTitle', { name: state.detail?.resource.name ?? listed.name })}
-      description={t('settings.resources.deleteHint')}
+      title={t(skill ? 'settings.skills.deleteTitle' : 'settings.resources.deleteTitle', { name: state.detail?.resource.name ?? listed.name })}
+      description={t(skill ? 'settings.skills.deleteDesc' : 'settings.resources.deleteHint')}
+      submitLabel={skill ? t('settings.skills.delete') : undefined}
+      successText={skill ? t('settings.skills.deleted') : undefined}
       destructive
       onClose={onClose}
       loading={state.loading}

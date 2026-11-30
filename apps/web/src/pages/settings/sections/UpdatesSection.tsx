@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖当前服务器品牌、宿主版本与更新状态、统一更新入口、自动下载选项、共享产品地址与 SupportContacts。
+ * [INPUT]: 依赖当前服务器品牌、宿主更新状态、自动下载选项、可按界面语言显示的错误原因、共享产品地址与 SupportContacts。
  * [OUTPUT]: 展示版本卡片（可复制的应用版本、更新操作、更新偏好与日志入口）、联系格子（微信群、咨询购买、官网、仓库）、第三方素材许可。
  * [POS]: 设置的更新分区，同时承担「关于」的内容；版本日志由独立更新弹窗承载，官网与咨询来源仍标为 about。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -11,6 +11,7 @@ import { ArrowUpRight01Icon, GithubIcon, Globe02Icon } from '@hugeicons/core-fre
 import type { AppInfo } from '@monkeyai/host-bridge'
 import { Button } from '@monkeyai/ui/components/button'
 import { cn } from '@monkeyai/ui/lib/utils'
+import { friendlyError } from '@/shared/errors'
 import { BrandLogo } from '@/entities/branding/BrandLogo'
 import { useBranding } from '@/entities/branding/useBranding'
 import { host } from '@/services/host'
@@ -36,7 +37,7 @@ function openExternal(url: string) {
 /** 素材行尾的「许可原文」外链。负右边距抵掉按钮内边距，箭头与行的右缘对齐。 */
 function LinkAction({ url, label }: { url: string; label: string }) {
   return (
-    <Button type="button" variant="ghost" size="xs" className="-mr-2 shrink-0 font-normal text-muted-foreground" onClick={() => openExternal(url)}>
+    <Button type="button" variant="ghost" size="xs" className="-me-2 shrink-0 font-normal text-muted-foreground" onClick={() => openExternal(url)}>
       {label}
       <HugeiconsIcon icon={ArrowUpRight01Icon} size={12} aria-hidden="true" />
     </Button>
@@ -103,7 +104,7 @@ export function UpdatesSection() {
               <Button variant="link" size="xs" className="h-auto p-0 text-xs" onClick={() => show('history')}>{t('settings.updates.viewHistory')}</Button>
             </div>
           )}
-          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          {error && <p role="alert" className="text-sm text-destructive">{friendlyError(error, t)}</p>}
         </div>
       </div>
       <section className="flex flex-col gap-3">

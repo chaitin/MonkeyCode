@@ -27,7 +27,7 @@ const loader = createSourceLoader({
   '@/shared/errors': { errorMessage: String, friendlyError: String },
   sonner: { toast: { success() {}, error() {} } },
 })
-const { buildKnowledgeTree } = loader.load(loader.source('features/settings/knowledge-tree.ts'))
+const { buildKnowledgeTree, filterKnowledgeTree } = loader.load(loader.source('features/settings/knowledge-tree.ts'))
 const { knowledgeDrop, knowledgeSelectionRoots, canMoveKnowledgeNodes, knowledgeSelectableIds } = loader.load(loader.source('features/settings/knowledge-operations.ts'))
 const nodes = [
   { id: 'a', title: 'A', position: 1 }, { id: 'b', title: 'B', position: 2 },
@@ -59,6 +59,23 @@ test('knowledge format honors Markdown extensions and text documents despite his
   assert.equal(isPlainKnowledgeDocument({ source_type: 'file', mime_type: 'text/plain; charset=utf-8' }), true)
 })
 
+test('目录筛选与批量选择识别等价的重音和韩文写法并保留原名', () => {
+  const folder = 'Études'.normalize('NFD')
+  const filename = '보고서.md'.normalize('NFD')
+  const directory = buildKnowledgeTree([
+    { id: 'folder', node_type: 'folder', title: folder },
+    { id: 'doc', parent_id: 'folder', title: 'draft', file_name: filename },
+    { id: 'other', title: 'Etudes' },
+  ])
+  const folders = filterKnowledgeTree(directory, 'ÉTUDES', '')
+  assert.equal(folders[0].title, folder)
+  assert.deepEqual(knowledgeSelectableIds(folders, 'ÉTUDES', ''), ['folder', 'doc'])
+  const files = filterKnowledgeTree(directory, '보고서.MD', '')
+  assert.equal(files[0].children[0].file_name, filename)
+  assert.deepEqual(knowledgeSelectableIds(files, '보고서.MD', ''), ['doc'])
+  assert.deepEqual(filterKnowledgeTree(directory, 'Etudes', '').map((node: { id: string }) => node.id), ['other'])
+})
+
 test('knowledge move and batch use distinct account methods without reading or rewriting content', async () => {
   const calls: unknown[][] = []
   const services = createSourceLoader({ '@monkeyai/protocol': protocol, './account': { requestAccount: async (...args: unknown[]) => { calls.push(args); return {} } } })
@@ -78,18 +95,22 @@ test('batch dialog keeps partial failures and retries only failed roots', { time
   let closed = 0
   const client = { batchDocuments: async (_id: string, input: { action: string; ids: string[] }) => {
     requests.push(input)
-    return requests.length === 1 ? { succeeded: ['f'], failed: [{ id: 'a', reason: 'not allowed' }] } : { succeeded: ['a'], failed: [] }
+    return requests.length === 1 ? { succeeded: ['a'], failed: [{ id: 'nested', reason: 'not allowed' }] } : { succeeded: ['nested'], failed: [] }
   } }
   const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
   async function submit() { await React.act(async () => { document.querySelector('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })) }) }
+  const mixedTree = buildKnowledgeTree(nodes.map(node => node.id === 'f' ? { ...node, title: 'أرشيف' } : node))
   try {
-    await React.act(async () => { root.render(React.createElement(KnowledgeBatchDialog, { client, kbId: 'kb', tree, ids: ['f', 'child', 'a'], action: 'delete', onClose() { closed++ }, onResult(value: unknown) { results.push(value) } })) })
+    await React.act(async () => { root.render(React.createElement(KnowledgeBatchDialog, { client, kbId: 'kb', tree: mixedTree, ids: ['nested', 'child', 'a'], action: 'delete', onClose() { closed++ }, onResult(value: unknown) { results.push(value) } })) })
     await submit()
-    assert.deepEqual(requests[0].ids, ['f', 'a'])
+    assert.deepEqual(requests[0].ids, ['nested', 'a'])
     assert.equal(closed, 0)
-    assert.match(document.body.textContent!, /not allowed/)
+    const path = document.querySelector('.knowledge-operation-failures bdi[dir=ltr]')
+    assert.deepEqual(Array.from(path!.querySelectorAll('bdi[dir=auto]'), part => part.textContent), ['أرشيف', 'Nested'])
+    assert.equal(path?.textContent, 'أرشيف / Nested')
+    assert.equal(path?.nextElementSibling?.textContent, 'not allowed')
     await submit()
-    assert.deepEqual(requests[1].ids, ['a'])
+    assert.deepEqual(requests[1].ids, ['nested'])
     assert.equal(closed, 1)
     assert.equal(results.length, 2)
   } finally { await React.act(async () => root.unmount()); container.remove() }
@@ -121,5 +142,29 @@ test('writable directory offers selection and moves editing into the fixed toolb
     assert.equal(container.querySelector('[role=checkbox]'), null)
     assert.equal(container.querySelector('[draggable=true]'), null)
     assert.doesNotMatch(container.textContent!, /settings.knowledgeBases.batch/)
+  } finally { await React.act(async () => root.unmount()); container.remove() }
+})
+
+test('超过批量上限时标明前几项，取消一项后可改选另一项', { timeout: UI_TEST_TIMEOUT }, async () => {
+  const { KnowledgeBaseDetails } = loader.load(loader.source('pages/settings/sections/KnowledgeBaseDetails.tsx'))
+  const limit = protocol.KNOWLEDGE_BATCH_LIMIT
+  const rows = Array.from({ length: limit + 1 }, (_, i) => ({ id: String(i), title: String(i), position: i, status: 'learned' }))
+  const client = { directory: async () => rows }
+  const kb = { id: 'kb', name: 'KB', ownership_type: 'user', user: { id: 'me' } }
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
+  try {
+    await React.act(async () => root.render(React.createElement(KnowledgeBaseDetails, { client, kb, userId: 'me' })))
+    await React.act(async () => container.querySelector<HTMLButtonElement>('.knowledge-selection-toggle')!.click())
+    const select = container.querySelector<HTMLButtonElement>('.knowledge-selection-summary button')!
+    assert.equal(select.textContent, 'settings.knowledgeBases.selectFirst count=' + limit)
+    await React.act(async () => select.click())
+    const boxes = Array.from(container.querySelectorAll<HTMLElement>('[role=checkbox]'))
+    assert.equal(boxes.filter(box => box.getAttribute('aria-checked') === 'true').length, limit)
+    const last = boxes[limit]!
+    assert.ok(last.matches(':disabled,[aria-disabled=true]'))
+    await React.act(async () => boxes[0]!.click())
+    assert.ok(!last.matches(':disabled,[aria-disabled=true]'))
+    await React.act(async () => last.click())
+    assert.equal(last.getAttribute('aria-checked'), 'true')
   } finally { await React.act(async () => root.unmount()); container.remove() }
 })

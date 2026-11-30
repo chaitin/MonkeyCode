@@ -1,0 +1,68 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Рабочее пространство MonkeyAI"
+    },
+    {
+      "name": "StatusBarEntryAbility_desc",
+      "value": "Строка состояния MonkeyAI"
+    },
+    {
+      "name": "StatusBarEntryAbility_label",
+      "value": "MonkeyAI"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Рабочее пространство MonkeyAI"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "MonkeyAI"
+    },
+    {
+      "name": "BrowserAbility_desc",
+      "value": "Окно браузера"
+    },
+    {
+      "name": "BrowserAbility_label",
+      "value": "Окно браузера"
+    },
+    {
+      "name": "StatelessAbility_desc",
+      "value": "Окно приложения"
+    },
+    {
+      "name": "StatelessAbility_label",
+      "value": "Окно приложения"
+    },
+    {
+      "name": "TaskManagerAbility_desc",
+      "value": "Диспетчер задач"
+    },
+    {
+      "name": "TaskManagerAbility_label",
+      "value": "Диспетчер задач"
+    },
+    {
+      "name": "OpenNewWindow_label",
+      "value": "Открыть новое окно"
+    },
+    {
+      "name": "privacy_hint",
+      "value": "Прежде чем продолжить, прочитайте политику конфиденциальности полностью."
+    },
+    {
+      "name": "privacy_agree",
+      "value": "Принять и продолжить"
+    },
+    {
+      "name": "privacy_disagree",
+      "value": "Отклонить и закрыть"
+    },
+    {
+      "name": "privacy_document",
+      "value": "privacy_ru.html"
+    }
+  ]
+}

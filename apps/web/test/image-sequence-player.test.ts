@@ -1,10 +1,18 @@
-import test, { type TestContext } from 'node:test'
+/**
+ * [INPUT]: 使用本地桌面词表、画布视频序列和可控播放事件。
+ * [OUTPUT]: 验证序列中的播放与编辑操作。
+ * [POS]: 设计画布测试，使用媒体替身检查操作实际影响的帧与工程状态。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import test, { before, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import type { VideoCanvasNode } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 async function setup(t: TestContext, immersive = false) {
   const dom = createMarkdownDom()

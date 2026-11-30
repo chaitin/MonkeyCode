@@ -2,6 +2,13 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/**
+ * [INPUT]: 读取 EntryAbility 初始化的同意状态与旧窗口的 LocalStorage。
+ * [OUTPUT]: 首次启动展示 PrivacyOverlay，同意后挂载 WebWindow。
+ * [POS]: 鸿蒙桌面的传统主窗口，与 NodeHandleWindow 共用首次启动流程。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { PrivacyOverlay } from './PrivacyOverlay';
 import { WebWindow } from 'web_engine';
 import CustomChildProcess from '../process/CustomChildProcess';
 import { KeyCode } from '@kit.InputKit';
@@ -18,6 +25,7 @@ let storage = LocalStorage.getShared();
 @Entry(storage)
 @Component
 struct Index {
+  @StorageLink('privacyAccepted') agreed: boolean = false;
   @LocalStorageLink('xcomponentId') xComponentId: string = '';
   @LocalStorageProp('statusBarHeight') statusBarHeight: number = 0;
   @State density: number = 0;
@@ -35,13 +43,17 @@ struct Index {
   }
 
   onBackPress(): boolean {
-    this.nativeContext.OnBackToLastPage(this.xComponentId);
+    if (this.agreed) this.nativeContext.OnBackToLastPage(this.xComponentId);
     return true;
   }
   
   build() {
     Row() {
-      WebWindow()
+      if (this.agreed) {
+        WebWindow()
+      } else {
+        PrivacyOverlay()
+      }
     }.onKeyEvent((event?: KeyEvent) => {
       if (event) {
         if (event.type == KeyType.Down && event.keyCode == KeyCode.KEYCODE_ESCAPE) {

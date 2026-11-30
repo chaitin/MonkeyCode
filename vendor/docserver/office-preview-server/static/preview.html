@@ -1,9 +1,15 @@
 <!doctype html>
-<html lang="zh-CN">
+<!--
+ [INPUT]: 由本机 Office 服务提供，preview.js 填入当前设备语言与文档状态。
+ [OUTPUT]: 提供只读分页视图、加载状态以及隔离的工作簿视口。
+ [POS]: 桌面预览外壳。PDF 的文本位置和工作簿的单元格顺序由原文件决定。
+ [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+-->
+<html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>文档预览</title>
+<title></title>
 <style>
   html,body{margin:0;height:100%;overflow:clip;font:13px/1.45 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;background:#fff;color:#202532}
   button{font:inherit}
@@ -22,10 +28,10 @@
   #pdf-viewer{display:none;height:100%;min-height:0;flex-direction:column;background:#e9e6e0}
   #font-warning{flex:none;padding:8px 16px;border-bottom:1px solid #e5d7aa;background:#fff8df;color:#765b14;font-size:12px}
   #toolbar{box-sizing:border-box;position:relative;flex:none;display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:48px;padding:4px 16px;border-bottom:1px solid rgba(32,37,50,.08);background:rgba(255,255,255,.92);backdrop-filter:blur(10px)}
-  .pager{position:absolute;left:50%;transform:translateX(-50%)}
+  .pager{flex:none}
   .toolbar-lead,.toolbar-tools{display:flex;align-items:center;gap:8px;min-width:0}
   .toolbar-tools{justify-content:flex-end}
-  .delivery-kicker{flex:none;font-size:12px;font-weight:650;letter-spacing:.04em}
+  .delivery-kicker{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:650;letter-spacing:.04em}
   #delivery-note{min-width:0;overflow:hidden;color:#737b8c;text-overflow:ellipsis;white-space:nowrap}
   .pager,.zoom-group{display:inline-flex;align-items:center;height:32px;padding:2px;border:1px solid rgba(32,37,50,.1);border-radius:999px;background:#fff}
   #toolbar button{color:#202532;background:transparent;border:0;border-radius:999px;cursor:pointer}
@@ -35,17 +41,21 @@
   #toolbar button[aria-pressed='true']{background:#202532;color:#fff}
   #page-label,#zoom-label{min-width:64px;color:#202532;font-variant-numeric:tabular-nums;text-align:center}
   #fit,#fit-page{width:auto;height:28px;padding:0 10px}
-  .zoom-group{flex:none}
+  .zoom-group{max-width:100%;box-sizing:border-box}
+  .err pre{max-height:25vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+  .err details{margin-top:10px}
   #pdf-stage{display:flex;flex:1;min-width:0;min-height:0}
-  #pdf-thumbs{width:176px;flex:none;margin:0;padding:16px 12px 28px;overflow:auto;border-right:1px solid rgba(32,37,50,.08);background:rgba(255,255,255,.42)}
+  #pdf-thumbs{width:176px;flex:none;margin:0;padding:16px 12px 28px;overflow:auto;border-inline-end:1px solid rgba(32,37,50,.08);background:rgba(255,255,255,.42)}
   #pdf-thumbs[hidden]{display:none}
-  .pdf-thumb{display:grid;grid-template-columns:18px minmax(0,1fr);gap:6px;align-items:start;width:100%;margin:0 0 12px;padding:0;border:0;background:transparent;color:#8a847c;text-align:left;cursor:pointer}
+  .pdf-thumb{display:grid;grid-template-columns:18px minmax(0,1fr);gap:6px;align-items:start;width:100%;margin:0 0 12px;padding:0;border:0;background:transparent;color:#8a847c;text-align:start;cursor:pointer}
   .pdf-thumb canvas{width:100%;height:auto;background:#fff;border:1px solid rgba(32,37,50,.14);border-radius:3px;box-shadow:0 1px 2px rgba(32,37,50,.05)}
   .pdf-thumb.is-current{color:#202532;font-weight:650}
   .pdf-thumb.is-current canvas{border-color:#202532;box-shadow:0 0 0 1px #202532}
-  #pdf-pages{display:flex;flex:1;min-width:0;flex-direction:column;align-items:center;gap:28px;padding:28px 32px 56px;overflow:auto}
+  #pdf-pages{--page-top:28px;display:flex;flex:1;min-width:0;flex-direction:column;align-items:center;gap:28px;padding:var(--page-top) 32px 56px;overflow:auto}
   #pdf-pages canvas{display:block;background:#fff}
-  .pdf-page{position:relative;display:block;background:#fff;border-radius:2px;box-shadow:0 10px 28px rgba(32,37,50,.12),0 0 0 1px rgba(32,37,50,.05)}
+  /* 短末页也能对齐视口顶端。工具栏换行后，浏览器仍能保留相同的阅读位置。 */
+  #pdf-pages[data-multipage]::after{content:"";flex:0 0 max(0px,calc(100% + var(--page-top) - var(--last-page-height)));margin-top:-28px}
+  .pdf-page{position:relative;display:block;flex:none;background:#fff;border-radius:2px;box-shadow:0 10px 28px rgba(32,37,50,.12),0 0 0 1px rgba(32,37,50,.05)}
   /* pdf.js 文本层：透明的绝对定位 span，供选择/复制；没有它文字就选不了 */
   .textLayer{position:absolute;inset:0;overflow:hidden;line-height:1;text-align:initial;text-size-adjust:none;forced-color-adjust:none;transform-origin:0 0;caret-color:CanvasText;z-index:1}
   .textLayer span,.textLayer br{color:transparent;position:absolute;white-space:pre;cursor:text;transform-origin:0 0}
@@ -82,10 +92,15 @@
     .err button:hover{background:#343b48}
   }
   @media (max-width:760px){
-    #toolbar{grid-template-columns:1fr;justify-items:center}
-    .toolbar-lead,.toolbar-tools{width:100%;justify-content:center}
+    #toolbar{flex-wrap:wrap;justify-content:center;gap:4px 12px;padding:4px}
+    .toolbar-lead{max-width:100%}
+    .delivery-kicker{display:none}
+    .toolbar-tools{max-width:100%}
+    .zoom-group{flex-wrap:wrap;height:auto;justify-content:center}
+    #fit,#fit-page{padding-inline:6px}
+    #zoom-label{min-width:42px}
     #pdf-thumbs{display:none}
-    #pdf-pages{padding:16px 12px 40px}
+    #pdf-pages{--page-top:16px;padding:var(--page-top) 12px 40px}
   }
 </style>
 </head>
@@ -93,40 +108,42 @@
   <div id="status">
     <div class="status-card">
       <div class="status-mark" aria-hidden="true"></div>
-      <strong>交付预览</strong>
-      <div id="status-text">正在解析文档…</div>
+      <strong data-text="title"></strong>
+      <div id="status-text" role="status"></div>
+      <details id="error-details" hidden><summary data-text="details"></summary><pre id="diagnostic" dir="auto"></pre></details>
+      <button id="retry" type="button" data-text="reload" hidden></button>
       <div id="progress" hidden><div id="progress-bar"></div></div>
     </div>
   </div>
   <div id="html-wrap">
-    <div class="sheet-note">表格预览 · 只读</div>
-    <iframe id="html" title="文档" sandbox="allow-scripts"></iframe>
+    <div class="sheet-note" data-text="sheet"></div>
+    <iframe id="html" data-title="sheet" sandbox="allow-scripts"></iframe>
   </div>
   <div id="pdf-viewer">
     <div id="toolbar">
       <div class="toolbar-lead">
-        <span class="delivery-kicker">交付预览</span>
-        <span id="delivery-note" title="这里展示的是转换后的 PDF，用来检查换行和位置；它不能修改原稿。">只读 · 按 PDF 排版检查</span>
+        <span class="delivery-kicker" data-text="title"></span>
+        <span id="delivery-note" data-text="readOnly" data-title="layoutHint"></span>
       </div>
       <div class="pager">
-        <button id="page-prev" type="button" title="上一页" aria-label="上一页">‹</button>
-        <span id="page-label">1 / 1</span>
-        <button id="page-next" type="button" title="下一页" aria-label="下一页">›</button>
+        <button id="page-prev" type="button" dir="ltr" data-action="prev">‹</button>
+        <span id="page-label" dir="ltr"></span>
+        <button id="page-next" type="button" dir="ltr" data-action="next">›</button>
       </div>
       <div class="toolbar-tools">
         <div class="zoom-group">
-          <button id="zoom-out" type="button" title="缩小" aria-label="缩小">－</button>
-          <span id="zoom-label">100%</span>
-          <button id="zoom-in" type="button" title="放大" aria-label="放大">＋</button>
-          <button id="fit" type="button" title="适应宽度" aria-pressed="true">宽度</button>
-          <button id="fit-page" type="button" title="整页放入画面" aria-pressed="false">整页</button>
+          <button id="zoom-out" type="button" dir="ltr" data-action="smaller">－</button>
+          <span id="zoom-label"></span>
+          <button id="zoom-in" type="button" dir="ltr" data-action="larger">＋</button>
+          <button id="fit" type="button" data-text="width" aria-pressed="true"></button>
+          <button id="fit-page" type="button" data-text="whole" aria-pressed="false"></button>
         </div>
       </div>
     </div>
-    <div id="font-warning" role="status" hidden>部分原字体不可用，已使用替代字体，版式可能与原稿不同。</div>
+    <div id="font-warning" role="status" data-text="warning" hidden></div>
     <div id="pdf-stage">
       <div id="pdf-thumbs" hidden></div>
-      <div id="pdf-pages"></div>
+      <div id="pdf-pages" dir="ltr"></div>
     </div>
   </div>
   <script type="module" src="/preview.js"></script>

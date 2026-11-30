@@ -1,4 +1,11 @@
+/**
+ * [INPUT]: 读取媒体文件、片段区间、速度与保留音高设置，加载浏览器内的 FFmpeg。
+ * [OUTPUT]: 提供保持音高的变速、加速和倒放文件；失败按操作返回原因与素材名。
+ * [POS]: 串行使用同一转码实例，逐项清理临时文件。预览与导出共用。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { FFmpeg } from '@ffmpeg/ffmpeg'
+import { MediaExportError } from '@/shared/media-export-error'
 import classWorkerURL from '@ffmpeg/ffmpeg/worker?worker&url'
 import { toBlobURL } from '@ffmpeg/util'
 import type { MediaProjectMediaClip } from '@monkeyai/protocol'
@@ -72,9 +79,9 @@ export function timeStretch(blob: Blob, clip: MediaProjectMediaClip, trimmed: bo
       }
       const duration = engine.getEffectiveDuration()
       filters.push(`apad=whole_dur=${duration}`, `atrim=duration=${duration}`)
-      if (await ffmpeg.exec([...trimArgs(clip, trimmed), '-vn', '-af', ['asetpts=PTS-STARTPTS', ...filters].join(','), '-ar', '48000', '-ac', '2', '-y', 'output.wav']) !== 0) throw new Error(`本地音高修正处理失败：${logs.join(' | ')}`)
+      if (await ffmpeg.exec([...trimArgs(clip, trimmed), '-vn', '-af', ['asetpts=PTS-STARTPTS', ...filters].join(','), '-ar', '48000', '-ac', '2', '-y', 'output.wav']) !== 0) throw new MediaExportError('pitch', { name: clip.title || clip.source, detail: logs.length ? '\n' + logs.join(' | ') : '' })
       const output = await ffmpeg.readFile('output.wav')
-      if (typeof output === 'string' || !output.length) throw new Error('音高修正未生成有效音频')
+      if (typeof output === 'string' || !output.length) throw new MediaExportError('processingEmpty', { name: clip.title || clip.source })
       return new Blob([new Uint8Array(output)], { type: 'audio/wav' })
     } finally { ffmpeg.off('log', log); await clean(ffmpeg, ['input.mp4', 'output.wav', 'speed-commands.txt']) }
   })
@@ -90,9 +97,9 @@ export function fastForward(blob: Blob, clip: MediaProjectMediaClip, trimmed: bo
       await ffmpeg.writeFile('input.mp4', new Uint8Array(await blob.arrayBuffer()))
       // 先提高滤镜时间基，避免 100× 时所有 PTS 被整数舍入到同一帧；60fps 覆盖工程导出的最高帧率。
       const video = audio ? ['-vn'] : ['-vf', `settb=AVTB,setpts=(PTS-STARTPTS)/${speed},fps=60:round=up:eof_action=pass`, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '18', '-c:a', 'aac']
-      if (await ffmpeg.exec([...trimArgs(clip, trimmed), ...video, '-af', audioFilter, '-y', name]) !== 0) throw new Error('本地高速素材处理失败')
+      if (await ffmpeg.exec([...trimArgs(clip, trimmed), ...video, '-af', audioFilter, '-y', name]) !== 0) throw new MediaExportError('fast', { name: clip.title || clip.source })
       const output = await ffmpeg.readFile(name)
-      if (typeof output === 'string' || !output.length) throw new Error('高速处理未生成有效素材')
+      if (typeof output === 'string' || !output.length) throw new MediaExportError('processingEmpty', { name: clip.title || clip.source })
       return new Blob([new Uint8Array(output)], { type: audio ? 'audio/wav' : 'video/mp4' })
     } finally { ffmpeg.off('progress', onProgress); await clean(ffmpeg, ['input.mp4', name]) }
   })
@@ -106,9 +113,9 @@ export function reverse(blob: Blob, clip: MediaProjectMediaClip, trimmed: boolea
     try {
       await ffmpeg.writeFile('input.mp4', new Uint8Array(await blob.arrayBuffer()))
       const filters = audio ? ['-vn', '-af', 'areverse'] : ['-vf', 'reverse', '-af', 'areverse', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '18', '-c:a', 'aac']
-      if (await ffmpeg.exec([...trimArgs(clip, trimmed), ...filters, '-y', outputName]) !== 0) throw new Error('本地倒放处理失败')
+      if (await ffmpeg.exec([...trimArgs(clip, trimmed), ...filters, '-y', outputName]) !== 0) throw new MediaExportError('reverse', { name: clip.title || clip.source })
       const output = await ffmpeg.readFile(outputName)
-      if (typeof output === 'string' || !output.length) throw new Error('倒放未生成有效素材')
+      if (typeof output === 'string' || !output.length) throw new MediaExportError('processingEmpty', { name: clip.title || clip.source })
       return new Blob([new Uint8Array(output)], { type: audio ? 'audio/wav' : 'video/mp4' })
     } finally { ffmpeg.off('progress', onProgress); await clean(ffmpeg, ['input.mp4', outputName]) }
   })

@@ -4,6 +4,7 @@
  * [POS]: SessionWorkspace 的统一对话布局交互；拖动期间直接更新栏尺寸，结束时交回容器保存，预览与缩放都扣除内边距和面板间隙。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { useTranslation } from 'react-i18next'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { SessionChatSide } from '@/shared/session-ui-state'
 
@@ -73,6 +74,7 @@ export function WorkspaceChatDock({ side, width, height, onSideChange, onWidthCh
   onWidthChange(width: number): void
   onHeightChange?(height: number): void
 }) {
+  const { t } = useTranslation()
   const [dragging, setDragging] = useState(false)
   const [measured, setMeasured] = useState<{ size: number; max: number } | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -299,12 +301,12 @@ export function WorkspaceChatDock({ side, width, height, onSideChange, onWidthCh
         className="workspace-chat-resize-handle"
         role="separator"
         tabIndex={0}
-        aria-label={band ? '调整对话栏高度' : '调整对话栏宽度'}
+        aria-label={band ? t('desktopWorkbench.height') : t('desktopWorkbench.width')}
         aria-orientation={band ? 'horizontal' : 'vertical'}
         aria-valuemin={band ? MIN_CHAT_HEIGHT : MIN_CHAT_WIDTH}
         aria-valuemax={measured?.max ?? (band ? MAX_CHAT_HEIGHT : MAX_CHAT_WIDTH)}
         aria-valuenow={measured?.size ?? (band ? height : width)}
-        title={band ? '拖动调整对话栏高度' : '拖动调整对话栏宽度'}
+        title={band ? t('desktopWorkbench.dragHeight') : t('desktopWorkbench.dragWidth')}
         onKeyDown={resizeWithKeyboard}
         onPointerDown={startResize}
       />
@@ -313,8 +315,8 @@ export function WorkspaceChatDock({ side, width, height, onSideChange, onWidthCh
         id="workspace-chat-dock-handle"
         type="button"
         className={'workspace-chat-dock-handle' + (dragging ? ' is-dragging' : '')}
-        aria-label="拖动对话栏到上、下、左或右"
-        title="拖到上、下、左或右"
+        aria-label={t('desktopWorkbench.dock')}
+        title={t('desktopWorkbench.dockTip')}
         onKeyDown={event => {
           const next = event.key === 'ArrowLeft' ? 'left' : event.key === 'ArrowRight' ? 'right' : event.key === 'ArrowUp' ? 'top' : event.key === 'ArrowDown' ? 'bottom' : null
           if (!next) return

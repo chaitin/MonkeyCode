@@ -3,6 +3,7 @@
  * [OUTPUT]: 导出规则、技能、连接器和专家选择面板；专家项固定名称与单行简介，省略来源与技能清单；技能显示成「显示名 /命令名」，未协商通过的远程设计专家保留可见并置灰；通用助理和设计专家固定在专家列表上方，不随选中重排，并使用内置头像，设计专家与侧栏、输入框共用小图，用户上传的头像和设计小图一样在 24px 底块里留 2px，看起来与内置头像、默认头像一样大，无头像专家使用固定配色默认头像，连接器保留首字占位，检索覆盖所有语言；连接器开启前检查凭证选择，有凭证可选却没定的在详情里列出来就地选。
  * [POS]: composer 能力菜单的交互视图；每次打开固定排序依据，状态实时更新，重开才重排；内置专家不参与这次重排；详情返回沿用本次顺序；派生专家保留原文与多语言检索来源。内置连接器共用本地化名称，没有可用凭证时才交回协调器打开配置。
  * 配置锁定时保留各类选择和可搜索列表，禁用切换、使用技能及管理操作。专家搜索保留未过滤列表的高度，不随结果移动输入框。
+ * 连接器和凭据的自定义名称按自身书写方向显示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDesignAvailable, useDesignUnavailableKey } from '@/services/design/availability'
@@ -257,7 +258,7 @@ export function ToolsPanel({ builtin, connections, onConfigureConnection, ...pro
       }}>
         <HugeiconsIcon icon={ArrowLeft01Icon} size={16} />
       </DropdownMenuItem>
-      <span className="capability-name min-w-0 flex-1">{view.kind === 'builtin' ? t('capabilities.tools.builtin') : connection!.name}</span>
+      <span className="capability-name min-w-0 flex-1" dir="auto">{view.kind === 'builtin' ? t('capabilities.tools.builtin') : connection!.name}</span>
       {connection && <ResourceSwitch name={connection.name} checked={connection.selected} disabled={connection.locked || props.loading || props.disabled} save={enabled => saveConnection(connection, enabled)} />}
     </div>
     <div ref={listRef} data-composer-connector-detail={needsAuth ? undefined : true} className="capability-list">
@@ -296,7 +297,7 @@ export function ToolsPanel({ builtin, connections, onConfigureConnection, ...pro
       {visibleConnections.map(item => <div key={item.id} className="capability-connection">
         <DropdownMenuItem data-connector-id={item.id} closeOnClick={false} className={groupClass} onClick={() => open({ kind: 'connection', id: item.id }, matches(item, query) ? '' : query)}>
           <Initial name={item.name} image={item.icon && { kind: 'connector', ...item.icon }} />
-          <span className="min-w-0 flex-1"><span className="capability-name">{item.name}</span>
+          <span className="min-w-0 flex-1"><span className="capability-name" dir="auto">{item.name}</span>
             <span className="capability-description">{connectionSummary(item)}</span>
           </span>
           <HugeiconsIcon icon={ArrowRight01Icon} className="size-3 text-muted-foreground" />
@@ -323,7 +324,7 @@ function CredentialPicker({ value, disabled, onChange }: { value: NonNullable<To
     }}>
       {value.choices.map(item => <DropdownMenuRadioItem key={item.id} value={item.id} disabled={disabled || Boolean(pending)} closeOnClick={false} label={item.name} className="capability-choice">
         <span className="capability-initial" aria-hidden="true">{pending === item.id ? <Spinner className="size-3.5" /> : item.name.slice(0, 1).toLocaleUpperCase()}</span>
-        <span className="min-w-0 flex-1"><span className="capability-name">{item.name}</span></span>
+        <span className="min-w-0 flex-1"><span className="capability-name" dir="auto">{item.name}</span></span>
       </DropdownMenuRadioItem>)}
     </DropdownMenuRadioGroup>
   </>
@@ -340,9 +341,9 @@ function CredentialChoices({ value, disabled, onChange }: { value: NonNullable<T
       setPending(true)
       void Promise.resolve().then(() => onChange({ kind: 'connector_credential', connectorId: value.connectorId, credentialId: String(credentialId) })).catch(notifyError).finally(() => setPending(false))
     }}>
-      <SelectTrigger id={id} size="sm" className="w-full text-xs"><SelectValue placeholder={t('capabilities.tools.chooseCredential')} /></SelectTrigger>
+      <SelectTrigger id={id} size="sm" className="w-full text-xs"><SelectValue dir="auto" placeholder={t('capabilities.tools.chooseCredential')} /></SelectTrigger>
       <SelectContent align="start" alignItemWithTrigger={false}>
-        {value.choices.map(item => <SelectItem key={item.id} value={item.id} className="text-xs">{item.name}</SelectItem>)}
+        {value.choices.map(item => <SelectItem key={item.id} value={item.id} className="text-xs"><bdi>{item.name}</bdi></SelectItem>)}
       </SelectContent>
     </Select>
   </Field>

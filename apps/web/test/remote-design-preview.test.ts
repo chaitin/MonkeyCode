@@ -10,13 +10,14 @@ import { act, createElement } from 'react'
 import type { ClientContext } from '@agentclientprotocol/sdk'
 import type { DeviceFileLink, DeviceTarget, HtmlCanvasNode } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 
 const target: DeviceTarget = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003', transport: 'relay', name: '执行设备' }
 const scope = { accountId: 'a', sessionId: 's' }
 const nodes: HtmlCanvasNode[] = [1, 2].map(index => ({ id: `page-${index}`, type: 'html', title: `页面 ${index}`, entry: `page-${index}/index.html`, x: 0, y: 0, width: 1280, height: 720, zIndex: index }))
 
 for (const deck of [false, true]) test(`remote ${deck ? 'PPT' : 'HTML'} preview uses file reads and releases hidden previews`, async t => {
+  await initTestI18n('zh-CN')
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const calls: string[] = [], reads: string[] = [], revoked: string[] = []
@@ -31,7 +32,6 @@ for (const deck of [false, true]) test(`remote ${deck ? 'PPT' : 'HTML'} preview 
     return { fileRef: ref, url: `https://files.test/endpoints/${ref.machineId}/files/${grant}/${ref.path}`, expires_in: 299, expires_at: '2026-11-16T00:05:00Z' }
   } } as unknown as ClientContext
   const loader = createSourceLoader({
-    'react-i18next': fakeTranslation(),
     '@/services/acp': { connect: async () => agent },
     '@/services/host': { windowTarget: () => target, host: {
       kind: 'electron',

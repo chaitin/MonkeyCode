@@ -1,0 +1,20 @@
+<!--
+ [INPUT]: 只接受同一预览服务的父窗口发来的语言与两个读屏名称。
+ [OUTPUT]: 更新工作簿地址框和内容栏的可访问名称。
+ [POS]: 随本机转换生成的工作簿执行，只修改只读控件，保留工作表顺序、选区和单元格原值。
+ [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+-->
+<script>
+window.addEventListener('message', event => {
+  if (parent === window || event.source !== parent || event.origin !== new URL(location.href).origin) return;
+  const data = event.data;
+  if (data?.type !== 'office-workbook-locale' || typeof data.locale !== 'string') return;
+  for (const name of ['address', 'value']) {
+    const field = document.getElementById(name);
+    if (field && typeof data[name] === 'string') {
+      field.lang = data.locale;
+      field.setAttribute('aria-label', data[name]);
+    }
+  }
+});
+</script>

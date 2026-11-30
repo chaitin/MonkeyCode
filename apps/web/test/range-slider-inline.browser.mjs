@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 完整 beUI 滑块、真实标注/橡皮擦入口与生产主题，运行时隔离。
- * [OUTPUT]: 四主题和窄窗的紧凑尺寸、鼠标/键盘焦点区分、指针/键盘/提交/禁用验收，截图写临时目录。
+ * [OUTPUT]: 验证混排标注的输入法、视觉擦除、导出方向和阿语键盘选形；四主题和窄窗的紧凑尺寸、鼠标/键盘焦点区分、指针/键盘/提交/禁用验收，截图写临时目录。
  * [POS]: node apps/web/test/range-slider-inline.browser.mjs
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -98,7 +98,7 @@ try {
     assert.equal(await font.getAttribute('aria-valuenow'), '24')
     await font.focus(); await page.keyboard.press('ArrowRight')
     assert.equal((await result()).textSize, 25)
-    assert.equal(await font.getAttribute('aria-valuetext'), '25px')
+    assert.equal(await font.getAttribute('aria-valuetext'), '25 像素')
     await page.keyboard.press('Home')
     assert.equal(await font.getAttribute('aria-valuenow'), '12')
     // 等 Home 的弹簧归位后点文字，避免在移动中的滑柄上触发保留抓取偏移。
@@ -170,6 +170,60 @@ try {
     await bar.screenshot({ path: join(output, `${theme}-actual-toolbar.png`) })
   }
   assert.deepEqual(errors, [], '不能出现运行时错误')
+  // ---- 图片标注：同一个编辑器切换语言，原图坐标和输入法组字不变 ----
+  const changeLocale = lang => page.evaluate(async locale => {
+    const source = performance.getEntriesByType('resource').find(entry => new URL(entry.name).pathname === '/src/shared/i18n/index.ts')
+    await (await import(source.name)).setLocale(locale)
+  }, lang)
+  await changeLocale('ja-JP')
+  await page.getByRole('button', { name: 'テキスト', exact: true }).click()
+  await page.locator('.design-canvas-markups.is-editing').click()
+  const field = page.locator('.design-canvas-markup-editor-field')
+  await field.fill('京都 / مشهد ٢')
+  await field.evaluate(el => {
+    el.setSelectionRange(1, 2)
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }))
+  })
+  await changeLocale('ar')
+  assert.deepEqual(await field.evaluate(el => [el.value, el.getAttribute('aria-label'), el === document.activeElement, el.selectionStart, el.selectionEnd]), ['京都 / مشهد ٢', 'نص التعليق', true, 1, 2])
+  await page.keyboard.press('Escape')
+  const shapes = page.getByRole('button', { name: 'أشكال', exact: true })
+  await shapes.focus()
+  await page.keyboard.press('ArrowDown')
+  await page.getByRole('menuitemradio', { name: 'مستطيل' }).waitFor()
+  await page.keyboard.press('ArrowLeft')
+  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'شكل بيضاوي')
+  await page.keyboard.press('Enter')
+  assert.equal(await shapes.getAttribute('aria-pressed'), 'true')
+
+  const markup = await page.evaluate(async () => {
+    const { eraseMarkups, paintImageMarkups, textMarkupAt } = await import('/src/features/design-canvas/image-markups.ts')
+    const mark = textMarkupAt({ x: .1, y: .2 }, 'أَب', '#111111', 30, 600, 200, 'rtl')
+    // 左侧字母“ب”在逻辑顺序的末尾。以浏览器排版的真实字形作为命中依据。
+    const glyph = document.createElement('span')
+    glyph.dir = 'auto'
+    glyph.style.cssText = 'position:fixed;left:0;top:0;width:max-content;white-space:pre;font:600 30px sans-serif'
+    glyph.textContent = mark.text
+    document.body.append(glyph)
+    const range = document.createRange()
+    range.setStart(glyph.firstChild, 2)
+    range.setEnd(glyph.firstChild, 3)
+    const box = range.getBoundingClientRect()
+    const x = (box.left + box.width / 2 - glyph.getBoundingClientRect().left) / 600 + mark.x
+    glyph.remove()
+    const kept = eraseMarkups([mark], [{ x, y: mark.y + mark.height / 2 }], 1, 600, 200)
+    const mixed = { ...mark, text: 'مشهد 2 / Tokyo' }
+    const render = dir => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 600; canvas.height = 200; canvas.dir = dir
+      const ctx = canvas.getContext('2d')
+      paintImageMarkups(ctx, [mixed], 600, 200)
+      return { pixels: canvas.toDataURL(), ink: ctx.getImageData(0, 0, 600, 200).data.some(v => v !== 0) }
+    }
+    const rtl = render('rtl'), ltr = render('ltr')
+    return { kept: kept.map(item => item.text), original: mark.text, sameExport: rtl.pixels === ltr.pixels && rtl.ink && ltr.ink }
+  })
+  assert.deepEqual(markup, { kept: ['أَ'], original: 'أَب', sameExport: true })
   console.log(`通过：四主题桌面/窄窗、笔刷/字号/橡皮擦、精细步进、键盘和拖动单次提交、文字避让、禁用与减少动效。截图：${output}`)
 } finally {
   await browser?.close()

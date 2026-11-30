@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 分组及其成员、桌面语言、重命名回调和分镜制作方案的可用状态。
+ * [OUTPUT]: 提供分组卡片、原位重命名、进入分组和创建制作方案的入口。
+ * [POS]: 画布上的分组预览；保存用户输入的名称，临时标题和成员计数随界面语言更新。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { useTranslation } from 'react-i18next'
 import { useRef, useState } from 'react'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { FolderOpenIcon } from '@hugeicons/core-free-icons'
@@ -5,9 +12,11 @@ import type { CanvasNode, GroupCanvasNode } from '@monkeyai/protocol'
 import './canvas-groups.css'
 
 export function CanvasGroupCard({ node, members, dropActive = false, renameDisabled = false, onGenerateVideoPlan, videoPlanDisabledReason, onRename, onEnter }: { node: GroupCanvasNode; members: CanvasNode[]; dropActive?: boolean; renameDisabled?: boolean; onGenerateVideoPlan?(): void; videoPlanDisabledReason?: string; onRename?(title: string): void; onEnter(): void }) {
+  const { t } = useTranslation()
+  const groupName = node.title?.trim() || t('canvasResults.unnamedGroup')
   const storyboard = members.length > 0 && members.every(member => member.type === 'text' && member.textRole === 'storyboard')
   const [draft, setDraft] = useState<string>()
-  // Escape unmounts the input before it can blur, so the pending commit has to be discarded explicitly.
+  // Escape 会先卸载输入框，显式丢弃待提交名称。
   const cancelled = useRef(false)
   const startRename = () => {
     if (renameDisabled) return
@@ -21,32 +30,32 @@ export function CanvasGroupCard({ node, members, dropActive = false, renameDisab
     setDraft(undefined)
     if (title && title !== (node.title?.trim() ?? '')) onRename?.(title)
   }
-  const enterButton = <button type="button" aria-label={`进入分组：${node.title || '未命名分组'}`} onPointerDown={event => event.stopPropagation()} onClick={onEnter}><HugeiconsIcon icon={FolderOpenIcon} size="1.25em" strokeWidth={1.7} aria-hidden="true" /><span>进入分组</span></button>
+  const enterButton = <button type="button" aria-label={t('canvasGroup.openNamed', { name: groupName })} onPointerDown={event => event.stopPropagation()} onClick={onEnter}><HugeiconsIcon icon={FolderOpenIcon} size="1.25em" strokeWidth={1.7} aria-hidden="true" /><span>{t('canvasGroup.enter')}</span></button>
   return <div className="design-canvas-group-card" style={{ fontSize: node.width / 300 * 14 }}>
     <div className="design-canvas-group-heading">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3Z" /></svg>
-      <span>{storyboard ? '分镜组' : '容器组'}</span><span>{members.length} 个{storyboard ? '分镜' : '容器'}</span>
+      <span>{t(storyboard ? 'canvasGroup.storyGroup' : 'canvasGroup.itemGroup')}</span><span>{t(storyboard ? 'canvasGroup.shots' : 'canvasGroup.items', { count: members.length })}</span>
     </div>
     {draft === undefined
       ? <strong
-        className="design-canvas-group-title"
+        className="design-canvas-group-title" dir="auto"
         role={renameDisabled ? undefined : 'button'}
         tabIndex={renameDisabled ? undefined : 0}
-        title={renameDisabled ? undefined : '点击重命名'}
+        title={renameDisabled ? undefined : t('canvasGroup.renameHint')}
         onPointerDown={event => event.stopPropagation()}
         onClick={startRename}
         onKeyDown={event => {
           if (renameDisabled || (event.key !== 'Enter' && event.key !== ' ')) return
-          // Space would otherwise start canvas panning before the input takes focus.
+          // 空格用于重命名时，阻止画布接手平移。
           event.preventDefault()
           event.stopPropagation()
           startRename()
         }}
-      >{node.title?.trim() || '未命名分组'}</strong>
+      >{groupName}</strong>
       : <input
         className="design-canvas-group-title design-canvas-group-title-input"
-        autoFocus
-        aria-label="分组名称"
+        autoFocus dir="auto"
+        aria-label={t('canvasGroup.name')}
         maxLength={80}
         value={draft}
         onPointerDown={event => event.stopPropagation()}
@@ -59,12 +68,12 @@ export function CanvasGroupCard({ node, members, dropActive = false, renameDisab
         }}
       />}
     <div className="design-canvas-group-preview">
-      {members.slice(0, 3).map(member => <div key={member.id}><span aria-hidden="true" /><span>{member.title?.trim() || (member.type === 'text' ? member.content.trim().split('\n')[0]?.replace(/^#+\s*/, '') : '') || '未命名容器'}</span></div>)}
-      {!members.length && <span>还没有容器</span>}
+      {members.slice(0, 3).map(member => <div key={member.id}><span aria-hidden="true" /><span dir="auto">{member.title?.trim() || (member.type === 'text' ? member.content.trim().split('\n')[0]?.replace(/^#+\s*/, '') : '') || t('canvasGroup.unnamedItem')}</span></div>)}
+      {!members.length && <span>{t('canvasGroup.empty')}</span>}
     </div>
-    {dropActive && <div className="design-canvas-group-drop-label" role="status">松手加入分组</div>}
+    {dropActive && <div className="design-canvas-group-drop-label" role="status">{t('canvasGroup.drop')}</div>}
     {storyboard && onGenerateVideoPlan ? <div className="design-canvas-group-plan-actions">
-      <button type="button" disabled={Boolean(videoPlanDisabledReason)} title={videoPlanDisabledReason ?? '仅生成方案文稿，不提交视频生成'} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onGenerateVideoPlan() }}>生成视频制作方案</button>
+      <button type="button" disabled={Boolean(videoPlanDisabledReason)} title={videoPlanDisabledReason ?? t('canvasGroup.planHint')} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onGenerateVideoPlan() }}>{t('canvasGroup.plan')}</button>
       {enterButton}
     </div> : enterButton}
   </div>

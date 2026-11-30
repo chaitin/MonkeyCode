@@ -2,6 +2,7 @@
  * [INPUT]: 真实会话页、设计资源选择器、含摘要开关的设置投影和可控的会话与画布边界。
  * [OUTPUT]: 验证未定类型及所有设计类型的选择、清除和发送一致；切出后不附加或写回偏好，重开后恢复选择；旧设计会话沿用身份回退规则。
  * [POS]: 会话页设计配置入口的交互回归，不连接运行时。
+ * 排队消息编辑仅借用用户正文，保存时沿用入队时的偏好原文。
  * 资源计数使用只读替身，真实选择汇总由 composer-resource-count 覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,6 +13,7 @@ import { createInstance } from 'i18next'
 import { DESIGN_TYPES } from '@monkeyai/protocol'
 import zh from '../src/shared/i18n/locales/zh-CN.ts'
 import en from '../src/shared/i18n/locales/en-US.ts'
+import { fixture as composerFixture, tick } from './helpers/composer.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader } from './helpers/load-source.ts'
 
@@ -120,7 +122,7 @@ for (const [language, locale] of [['zh-CN', zh], ['en-US', en]] as const) test(`
     const both = sent.at(-1)!
     assert.match(both, /Neon/, String(designType))
     assert.match(both, /Apple/, String(designType))
-    assert.ok(both.startsWith('好好设计一下\n\n' + i18n.t('design.preference.header')))
+    assert.ok(both.startsWith('好好设计一下\n\n' + i18n.t('design.preference.header').trimEnd() + '\n'))
     await React.act(async () => { selectedStyle.props.onSelect(null) })
     assert.deepEqual(calls.at(-1), ['style', 's', 'skipped', undefined])
     await React.act(async () => { await composer.onSubmit('只保留设计系统', []) })
@@ -167,4 +169,33 @@ for (const [language, locale] of [['zh-CN', zh], ['en-US', en]] as const) test(`
   await React.act(async () => { await composer.onSubmit('重开后继续', []) })
   assert.match(sent.at(-1)!, /Neon/)
   assert.match(sent.at(-1)!, /Apple/)
+})
+
+
+test('重新编辑排队消息可改正文，原偏好和附件仍随同一消息保存', async () => {
+  const f = composerFixture()
+  const saved: unknown[][] = []
+  const composer = f.mount('queued-preference-history', { running: true, onSaveQueuedMessage: async (...args: unknown[]) => { saved.push(args) } })
+  const suffix = '\n\nデザイン設定:\nビジュアルスタイル「Sumi」。'
+  const file = { name: '原稿.pdf', path: '/uploads/原稿.pdf', isImage: false }
+  composer.text('留给下一条的草稿')
+
+  for (const body of ['旧正文', '']) {
+    await composer.edit({ id: 'queued', text: body + suffix, attachments: [file] })
+    assert.equal(composer.input().props.value, body)
+    assert.deepEqual(composer.filenames(), [file.name])
+    composer.text('改过的正文')
+    composer.key()
+    await tick()
+    assert.deepEqual(saved.at(-1)?.slice(0, 4), ['queued', '改过的正文' + suffix, [], [file.path]])
+    assert.equal(composer.input().props.value, '留给下一条的草稿')
+  }
+
+  const confirmation = '選択されたデザインスタイル「Sumi」。'
+  await composer.edit({ id: 'standalone', text: confirmation, attachments: [] })
+  assert.equal(composer.input().props.value, confirmation)
+  composer.key({ key: 'Escape' })
+  await tick()
+  assert.equal(composer.input().props.value, '留给下一条的草稿')
+  assert.equal(saved.length, 2)
 })

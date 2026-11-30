@@ -1,6 +1,8 @@
 /**
  * [INPUT]: 依赖会话视图、审批/提问协议和当前请求提醒。
  * [OUTPUT]: 按会话排队展示交互，制作提问等Host原文核定后展示，失效确认回传独立 invalidated 结果且不生成答案；可信保存后发布 answerSaved 再回传，RPC重试复用受理ID；审批返回提交完成状态供卡片等待。
+ * 按题传递自定义输入的语言，仅供本地保存。回答回执沿用协议定义的原始答案。
+ * 重试时更换答案会返回本地原因码，显示方按当前语言说明如何重发。
  * [POS]: 界面交互协调器；有完成回执的错误交给卡片，跳过问题的异步失败单独通知；界面离开与用户拒绝使用不同回复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,15 +19,15 @@ export interface InteractionOptions {
   setStatus(id: string, status: SessionStatus): void
   syncRequest(id: string): void
   nextId(prefix: string): string
-  prepareQuestionAnswer?(request: QuestionRequest): Promise<{ questions: QuestionRequest['questions']; saveAnswer(answers: Answer[]): Promise<void> }> | undefined
-  beforeQuestionAnswer?(request: QuestionRequest, answers: Answer[]): Promise<void>
+  prepareQuestionAnswer?(request: QuestionRequest): Promise<{ questions: QuestionRequest['questions']; saveAnswer(answers: Answer[], inputLanguages?: readonly string[]): Promise<void> }> | undefined
+  beforeQuestionAnswer?(request: QuestionRequest, answers: Answer[], inputLanguages?: readonly string[]): Promise<void>
   submitAnswer?(request: InteractionAnswerRequest): Promise<void>
   readInteraction?(reference: InteractionReference, signal: AbortSignal): Promise<InteractionBody>
   failed?(error: unknown): void
 }
 
 type ReplyMetadata = { requestId: string; interactionVersion: string }
-type Waiting = ({ kind: 'permission'; ask: PermissionAsk } | { kind: 'question'; ask: QuestionAsk }) & { rpc?: ReplyMetadata; submitting?: boolean; submission?: Promise<void>; reference?: InteractionReference; reading?: AbortController; saveAnswer?: (answers: Answer[]) => Promise<void>; savedAnswers?: string; answerId?: string; submittedResponse?: string; invalidated?: boolean }
+type Waiting = ({ kind: 'permission'; ask: PermissionAsk } | { kind: 'question'; ask: QuestionAsk }) & { rpc?: ReplyMetadata; submitting?: boolean; submission?: Promise<void>; reference?: InteractionReference; reading?: AbortController; saveAnswer?: (answers: Answer[], inputLanguages?: readonly string[]) => Promise<void>; savedAnswers?: string; answerId?: string; submittedResponse?: string; invalidated?: boolean }
 const metadata = (value: unknown): ReplyMetadata | undefined => {
   const meta = value as { answerMethod?: unknown; requestId?: unknown; interactionVersion?: unknown } | undefined
   return meta?.answerMethod === '_monkeyai/session/interaction/answer' && typeof meta.requestId === 'string' && typeof meta.interactionVersion === 'string' ? { requestId: meta.requestId, interactionVersion: meta.interactionVersion } : undefined
@@ -188,7 +190,7 @@ export function createInteractions(options: InteractionOptions) {
     if (!entry.rpc || !options.submitAnswer) return false
     if (entry.submitting) return true
     const serialized = JSON.stringify(response)
-    if (entry.submittedResponse && entry.submittedResponse !== serialized) throw new Error('回答已提交，不能在结果待确认时更换答案，请重试原回答')
+    if (entry.submittedResponse && entry.submittedResponse !== serialized) throw new Error('interaction_answer_pending')
     entry.submittedResponse = serialized
     entry.answerId ??= crypto.randomUUID()
     entry.submitting = true
@@ -213,17 +215,17 @@ export function createInteractions(options: InteractionOptions) {
     advance(id)
   }
   const questionSaves = new Map<Waiting, Promise<void>>()
-  const answerQuestion = (id: string, answers: Answer[]): Promise<void> => {
+  const answerQuestion = (id: string, answers: Answer[], inputLanguages?: readonly string[]): Promise<void> => {
     const entry = waiting.get(id)?.[0]
     if (entry?.kind !== 'question' || entry.ask.loading || entry.ask.error) return Promise.resolve()
     const active = questionSaves.get(entry)
     if (active) return active
     const save = (async () => {
       const captured = structuredClone(answers), serialized = JSON.stringify(captured)
-      if (entry.savedAnswers && entry.savedAnswers !== serialized) throw new Error('确认已保存，不能更换答案；请重试原回答以完成提交')
+      if (entry.savedAnswers && entry.savedAnswers !== serialized) throw new Error('interaction_answer_saved')
       if (!entry.savedAnswers) {
-        if (entry.saveAnswer) await entry.saveAnswer(captured)
-        else if (options.beforeQuestionAnswer) await options.beforeQuestionAnswer({ sessionId: id, requestId: entry.ask.requestId, questions: entry.ask.questions }, captured)
+        if (entry.saveAnswer) await entry.saveAnswer(captured, inputLanguages)
+        else if (options.beforeQuestionAnswer) await options.beforeQuestionAnswer({ sessionId: id, requestId: entry.ask.requestId, questions: entry.ask.questions }, captured, inputLanguages)
         entry.savedAnswers = serialized
         entry.ask = { ...entry.ask, answerSaved: true }
         if (waiting.get(id)?.[0] === entry) showNext(id)

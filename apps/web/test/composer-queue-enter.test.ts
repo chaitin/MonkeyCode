@@ -2,6 +2,7 @@
  * [INPUT]: 依赖真实输入框夹具、协议队列快照与可控的立即发送回调。
  * [OUTPUT]: 验证运行中空输入回车按顺序逐条插队、同一条不重发、按住不连发、暂停队列与 Shift+Enter 不插队。
  * [POS]: 输入框“空输入插队”行为回归；不挂载会话页，由页面注入的发送动作记录顺序。
+ * 有输入历史时仍提示 Enter 补充当前回复；没有补充入口时只提供可执行动作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -87,4 +88,15 @@ test('a rejected hand-off keeps the message available for the next press', async
   assert.equal(composer.error(), 'send failed')
   assert.equal(composer.key(), true)
   assert.deepEqual(sentIds, ['a', 'a'])
+})
+
+test('empty input describes its actual Enter action when both history and queued messages exist', () => {
+  const options = { running: true, queue: queueOf(['a']), inputHistory: [{ text: 'previous', files: [] }] }
+  const available = fixture().mount('queue-has-action', { ...options, onSendQueued: () => {} })
+  const historyOnly = fixture().mount('queue-no-action', options)
+  const hint = (composer: typeof available) => composer.find('span').find(node => node.props.className === 'composer-key-hint')?.props.children
+  assert.equal(hint(available), 'session.queue.sendNextHint')
+  assert.equal(hint(historyOnly), 'composer.recallHint')
+  assert.equal(available.key({ nativeEvent: { isComposing: true } }), false)
+  assert.equal(hint(available), 'session.queue.sendNextHint')
 })

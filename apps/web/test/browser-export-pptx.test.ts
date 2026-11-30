@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实设计界面模块与隔离的本机宿主夹具。
- * [OUTPUT]: 验证本机设计编辑或导出的既有行为。
+ * [OUTPUT]: 验证已有文件另存、本机与远程导出报告语言、素材读取及本地化错误恢复。
  * [POS]: 设计界面回归；远程路径另有独立用例。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,8 +8,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import type { SlideDeckValidation } from '@monkeyai/host-bridge'
+
+const locale = await initTestI18n('zh-CN', 'de-DE', 'ar')
 
 const entry = '.monkeyai/design/1/artifacts/slide/index.html'
 const asset = '.monkeyai/design/1/artifacts/slide/assets/large.png'
@@ -137,11 +139,12 @@ test('a failed export releases image proxies that finish creating after another 
   assert.deepEqual(released, ['http://127.0.0.1/files/late/image'])
 })
 
-function deliveryFixture(options: { kind?: string; validation?: SlideDeckValidation | null } = {}) {
+function deliveryFixture(options: { kind?: string; language?: string; validation?: SlideDeckValidation | null } = {}) {
   const calls = { prepared: 0, native: 0, browser: 0 }
   const nativeRequests: Record<string, unknown>[] = []
   const validation = options.validation === null ? undefined : options.validation ?? { version: 1, status: 'passed', checkedSlides: 1, totalSlides: 1, outputDigest: 'a'.repeat(64), reportPath: '.monkeyai/design/1/report.html', issues: [] }
   const loader = createSourceLoader({
+    i18next: { __esModule: true, default: { language: options.language } },
     '@/services/host': { windowTarget: () => undefined, host: { kind: options.kind ?? 'electron', exportSlideDeck: async (_scope: unknown, request: Record<string, unknown>) => { calls.native++; nativeRequests.push(request); return { saved: request.acceptedWarningDigest !== undefined && request.acceptedWarningDigest === validation?.outputDigest, slideCount: 1, workspacePath: '/workspace/presentation.pptx', validation, validationAccepted: validation?.status === 'passed' || (request.acceptedWarningDigest !== undefined && request.acceptedWarningDigest === validation?.outputDigest) } } } },
     '@/services/design': { designCall: async (method: string) => { assert.equal(method, 'canvas_prepare_pptx'); calls.prepared++; return { manifestPath: '.monkeyai/design/1/slide-manifest.json', outputPath: 'presentation.pptx', slideCount: 1 } } },
     '@/entities/account/store': { useAuth: { getState: () => ({ account: { id: 'account' } }) } },
@@ -150,6 +153,24 @@ function deliveryFixture(options: { kind?: string; validation?: SlideDeckValidat
   return { ...loader.load(loader.source('features/design-canvas/export-pptx.ts')), calls, nativeRequests }
 }
 const deliveryInput = { sessionId: 'session', designPath: '.monkeyai/design/1', nodes: [slide], mode: 'editable', saveDialog: false }
+
+test('新报告使用发起窗口的语言，本机与远程请求指向各自的执行设备', async () => {
+  const local = deliveryFixture({ language: 'ja-JP' })
+  await local.exportSlideDeck(deliveryInput)
+  assert.equal(local.nativeRequests[0]?.language, 'ja-JP')
+  const loader = createSourceLoader({
+    i18next: { __esModule: true, default: { language: 'ar' } },
+    '@/services/host': { windowTarget: () => ({ transport: 'relay' }) },
+    '@/services/design': { designCall: async (name: string, args: object) => {
+      assert.equal(name, 'canvas_export_pptx')
+      assert.deepEqual(args, { sessionId: 'session', reuseExisting: false, language: 'ar' })
+      return { workspacePath: 'presentation.pptx', validation: { status: 'passed' } }
+    } },
+    './browser-export-pptx': {}, '@/entities/account/store': {}, '@/services/acp': {}, '@/services/acp/files': {},
+  })
+  const remote = loader.load(loader.source('features/design-canvas/export-pptx.ts'))
+  assert.equal((await remote.exportSlideDeck(deliveryInput)).validation.status, 'passed')
+})
 
 for (const status of ['passed', 'warning', 'failed', 'unavailable'] as const) test(`editable delivery preserves complete ${status} validation instead of falling back to an unchecked export`, async () => {
   const validation: SlideDeckValidation = { version: 1, status, checkedSlides: status === 'unavailable' ? 0 : 1, totalSlides: 1, outputDigest: 'b'.repeat(64), reportPath: '.monkeyai/design/1/report.html', issues: [] }
@@ -195,7 +216,7 @@ test('missing delivery is reported without generating a new file', async () => {
   })
   const { downloadSlideDeck, pptxDownloadError } = loader.load(loader.source('features/design-canvas/export-pptx.ts'))
   await assert.rejects(downloadSlideDeck({ sessionId: 'session' }), /file_unavailable/)
-  assert.match(pptxDownloadError(new Error("Error invoking remote method 'workspace:save-pptx': Error: file_unavailable")), /尚未生成.*先打开预览/)
+  assert.match(pptxDownloadError(new Error("Error invoking remote method 'workspace:save-pptx': Error: file_unavailable"), locale), /尚未生成.*先打开预览/)
 })
 
 test('a legacy host response cannot masquerade as a checked editable PPTX', async () => {
@@ -217,15 +238,36 @@ test('PPTX export translates slide validation codes, including wrapped host erro
     '导出 PPT 失败：slide_3_text_outside_canvas',
     "Error invoking remote method 'workspace:export-pptx': Error: slide_3_text_outside_canvas",
   ]) {
-    assert.equal(pptxExportError(new Error(message)), '第 3 页有文字超出页面边界，暂时无法生成可编辑 PPT。请在任务结束后点击“校对排版”，或调整该页后重试。')
+    assert.equal(pptxExportError(new Error(message), locale), '第 3 页有文字超出页面边界，暂时无法生成可编辑 PPT。请在任务结束后点击“校对排版”，或调整该页后重试。')
   }
-  assert.match(pptxExportError(new Error('slide_12_unsafe_text_fit')), /第 12 页.*校对排版/)
-  assert.match(pptxExportError(new Error('slide_2_lost_editable_text')), /第 2 页.*检查该页内容/)
-  assert.match(pptxExportError(new Error('pptx_slide_not_committed')), /还有页面尚未完成.*画布中查看/)
+  assert.match(pptxExportError(new Error('slide_12_unsafe_text_fit'), locale), /第 12 页.*校对排版/)
+  assert.match(pptxExportError(new Error('slide_2_lost_editable_text'), locale), /第 2 页.*检查该页内容/)
+  assert.match(pptxExportError(new Error('pptx_slide_not_committed'), locale), /还有页面尚未完成.*画布中查看/)
 })
 
 test('only an explicit image-mode request uses the separate noneditable browser path', async () => {
   const f = deliveryFixture({ kind: 'browser' })
   await f.exportSlideDeck({ ...deliveryInput, mode: 'image' })
   assert.deepEqual(f.calls, { prepared: 0, native: 0, browser: 1 })
+})
+
+test('本地化导出失败按实际页码恢复，未知设备诊断保留原文', async () => {
+  const { pptxExportError, pptxDownloadError } = deliveryFixture()
+  const windowLocale = await initTestI18n('de-DE', 'ar')
+  for (const language of ['de-DE', 'ar']) {
+    await windowLocale.changeLanguage(language)
+    for (const [code, key] of [
+      ['slide_12_has_unavailable_image', 'unavailable_slide_image'],
+      ['slide_12_unavailable_slide_image', 'unavailable_slide_image'],
+      ['slide_12_has_no_editable_text', 'has_no_editable_text'],
+      ['pptx_slide_render_failed: 12', 'renderPage'],
+      ['pptx_slide_preview_unavailable: 12', 'previewPage'],
+    ]) {
+      assert.equal(pptxExportError(new Error(code), windowLocale), windowLocale.t('pptx.errors.' + key, { page: 12 }))
+    }
+    const diagnostic = 'custom_backend: 京都 — ملاحظة'
+    assert.equal(pptxExportError(new Error(diagnostic), windowLocale), diagnostic)
+    assert.equal(pptxDownloadError(new Error('file_unavailable'), windowLocale), windowLocale.t('pptx.errors.file_unavailable'))
+    assert.notEqual(pptxExportError(new Error('file_unavailable'), windowLocale), windowLocale.t('pptx.errors.file_unavailable'))
+  }
 })

@@ -5,11 +5,13 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { before } from 'node:test'
 import * as React from 'react'
 import { productionVideoInput, type CanvasDocument, type CanvasNode, type TextCanvasNode } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 async function setup(t: { after(fn: () => Promise<void>): void }, options: { production?: boolean; running?: boolean; disabled?: boolean; fail?: boolean; mediaStatus?: 'failed' | 'running' | 'completed'; mediaError?: string } = {}) {
   const dom = createMarkdownDom()
@@ -50,7 +52,6 @@ async function setup(t: { after(fn: () => Promise<void>): void }, options: { pro
   const loader = createSourceLoader({
     '@/features/browser-control/BrowserControl': { BrowserControlPanel: () => null },
     '@/features/workspace/WorkspacePanel': { WorkspacePanel: () => null },
-    'react-i18next': fakeTranslation(),
     '@/entities/tool-call/ToolDetails': { ToolDetails: () => null },
     '@/entities/design-canvas/store': { useDesignCanvas },
     '@/services/acp': { onConnection: () => () => {}, connect: async () => ({ request: async () => ({ kind: 'unavailable' }) }) },
@@ -208,6 +209,33 @@ for (const options of [{ running: true }, { disabled: true }, { unreviewed: true
   await React.act(async () => generate.click())
   assert.equal(f.productionCalls.length, 0)
   assert.equal(f.prompts.length, 0)
+})
+
+test('分镜方案在阿语下说明时长复核，改名草稿和原制作请求保持独立', async t => {
+  const i18n = await initTestI18n('zh-CN', 'ar')
+  const f = await setup(t)
+  const { group } = addReadyStoryboards(f)
+  delete f.note.production!.jobs.find(job => job.kind === 'storyboard')!.timingReview
+  await React.act(async () => f.render())
+  const card = f.container.querySelector(`[data-canvas-node="${group.id}"]`)!
+  await React.act(async () => card.querySelector<HTMLElement>('.design-canvas-group-title')!.click())
+  const input = card.querySelector<HTMLInputElement>('input')!
+  const initialName = input.value
+  const name = 'Chapter 2 · الفصل الثاني'
+  const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!
+  await React.act(async () => {
+    setValue.call(input, name)
+    input.dispatchEvent(new window.Event('input', { bubbles: true }))
+  })
+  await React.act(async () => { await i18n.changeLanguage('ar') })
+  const plan = [...card.querySelectorAll('button')].find(button => button.textContent === i18n.t('canvasGroup.plan'))!
+  assert.equal(plan.title, i18n.t('canvasGroup.reviewTiming'))
+  assert.equal(plan.disabled, true)
+  assert.equal(card.querySelector('input'), input)
+  assert.equal(input.value, name)
+  assert.equal(group.title, initialName)
+  assert.deepEqual(f.productionCalls, [])
+  await React.act(async () => { await i18n.changeLanguage('zh-CN') })
 })
 
 test('a legacy storyboard has no video creation entry and remains unchanged', async t => {

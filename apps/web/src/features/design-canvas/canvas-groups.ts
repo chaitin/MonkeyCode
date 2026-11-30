@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 画布节点、层级与世界坐标，以及创建或排布时的界面语言。
+ * [OUTPUT]: 计算分组选择、拖入移出、拆组和按名称排列的原子画布操作。
+ * [POS]: 分组交互的纯几何与操作规则；现有节点名称保留，视图决定新组的名称。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { isProductionRecord, MAX_CANVAS_GROUP_MEMBERS, type CanvasAtomicOperation, type CanvasNode, type CanvasOperation, type GroupCanvasNode } from '@monkeyai/protocol'
 
 export function canvasScopeNodes(nodes: CanvasNode[], groupId?: string): CanvasNode[] {
@@ -26,18 +32,22 @@ export function canvasSelectionWithoutContentNode(nodes: CanvasNode[], selection
   return { nodeIds: ids, ...(focusedNodeId ? { focusedNodeId } : {}) }
 }
 
-export function createCanvasGroup(nodes: CanvasNode[], memberIds: string[], scale: number, id: string): CanvasOperation {
+export function createCanvasGroup(nodes: CanvasNode[], memberIds: string[], scale: number, id: string,
+  labels = { group: '容器组', storyboard: '分镜组', locale: 'zh-CN' },
+): CanvasOperation {
   const ids = new Set(memberIds)
   const members = nodes.filter(node => ids.has(node.id))
   if (members.length < 2 || members.length !== ids.size || members.length > MAX_CANVAS_GROUP_MEMBERS || members.some(node => node.type === 'group' || node.groupId || node.locked)) throw new Error('invalid_canvas_group_selection')
   const storyboard = members.every(node => node.type === 'text' && node.textRole === 'storyboard')
-  const prefix = storyboard ? '分镜组' : '容器组'
   const names = new Set(nodes.filter(node => node.type === 'group').map(node => node.title))
   let index = 1
-  while (names.has(`${prefix} ${index}`)) index++
+  const prefix = storyboard ? labels.storyboard : labels.group
+  const numbers = new Intl.NumberFormat(labels.locale, { useGrouping: false })
+  let title = prefix + ' ' + numbers.format(index)
+  while (names.has(title)) title = prefix + ' ' + numbers.format(++index)
   const visualScale = Math.max(0.05, scale)
   const node: GroupCanvasNode = {
-    id, type: 'group', title: `${prefix} ${index}`,
+    id, type: 'group', title,
     x: Math.min(...members.map(node => node.x)), y: Math.min(...members.map(node => node.y)),
     width: Math.min(4096, 300 / visualScale), height: Math.min(3072, 220 / visualScale),
     zIndex: Math.max(0, ...nodes.map(node => node.zIndex)) + 1,
@@ -106,13 +116,13 @@ export function removeCanvasNodesFromGroup(nodes: CanvasNode[], memberIds: strin
   return { type: 'node.batch', operations: members.map(node => ({ type: 'node.update', nodeId: node.id, patch: { type: node.type, groupId: null, x: node.x + dx, y: node.y + dy } })) }
 }
 
-export function arrangeCanvasGroup(nodes: CanvasNode[], groupId: string): CanvasOperation | undefined {
+export function arrangeCanvasGroup(nodes: CanvasNode[], groupId: string, locale = 'zh-CN'): CanvasOperation | undefined {
   const group = nodes.find(node => node.id === groupId && node.type === 'group')
   if (!group) throw new Error('invalid_canvas_group_selection')
   const members = nodes.filter(node => node.groupId === groupId)
   if (group.locked || members.some(node => node.locked)) throw new Error('canvas_node_locked')
   if (members.length < 2) return
-  const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
+  const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' })
   members.sort((a, b) => collator.compare(a.title?.trim() || '', b.title?.trim() || ''))
   const columns = Math.ceil(Math.sqrt(members.length)), gap = 40
   const widths = Array.from({ length: columns }, (_, column) => Math.max(...members.filter((_, index) => index % columns === column).map(node => node.width)))

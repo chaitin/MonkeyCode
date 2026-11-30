@@ -59,7 +59,7 @@ try {
   await page.setViewportSize({ width: 1133, height: 760 })
   await page.locator('.composer-input').fill('验证默认预算用于新目标')
   await page.locator('.composer-input').press('Enter')
-  await page.waitForFunction(() => document.querySelector('.composer-goal-time')?.textContent.trim() === '0 / 50K')
+  await page.waitForFunction(() => document.querySelector('.composer-goal-time')?.textContent.trim() === '0 / 5万')
   assert.equal((await page.locator('.composer-goal-chip').textContent()).trim(), '目标模式')
 
   await open('scene=session&goal=budgeted&goal-settings&settings=goals&background&theme=light')
@@ -68,7 +68,7 @@ try {
   await save().click()
   await saved(75_000)
   await page.getByRole('button', { name: '关闭设置', exact: true }).click()
-  assert.equal((await page.locator('.composer-goal-time').textContent()).trim(), '12.5K / 50K', '默认值变更不能修改已有目标')
+  assert.equal((await page.locator('.composer-goal-time').textContent()).trim(), '1.3万 / 5万', '默认值变更不能修改已有目标')
 
   await open('scene=home&goal&goal-settings&settings=goals&background&theme=light')
   await input().waitFor()
@@ -85,7 +85,7 @@ try {
   await page.locator('.composer-input').fill('验证清除后的新目标')
   await page.locator('.composer-input').press('Enter')
   await page.locator('.composer-goal-time').waitFor()
-  assert.equal((await page.locator('.composer-goal-time').textContent()).trim(), '0 / 200M')
+  assert.equal((await page.locator('.composer-goal-time').textContent()).trim(), '0 / 2亿')
 
   await page.setViewportSize({ width: 360, height: 740 })
   await open('scene=home&goal&goal-settings&settings=goals&background&theme=dark&lang=en')
@@ -110,8 +110,20 @@ try {
   await page.locator('.composer-input').press('Enter')
   await page.locator('[data-goal-status="active"]').waitFor()
   assert.equal((await page.locator('.composer-goal-chip').textContent()).trim(), 'Goal')
+  for (const [locale, draft, value] of [['ar', '٧٥٠٠٠', 75000], ['ja-JP', '３２０００', 32000]]) {
+    await open('scene=home&goal&goal-settings&settings=goals&background&theme=dark&lang=' + locale)
+    await input().fill(draft)
+    await input().press('Enter')
+    await saved(value)
+    await page.reload()
+    await input().waitFor()
+    const expected = await page.evaluate(({ locale, value }) => value.toLocaleString(locale, { useGrouping: false }), { locale, value })
+    assert.equal(await input().inputValue(), expected)
+    assert.equal(await input().getAttribute('aria-invalid'), null)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+  }
   assert.deepEqual(errors, [])
-  console.log('默认预算浏览器验收通过：保存、重载、清除、新旧目标隔离、中英文与窄窗。')
+  console.log('默认预算浏览器验收通过：保存、重载、清除、新旧目标隔离、阿语和日语数字输入与窄窗。')
 } finally {
   await browser.close()
 }

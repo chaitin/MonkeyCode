@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖画布组件、视频节点夹具、媒体导入回调和 React DOM。
- * [OUTPUT]: 验证视频容器的生成、预览、编辑及分离音轨交互。
+ * [OUTPUT]: 验证视频容器的生成、跨语言重试进度、预览、编辑及分离音轨交互。
  * [POS]: 画布视频功能的组件回归，使用可控媒体替身。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { test } from 'node:test'
+import { before, test } from 'node:test'
 import { openColorField, setColorField } from './helpers/color-field.ts'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -14,9 +14,12 @@ import { fitSubtitleEditorView } from '../src/features/design-canvas/subtitle-ed
 import { fitSessionView } from '../src/features/design-canvas/navigation-geometry.ts'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 test('video container keeps primary tools in the toolbar, secondary tools in more and reveal in context menu', async (t) => {
+  const i18n = await initTestI18n('zh-CN', 'ar')
   const dom = createMarkdownDom()
   // 这里验证字幕布局而非弹簧动画；真实动效在浏览器验收。
   window.matchMedia = () => ({ matches: true, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }) as any
@@ -240,7 +243,7 @@ test('video container keeps primary tools in the toolbar, secondary tools in mor
   const audioTool = () => [...container.querySelectorAll<HTMLButtonElement>('[aria-label="视频容器工具"] button')].find(item => item.textContent === '音轨')!
   await React.act(async () => audioTool().click())
   assert.ok(container.querySelector('[aria-labelledby="video-audio-title"]'))
-  const audioVolume = container.querySelector<HTMLInputElement>('[aria-label="音轨 1 音量"]')!
+  const audioVolume = container.querySelector<HTMLInputElement>('[aria-label="音轨 1 · 音量（%）"]')!
   Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(audioVolume, '140')
   await React.act(async () => audioVolume.dispatchEvent(new window.Event('input', { bubbles: true })))
   const applyAudio = () => [...container.querySelectorAll<HTMLButtonElement>('.video-audio-dialog button')].find(item => item.textContent === '应用音轨')!
@@ -252,7 +255,7 @@ test('video container keeps primary tools in the toolbar, secondary tools in mor
   state.documents.s = { nodes: [{ ...node, audioTracks: [{ ...attachedAudio, volume: .2 }] }], updatedAt: 5 }
   await React.act(async () => renderAudioState())
   await React.act(async () => applyAudio().click())
-  assert.match(container.querySelector('.video-audio-validation')?.textContent ?? '', /其它位置修改/)
+  assert.match(container.querySelector('.video-audio-validation')?.textContent ?? '', /其他位置修改/)
   assert.equal(operations.length, 0, '过期草稿不能覆盖另一处保存的音轨')
   await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="关闭音轨设置"]')!.click())
   state.documents.s = { nodes: [node], updatedAt: 6 }
@@ -383,9 +386,9 @@ test('video container keeps primary tools in the toolbar, secondary tools in mor
   operations.length = 0
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', designType: 'video', onRegenerateVideo: regenerateVideo })))
   await React.act(async () => subtitle.click())
-  const clearSubtitles = () => [...container.querySelectorAll<HTMLButtonElement>('[aria-label="字幕设置"] button')].find(item => item.textContent === '一键去除字幕')!
+  const clearSubtitles = () => [...container.querySelectorAll<HTMLButtonElement>('[aria-label="字幕设置"] button')].find(item => item.textContent === '清空已添加的字幕')!
   assert.equal(clearSubtitles().disabled, false)
-  assert.match(container.querySelector('[aria-label="字幕设置"]')!.textContent!, /仅移除添加的字幕，不处理原视频自带字幕/)
+  assert.match(container.querySelector('[aria-label="字幕设置"]')!.textContent!, /点击「应用」后保存。原视频中的字幕会保留。/)
   await React.act(async () => clearSubtitles().click())
   assert.equal(container.querySelectorAll('.video-subtitle-track').length, 0)
   assert.equal(container.querySelector('[aria-label="字幕内容"]'), null, '清空后同步取消字幕选择')
@@ -532,21 +535,27 @@ test('video container keeps primary tools in the toolbar, secondary tools in mor
   state.documents.s = { ...state.documents.s, nodes: [{ ...state.documents.s.nodes[0], locked: true }] }
   await renderSession()
   assert.equal(container.querySelector<HTMLButtonElement>('.design-video-generation-feedback button')?.disabled, true)
-  state.videoGenerationTasks.s['video-1'] = { status: 'running', progress: '正在重试 1/2：供应商超时' }
+  state.videoGenerationTasks.s['video-1'] = { status: 'running', progress: { kind: 'retryProgress', current: 1, total: 2, reason: '供应商超时' } }
   state.generating.s = { 'video-1': true }
   await renderSession()
   assert.equal(container.querySelector('[role="alert"]'), null)
   assert.match(container.querySelector('.design-video-generation-feedback[role="status"]')?.textContent ?? '', /正在重试 1\/2：供应商超时/)
 
-  state.videoGenerationTasks.s['video-1'] = { status: 'checking', progress: '后端任务处理中' }
+  const pendingRequest = state.videoGenerationTasks.s['video-1']
+  await React.act(async () => { await i18n.changeLanguage('ar') })
+  assert.match(container.querySelector('.design-video-generation-feedback[role="status"]')!.textContent!, /المحاولة .*供应商超时/u)
+  assert.equal(state.videoGenerationTasks.s['video-1'], pendingRequest)
+  await React.act(async () => { await i18n.changeLanguage('zh-CN') })
+
+  state.videoGenerationTasks.s['video-1'] = { status: 'checking', progress: 'backendRunning' }
   await renderSession()
   assert.equal(container.querySelector('[data-slot="image-generation"] [aria-live]'), null, '视频展示组件不再渲染自带文字，避免与任务进度重叠')
   assert.equal(container.querySelectorAll('.design-video-generation-feedback[role="status"]').length, 1, '视频只保留一个状态区')
   assert.equal(container.querySelector('.design-video-generation-feedback p')?.textContent, '后端任务处理中')
   assert.equal(container.querySelector('.design-video-generation-feedback strong')?.textContent, '正在查询视频状态')
-  state.videoGenerationTasks.s['video-1'] = { status: 'waiting', progress: '尚未确认生成结果，30 秒后继续查询原任务' }
+  state.videoGenerationTasks.s['video-1'] = { status: 'waiting', progress: { kind: 'waitOriginal', seconds: 30 } }
   await renderSession()
-  assert.equal(container.querySelector('.design-video-generation-feedback strong')?.textContent, '查询超时，等待复查')
+  assert.equal(container.querySelector('.design-video-generation-feedback strong')?.textContent, '视频状态查询超时')
   assert.equal(container.querySelector('[role="alert"]'), null, '查询超时不能误报生成失败')
   assert.match(container.querySelector('.design-video-generation-feedback[role="status"]')?.textContent ?? '', /继续查询原任务/)
   state.generating.s = {}
@@ -1126,6 +1135,8 @@ test('frame capture waits for the media with a timeout instead of hanging on a s
 })
 
 test('watermark settings focus without scrolling and preview draft changes without applying them', async (t) => {
+  const i18n = await initTestI18n('zh-CN', 'ar')
+  t.after(async () => { await i18n.changeLanguage('zh-CN') })
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const focusCalls: Array<{ element: HTMLElement; options?: FocusOptions }> = []
@@ -1155,7 +1166,7 @@ test('watermark settings focus without scrolling and preview draft changes witho
 
   const props = { node, onPreview: (watermark: any) => previews.push(watermark), onClose: () => { closed = true }, onConfirm: (watermark: any) => { confirmed = watermark }, onRemove: () => {} }
   await React.act(async () => root.render(React.createElement(VideoWatermarkDialog, props)))
-  assert.equal(previews.at(-1)?.text, 'Watermark')
+  assert.equal(previews.at(-1)?.text, '水印')
   assert.equal(container.querySelectorAll('select').length, 0, '水印设置不应使用原生下拉框')
   assert.equal(container.querySelectorAll('.video-watermark-select-trigger').length, 3)
   const input = container.querySelector('input[placeholder="输入水印内容"]') as HTMLInputElement
@@ -1185,15 +1196,22 @@ test('watermark settings focus without scrolling and preview draft changes witho
   const spacing = container.querySelector('[aria-label="平铺间距"]') as HTMLInputElement
   await React.act(async () => { setValue.call(spacing, '120'); spacing.dispatchEvent(new window.Event('input', { bubbles: true })) })
   assert.equal(previews.at(-1)?.spacing, 120)
-  assert.equal(spacing.getAttribute('aria-valuetext'), '120px')
+  assert.equal(spacing.getAttribute('aria-valuetext'), '120 像素')
   assert.equal(container.querySelector('[aria-label="水印位置"]'), null)
   await React.act(async () => single.click())
   assert.equal(container.querySelector('[aria-label="右下"]')?.getAttribute('aria-pressed'), 'true', '模式切换保留位置')
+  await React.act(async () => { await i18n.changeLanguage('ar') })
+  const grid = container.querySelector<HTMLElement>('.video-watermark-position-grid')!
+  assert.equal(grid.dir, 'ltr')
+  assert.equal(grid.querySelector('[aria-pressed="true"]')?.getAttribute('aria-label'), i18n.t('videoEdit.watermark.bottom-right'))
+  assert.equal(input.value, '实时水印')
+  assert.equal(container.querySelector('input[dir="auto"]'), input)
   await React.act(async () => (container.querySelector('footer .is-primary') as HTMLButtonElement).click())
   assert.equal(confirmed.position, 'bottom-right')
   assert.equal(confirmed.layout, 'single')
   assert.equal(confirmed.spacing, 120)
   assert.equal('watermark' in node, false, '应用前后由调用方保存，不直接修改节点')
+  await React.act(async () => { await i18n.changeLanguage('zh-CN') })
   await React.act(async () => root.render(React.createElement(VideoWatermarkDialog, { ...props, key: 'reopened', node: { ...node, watermark: confirmed } })))
   assert.equal(container.querySelector('[aria-label="右下"]')?.getAttribute('aria-pressed'), 'true', '重新打开恢复保存的位置')
   let bubbledWheels = 0
@@ -1223,8 +1241,8 @@ test('watermark style settings combine color and opacity, preview edits and keep
   const style = host.querySelector('.video-watermark-style')!
   assert.equal(style.querySelector('h3')?.textContent, '样式设置')
   assert.match(style.querySelector('[aria-label="水印字体"]')!.textContent!, /Arial/)
-  assert.match(style.querySelector('[aria-label="水印字重"]')!.textContent!, /Regular/)
-  assert.match(style.querySelector('[aria-label="水印字号"]')!.textContent!, /48px/)
+  assert.match(style.querySelector('[aria-label="水印字重"]')!.textContent!, /常规/)
+  assert.match(style.querySelector('[aria-label="水印字号"]')!.textContent!, /48 像素/)
   assert.ok(style.querySelector('.video-watermark-font [aria-label="水印字体"]'))
   const choose = async (label: string, text: string) => {
     await React.act(async () => (style.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement).click())
@@ -1233,8 +1251,8 @@ test('watermark style settings combine color and opacity, preview edits and keep
     await React.act(async () => { option.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0 })); option.click() })
   }
   await choose('水印字体', 'Inter')
-  await choose('水印字重', 'Bold')
-  await choose('水印字号', '64px')
+  await choose('水印字重', '加粗')
+  await choose('水印字号', '64 像素')
   assert.equal(latest.fontFamily, 'Inter')
   assert.equal(latest.fontWeight, 'bold')
   assert.equal(latest.fontSize, 64)
@@ -1245,9 +1263,9 @@ test('watermark style settings combine color and opacity, preview edits and keep
     element.dispatchEvent(new window.Event('input', { bubbles: true }))
   })
   const color = style.querySelector('.video-watermark-color')!
-  assert.ok(color.contains(input('水印透明度')), '颜色和百分比编辑在同一行')
-  assert.equal(input('水印透明度').type, 'number')
-  assert.equal(input('水印透明度').value, '72', '仅调整布局，不改变已有默认值')
+  assert.ok(color.contains(input('水印不透明度')), '颜色和百分比编辑在同一行')
+  assert.equal(input('水印不透明度').type, 'number')
+  assert.equal(input('水印不透明度').value, '72', '仅调整布局，不改变已有默认值')
   const hex = await openColorField(style, '水印颜色')
   const typeHex = async (value: string) => React.act(async () => {
     Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(hex, value)
@@ -1264,16 +1282,16 @@ test('watermark style settings combine color and opacity, preview edits and keep
   await setColorField(style, '水印颜色', '#000000')
   assert.equal(latest.color, '#000000', '统一调色盘写回水印草稿')
   for (const percent of ['0', '100', '35']) {
-    await type('水印透明度', percent)
+    await type('水印不透明度', percent)
     assert.equal(latest.opacity, Number(percent) / 100)
   }
-  await React.act(async () => input('水印透明度').focus())
+  await React.act(async () => input('水印不透明度').focus())
   for (const invalid of ['', '-1', '101']) {
-    await type('水印透明度', invalid)
+    await type('水印不透明度', invalid)
     assert.equal(latest.opacity, .35, '空值或越界百分比不能破坏水印草稿')
   }
-  await React.act(async () => input('水印透明度').blur())
-  assert.equal(input('水印透明度').value, '35')
+  await React.act(async () => input('水印不透明度').blur())
+  assert.equal(input('水印不透明度').value, '35')
   await type('水印旋转', '0')
   assert.equal(latest.rotation, 0)
   assert.equal(input('水印旋转').getAttribute('aria-valuetext'), '0°')
@@ -1487,7 +1505,7 @@ test('video prompt composer uses the large canvas layout and submits visible gen
   assert.deepEqual([...container.querySelectorAll('[role="tab"]')].map(item => item.textContent), ['全能参考', '首尾帧'])
   const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
   await React.act(async () => { setter?.call(textarea, '纯文字生成'); textarea.dispatchEvent(new window.Event('input', { bubbles: true })) })
-  await React.act(async () => (container.querySelector('[aria-label="开始重新生成视频"]') as HTMLButtonElement).click())
+  await React.act(async () => (container.querySelector('button.composer-send[type="submit"]') as HTMLButtonElement).click())
   assert.deepEqual(submissions[0]?.generation, { mode: 'text_to_video', references: [] }, '文生视频也显式提交模式，不交给 Agent 猜测')
   await React.act(async () => ([...container.querySelectorAll('[role="tab"]')].find(item => item.textContent === '首尾帧') as HTMLButtonElement).click())
   assert.equal(container.querySelectorAll('.design-video-ratio-grid button').length, 1, '首尾帧仅展示自适应比例')
@@ -1512,17 +1530,17 @@ test('video prompt composer uses the large canvas layout and submits visible gen
   await React.act(async () => (container.querySelector('[aria-label="展开输入框"]') as HTMLButtonElement).click())
   assert.equal(form.classList.contains('is-expanded'), true)
   await React.act(async () => { setter?.call(textarea, '小猫在摘菜'); textarea.dispatchEvent(new window.Event('input', { bubbles: true })) })
-  assert.equal(container.querySelector('.design-video-composer-meta')?.textContent?.includes('5 / 2000'), true)
-  await React.act(async () => (container.querySelector('[aria-label="开始重新生成视频"]') as HTMLButtonElement).click())
+  assert.equal(container.querySelector('.design-video-composer-meta')?.textContent?.includes('5 / ' + (2000).toLocaleString('zh-CN')), true)
+  await React.act(async () => (container.querySelector('button.composer-send[type="submit"]') as HTMLButtonElement).click())
   assert.deepEqual(submissions[1], { prompt: '小猫在摘菜', parameters: { model: 'minimax', aspectRatio: 'adaptive', resolution: '768P', durationSeconds: 6 }, generation: { mode: 'first_last_to_video', references: [{ role: 'first_frame', sourcePath: 'assets/first.png' }, { role: 'last_frame', sourcePath: 'assets/last.png' }] } })
 
   await React.act(async () => (container.querySelector('.design-video-settings-trigger') as HTMLButtonElement).click())
   await React.act(async () => ([...container.querySelectorAll('[role="tab"]')].find(item => item.textContent === '全能参考') as HTMLButtonElement).click())
   await React.act(async () => { setter?.call(textarea, '参考图片生成'); textarea.dispatchEvent(new window.Event('input', { bubbles: true })) })
-  assert.equal((container.querySelector('[aria-label="开始重新生成视频"]') as HTMLButtonElement).disabled, true, '参考模式未选择图片不能提交')
+  assert.equal((container.querySelector('button.composer-send[type="submit"]') as HTMLButtonElement).disabled, true, '参考模式未选择图片不能提交')
   await React.act(async () => (container.querySelector('[aria-label="添加参考素材"]') as HTMLButtonElement).click())
   await React.act(async () => ([...document.querySelectorAll<HTMLButtonElement>('.design-video-frame-picker [role="option"]')].find(item => item.getAttribute('aria-label') === '首图')!).click())
-  await React.act(async () => (container.querySelector('[aria-label="开始重新生成视频"]') as HTMLButtonElement).click())
+  await React.act(async () => (container.querySelector('button.composer-send[type="submit"]') as HTMLButtonElement).click())
   assert.deepEqual(submissions[2].generation, { mode: 'reference_image_to_video', references: [{ role: 'reference_image', sourcePath: 'assets/first.png' }] })
   await React.act(async () => {})
   const referenceChip = container.querySelector<HTMLButtonElement>('.design-video-frame-slot.has-frame')!
@@ -1536,10 +1554,10 @@ test('video prompt composer uses the large canvas layout and submits visible gen
     React.createElement(VideoPromptComposer, { sessionId: 'session', node, models: [grok], frameOptions, onSubmit: async () => {} }),
   )))
   await React.act(async () => { setter?.call(textarea, '模型已下架'); textarea.dispatchEvent(new window.Event('input', { bubbles: true })) })
-  assert.equal((container.querySelector('[aria-label="开始重新生成视频"]') as HTMLButtonElement).disabled, true, '选定模型消失时不能自动改用另一个模型')
+  assert.equal((container.querySelector('button.composer-send[type="submit"]') as HTMLButtonElement).disabled, true, '选定模型消失时不能自动改用另一个模型')
   await React.act(async () => (container.querySelector('.design-video-model') as HTMLButtonElement).click())
   await React.act(async () => (container.querySelector('.design-video-model-options button') as HTMLButtonElement).click())
-  assert.equal((container.querySelector('[aria-label="开始重新生成视频"]') as HTMLButtonElement).disabled, false, '用户可以明确改选唯一剩余的模型')
+  assert.equal((container.querySelector('button.composer-send[type="submit"]') as HTMLButtonElement).disabled, false, '用户可以明确改选唯一剩余的模型')
 })
 
 test('video composer keeps canvas images that the next model can still use and drops the rest', async (t) => {
@@ -1657,7 +1675,7 @@ test('video material picker attaches canvas scripts and combines them with suppl
   assert.equal(submissions.length, 0, '合并内容超限时直接提交表单也被阻止')
   await input('电影质感')
   assert.equal(container.querySelector('.design-video-composer-meta')!.textContent!.includes(`${`电影质感\n\n${textOptions[0].content}`.length} / 40`), true, '计数包含附件正文与分隔符')
-  await click('[aria-label="开始重新生成视频"]')
+  await click('button.composer-send[type="submit"]')
   assert.deepEqual(submissions[0], [`电影质感\n\n${textOptions[0].content}`, { model: model.id }, { mode: 'text_to_video', references: [] }])
   assert.equal(textarea.value, '')
   assert.equal(container.querySelectorAll('.design-video-text-attachment').length, 0, '成功提交后清空附件与补充说明')
@@ -1673,7 +1691,7 @@ test('video material picker attaches canvas scripts and combines them with suppl
   assert.match(container.querySelector('.design-video-settings-trigger')!.textContent!, /全能参考/)
   await add()
   await choose('分镜脚本')
-  await click('[aria-label="开始重新生成视频"]')
+  await click('button.composer-send[type="submit"]')
   assert.deepEqual(submissions[1][2], { mode: 'reference_image_to_video', references: [{ role: 'reference_image', sourcePath: 'assets/photo-0.png' }] })
   assert.equal(submissions[1][0], `保留草稿\n\n${textOptions[0].content}`)
   assert.equal(container.querySelector<HTMLButtonElement>('[aria-label="添加参考素材"]')!.disabled, true, '提交中不能修改素材')
@@ -1744,11 +1762,11 @@ test('video material picker attaches canvas scripts and combines them with suppl
   assert.equal(container.querySelector<HTMLButtonElement>('[type="submit"]')!.disabled, true, '更小的模型上限也校验附件总长度')
   assert.equal(container.querySelectorAll('.design-video-text-attachment').length, 2, '切换模型不丢失脚本附件')
   await render({ onSubmit: async (prompt: string) => { submissions.push(prompt); throw new Error('生成失败') } })
-  await click('[aria-label="开始重新生成视频"]')
+  await click('button.composer-send[type="submit"]')
   assert.equal(submissions[2], expectedPrompt, '只有附件也能提交，并保留选择时的 Markdown 原文快照')
   assert.equal(container.querySelectorAll('.design-video-text-attachment').length, 2, '失败时保留附件供重试')
   await render({ onSubmit: async (prompt: string) => { submissions.push(prompt) } })
-  await click('[aria-label="开始重新生成视频"]')
+  await click('button.composer-send[type="submit"]')
   assert.equal(submissions[3], expectedPrompt)
   assert.equal(container.querySelectorAll('.design-video-text-attachment').length, 0)
 })

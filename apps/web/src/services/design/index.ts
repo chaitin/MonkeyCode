@@ -1,12 +1,14 @@
 /**
  * [INPUT]: 依赖窗口设备目标、能力调用、持久操作恢复与设计通知契约。
  * [OUTPUT]: 依照设备公布的清单提供设计工具调用、远程媒体槽位与本机二进制分块上传与画布、评审、会话和图片功能状态订阅。
+ * 媒体分块上传保留 HTTP 状态、取消和超时原因，兼容 Chromium 108。
  * [POS]: 设计界面到 MCP 的边界；按连接协商路由读取与持久命令，补读成功后消费回执，隔离连接代次与操作进度。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { CAPABILITY_INVOKE_METHOD, DESIGN_REMOTE_POLICY, DESIGN_COMMAND_PROGRESS, type CanvasDocument, type CapabilityWriteReceipt, CANVAS_UPLOAD_ID_HEADER, CANVAS_UPLOAD_OFFSET_HEADER, CAPABILITY_SESSION_HEADER, runtimeCapabilityUrl, DESIGN_CANVAS_CHANGED, DESIGN_CANVAS_ACTIVITY, DESIGN_JURY_CHANGED, DESIGN_STATE_CHANGED, DESIGN_UI_MCP_NAME, ErrorCode, type CanvasChangedNotification, type CanvasActivityNotification, type CanvasJuryResult, type DesignTaskState } from '@monkeyai/protocol'
 import { callCapability, onCapabilityNotification, type CallOptions } from '@/services/capabilities'
 import { host, windowTarget } from '@/services/host'
+import { MediaExportError } from '@/shared/media-export-error'
 import { runtimeFetch } from '@/services/host/runtime-fetch'
 import { connect } from '@/services/acp'
 import { requestWithRecovery, acknowledgeOperation, recoverOperation } from '@/services/acp/operations'
@@ -121,21 +123,33 @@ export async function designUploadChunk(sessionId: string, uploadId: string, off
   signal.throwIfAborted()
   if (!endpoint) throw new Error(ErrorCode.runtimeUnavailable)
   const append = async (): Promise<void> => {
-  const response = await runtimeFetch(endpoint, runtimeCapabilityUrl(endpoint, DESIGN_UI_MCP_NAME), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/octet-stream', [CAPABILITY_SESSION_HEADER]: sessionId, [CANVAS_UPLOAD_ID_HEADER]: uploadId, [CANVAS_UPLOAD_OFFSET_HEADER]: String(offset) },
-    body: chunk,
-    signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
-  })
-  if (!response.ok) {
-    const message = response.status === 413 ? '上传分块超过大小限制（HTTP 413）'
-      : response.status === 400 ? '上传凭证已失效或分块顺序不正确，请重新上传（HTTP 400）'
-        : '媒体上传失败（HTTP ' + response.status + '）'
-    await response.body?.cancel()
-    throw new Error(message)
-  }
-  const result = await response.json() as { receivedBytes?: unknown }
-  if (result?.receivedBytes !== offset + chunk.size) throw new Error('上传进度确认不一致，请重新上传')
+    const request = new AbortController()
+    const cancel = () => request.abort(signal.reason)
+    signal.addEventListener('abort', cancel, { once: true })
+    const timer = setTimeout(() => request.abort(new MediaExportError('uploadTimeout')), 60_000)
+    try {
+      signal.throwIfAborted()
+      const response = await runtimeFetch(endpoint, runtimeCapabilityUrl(endpoint, DESIGN_UI_MCP_NAME), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream', [CAPABILITY_SESSION_HEADER]: sessionId, [CANVAS_UPLOAD_ID_HEADER]: uploadId, [CANVAS_UPLOAD_OFFSET_HEADER]: String(offset) },
+        body: chunk,
+        signal: request.signal,
+      })
+      if (!response.ok) {
+        const reason = response.status === 413 ? 'uploadPartTooLarge' : response.status === 400 ? 'uploadRejected' : 'uploadHttp'
+        await response.body?.cancel()
+        throw new MediaExportError(reason, { status: response.status })
+      }
+      const result = await response.json() as { receivedBytes?: unknown }
+      if (result?.receivedBytes !== offset + chunk.size) throw new MediaExportError('uploadProgress')
+    } catch (error) {
+      if (request.signal.aborted) throw request.signal.reason
+      if (error instanceof SyntaxError) throw new MediaExportError('uploadProgress')
+      throw error
+    } finally {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', cancel)
+    }
   }
   try { await append() } catch (error) {
     checkConnection()

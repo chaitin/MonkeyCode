@@ -1,0 +1,11 @@
+{
+  "extensionName": {
+    "message": "متصفح MonkeyAI"
+  },
+  "extensionNameDevelopment": {
+    "message": "متصفح MonkeyAI (نسخة التطوير)"
+  },
+  "extensionDescription": {
+    "message": "استخدم علامة تبويب من متصفحك في محادثة مع MonkeyAI. يمكنك إيقاف التحكم مؤقتًا أو إنهاؤه في أي وقت."
+  }
+}

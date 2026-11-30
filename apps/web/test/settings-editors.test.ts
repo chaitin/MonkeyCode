@@ -1810,6 +1810,20 @@ test('删除使用列表版本，冲突后由用户重读详情并再次确认',
   assert.equal(closed, true)
 })
 
+test('删除账号技能须确认具体技能，提交使用账号资源 ID 与所见版本', async t => {
+  const calls: unknown[][] = []
+  await mount(t, ResourceDeleteDialog, {
+    deleteResource: async (...args: unknown[]) => { calls.push(args) },
+  }, { kind: 'skill', item: { id: 'skill-7', name: 'review_notes', revision: 4 }, onClose() {} })
+  const dialog = document.querySelector('[role="dialog"]')!
+  assert.match(dialog.textContent!, /settings\.skills\.deleteTitle: review_notes/)
+  assert.match(dialog.textContent!, /settings\.skills\.deleteDesc/)
+  assert.deepEqual(calls, [])
+  await click(button('settings.skills.delete', dialog))
+  assert.deepEqual(calls, [['skill', 'skill-7', '"4"']])
+  assert.deepEqual(messages, ['settings.skills.deleted'])
+})
+
 test('旧目录缺少版本时删除读取一次详情', async (t) => {
   const calls: string[] = []
   await mount(t, ResourceDeleteDialog, {

@@ -5,7 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { CursorRectangleSelection01Icon, Globe02Icon } from '@hugeicons/core-free-icons'
@@ -498,9 +498,9 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
   useEffect(() => host.browser.onAnnotationMarker?.(value => {
     if (!active || value.accountId !== scope.accountId || value.sessionId !== scope.sessionId || (value.tabId || 'main') !== activeTab) return
     const data = annotationActions.current?.find(value.id)?.browserAnnotation
-    if (!data?.baseUri) { toast.info('此批注已发送或移除，可在聊天记录中查看固定截图'); return }
-    void host.browser.annotate?.({ ...scope, tabId: activeTab }, { type: 'edit', id: value.id, itemId: value.itemId, annotation: data }).catch(error => toast.error(annotationError(error)))
-  }), [active, scope.accountId, scope.sessionId, activeTab])
+    if (!data?.baseUri) { toast.info(t('webAnnotation.sentOrRemoved')); return }
+    void host.browser.annotate?.({ ...scope, tabId: activeTab }, { type: 'edit', id: value.id, itemId: value.itemId, annotation: data }).catch(error => toast.error(annotationError(error, t)))
+  }), [active, scope.accountId, scope.sessionId, activeTab, t])
   useEffect(() => host.browser.onAnnotationEvent?.(event => {
     if (!active || event.accountId !== scope.accountId || event.sessionId !== scope.sessionId || (event.tabId || 'main') !== activeTab) return
     if (event.type === 'state') { setAnnotationPicking(event.active); return }
@@ -511,19 +511,19 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
       let failure: string | undefined
       try {
         const actions = annotationActions.current
-        if (!actions?.available) throw new Error('当前输入框不支持批注，草稿已保留')
+        if (!actions?.available) throw new Error(t('webAnnotation.composerUnavailable'))
         if (event.type === 'save') {
           const image = await renderBrowserAnnotation(event.capture.dataUrl,event.annotation)
           const file = await host.browser.saveAnnotation!(scope,event.annotation,image)
-          if (epoch !== annotationEpoch.current) throw new Error('会话已切换，本次批注未加入新会话')
-          if (!actions.save(file)) throw new Error('聊天输入框暂不可用或批注超出上限，请稍后重试')
+          if (epoch !== annotationEpoch.current) throw new Error(t('webAnnotation.chatChanged'))
+          if (!actions.save(file)) throw new Error(t('webAnnotation.cannotAttach'))
         } else if (event.type === 'discard') {
-          if (!actions.remove?.(event.ids)) throw new Error('聊天输入框暂不可用，批注未丢弃')
-        } else if (!await actions.send?.(event.ids)) throw new Error('发送未完成，批注草稿已保留')
-      } catch (error) { failure = annotationError(error).slice(0,1024) }
+          if (!actions.remove?.(event.ids)) throw new Error(t('webAnnotation.cannotDiscard'))
+        } else if (!await actions.send?.(event.ids)) throw new Error(t('webAnnotation.sendFailed'))
+      } catch (error) { failure = annotationError(error, t).slice(0,1024) }
       await host.browser.annotate?.(target,{ type: 'result', requestId: event.requestId, ...(failure ? { error: failure } : {}) })
-    })().catch(error => { if (epoch === annotationEpoch.current) toast.error(annotationError(error)) })
-  }), [active, scope.accountId, scope.sessionId, activeTab])
+    })().catch(error => { if (epoch === annotationEpoch.current) toast.error(annotationError(error, t)) })
+  }), [active, scope.accountId, scope.sessionId, activeTab, t])
   const flushAnnotationEdit = () => {
     const pending = pendingAnnotationEdit.current
     if (!pending || annotationHintVisible.current || !annotationViewVisible.current || (pending.request.tabId || 'main') !== activeTabRef.current) return
@@ -531,9 +531,9 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
     onAnnotationEditHandled?.(pending.request.requestId)
     if (pending.epoch !== annotationEpoch.current) return
     const data = annotationActions.current?.find(pending.request.id)?.browserAnnotation
-    if (!data?.baseUri) { toast.info('此批注已发送或移除，可在聊天记录中查看固定截图'); return }
+    if (!data?.baseUri) { toast.info(t('webAnnotation.sentOrRemoved')); return }
     void host.browser.annotate?.({ ...scope, tabId: activeTabRef.current }, { type: 'edit', id: pending.request.id, itemId: pending.request.itemId, annotation: data })
-      .catch(error => { if (pending.epoch === annotationEpoch.current) toast.error(annotationError(error)) })
+      .catch(error => { if (pending.epoch === annotationEpoch.current) toast.error(annotationError(error, t)) })
   }
   useEffect(() => {
     if (!annotationEdit || !active) return
@@ -544,7 +544,7 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
     const tabId = annotationEdit.tabId || 'main'
     if (!tabsRef.current.some(tab => tab.id === tabId)) {
       onAnnotationEditHandled?.(annotationEdit.requestId)
-      toast.error('原网页已关闭，无法修改这条批注')
+      toast.error(t('webAnnotation.originalClosed'))
       return
     }
     if (tabId !== activeTabRef.current) {
@@ -567,7 +567,7 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
     if (request.epoch !== annotationEpoch.current) return
     void (async () => {
       try { await host.browser.annotate?.(request.target,{ type: 'start' }) }
-      catch (error) { if (request.epoch === annotationEpoch.current) { setAnnotationPicking(false); toast.error(annotationError(error)) } }
+      catch (error) { if (request.epoch === annotationEpoch.current) { setAnnotationPicking(false); toast.error(annotationError(error, t)) } }
       finally { if (request.epoch === annotationEpoch.current) setAnnotationStarting(false) }
     })()
   }
@@ -625,12 +625,12 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
           {annotation && host.browser.annotate && <Tooltip open={annotationHintOpen}
             onOpenChange={open => { if (open) annotationHintVisible.current = true; setAnnotationHintOpen(open) }}
             onOpenChangeComplete={open => { annotationHintVisible.current = open; if (!open) { flushAnnotationEdit(); flushAnnotationStart() } }}>
-            <TooltipTrigger render={<Button type="button" size="icon-sm" variant="ghost" className="browser-annotation-toggle" aria-label={annotationPicking ? '退出批注' : '批注'} disabled={Boolean(!annotation.available || visibleContent || blank || annotationStarting || !annotationPicking && state?.documentReady === false)} aria-pressed={annotationPicking} aria-busy={annotationStarting}
+            <TooltipTrigger render={<Button type="button" size="icon-sm" variant="ghost" className="browser-annotation-toggle" aria-label={annotationPicking ? t('webAnnotation.toggleOff') : t('webAnnotation.toggleOn')} disabled={Boolean(!annotation.available || visibleContent || blank || annotationStarting || !annotationPicking && state?.documentReady === false)} aria-pressed={annotationPicking} aria-busy={annotationStarting}
               onClick={() => { if (annotationPicking) void host.browser.annotate?.(targetRef.current,{ type: 'stop' }); else void startAnnotation() }} />}>
               <HugeiconsIcon icon={CursorRectangleSelection01Icon} size={18} strokeWidth={1.5} aria-hidden="true" />
             </TooltipTrigger>
             <TooltipContent side="bottom" className="max-w-[calc(100vw-24px)] text-center">
-              {!annotation.available ? '当前运行时不支持批注，请更新并重启客户端' : <span><span className="block font-medium">{annotationPicking ? '退出批注' : '批注'}</span>点击任意位置即可添加批注，也可拖动选取区域。<br />按住 <kbd className="rounded-sm border border-current px-1 font-sans">空格键</kbd> 时可暂时操作网页。</span>}
+              {!annotation.available ? t('webAnnotation.needUpdate') : <span><span className="block font-medium">{annotationPicking ? t('webAnnotation.toggleOff') : t('webAnnotation.toggleOn')}</span>{t('webAnnotation.pickHint')}<br /><Trans i18nKey="webAnnotation.interactHint" components={{ key: <kbd className="rounded-sm border border-current px-1 font-sans" /> }} /></span>}
             </TooltipContent>
           </Tooltip>}
         </> : undefined}
@@ -705,7 +705,7 @@ function BrowserStartPage({ value, onValue, onNavigate }: { value: string; onVal
   const searchLabel = t('workspace.browser.inspiration.search')
   return <div className="design-browser-start">
     <div className="design-browser-start-search-wrap">
-      <img className="design-browser-start-mark" src="/browser-sites/monkeyai-browser.gif" alt="百智办公浏览器" />
+      <img className="design-browser-start-mark" src="/browser-sites/monkeyai-browser.gif" alt="" />
       <form className="design-browser-start-search" onSubmit={event => { event.preventDefault(); onNavigate(value, true) }}>
         <input value={value} onChange={event => onValue(event.target.value)} placeholder={searchLabel} aria-label={searchLabel} />
       </form>

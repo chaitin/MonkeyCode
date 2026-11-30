@@ -1,20 +1,21 @@
 /**
  * [INPUT]: 依赖知识库布局、共享 Markdown 编辑器、主题与动作控件变量。
- * [OUTPUT]: 提供单行操作栏、统一正文列、轻量格式栏、视图菜单及专注模式。
- * [POS]: 知识库原地编辑样式；库简介在编辑时收起，标题、格式和正文共享边距，正文独立滚动。
+ * [OUTPUT]: 提供单行操作栏、统一正文列、格式栏、含可换行导入说明的视图菜单及专注模式。
+ * [POS]: 知识库原地编辑样式；库简介在编辑时收起，标题、格式和正文共享边距，正文独立滚动。操作栏和正文引用使用各自的书写方向。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 .knowledge-document-editor { --knowledge-editor-gutter: max(32px, calc((100% - 760px) / 2)); display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 .knowledge-document-editor > .knowledge-document-toolbar { min-height: 52px; border-bottom-color: var(--settings-divider); }
 .knowledge-document-editor .knowledge-breadcrumb { min-height: 52px; padding-inline: 24px 12px; }
-.knowledge-document-editor .knowledge-document-actions { gap: 3px; padding-right: 16px; }
+.knowledge-document-editor .knowledge-document-actions { gap: 3px; padding-inline-end: 16px; }
 .knowledge-document-editor .knowledge-document-actions > button { box-shadow: none; }
-.knowledge-document-editor .knowledge-document-actions > button[type=submit] { min-width: 54px; margin-left: 7px; }
-.knowledge-editor-draft { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; color: var(--muted-foreground); font-size: 11px; white-space: nowrap; }
+.knowledge-document-editor .knowledge-document-actions > button[type=submit] { min-width: 54px; margin-inline-start: 7px; }
+.knowledge-editor-draft { display: inline-flex; align-items: center; gap: 6px; margin-inline-end: 6px; color: var(--muted-foreground); font-size: 11px; white-space: nowrap; }
 .knowledge-editor-draft:empty { display: none; }
 .knowledge-editor-draft > span:first-child { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
 .knowledge-editor-options { color: var(--muted-foreground); font-size: 11px; }
-.knowledge-editor-menu { width: 220px; padding: 6px; }
+.knowledge-editor-menu { width: min(20rem, calc(100vw - 16px)); padding: 6px; }
+.knowledge-editor-import-hint { margin: 2px 8px 4px; color: var(--muted-foreground); font-size: 12px; line-height: 1.45; }
 .knowledge-editor-menu-note { display: flex; justify-content: space-between; gap: 12px; padding: 10px 8px 4px; color: var(--muted-foreground); font-size: 10px; font-variant-numeric: tabular-nums; }
 .knowledge-editor-heading { flex-shrink: 0; padding: 32px var(--knowledge-editor-gutter) 18px; }
 .knowledge-editor-heading > textarea { width: 100%; min-height: 42px; max-height: 126px; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; resize: none; font-size: 30px; font-weight: var(--weight-demibold); line-height: 1.4; letter-spacing: -.025em; }
@@ -37,8 +38,8 @@
 .knowledge-document-editor .markdown-editor-body .tiptap h3 { font-size: 16px; }
 .knowledge-document-editor .markdown-editor-body .tiptap :is(td,th) { padding: 10px 12px; font-size: 14px; line-height: 1.7; }
 .knowledge-document-editor .markdown-editor-body .tiptap :is(td,th) p { margin: 0; }
-.knowledge-document-editor .markdown-editor-body .tiptap th { text-align: left; }
-.knowledge-document-editor .markdown-editor-body .tiptap blockquote { border-left-color: var(--knowledge-success); padding-left: 14px; }
+.knowledge-document-editor .markdown-editor-body .tiptap th { text-align: start; }
+.knowledge-document-editor .markdown-editor-body .tiptap blockquote { border-inline-start-color: var(--knowledge-success); padding-inline-start: 14px; }
 .knowledge-document-editor .markdown-editor-body .tiptap pre { padding: 14px 16px; font-size: 13px; }
 .knowledge-document-editor .markdown-editor-source, .knowledge-editor-plain { width: 100%; padding: 8px var(--knowledge-editor-gutter) 80px; border: 0; border-radius: 0; box-shadow: none; resize: none; font-family: var(--font-mono); font-size: 13px; line-height: 1.9; }
 .knowledge-editor-plain { flex: 1; min-height: 0; }
@@ -56,7 +57,7 @@
 @media (max-width: 760px) {
   .knowledge-document-editor { --knowledge-editor-gutter: 24px; }
   .knowledge-document-editor .knowledge-breadcrumb { padding-inline: 16px 8px; }
-  .knowledge-document-editor .knowledge-document-actions { padding-right: 12px; }
+  .knowledge-document-editor .knowledge-document-actions { padding-inline-end: 12px; }
   .knowledge-editor-heading { padding-top: 24px; padding-bottom: 16px; }
   .knowledge-editor-heading > textarea { min-height: 36px; max-height: 108px; font-size: 26px; }
   .knowledge-editor-draft > span:last-child { display: none; }
@@ -69,6 +70,6 @@
   .knowledge-document-editor .knowledge-breadcrumb > button, .knowledge-document-editor .knowledge-breadcrumb > span:not(:last-child) { display: none; }
   .knowledge-document-editor .knowledge-breadcrumb > span:last-child > svg { display: none; }
   .knowledge-document-editor .knowledge-breadcrumb button { max-width: 110px; }
-  .knowledge-document-editor .knowledge-document-actions { gap: 0; padding-right: 8px; }
-  .knowledge-document-editor .knowledge-document-actions > button[type=submit] { margin-left: 3px; }
+  .knowledge-document-editor .knowledge-document-actions { gap: 0; padding-inline-end: 8px; }
+  .knowledge-document-editor .knowledge-document-actions > button[type=submit] { margin-inline-start: 3px; }
 }

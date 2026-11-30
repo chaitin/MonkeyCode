@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 明确交付列表、设备目标与页面注入的文件、浏览器和草稿追加入口。
- * [OUTPUT]: 提供页面可复用的柔和底色文件卡片与按产物类型配色的图标，网址使用绿色圆角描边地球，对话默认以整行卡片展示一项，淡色文字与小箭头的查看更多产物按钮显示完整数量并在对话右侧打开应用内工作区完整总览；默认显示淡边与轻阴影，悬停只在卡片外框换底色并去掉阴影，标题按钮不再重复高亮；三点入口在对话中常显，工作区悬停或聚焦时显示；菜单右下优先、碰边转左下，本机支持的文件可用系统默认应用打开，另提供打开文件夹、添加到对话框和复制路径。
+ * [OUTPUT]: 提供页面可复用的柔和底色文件卡片与按产物类型配色的图标，网址使用绿色圆角描边地球，对话默认以整行卡片展示一项，淡色文字与小箭头的查看更多产物按钮显示完整数量并在对话右侧打开应用内工作区完整总览；默认显示淡边与轻阴影，悬停只在卡片外框换底色并去掉阴影，标题按钮不再重复高亮；三点入口在对话中常显，工作区悬停或聚焦时显示；菜单右下优先、碰边转左下，本机支持的文件可用系统默认应用打开，另提供打开文件夹、添加到草稿，并按产物类型复制链接或路径。
  * [POS]: 打开文件夹仅在本机文件管理器中定位文件，macOS 桌面端使用访达图标与名称；本机原生浏览器可用时 HTML 默认预览，远程和其他宿主保留原规则；本机无设备引用沿用 file URL 附件；添加只改草稿。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -44,7 +44,7 @@ export function DeliverableCards({ deliveries, ...actions }: CardActions & { del
 }
 
 export function DeliverableCard({ item, sessionId, cwd, onOpenFile, onOpenBrowser, onAddToChat }: CardActions & { item: SessionDeliverable }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const addAfterClose = useRef<'none' | 'pending' | 'done'>('none')
   const target = windowTarget()
   const useFinder = host.kind === 'electron' && host.platform === 'darwin'
@@ -65,9 +65,9 @@ export function DeliverableCard({ item, sessionId, cwd, onOpenFile, onOpenBrowse
     if (!canOpenFolder) return
     void host.revealInFolder(path).catch(error => notifyError(error))
   }
-  const copyPath = () => {
+  const copyTarget = () => {
     void Promise.resolve().then(() => navigator.clipboard.writeText(path))
-      .then(() => toast.success(t('files.pathCopied')), () => toast.error(t('files.reference.copyFailed')))
+      .then(() => toast.success(i18n.t(item.kind === 'url' ? 'workspace.browser.copiedLink' : 'files.pathCopied')), () => toast.error(i18n.t('files.reference.copyFailed')))
   }
   return <div className="deliverable">
     <div className="deliverable-card attachment-card">
@@ -89,7 +89,7 @@ export function DeliverableCard({ item, sessionId, cwd, onOpenFile, onOpenBrowse
           <DropdownMenuItem disabled={!canOpenFolder} onClick={openFolder}><HugeiconsIcon icon={useFinder ? AppleFinderIcon : FolderOpenIcon} size={16} />{t(useFinder ? 'deliverables.showInFinder' : 'deliverables.openFolder')}</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem disabled={!canAddToChat} onClick={() => { addAfterClose.current = 'pending' }}><HugeiconsIcon icon={MessageAdd01Icon} size={16} />{t('deliverables.addToChat')}</DropdownMenuItem>
-          <DropdownMenuItem onClick={copyPath}><HugeiconsIcon icon={Copy01Icon} size={16} />{t('files.reference.copy')}</DropdownMenuItem>
+          <DropdownMenuItem onClick={copyTarget}><HugeiconsIcon icon={Copy01Icon} size={16} />{t(item.kind === 'url' ? 'workspace.browser.copyLink' : 'files.reference.copy')}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

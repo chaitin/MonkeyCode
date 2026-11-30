@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 真实设计 MCP 与测试会话、已提交幻灯片及执行端导出替身。
+ * [OUTPUT]: 核验自动工作流与窗口导出各自的参数、文件归属和报告语言。
+ * [POS]: 设计进程到执行设备的 PPTX 集成回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -5,11 +11,11 @@ import { join } from 'node:path'
 import { selection, startDesign } from './harness.ts'
 
 test('会话内真实 MCP 链路自动调用执行端导出而非要求用户点按钮', async t => {
-  let calls = 0
+  const languages: unknown[] = []
   let workspace = ''
   let session = ''
   const f = await startDesign(t, { exportPptx: async args => {
-    calls++
+    languages.push(args.language)
     assert.equal(args.session_id, session)
     assert.equal(args.outputPath, 'presentation.pptx')
     assert.equal(args.reuseExisting, false)
@@ -29,13 +35,17 @@ test('会话内真实 MCP 链路自动调用执行端导出而非要求用户点
   assert.notEqual((await f.agentTool(session, 'monkeyai-canvas', 'canvas_commit_html', { node_id: page.result!.node.id })).isError, true)
   const prepared = await f.agentTool(session, 'monkeyai-canvas', 'canvas_prepare_pptx', {})
   assert.notEqual(prepared.isError, true, prepared.text)
-  assert.equal(calls, 0)
+  assert.deepEqual(languages, [])
   const exported = await f.agentTool<{ exported: boolean; output_path: string; slide_count: number; validation: { status: string } }>(session, 'monkeyai-canvas', 'canvas_export_pptx', {})
   assert.notEqual(exported.isError, true, exported.text)
   assert.equal(exported.result!.exported, true)
   assert.equal(exported.result!.output_path, join(workspace, 'presentation.pptx'))
   assert.equal(exported.result!.slide_count, 1)
   assert.equal(exported.result!.validation.status, 'unavailable')
-  assert.equal(calls, 1)
+  assert.deepEqual(languages, [undefined])
   assert.equal(await readFile(exported.result!.output_path, 'utf8'), '执行端导出替身')
+  for (const language of ['ar', 'ja-JP', 'unsupported', undefined]) {
+    await f.ui('canvas_export_pptx', { sessionId: session, ...(language ? { language } : {}) })
+  }
+  assert.deepEqual(languages, [undefined, 'ar', 'ja-JP', undefined, undefined])
 })

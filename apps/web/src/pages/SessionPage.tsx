@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 同会话多段引用的独立标签、完整提交与失败备份、原文导航与返回阅读位置、同任务专家切换、窗口设备目标、主/子会话文件和浏览器打开回调、会话投影、按类型统计的后台活动与共享活动行可见条件、设计画布、工作区面板和账号设置；将默认关闭的摘要开关及全局反馈弹窗入口注入主、子会话转录视图。
- * [OUTPUT]: 即时登记受控首次展示，关闭或新输入使异步准备失效；提供 SessionPage，批注修改交回原网页编辑框而不导航；会话标题旁提供带明确归属及当前对话搜索入口的工具菜单，关闭对话在对话栏右上角，所有工具通过 WorkspaceToolsPortal 接入壳层，SessionTools 在启用设计能力时保持普通工具挂载，挂载后回收创建交接以免旧页误回首页；运行中空输入回车按队列顺序逐条插队，已暂停或在途条目不参与；首条消息提交完成前禁用新发送与配置，继续展示上传进度；创建交接沿用实时投影，首条提交快于路由时也不重复读取历史，重开与重连仍刷新；注入交付文件预览回调，设计工作区共用多面板状态，文件入口恢复原文件或目录视图，普通工具开关不改变对话停靠位置，查看更多产物在对话右侧以窄列居中打开同款卡片；页面不再持有分栏和尺寸偏好；组合消息流与独立修订确认卡片、任务、队列和输入；普通任务生成的图片留在对话里，不再自动打开文件预览；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态，并在输入框实时展示将随消息发送的画布内容选区。叉掉某一容器时从选区移除；若它因分组被选中，则改为选中同组其余成员，不删除容器。 目标创建和控制保留在同一会话。
+ * [OUTPUT]: 按提交语言生成合成请求，原样携带所选节点和模式。即时登记受控首次展示，关闭或新输入使异步准备失效；提供 SessionPage，批注修改交回原网页编辑框而不导航；会话标题旁提供带明确归属及当前对话搜索入口的工具菜单，关闭对话在对话栏右上角，所有工具通过 WorkspaceToolsPortal 接入壳层，SessionTools 在启用设计能力时保持普通工具挂载，挂载后回收创建交接以免旧页误回首页；运行中空输入回车按队列顺序逐条插队，已暂停或在途条目不参与；首条消息提交完成前禁用新发送与配置，继续展示上传进度；创建交接沿用实时投影，首条提交快于路由时也不重复读取历史，重开与重连仍刷新；注入交付文件预览回调，设计工作区共用多面板状态，文件入口恢复原文件或目录视图，普通工具开关不改变对话停靠位置，查看更多产物在对话右侧以窄列居中打开同款卡片；页面不再持有分栏和尺寸偏好；组合消息流与独立修订确认卡片、任务、队列和输入；普通任务生成的图片留在对话里，不再自动打开文件预览；文稿流程不改聊天草稿，提供媒体工程及 PPT 排版修复入口，同步浏览器可见状态，并在输入框实时展示将随消息发送的画布内容选区。叉掉某一容器时从选区移除；若它因分组被选中，则改为选中同组其余成员，不删除容器。 目标创建和控制保留在同一会话。
+ * 按发送时的语言保存设计偏好文字，资源引用保留目录身份。
  * [POS]: 对话与媒体模型共用分类菜单，上下文用量与压缩也交给它，任务执行中只看不改；输入 /compact 与弹窗里的压缩共用同一动作。会话页面组合层；执行专家切换不卸载任务画布，设计专家实际写画布时每轮只自动展开一次，设计问答门禁仅约束设计执行器；画布输入框直连媒体生成，进度由画布容器呈现，只在失败时补原因且不回放到已切走的会话，聊天输入框交给 Agent。设计专家的风格和设计系统入口不依赖任务类型。设计偏好消息携带原任务说明的绝对位置，切换工作区后仍读取原资源，不按 ID 拼目录。 未协商通过的远程设计仅展示历史、审批与文件并可切回通用；普通执行保留输入，即使任务有画布也不查询本机设计服务；复用附件保留文件身份。
  * 消息复用与方向键召回共用正文、附件转换；显式编辑重发另携带原消息引用。仅最新区间且无待提交输入时提供已加载的输入历史。
  * 偏好入口、系统写回和消息附加共用同一启用条件；未定设计类型仍携带选择，切回普通专家后停止写回及附加。
@@ -12,6 +13,7 @@
  * 聊天与产物区共用同款卡片和菜单，只向当前输入框追加正文或设备附件，不覆盖草稿或自动发送。
  * 输入框和页头共用任务清单的有效性。补读期间按最新摘要展示后台类型。
  * 专家切换与恢复失败时，按当前设备目录展示必需连接器的名称和设置入口。离开会话即撤下通知并丢弃迟到错误。
+ * 空输入补充本轮失败时先刷新队列，再由输入框提示；队列不可读时隐藏此快捷键。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { connect, supportsBrowserAnnotations, supportsFileSelections, supportsMessageQuotes } from '@/services/acp'
@@ -44,6 +46,7 @@ import { useFeedbackDialog } from '@/features/feedback/dialog-store'
 import { ConversationComposer, type ComposerHandle } from '@/features/sessions/ConversationComposer'
 import { DeliverableCard } from '@/features/sessions/DeliverableCards'
 import { composerMediaKind } from '@/features/sessions/useMediaModels'
+import { designResourceCopy, designPreferenceText } from '@/features/sessions/design-resource-copy'
 import { DesignResourcePicker, DesignStyleSuggestions, styleContextForPrimary } from '@/features/sessions/DesignResourcePicker'
 import { DesignNextStep } from '@/features/sessions/DesignNextStep'
 import type { DesignCatalogItem } from '@monkeyai/protocol'
@@ -76,6 +79,7 @@ import { useDesignCanvas } from '@/entities/design-canvas/store'
 import { agentHtmlNodeIds, agentWritesCanvas } from '@/entities/design-canvas/activity'
 import { WorkspaceChatClose, WorkspaceToolsPortal } from '@/features/workspace/SessionWorkspace'
 import { SessionTools } from '@/pages/SessionTools'
+import { notifyError } from '@/shared/notify-error'
 import { errorMessage, expertConnectorFailure, friendlyError } from '@/shared/errors'
 import { searchWorkspaceFiles } from '@/entities/workspace-search/search'
 import { host, windowTarget } from '@/services/host'
@@ -311,8 +315,9 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
   const sendQueued = async (queueMessageId: string) => {
     try { await queue({ sessionId: id, action: 'sendNow', id: queueMessageId }) }
     catch (error) {
-      toast.error(errorMessage(error))
-      void queue({ sessionId: id, action: 'get' }).catch(() => {})
+      // 先取回实际队列。输入框收到失败后才释放这次按键对应的消息。
+      await queue({ sessionId: id, action: 'get' }).catch(() => {})
+      throw error
     }
   }
   const readOnlyReason = view.status === 'running' ? 'replyInProgress'
@@ -417,25 +422,28 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
   const chooseCardStyle = (item: DesignCatalogItem | null) => {
     if (!item) return
     void (async () => {
-      const message = t(view.design?.designType === 'slide_deck' ? 'design.preference.selectedDeck' : 'design.preference.selected', { name: item.name, description: item.description })
+      const copy = designResourceCopy(item, i18n.language)
+      const message = t(view.design?.designType === 'slide_deck' ? 'design.preference.selectedDeck' : 'design.preference.selected', copy)
+      const selection = t('design.preference.style', copy)
       const recorded = await recordStyleDecision('selected', item.ref)
       savePreferences(item, designSystem, true, 'style')
       if (styleQuestion) {
-        await answerQuestion(view.id, [{ header: styleQuestion.header, question: styleQuestion.question, selected: [t('design.preference.style', { name: item.name, description: item.description })], custom: true }])
+        await answerQuestion(view.id, [{ header: styleQuestion.header, question: styleQuestion.question, selected: [selection], custom: true }])
       } else if (!recorded || !styleChoiceToolWaiting) {
         // 保存会先唤醒工具，沿用点击时的等待状态，避免完成通知抢先到达后补发消息。
         await send(view.id, message, [])
       }
-    })().catch(error => toast.error(errorMessage(error)))
+    })().catch(notifyError)
   }
-  const stylePreference = (chosenStyle: DesignCatalogItem | null) => chosenStyle ? t('design.preference.style', { name: chosenStyle.name, description: chosenStyle.description }) : ''
-  const systemPreference = (chosenSystem: DesignCatalogItem | null) => chosenSystem ? t('design.preference.system', { name: chosenSystem.name, description: chosenSystem.description, colors: chosenSystem.colors?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected'), capabilities: chosenSystem.capabilities?.join(i18n.language === 'zh-CN' ? '、' : ', ') ?? t('design.notSelected') }) : ''
   // 输入 /compact 和模型弹窗里的「压缩」共用：压缩记录经 session/update 进入消息流；低于阈值时引擎不改历史，只提示。
   const compactContext = async () => {
     const result = await compact(view.id)
     if (result?.skipped) toast.info(t('session.compaction.skipped'))
   }
   const submitMessage = async (text: string, files: FileAttachment[], quote?: MessageQuote | MessageQuote[], selections?: SourceSelection[]) => {
+    const content = withDesignPreferences(text, designPreferencesEnabled, t('design.preference.header'),
+      designPreferenceText(style, i18n.language, t), designPreferenceText(designSystem, i18n.language, t),
+      view.design ? t('design.preference.location', { path: designTaskFilePath(view.cwd, view.design.localDesignPath), workspace: view.cwd }) : '')
     if (view.design) await useDesignCanvas.getState().syncSelection(view.id)
     const canvas = useDesignCanvas.getState()
     const selected = canvasSelectedContentNodes(canvas.documents[view.id]?.nodes ?? [], canvas.selected[view.id]?.nodeIds ?? []).map(node => ({
@@ -445,7 +453,7 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
     else if (usesStyleCard && styleExplicit && !style && view.design?.styleRef) await designStyleDecision(view.id, 'skipped')
     else if (isPrototype && styleSkipped && !view.design?.styleDecision) await designStyleDecision(view.id, 'skipped')
     if (designPreferencesEnabled && systemExplicit && view.design?.designSystemRef?.id !== designSystem?.ref.id) await designSystemSet(view.id, designSystem?.ref)
-    const input: Parameters<typeof send> = [view.id, withDesignPreferences(text, designPreferencesEnabled, t('design.preference.header'), stylePreference(style), systemPreference(designSystem), view.design ? t('design.preference.location', { path: designTaskFilePath(view.cwd, view.design.localDesignPath), workspace: view.cwd }) : ''), files, view.design ? selected : undefined]
+    const input: Parameters<typeof send> = [view.id, content, files, view.design ? selected : undefined]
     if (quote) input[5] = quote
     if (selections?.length) input[6] = selections
     await send(...input)
@@ -481,7 +489,7 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
               savePreferences(null, designSystem, true, 'style')
               if (styleQuestion) dismissQuestion(view.id)
               else if (!recorded || !styleChoiceToolWaiting) await send(view.id, message, [])
-            })().catch(error => toast.error(errorMessage(error))) }}>{t('design.styleCard.skip')}</button>
+            })().catch(notifyError) }}>{t('design.styleCard.skip')}</button>
           </div>
         </div></div>}
 
@@ -509,12 +517,12 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
               queueEditingIds={view.queue?.editingIds}
               queueEventSeq={view.queueSeq}
               designControls={designPreferencesEnabled && view.design ? <>
-                <DesignResourcePicker resource="style" compact context={styleContextForPrimary(view.design.designType)} selected={styleExplicit ? style : style ?? (view.design.styleRef ? { ref: view.design.styleRef, name: view.design.styleRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await recordStyleDecision(item ? 'selected' : 'skipped', item?.ref); savePreferences(item, designSystem, !item, 'style') })().catch(error => toast.error(errorMessage(error))) }} />
-                <DesignResourcePicker resource="design-system" compact selected={systemExplicit ? designSystem : designSystem ?? (view.design.designSystemRef ? { ref: view.design.designSystemRef, name: view.design.designSystemRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await designSystemSet(view.id, item?.ref); savePreferences(style, item, styleSkipped, 'system') })().catch(error => toast.error(errorMessage(error))) }} />
+                <DesignResourcePicker resource="style" compact context={styleContextForPrimary(view.design.designType)} selected={styleExplicit ? style : style ?? (view.design.styleRef ? { ref: view.design.styleRef, name: view.design.styleRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await recordStyleDecision(item ? 'selected' : 'skipped', item?.ref); savePreferences(item, designSystem, !item, 'style') })().catch(notifyError) }} />
+                <DesignResourcePicker resource="design-system" compact selected={systemExplicit ? designSystem : designSystem ?? (view.design.designSystemRef ? { ref: view.design.designSystemRef, name: view.design.designSystemRef.id, description: '' } : null)} disabled={!ready || running || awaitingUserChoice} onSelect={item => { void (async () => { await designSystemSet(view.id, item?.ref); savePreferences(style, item, styleSkipped, 'system') })().catch(notifyError) }} />
               </> : undefined}
               pendingSlot={<PendingMessages key={view.id} sessionId={view.id} queue={view.queue} creationPreview={creationPreview} directId={view.pendingArrival?.id} local={localGoesInChat(view, creationPreview) ? undefined : localSubmission(view)} error={view.queueError} disabled={!ready} running={running} onAction={queue} onOpenWorkspaceFile={workspace.openWorkspaceFile} onEdit={message => composerRef.current?.editQueuedMessage(message)} onViewQuoteSource={quotesAvailable ? viewQuoteSource : undefined} />}
               queue={view.queue}
-              onSendQueued={sendQueued}
+              onSendQueued={view.queueError ? undefined : sendQueued}
               draftKey={sessionDraftKey(accountId, view.id)}
               sessionId={view.id}
               goalControl={{ available: Boolean(view.goalModeAvailable) && view.mode !== 'plan', executing: Boolean(view.goal?.is_current && view.goal.status === 'active' && view.goal.current_execution_id && view.goal.current_execution_id === view.executionId), goal: view.goal, onAction: (action, objective) => useSessions.getState().goalAction(view.id, action, objective) }}
@@ -622,8 +630,9 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
             if (!current.ready || !session || session.status === 'running' || session.sending || session.queue?.submittingId || session.ask || session.question || awaitingUserChoice) throw new Error('当前会话尚未就绪或正在处理请求，请稍后重试')
             await submitMessage(prompt, [])
           }} allowComposition={view.design.designType !== 'prototype' && view.design.designType !== 'slide_deck'} onComposeSelection={view.design.designType === 'prototype' || view.design.designType === 'slide_deck' ? undefined : async ({ nodeIds, primaryNodeId, compositeMode }) => {
-            const includeNodeIds = nodeIds.filter(nodeId => nodeId !== primaryNodeId)
-            await send(view.id, `请直接把以下画布节点合成为一张可下载的最终图片，不要修改或重新生成原节点，也不要改写文字。只调用 canvas_capture_preview：node_id 使用 ${JSON.stringify(primaryNodeId)}，include_node_ids 使用 ${JSON.stringify(includeNodeIds)}，layout_mode 使用 ${JSON.stringify(compositeMode)}。本次固定选择共 ${nodeIds.length} 个节点：${JSON.stringify(nodeIds)}。不要调用 canvas_update_node。`, [])
+            const args = { node_id: primaryNodeId, include_node_ids: nodeIds.filter(id => id !== primaryNodeId), layout_mode: compositeMode }
+            const instruction = t('canvasAssets.composite.request', { capture: 'canvas_capture_preview', update: 'canvas_update_node' })
+            await send(view.id, `${instruction}\n${JSON.stringify(args)}`, [])
           }} onRegenerateImage={async (node, prompt, parameters) => {
             try {
               await useDesignCanvas.getState().generate(view.id, { kind: 'image', nodeId: node.id, prompt, ...(parameters.model ? { model: parameters.model } : {}), parameters: { aspect_ratio: parameters.aspectRatio, quality: parameters.quality, count: 1 } })

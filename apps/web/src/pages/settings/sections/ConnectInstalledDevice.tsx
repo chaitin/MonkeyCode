@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖安装终端返回的设备 ID、当前账号和宿主设备目录。
- * [OUTPUT]: 提供独立的设备 ID 表单，等待目标上线后打开工作台；返回、关闭或换账号取消等待。
+ * [OUTPUT]: 提供独立的设备 ID 表单，区分等待设备上线与宿主正在打开工作台；返回、关闭或换账号取消等待。换语言保留输入的标识和当前错误。
  * [POS]: 添加设备中的独立运行设备入口；不与安装下载混排，访问授权仍由宿主申请。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -31,20 +31,21 @@ export function ConnectInstalledDevice({ onConnected, onBack }: { onConnected():
   const scope = JSON.stringify([account?.id, account?.server.url, account?.user.id])
   const inputId = useId()
   const [machineId, setMachineId] = useState('')
-  const [connecting, setConnecting] = useState(false)
-  const [failure, setFailure] = useState('')
+  const [phase, setPhase] = useState<'idle' | 'waiting' | 'opening'>('idle')
+  const connecting = phase !== 'idle'
+  const [failureKey, setFailureKey] = useState('')
   const pending = useRef<AbortController | null>(null)
   useEffect(() => {
-    setMachineId(''); setFailure(''); setConnecting(false)
+    setMachineId(''); setFailureKey(''); setPhase('idle')
     return () => { pending.current?.abort(); pending.current = null }
   }, [scope])
   const cancel = () => {
     pending.current?.abort(); pending.current = null
-    setConnecting(false)
+    setPhase('idle')
   }
   const connect = async () => {
     const id = machineId.trim().toLowerCase()
-    if (!validMachineId.test(id)) { setFailure(t('settings.devices.install.invalidMachineId')); return }
+    if (!validMachineId.test(id)) { setFailureKey('settings.devices.install.invalidMachineId'); return }
     if (!account || pending.current) return
     const controller = new AbortController()
     pending.current = controller
@@ -52,19 +53,20 @@ export function ConnectInstalledDevice({ onConnected, onBack }: { onConnected():
       const active = useAuth.getState().account
       return pending.current === controller && !controller.signal.aborted && active?.id === account.id && active.server.url === account.server.url && active.user.id === account.user.id
     }
-    setConnecting(true); setFailure('')
+    setPhase('waiting'); setFailureKey('')
     const deadline = Date.now() + waitLimitMs
     try {
       while (current() && Date.now() < deadline) {
         const directory = await host.devices.list()
         if (!current()) return
-        if (!directory.supported || !directory.serverId) { setFailure(t('settings.devices.install.reasons.server_unsupported')); return }
+        if (!directory.supported || !directory.serverId) { setFailureKey('settings.devices.install.reasons.server_unsupported'); return }
         const device = directory.devices.find(item => item.target.machineId === id && item.target.serverId === directory.serverId && item.target.userId === account.user.id)
         if (device) {
-          if (device.target.transport !== 'relay' || device.deploymentMode !== 'standalone') { setFailure(t('settings.devices.install.notStandalone')); return }
-          if (device.accessState === 'revoked' || device.status === 'revoked' || device.status === 'auth_required') { setFailure(t('settings.devices.install.authorizationRequired')); return }
+          if (device.target.transport !== 'relay' || device.deploymentMode !== 'standalone') { setFailureKey('settings.devices.install.notStandalone'); return }
+          if (device.accessState === 'revoked' || device.status === 'revoked' || device.status === 'auth_required') { setFailureKey('settings.devices.install.authorizationRequired'); return }
           if (device.status === 'online') {
-            if (!device.executionSupported || !device.compatible || device.accessState !== 'enabled') { setFailure(t('settings.devices.install.deviceUnavailable')); return }
+            if (!device.executionSupported || !device.compatible || device.accessState !== 'enabled') { setFailureKey('settings.devices.install.deviceUnavailable'); return }
+            setPhase('opening')
             await host.devices.open(id, { newWindow: true })
             if (current()) onConnected()
             return
@@ -72,22 +74,22 @@ export function ConnectInstalledDevice({ onConnected, onBack }: { onConnected():
         }
         await waitForRetry(controller.signal)
       }
-      if (current()) setFailure(t('settings.devices.install.deviceNotOnline'))
+      if (current()) setFailureKey('settings.devices.install.deviceNotOnline')
     } catch {
-      if (current()) setFailure(t('settings.devices.install.connectFailed'))
+      if (current()) setFailureKey('settings.devices.install.connectFailed')
     } finally {
-      if (pending.current === controller) { pending.current = null; setConnecting(false) }
+      if (pending.current === controller) { pending.current = null; setPhase('idle') }
     }
   }
   return <form className="space-y-5 text-sm" onSubmit={event => { event.preventDefault(); void connect() }}>
     <label className="sr-only" htmlFor={inputId}>{t('settings.devices.install.machineId')}</label>
-    <Input id={inputId} value={machineId} maxLength={36} disabled={connecting} autoFocus autoComplete="off" spellCheck={false} placeholder={t('settings.devices.install.machineIdPlaceholder')} onChange={event => { setMachineId(event.target.value); setFailure('') }} />
-    {failure && <p role="alert" className="text-destructive">{failure}</p>}
-    {connecting && <p role="status" className="text-muted-foreground">{t('settings.devices.install.waitingDevice')}</p>}
+    <Input id={inputId} dir={machineId ? 'ltr' : undefined} value={machineId} maxLength={36} disabled={connecting} autoFocus autoComplete="off" spellCheck={false} placeholder={t('settings.devices.install.machineIdPlaceholder')} onChange={event => { setMachineId(event.target.value); setFailureKey('') }} />
+    {failureKey && <p role="alert" className="text-destructive">{t(failureKey)}</p>}
+    {connecting && <p role="status" className="text-muted-foreground">{t(phase === 'opening' ? 'settings.devices.install.openingWorkspace' : 'settings.devices.install.waitingDevice')}</p>}
     <div className="flex items-center justify-between gap-2">
       {onBack && <Button type="button" variant="ghost" onClick={onBack}>{t('settings.devices.install.back')}</Button>}
-      <div className="ml-auto flex gap-2">
-        {connecting && <Button type="button" variant="ghost" onClick={cancel}>{t('settings.devices.install.cancelWait')}</Button>}
+      <div className="ms-auto flex gap-2">
+        {phase === 'waiting' && <Button type="button" variant="ghost" onClick={cancel}>{t('settings.devices.install.cancelWait')}</Button>}
         <Button type="submit" disabled={connecting || !machineId.trim()}>{t('settings.devices.open')}</Button>
       </div>
     </div>

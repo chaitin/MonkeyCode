@@ -2,7 +2,7 @@
  * [INPUT]: 依赖更新控制器、宿主装配源码、SDK 退出安装钩子与隔离的 Electron、IPC、定时器和偏好存储替身。
  * [OUTPUT]: 验证更新状态、提醒策略、可信入口、安装调度与更新源覆盖配置；宿主拒绝安装时保留已下载的状态；
  *           Windows 稍后安装、退出与会话结束均不自动安装；取消使旧回调失效，宽限期后可重试；
- *           迁移排定时拒绝安装且托盘入口弹原生说明；下载和安装前复检，待安装时持续检查。
+ *           核对两种系统通知和迁移阻止安装的托盘对话框在发出时使用设备语言。
  * [POS]: 桌面更新单元回归；真实 HTTP 与文件校验由 updater-http-smoke.mjs 覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,6 +13,9 @@ import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { createUpdateController, normalizeReleaseNotes, readUpdatePreferences, releaseHistory, REMIND_LATER_MS } from '../src/main/update-controller.ts'
 import { ErrorCode } from '@monkeyai/protocol'
+import { DESKTOP_LOCALES } from '@monkeyai/protocol/desktop-locale'
+import * as localeModule from '../src/main/locale.ts'
+import { updateCopy } from '../src/main/update-copy.ts'
 import { runtimeFixture, settleRuntime, updaterFixture } from './fixtures/runtime-supervisor.mjs'
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
@@ -412,6 +415,7 @@ test('IPC distinguishes manual checks and persists choices; reminder and interva
       electron,
       'electron-updater': { autoUpdater: updater }, 'js-yaml': require('js-yaml'), './update-controller': { createUpdateController, readUpdatePreferences },
       './windows-updater': {},
+      './locale': localeModule, './update-copy': { updateCopy },
       './mac-updater': { MacUpdater: class { constructor() { return updater } } },
       './prefs': { readPrefs: () => prefs, writePrefsPatch: patch => { prefs = { ...prefs, ...patch } } },
       './ipc': ipc.exports,
@@ -431,7 +435,7 @@ test('IPC distinguishes manual checks and persists choices; reminder and interva
   // 覆盖的更新地址只接受 HTTPS；回环地址允许 http 供本机联调
   const insecure = setup(true, '', { MONKEYAI_UPDATE_URL: 'http://updates.example.test/mac/arm64' })
   assert.equal(insecure.handlers.get('update:status')().state, 'error')
-  assert.match(insecure.handlers.get('update:status')().message, /HTTPS/)
+  assert.equal(insecure.handlers.get('update:status')().message, ErrorCode.invalidUpdateSource)
   assert.equal(insecure.feeds.length, 0)
   // 更新源配置有误时拿到的是空实现。托盘和白屏兜底对话框只能按 active 判断能不能给出更新入口：
   // 这里的 state 也是 'error'，但和“检查失败、重试有意义”的 'error' 不是一回事，点了永远不会有反应。
@@ -440,7 +444,11 @@ test('IPC distinguishes manual checks and persists choices; reminder and interva
   insecure.handle.download()
   insecure.handle.install()
   assert.equal(insecure.feeds.length, 0, '空实现不能真的去联网')
-  for (const url of ['https://user:secret@updates.example.test/mac/arm64', 'ftp://updates.example.test/mac/arm64']) assert.equal(setup(true, '', { MONKEYAI_UPDATE_URL: url }).feeds.length, 0)
+  for (const url of ['https://user:secret@updates.example.test/mac/arm64', 'ftp://updates.example.test/mac/arm64', 'invalid url']) {
+    const rejected = setup(true, '', { MONKEYAI_UPDATE_URL: url })
+    assert.equal(rejected.handlers.get('update:status')().message, ErrorCode.invalidUpdateSource)
+    assert.equal(rejected.feeds.length, 0)
+  }
   for (const url of ['http://127.0.0.1:8080/mac/arm64', 'http://localhost:8080/mac/arm64', 'http://[::1]:8080/mac/arm64', 'https://updates.example.test/mac/arm64']) {
     const override = setup(true, '', { MONKEYAI_UPDATE_URL: url })
     assert.deepEqual(override.feeds, [{ provider: 'generic', url, useMultipleRangeRequest: false }])
@@ -498,9 +506,9 @@ test('宿主拒绝安装时保留已下载的状态，条件解除后照常安�
 /**
  * Windows 上装配真实的 updater.ts 与 SDK 退出安装钩子；网络、安装进程与 Electron 用替身，定时器由测试触发。
  */
-function windowsHost(t, setupOptions, preferences = {}, cache = { downloaded: false }) {
-  const handlers = new Map(), lifecycle = new EventEmitter(), timers = [], installs = [], dialogs = []
-  let prefs = { updates: structuredClone(preferences) }
+function windowsHost(t, setupOptions, preferences = {}, cache = { downloaded: false }, initialLocale) {
+  const handlers = new Map(), lifecycle = new EventEmitter(), timers = [], installs = [], dialogs = [], notifications = []
+  let prefs = { updates: structuredClone(preferences), locale: initialLocale }
   const updater = new EventEmitter()
   updater._logger = { info() {} }
   updater.app = { onQuit: listener => lifecycle.once('quit', (_event, code) => listener(code)) }
@@ -519,13 +527,17 @@ function windowsHost(t, setupOptions, preferences = {}, cache = { downloaded: fa
   updater.quitAndInstall = (...args) => { updater.quitAndInstallCalled = true; return updater.install(...args) }
   let quits = 0
   const webContents = { mainFrame: { url: 'app://monkeyai' }, isDestroyed: () => false, send() {} }
-  const window = { isDestroyed: () => false, webContents }
+  const window = { isDestroyed: () => false, isFocused: () => false, webContents }
   const event = { sender: webContents, senderFrame: webContents.mainFrame }
   const electron = {
     app: { isPackaged: true, once: lifecycle.once.bind(lifecycle), quit: () => { quits++ }, getLocale: () => 'zh-CN' },
     ipcMain: { handle: (name, handler) => handlers.set(name, (...args) => handler(event, ...args.slice(1))) },
     BrowserWindow: { getAllWindows: () => [window], fromWebContents: contents => (contents === webContents ? window : null) },
-    Notification: { isSupported: () => false },
+    Notification: class extends EventEmitter {
+      static isSupported() { return true }
+      constructor(options) { super(); this.options = options }
+      show() { notifications.push(this.options) }
+    },
     dialog: { showMessageBox: async options => { dialogs.push(options); return { response: 0 } } },
   }
   const hostProcess = { env: {}, platform: 'win32', resourcesPath: '/test-resources' }
@@ -543,6 +555,7 @@ function windowsHost(t, setupOptions, preferences = {}, cache = { downloaded: fa
     './mac-updater': {},
     './prefs': { readPrefs: () => prefs, writePrefsPatch: patch => { prefs = { ...prefs, ...patch } } },
     './ipc': ipc.exports,
+    './locale': localeModule, './update-copy': { updateCopy },
     '@monkeyai/protocol': require('@monkeyai/protocol'),
   }
   const module = { exports: {} }
@@ -562,8 +575,38 @@ function windowsHost(t, setupOptions, preferences = {}, cache = { downloaded: fa
   // 会话结束后的恢复定时器
   const graceTimer = () => timers.find(timer => timer.delay === module.exports.SESSION_END_GRACE_MS)
   const exit = () => { lifecycle.emit('will-quit'); lifecycle.emit('quit', {}, 0) }
-  return { updater: module.exports, handle, handlers, lifecycle, sdk: updater, installs, timers, dialogs, downloaded, graceTimer, exit, cache, prefs: () => prefs.updates, quits: () => quits }
+  return { updater: module.exports, handle, handlers, lifecycle, sdk: updater, installs, timers, dialogs, downloaded, graceTimer, exit, cache, prefs: () => prefs.updates, quits: () => quits,
+    notifications, selectLocale: value => { prefs.locale = value } }
 }
+
+test('后台发行与下载通知、迁移阻止安装的原生对话框均使用动作发生时的设备语言', async t => {
+  const version = '26.909.1'
+  const offers = new Set(), downloaded = new Set(), dialogMessages = new Set()
+  for (const [index, { value: initial }] of DESKTOP_LOCALES.entries()) {
+    const host = windowsHost(t, { canInstall: () => ErrorCode.dataMigrationPending }, {}, { downloaded: false }, initial)
+    await tick()
+    const offer = host.notifications.at(-1)
+    assert.equal(offer.body, updateCopy[initial].available(version))
+    assert.equal(offer.title, updateCopy[initial].title(localeModule.productName(initial)))
+    offers.add(offer.body)
+    const next = DESKTOP_LOCALES[(index + 1) % DESKTOP_LOCALES.length].value
+    host.selectLocale(next)
+    await host.downloaded()
+    assert.deepEqual(host.notifications.at(-1), { title: updateCopy[next].title(localeModule.productName(next)), body: updateCopy[next].downloaded(version) })
+    downloaded.add(host.notifications.at(-1).body)
+    host.selectLocale(initial)
+    host.handle.install()
+    assert.equal(host.dialogs.length, 1)
+    const dialog = host.dialogs[0]
+    assert.equal(dialog.message, updateCopy[initial].locationChange)
+    assert.equal(dialog.detail, updateCopy[initial].installAfterChange)
+    assert.deepEqual(dialog.buttons, [updateCopy[initial].ok])
+    dialogMessages.add(dialog.message)
+    assert.deepEqual(host.installs, [])
+    assert.equal(host.quits(), 0)
+  }
+  for (const messages of [offers, downloaded, dialogMessages]) assert.equal(messages.size, DESKTOP_LOCALES.length)
+})
 
 for (const autoDownload of [false, true]) {
   test(`Windows ${autoDownload ? '自动' : '手动'}下载后选择稍后：正常退出不安装，重新打开后仍须明确确认`, async t => {

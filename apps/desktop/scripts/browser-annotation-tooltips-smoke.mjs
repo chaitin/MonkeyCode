@@ -32,7 +32,7 @@ await build({
       app.whenReady().then(async () => {
         const win = new BrowserWindow({ width: 640, height: 400, show: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } })
         await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<html lang="zh-CN"><title>批注提示验收</title></html>'))
-        const session = new BrowserAnnotationSession(win, { accountId: 'tooltip-test', sessionId: 'tooltip-test', tabId: 'main' }, win.webContents, async value => value, () => {}, () => {})
+        const session = new BrowserAnnotationSession(win, { accountId: 'tooltip-test', sessionId: 'tooltip-test', tabId: 'main' }, win.webContents, async value => value, () => {}, () => {}, () => 'zh-CN')
         session.bounds = { x: 0, y: 0, width: 640, height: 360 }
         session.active = true
         await session.showToolbar()
@@ -92,7 +92,7 @@ try {
   for (const [action, label] of [
     ['drag', '移动批注工具条'], ['capture', captureLabel], ['visibility', '隐藏标记'],
     ['compare', '按住查看原网页'], ['discard', '丢弃全部批注'],
-    ['send', '发送批注 · 按住 Ctrl / ⌘ 仅加入聊天'], ['close', '退出批注，保留草稿'],
+    ['send', '发送批注；按住 Ctrl 或 ⌘ 仅加入聊天'], ['close', '退出批注，保留草稿'],
   ]) await hover(action, label)
   assert.equal(await read('document.querySelector("#send").disabled'), true, '禁用发送仍显示说明')
   assert.equal(await read('document.querySelectorAll(".toolbar button[title]").length'), 0, '不得叠加系统原生提示')
@@ -113,7 +113,8 @@ try {
   await waitFor(() => read('document.querySelector("#toolbar-tooltip").hidden'))
   assert.equal(await app.evaluate(() => globalThis.tooltipSmoke.session.active), true, 'Escape 先收起提示，不退出批注')
   await app.evaluate(() => { globalThis.tooltipSmoke.session.layout({ x: 0, y: 0, width: 220, height: 360 }) })
-  await hover('send', '发送批注 · 按住 Ctrl / ⌘ 仅加入聊天')
+  await waitFor(() => read('innerWidth === 220 && document.getElementById("send").getBoundingClientRect().bottom <= innerHeight'))
+  await hover('send', '发送批注；按住 Ctrl 或 ⌘ 仅加入聊天')
   await app.evaluate(async () => {
     const view = globalThis.tooltipSmoke.session.toolbar.view
     const image = await view.withFrameCapture(() => view.webContents.capturePage())

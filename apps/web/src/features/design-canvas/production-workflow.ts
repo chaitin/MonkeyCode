@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 读取来源文稿、分镜组、制作任务及当前画布。
+ * [OUTPUT]: 提供文稿动作词条、片段归属和制作任务的原始错误。发送给执行端的请求沿用原任务标识。
+ * [POS]: 文稿与制作流程的衔接层。按钮按界面语言显示，执行请求携带原任务标识。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { productionStoryboardPlanScope, type CanvasDocument, type TextCanvasNode } from '@monkeyai/protocol'
 
 export { productionStoryboardPlanScope }
@@ -24,14 +30,14 @@ export function productionSegmentPrompt(root: TextCanvasNode, jobId: string): st
 }
 
 /** 制作任务不经过自由生成输入框，容器直接读取随画布推送的持久状态。 */
-export function productionMediaFeedback(document: CanvasDocument, nodeId: string): { rootId: string; status: 'failed' | 'unconfirmed'; error: string; versionNodeId?: string } | undefined {
+export function productionMediaFeedback(document: CanvasDocument, nodeId: string): { rootId: string; status: 'failed' | 'unconfirmed'; error?: string; versionNodeId?: string } | undefined {
   for (const root of document.nodes) {
     if (root.type !== 'text' || !root.production) continue
     const current = root.production.jobs.find(job => job.nodeId === nodeId && job.kind === 'video')
     const job = current ?? root.production.revisions?.flatMap(revision => revision.baseJobs).find(job => job.nodeId === nodeId && job.kind === 'video')
     if (!job || job.status !== 'failed' && job.status !== 'running') continue
     const unconfirmed = job.status === 'running' || /^media_(?:video_)?generation_(?:timeout|unknown)(?::|$)|^media_task_submission_interrupted(?::|$)/.test(job.error ?? '')
-    return { rootId: root.id, ...(current ? {} : { versionNodeId: job.nodeId }), status: unconfirmed ? 'unconfirmed' : 'failed', error: job.error || (unconfirmed ? '任务结果尚未确认，请继续查询以核对原任务。' : '生成未完成，请查询原任务查看原因。') }
+    return { rootId: root.id, ...(current ? {} : { versionNodeId: job.nodeId }), status: unconfirmed ? 'unconfirmed' : 'failed', error: job.error }
   }
 }
 
@@ -39,10 +45,12 @@ export function productionMediaFeedback(document: CanvasDocument, nodeId: string
  * 文稿上只提供新建操作；续跑已有操作靠选中容器后在对话里说明，
  * 不把来源文稿按钮变成历史任务入口。
  */
-export function productionManuscriptAction(node: TextCanvasNode, document?: CanvasDocument): { label: string } | undefined {
+export function productionManuscriptAction(node: TextCanvasNode, document?: CanvasDocument) {
   if (node.textRole === 'storyboard') return undefined
   if (document?.nodes.some(root => root.type === 'text' && root.production?.jobs.some(job => job.kind === 'plan' && job.storyboardGroupId && job.nodeId === node.id))) return undefined
-  return { label: node.textRole === 'script' ? '生成视觉设定与分镜' : node.textRole === 'assets' ? '生成分镜' : '生成剧本与分镜' }
+  if (node.textRole === 'script') return 'whiteboard.generateVisuals'
+  if (node.textRole === 'assets') return 'whiteboard.generateStoryboard'
+  return 'whiteboard.generateScript'
 }
 
 export function productionPrompt(node: TextCanvasNode): string {

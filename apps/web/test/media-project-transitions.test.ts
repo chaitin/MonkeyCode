@@ -4,12 +4,14 @@
  * [POS]: 媒体功能回归；纯计算用例不读取真实宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import test from 'node:test'
+import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 const loader = createSourceLoader({ '@/services/host': { windowTarget: () => null, host: {} },
   '@/services/acp': { connect: async () => ({ request: async (_method: string, params: { path: string }) => ({ url: params.path }) }) },
@@ -18,7 +20,7 @@ const loader = createSourceLoader({ '@/services/host': { windowTarget: () => nul
   './AudioNodeContent': { AudioClipWaveform: () => null },
 })
 const {
-  MEDIA_PROJECT_TRANSITIONS, MEDIA_PROJECT_TRANSITION_DEFAULT_MS, setMediaProjectTransition,
+  mediaProjectTransitionEntries, MEDIA_PROJECT_TRANSITIONS, MEDIA_PROJECT_TRANSITION_DEFAULT_MS, setMediaProjectTransition,
   mediaProjectClipSourceTime, mediaProjectTransitionDuration, mediaProjectTransitionExit, mediaProjectTransitionExitTransform, updateMediaProjectTransition, mediaProjectTransitionPreviewPair, mediaProjectTransitionPreviewTime, previousAdjacentClip, mediaProjectTransitionPhase, mediaProjectTransitionFade, mediaProjectTransitionEnter, mediaProjectTransitionRender,
   MEDIA_PROJECT_TRANSITION_DRAG_TYPE, mediaProjectTransitionDropTarget, applyMediaProjectTransitionAtBoundary, isMediaProjectTransitionKind,
 } = loader.load(loader.source('features/design-canvas/media-project-transitions.ts')) as any
@@ -26,11 +28,13 @@ const { MediaProjectTransitionPanel } = loader.load(loader.source('features/desi
 
 const clip = (id: string, startMs: number, durationMs: number, transition?: { kind: string; durationMs: number }) => ({ id, kind: 'video' as const, source: `assets/videos/${id}.mp4`, startMs, durationMs, ...(transition ? { transition } : {}) })
 
-test('transition catalogue matches the reference list with unique kinds', () => {
-  assert.deepEqual(MEDIA_PROJECT_TRANSITIONS.map((item: { label: string }) => item.label), ['交叉淡化', '淡入黑场', '淡入白场', '擦除', '滑动', '推动', '缩放'])
+test('transition catalogue matches the reference list with unique kinds', async () => {
+  const i18n = await initTestI18n('zh-CN')
+  const entries = mediaProjectTransitionEntries(i18n.t)
+  assert.deepEqual(entries.map((item: { label: string }) => item.label), ['交叉淡化', '淡入黑场', '淡入白场', '擦除', '滑动', '推动', '缩放'])
   const kinds = MEDIA_PROJECT_TRANSITIONS.map((item: { kind: string }) => item.kind)
   assert.equal(new Set(kinds).size, kinds.length)
-  for (const item of MEDIA_PROJECT_TRANSITIONS) assert.ok(item.description.trim())
+  for (const item of entries) assert.ok(item.description.trim())
   assert.deepEqual(setMediaProjectTransition(undefined, 'wipe'), { kind: 'wipe', durationMs: MEDIA_PROJECT_TRANSITION_DEFAULT_MS })
   // 切换转场类型要保留已经调过的时长。
   assert.deepEqual(setMediaProjectTransition({ kind: 'wipe', durationMs: 1_200 }, 'zoom'), { kind: 'zoom', durationMs: 1_200 })
@@ -118,8 +122,8 @@ test('transition phase windows respect the shorter neighbouring clip', () => {
 test('transition curves stay within 0-1 and peak mid-transition for fades', () => {
   for (const item of MEDIA_PROJECT_TRANSITIONS) {
     const start = mediaProjectTransitionEnter(item.kind, 0), end = mediaProjectTransitionEnter(item.kind, 1)
-    assert.equal(end.opacity, 1, `${item.label} 结束时必须完全显示`)
-    assert.ok(start.opacity >= 0 && start.opacity <= 1 && end.opacity >= 0 && end.opacity <= 1, `${item.label} 透明度越界`)
+    assert.equal(end.opacity, 1, `${item.kind} 结束时必须完全显示`)
+    assert.ok(start.opacity >= 0 && start.opacity <= 1 && end.opacity >= 0 && end.opacity <= 1, `${item.kind} 透明度越界`)
     assert.ok(end.wipe >= 0 && end.wipe <= 100)
     assert.ok(Math.abs(end.translateX) <= 100)
   }
@@ -167,7 +171,7 @@ test('转场卡片仅提示拖拽应用，搜索与锁定状态不依赖片段�
   await render({ onSelect: (kind: string) => picked.push(kind) })
   assert.equal(container.querySelectorAll('.media-project-effect-card').length, 7)
   assert.equal(container.querySelector('.media-project-library-hint'), null, '不展示底部常驻操作说明')
-  const wipe = container.querySelector<HTMLButtonElement>('[aria-label="应用转场 擦除"]')!
+  const wipe = container.querySelector<HTMLButtonElement>('[aria-label="转场 擦除"]')!
   assert.equal(wipe.draggable, true)
   await React.act(async () => wipe.click())
   assert.deepEqual(picked, [], '卡片点击永不应用或移除转场')
@@ -180,7 +184,7 @@ test('转场卡片仅提示拖拽应用，搜索与锁定状态不依赖片段�
   await React.act(async () => { setter.call(search, '擦除'); search.dispatchEvent(new window.Event('input', { bubbles: true })) })
   assert.equal(container.querySelectorAll('.media-project-transition-card').length, 1)
   await render({ dragDisabled: true })
-  assert.equal(container.querySelector<HTMLButtonElement>('[aria-label="应用转场 擦除"]')!.draggable, false)
+  assert.equal(container.querySelector<HTMLButtonElement>('[aria-label="转场 擦除"]')!.draggable, false)
 })
 
 test('转场卡片展示画面，悬浮播放并提示拖拽，离开停止动画', async t => {
@@ -206,7 +210,7 @@ test('转场卡片展示画面，悬浮播放并提示拖拽，离开停止动�
   assert.match(sources[0]!, /assets\/videos\/a.mp4-5999\.999/)
   assert.match(sources[1]!, /assets\/videos\/b.mp4-8000/)
   assert.equal(frames.size, 0, '静态卡片不占用动画帧')
-  const wipe = container.querySelector<HTMLButtonElement>('[aria-label="应用转场 擦除"]')!
+  const wipe = container.querySelector<HTMLButtonElement>('[aria-label="转场 擦除"]')!
   await React.act(async () => wipe.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true })))
   assert.match(document.querySelector('[role="tooltip"]')!.textContent ?? '', /拖到片段边缘（或两个片段之间）以应用/)
   assert.equal(container.querySelectorAll('.is-previewing').length, 1)

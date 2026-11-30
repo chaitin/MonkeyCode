@@ -1,6 +1,12 @@
+/**
+ * [INPUT]: 依赖调色参数、蒙版栅格与 WebGL 2。
+ * [OUTPUT]: 提供预览与导出共用的 GPU 帧渲染器，失败时报告设备、帧或纹理原因。
+ * [POS]: 将调色数据映射到着色器；调用方决定如何显示错误。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { MediaProjectMask, VideoColorGrading, VideoColorLut } from '@monkeyai/protocol'
 import { MediaProjectMaskRasterizer } from './media-project-masks'
-import { DEFAULT_COLOR_GRADING } from './color-grading'
+import { ColorGradingError, DEFAULT_COLOR_GRADING } from './color-grading'
 
 const EFFECT_UNIFORM_DEFAULTS = {
   fxInvert: 0, fxMotionBlur: 0, fxRadialBlur: 0, fxChromatic: 0, fxShadow: 0,
@@ -186,7 +192,7 @@ export class ColorGradingRenderer {
     this.verify = options.verify ?? 'always'
     this.preserveAlpha = options.preserveAlpha ?? false
     const gl = canvas.getContext('webgl2', { alpha: this.preserveAlpha, premultipliedAlpha: false, antialias: false, preserveDrawingBuffer: options.preserveDrawingBuffer ?? true }) as WebGL2RenderingContext | null
-    if (!gl) throw new Error('当前设备不支持 GPU 调色，请启用硬件加速')
+    if (!gl) throw new ColorGradingError('gpuUnavailable')
     this.gl = gl
     const maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number
     const maxBuffer = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number
@@ -201,11 +207,11 @@ export class ColorGradingRenderer {
         shaders.push(shader)
         gl.shaderSource(shader, source)
         gl.compileShader(shader)
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error('无法初始化 GPU 调色着色器')
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new ColorGradingError('gpuInit')
         gl.attachShader(program, shader)
       }
       gl.linkProgram(program)
-      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error('无法初始化 GPU 调色程序')
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new ColorGradingError('gpuInit')
     } catch (error) {
       gl.deleteProgram(program)
       throw error
@@ -250,13 +256,13 @@ export class ColorGradingRenderer {
     if (cached) { this.maskTextures.delete(key); this.maskTextures.set(key, cached); return cached }
     const canvas = (this.maskRasterizer ??= new MediaProjectMaskRasterizer()).render(masks, width, height, scale)
     const texture = gl.createTexture()
-    if (!texture) throw new Error('无法分配蒙版 GPU 纹理')
+    if (!texture) throw new ColorGradingError('maskTexture')
     try {
       gl.bindTexture(gl.TEXTURE_2D, texture)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas)
-      if (gl.getError() !== gl.NO_ERROR) throw new Error('蒙版 GPU 上传失败')
+      if (gl.getError() !== gl.NO_ERROR) throw new ColorGradingError('maskTexture')
     } catch (error) { gl.deleteTexture(texture); throw error }
     // 控制缓存数量，避免拖动参数不断积累 GPU 纹理；复用片段时无需重新栅格化。
     if (this.maskTextures.size >= 4) { const oldest = this.maskTextures.entries().next().value!; gl.deleteTexture(oldest[1]); this.maskTextures.delete(oldest[0]) }
@@ -266,9 +272,9 @@ export class ColorGradingRenderer {
 
   render(source: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement | OffscreenCanvas, width: number, height: number, grading: VideoColorGrading, time = 0, maxSize = Infinity, extras?: MediaProjectEffectUniforms, masks?: MediaProjectMask[]) {
     const gl = this.gl
-    if (gl.isContextLost()) throw new Error('GPU 调色上下文已丢失，请重新打开调色工具')
+    if (gl.isContextLost()) throw new ColorGradingError('gpuLost')
     // 预览可以降采样；导出不能静默降分辨率或返回黑帧。
-    if (!Number.isFinite(maxSize) && (width > this.maxWidth || height > this.maxHeight)) throw new Error('视频分辨率超过当前设备的 GPU 调色上限，请在支持该分辨率的设备上导出')
+    if (!Number.isFinite(maxSize) && (width > this.maxWidth || height > this.maxHeight)) throw new ColorGradingError('gpuSize')
     const ratio = Math.min(1, maxSize / Math.max(width, height), this.maxWidth / width, this.maxHeight / height)
     const targetWidth = Math.max(1, Math.round(width * ratio)), targetHeight = Math.max(1, Math.round(height * ratio))
     const resized = this.canvas.width !== targetWidth || this.canvas.height !== targetHeight
@@ -284,14 +290,14 @@ export class ColorGradingRenderer {
       const downsampled = this.sourceCanvas ??= document.createElement('canvas')
       if (downsampled.width !== targetWidth || downsampled.height !== targetHeight) { downsampled.width = targetWidth; downsampled.height = targetHeight }
       const context = downsampled.getContext('2d')
-      if (!context) throw new Error('无法初始化调色预览画布')
+      if (!context) throw new ColorGradingError('gpuInit')
       context.clearRect(0, 0, targetWidth, targetHeight)
       context.drawImage(source, 0, 0, targetWidth, targetHeight)
       textureSource = downsampled
     }
     // 带 Alpha 上传：投影效果需要读取源透明度，否则透明 SVG 无法产生投影。
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, textureSource)
-    if (strict && gl.getError() !== gl.NO_ERROR) throw new Error('视频帧上传失败，当前设备无法处理该分辨率')
+    if (strict && gl.getError() !== gl.NO_ERROR) throw new ColorGradingError('gpuFrame')
     if (grading.lut && this.currentLut !== grading.lut) {
       gl.activeTexture(gl.TEXTURE1)
       gl.bindTexture(gl.TEXTURE_3D, this.textures[1]!)
@@ -315,7 +321,7 @@ export class ColorGradingRenderer {
     }
     for (const key of Object.keys(EFFECT_UNIFORM_DEFAULTS) as Array<keyof MediaProjectEffectUniforms>) gl.uniform1f(this.location(key), extras?.[key] ?? EFFECT_UNIFORM_DEFAULTS[key])
     gl.drawArrays(gl.TRIANGLES, 0, 6)
-    if (strict && gl.getError() !== gl.NO_ERROR) throw new Error('GPU 调色渲染失败，未生成不完整画面')
+    if (strict && gl.getError() !== gl.NO_ERROR) throw new ColorGradingError('gpuFrame')
     return this.canvas
   }
 

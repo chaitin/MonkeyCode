@@ -2,6 +2,7 @@
  * [INPUT]: 依赖固定窗口目标、宿主数据位置接口、路径行与错误文案映射。
  * [OUTPUT]: 提供 StorageSection，数据路径和占用空间可复制；展示迁移与旧数据删除状态，发起位置更改（迁移现有数据，或在空目标里重新开始）。
  * [POS]: 本机存储设置；远程窗口不调用本机接口，迁移由主进程重启后执行，页面只确认已签发计划。
+ * 数量与空间按窗口语言显示，日志和所选目录保留原始路径。失败原因来自位置记录，旧记录允许缺少原因。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect, useState } from 'react'
@@ -36,7 +37,7 @@ const CLEANUP_POLL_MS = 2000
 const RESULT_VISIBLE_MS = 7 * 24 * 60 * 60 * 1000
 
 export function StorageSection() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const [status, setStatus] = useState<DataLocationStatus | null>(null)
   const [usage, setUsage] = useState<DataLocationUsage | null>(null)
   const [plan, setPlan] = useState<DataLocationPlan | null>(null)
@@ -119,8 +120,8 @@ export function StorageSection() {
         <PathRow label={t('settings.storage.current')} path={status?.dir ?? ''} />
         <div className="flex items-center gap-2 text-sm">
           <span className="w-32 shrink-0 text-muted-foreground">{t('settings.storage.usage')}</span>
-          {usage ? <span className="select-text">{formatBytes(usage.bytes)}</span> : <span className="flex items-center gap-2 text-muted-foreground"><Spinner className="size-3.5" />{t('settings.storage.measuring')}</span>}
-          {status && <Badge variant="secondary" className="ml-auto">{t(`settings.storage.source.${status.source}`)}</Badge>}
+          {usage ? <span className="select-text">{formatBytes(usage.bytes, i18n.language)}</span> : <span className="flex items-center gap-2 text-muted-foreground"><Spinner className="size-3.5" />{t('settings.storage.measuring')}</span>}
+          {status && <Badge variant="secondary" className="ms-auto">{t(`settings.storage.source.${status.source}`)}</Badge>}
         </div>
         {locked && (
           <Alert>
@@ -137,13 +138,16 @@ export function StorageSection() {
           <AlertDescription>
             {result.code === ErrorCode.dataLocationCancelled
               ? t('settings.storage.lastCancelled')
-              : t('settings.storage.lastFailed', { reason: friendlyError(result.code ?? ErrorCode.dataLocationCopyFailed, translate) })}
+              : t('settings.storage.lastFailed', { reason: result.code ? friendlyError(result.code, translate) : t('errors.unknown') })}
           </AlertDescription>
         </Alert>
       )}
       {result?.ok && result.skippedLinks ? (
         <Alert>
-          <AlertDescription>{t('settings.storage.skippedLinks', { count: result.skippedLinks })}</AlertDescription>
+          <AlertDescription>
+            <span>{t('settings.storage.skippedLinks', { count: result.skippedLinks })}</span>
+            <code dir="ltr" className="block w-fit select-text">logs/data-migration.log</code>
+          </AlertDescription>
         </Alert>
       ) : null}
       {cleanup && (
@@ -166,7 +170,7 @@ export function StorageSection() {
           <AlertDialogHeader>
             <AlertDialogTitle>{t(`settings.storage.${title}`)}</AlertDialogTitle>
             <AlertDialogDescription render={<div />} className="flex flex-col gap-2">
-              <code className="rounded bg-muted px-2 py-1 font-mono text-xs break-all text-foreground select-text">{plan?.target}</code>
+              <code dir="ltr" className="rounded bg-muted px-2 py-1 font-mono text-xs break-all text-foreground select-text">{plan?.target}</code>
               {plan?.mode === 'adopt' && <span>{t('settings.storage.adoptDesc')}</span>}
               <span>{t('settings.storage.restartDesc')}</span>
             </AlertDialogDescription>
@@ -179,14 +183,14 @@ export function StorageSection() {
                   <span className="flex flex-col gap-1">
                     {t('settings.storage.moveOption')}
                     <span className="text-xs text-muted-foreground">
-                      {t('settings.storage.copySize', { size: formatBytes(plan.bytes) })}
-                      {plan.freeBytes !== null && ` · ${t('settings.storage.freeSpace', { size: formatBytes(plan.freeBytes) })}`}
+                      {t('settings.storage.copySize', { size: formatBytes(plan.bytes, i18n.language) })}
+                      {plan.freeBytes !== null && ` · ${t('settings.storage.freeSpace', { size: formatBytes(plan.freeBytes, i18n.language) })}`}
                     </span>
                     {!plan.copyFits && <span className="text-xs text-destructive">{t('settings.storage.noSpaceForMove')}</span>}
                   </span>
                 </label>
                 {!startFresh && (
-                  <div className="flex flex-col gap-2 pl-6">
+                  <div className="flex flex-col gap-2 ps-6">
                     <span className="text-xs text-muted-foreground">{t('settings.storage.rebuildDesc')}</span>
                     <label className="flex cursor-pointer items-start gap-2 select-none">
                       <Checkbox className="mt-0.5" checked={deleteSource} onCheckedChange={(checked) => setDeleteSource(checked === true)} />

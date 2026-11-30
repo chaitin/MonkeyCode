@@ -1,9 +1,10 @@
 /**
- * [INPUT]: 工具调用投影、调用记录 JSON 与选中的语义字段位置。
+ * [INPUT]: 依赖共享 Unicode 匹配校验。 工具调用投影、调用记录 JSON 与选中的语义字段位置。
  * [OUTPUT]: 仅索引可查看的名称、说明、参数及输出，卡片本地化名称独立定位且不改写原始记录；排除调用身份、隐藏句柄及脱敏值，结构化文字返回逐层过滤，并将匹配映射回多层 JSON 转义文字。
  * [POS]: 搜索和调用记录共用的纯文字契约，不读取服务或创建 DOM。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { matchesAt } from '@/shared/text-search'
 import type { ToolCallView } from './types'
 import { continuedAgentId, describeTool, inputRecord, inputText } from './presentation'
 
@@ -108,8 +109,7 @@ export function toolRecordRange(call: ToolCallView, record: string, selection: T
   const part = toolSearchParts(call).find(part => part.key === selection.target.partKey)
   if (!part || selection.end <= selection.start) return
   const query = normalize(selection.query)
-  const expression = new RegExp(query.replace(/[|\\{}()[\]^$+*?.]/g, '\\$&'), 'iu')
-  if (!query || expression.exec(part.text.slice(selection.start, selection.end))?.[0].length !== selection.end - selection.start) return
+  if (!matchesAt(part.text, query, selection.start, selection.end)) return
   const layers: { start: number; raw: string }[] = []
   let current = record, prefix = 0
   for (const encoded of part.encoded ?? []) {

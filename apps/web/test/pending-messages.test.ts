@@ -1,25 +1,30 @@
 /**
  * [INPUT]: 依赖真实队列组件、草稿状态、DOM 与可控提交回调。
- * [OUTPUT]: 验证排队操作、手柄/键盘排序隔离正文、重连编辑占用和统一附件条展示。
+ * [OUTPUT]: 验证排队操作、手柄/键盘排序隔离正文、重连编辑占用、原文与设计偏好分行及统一附件条展示。
  * [POS]: 队列界面回归；宿主替身明确使用本机目标。
+ * 在同一条消息上切换十语，验证未确认重发及上传数字、单位和保留原文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createElement, act } from 'react'
+import type { i18n } from 'i18next'
+import { useTranslation } from 'react-i18next'
+import { DESKTOP_LOCALES } from '@monkeyai/protocol/desktop-locale'
 import type { QueuedMessage, SessionQueueSnapshot, SessionQueueRequest } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
+import type { LocalSubmission } from '../src/features/sessions/types.ts'
 import * as drafts from '../src/features/sessions/drafts.ts'
 
-async function fixture(t: any) {
+async function fixture(t: any, locale?: i18n) {
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const errors: unknown[] = []
   const calls: SessionQueueRequest[] = []
   const edits: QueuedMessage[] = []
   const loader = createSourceLoader({
-    'react-i18next': fakeTranslation(),
+    'react-i18next': locale ? { useTranslation: () => useTranslation(undefined, { i18n: locale }) } : fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/button': { Button: 'button' },
@@ -36,11 +41,12 @@ async function fixture(t: any) {
   let queue: SessionQueueSnapshot = { paused: false, messages: ['A', 'B', 'C'].map(text => ({ id: text.toLowerCase(), text, attachments: [] })) }
   let responder = async (_request: SessionQueueRequest) => {}
   let running = false
-  const render = () => act(async () => root.render(createElement(PendingMessages, { sessionId: 's', queue, disabled: false, running,onEdit: (message: QueuedMessage) => edits.push(message), onAction: async (request: SessionQueueRequest) => { calls.push(request); await responder(request) } })))
+  let local: LocalSubmission | undefined
+  const render = () => act(async () => root.render(createElement(PendingMessages, { sessionId: 's', queue, local, disabled: false, running, onEdit: (message: QueuedMessage) => edits.push(message), onAction: async (request: SessionQueueRequest) => { calls.push(request); await responder(request) } })))
   t.after(async () => { await act(async () => root.unmount()); dom.close() })
   await render()
   const click = async (element: Element | null) => { assert.ok(element); await act(async () => { (element as HTMLElement).click() }) }
-  return { container, calls, edits, errors, click, render, setQueue: async (value: SessionQueueSnapshot) => { queue = value; await render() }, setRunning: async (value: boolean) => { running = value; await render() }, respond: (fn: typeof responder) => { responder = fn }, rows: () => Array.from(container.querySelectorAll('.pending-item')) }
+  return { container, calls, edits, errors, click, render, setLocal: async (value: LocalSubmission) => { local = value; await render() }, setQueue: async (value: SessionQueueSnapshot) => { queue = value; await render() }, setRunning: async (value: boolean) => { running = value; await render() }, respond: (fn: typeof responder) => { responder = fn }, rows: () => Array.from(container.querySelectorAll('.pending-item')) }
 }
 
 test('compact queue supports keyboard movement, native dragging, sending and collapsing', async t => {
@@ -280,4 +286,43 @@ test('queued image attachments are clickable chips read through the session whil
   assert.ok(f.container.querySelector('.pending-files.composer-attachments.attachment-grid'))
   assert.equal(f.container.querySelectorAll('.pending-files > .attachment-card').length, 2)
   assert.equal(f.container.querySelectorAll('.pending-image').length, 1, 'non-image files get no thumbnail')
+})
+
+
+test('队列把发送时的设计偏好显示在正文外，编辑动作保留消息原值', async t => {
+  const f = await fixture(t)
+  const tag = 'Design-System „Nord“.'
+  const message = { id: 'q', text: 'Keep the buttons\n\nDesignauswahl:\n' + tag, attachments: [] }
+  await f.setQueue({ paused: false, messages: [message] })
+  const row = f.rows()[0]
+  assert.equal(row.querySelector('.pending-text')?.textContent, 'Keep the buttons')
+  assert.equal(row.querySelector('small[dir="auto"]')?.textContent, tag)
+  await f.click(row.querySelector('[aria-label="session.queue.edit"]'))
+  assert.deepEqual(f.edits, [message])
+})
+
+test('all desktop locales retain the queued message and format upload progress in the active language', async t => {
+  const languages = DESKTOP_LOCALES.map(option => option.value)
+  const locale = await initTestI18n(...languages)
+  const f = await fixture(t, locale)
+  const text = 'ملف résultat-2026.pdf'
+  const message = { id: 'same-message', text, attachments: [] }
+  await f.setQueue({ messages: [message], paused: true, dispatchingId: message.id })
+  await f.setLocal({ id: 'upload', text: 'Brouillon', attachments: [], upload: { index: 2, count: 3, sent: 1536, total: 4096 } })
+  const row = f.container.querySelector('li.pending-item')!
+  const resend = row.querySelector('button.pending-send-now')!
+  for (const language of languages) {
+    await act(async () => { await locale.changeLanguage(language) })
+    assert.equal(f.container.querySelector('li.pending-item'), row)
+    assert.equal(row.querySelector('.pending-text')?.textContent, text)
+    assert.equal(row.querySelector('.pending-text')?.getAttribute('dir'), 'auto')
+    assert.equal(resend.getAttribute('aria-label'), locale.t('session.queue.resend'))
+    assert.equal(f.container.querySelector<HTMLButtonElement>('.pending-resume')?.disabled, true)
+    const size = new Intl.NumberFormat(language, { style: 'unit', unit: 'kilobyte', minimumFractionDigits: 1, maximumFractionDigits: 1 })
+    assert.equal(f.container.querySelector('.pending-item[role=status] .pending-state')?.textContent,
+      locale.t('session.queue.uploadingMany', { index: 2, count: 3, sent: size.format(1.5), total: size.format(4) }))
+  }
+  assert.deepEqual(f.calls, [])
+  await f.click(resend)
+  assert.deepEqual(f.calls, [{ sessionId: 's', action: 'sendNow', id: message.id }])
 })

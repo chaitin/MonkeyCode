@@ -1,4 +1,10 @@
-import { test, type TestContext } from 'node:test'
+/**
+ * [INPUT]: 加载真实画布组件、视频控件与桌面词表。
+ * [OUTPUT]: 验证视频预览弹窗的自动播放、状态与关闭行为。
+ * [POS]: 桌面画布媒体预览回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { before, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
@@ -6,7 +12,9 @@ import * as React from 'react'
 import type { VideoCanvasNode } from '@monkeyai/protocol'
 import { DEFAULT_COLOR_GRADING } from '../src/features/design-canvas/color-grading.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 const mediaUrl = (name: string) => `https://media.example/${name}`
 

@@ -1,0 +1,11 @@
+{
+  "extensionName": {
+    "message": "Navegador de MonkeyAI"
+  },
+  "extensionNameDevelopment": {
+    "message": "Navegador de MonkeyAI (desarrollo)"
+  },
+  "extensionDescription": {
+    "message": "Usa una pestaña del navegador en una conversación con MonkeyAI. Puedes pausar o detener el control en cualquier momento."
+  }
+}

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖媒体导出任务与门控的编码、保存回调。
+ * [OUTPUT]: 验证任务快照、状态、取消、重试和写入后的回执。
+ * [POS]: 渲染端媒体工程导出回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { MediaProjectCanvasNode } from '@monkeyai/protocol'
@@ -12,7 +18,7 @@ function setup(t: test.TestContext, encode?: (...args: any[]) => Promise<Blob>, 
   const loader = createSourceLoader({ './media-project-export': { exportMediaProjectVideo: exporter, exportMediaProjectWav: exporter, downloadMediaProject: async (...args: any[]) => { saves.push(args); return save ? save(...args) : { saved: true, path: '/tmp/output.mp4' } } } })
   const api = loader.load(loader.source('features/design-canvas/media-project-export-jobs.ts')) as Jobs
   t.after(() => { for (const job of Object.values(api.useMediaProjectExportJobs.getState().jobs)) api.dismissMediaProjectExport(job.sessionId, job.nodeId) })
-  const plan: Parameters<Jobs['startMediaProjectExport']>[0] = { sessionId: 's', designPath: 'd', node: structuredClone(node), destination: 'local', choice: { format: 'mp4', settings: { width: 1280, height: 720, frameRate: 30, bitrate: 2_500_000, codec: 'avc', audioBitrate: 192_000 } } }
+  const plan: Parameters<Jobs['startMediaProjectExport']>[0] = { untitledName: '视频工程', sessionId: 's', designPath: 'd', node: structuredClone(node), destination: 'local', choice: { format: 'mp4', settings: { width: 1280, height: 720, frameRate: 30, bitrate: 2_500_000, codec: 'avc', audioBitrate: 192_000 } } }
   const job = (sessionId = 's') => api.useMediaProjectExportJobs.getState().jobs[api.mediaProjectExportKey(sessionId, 'p')]!
   return { api, plan, encodings, saves, job }
 }
@@ -93,7 +99,7 @@ for (const cancelled of [false, true]) test(`local saving ${cancelled ? 'cancell
   const h = setup(t, undefined, async () => cancelled ? { saved: false } : undefined)
   await h.api.startMediaProjectExport(h.plan)
   assert.equal(h.job().status, cancelled ? 'cancelled' : 'succeeded')
-  assert.equal(h.job().completionLabel, cancelled ? undefined : '已开始下载')
+  assert.equal(h.job().completion, cancelled ? undefined : 'downloading')
   assert.equal(h.job().error, undefined)
 })
 

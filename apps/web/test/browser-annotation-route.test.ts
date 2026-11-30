@@ -90,7 +90,7 @@ test('标签已关闭时明确失败，不导航到相同网址充当原网页',
   await f.render(true, { ...request, tabId: 'closed-tab' })
   await f.visible(true)
   assert.equal(f.calls.filter(call => call.command.type === 'edit').length, 0)
-  assert.match(f.errors[0], /原网页已关闭/)
+  assert.equal(f.errors[0], 'webAnnotation.originalClosed')
   assert.deepEqual(f.completed, ['request'])
 })
 test('打开批注网页保留原导航，完成后保留原会话，显式导航才退出编辑定位', () => {

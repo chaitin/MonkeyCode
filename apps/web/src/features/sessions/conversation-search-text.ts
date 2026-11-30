@@ -1,9 +1,10 @@
 /**
- * [INPUT]: 依赖引用选段、正文共享解析器、用户气泡解析器与已显示的正文节点。
- * [OUTPUT]: 提取保留段落的可读预览及一致的搜索文字，将规范化位置映射到逐文本节点范围及选中文字矩形；文件入口按已验证显示名索引，跨节点树匹配返回多段高亮；工具命中只映射目标记录的语义字段，翻译名称只在该卡片标题上高亮。
+ * [INPUT]: 依赖共享 Unicode 匹配校验。 依赖引用选段、正文共享解析器、用户气泡解析器与已显示的正文节点。
+ * [OUTPUT]: 已验证的工作区根目录可按当前界面语言投影。 提取保留段落的可读预览及一致的搜索文字，将规范化位置映射到逐文本节点范围及选中文字矩形；文件入口按已验证显示名索引，跨节点树匹配返回多段高亮；工具命中只映射目标记录的语义字段，翻译名称只在该卡片标题上高亮。
  * [POS]: 只解析文字，不为历史记录创建或渲染 DOM；行内格式不打断短语。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { matchesAt } from '@/shared/text-search'
 import { getMarkdown, parseMarkdownToStructure, tokenizeHtml, type ParsedNode } from 'stream-markdown-parser'
 import { renderToString } from 'katex'
 import type { ToolSearchTarget } from '@/entities/tool-call/tool-search'
@@ -14,7 +15,7 @@ import { parseUserMarkdown, type UserMarkdownInline } from './user-markdown'
 
 const markdown = configureParser(getMarkdown('conversation-search'))
 export const normalizeSearchText = (text: string) => text.replace(/\s+/gu, ' ').trim()
-export const searchExpression = (query: string) => new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
+
 
 function nodeText(node: ParsedNode, fileText?: Map<ParsedNode, string>): string {
   if (fileText?.has(node)) return fileText.get(node)!
@@ -58,11 +59,14 @@ export function visibleSearchText(source: string, role: 'user' | 'assistant', us
   return normalizeSearchText(visibleMessageText(source, role, userMarkdown))
 }
 
-/** 只验证纯路径代码块，不为历史消息创建 DOM；整块成功才与入口使用同一显示名。 */
-export function resolveSearchFileText(source: string, files: Pick<MarkdownFiles, 'resolve' | 'paths'>, workspace: string, final = true): Promise<string> | undefined {
+export type SearchFileText = string | ((workspace: string) => string)
+
+/** 只验证纯路径代码块。整块成功才使用入口显示名，根目录按当前语言取词。 */
+export function resolveSearchFileText(source: string, files: Pick<MarkdownFiles, 'resolve' | 'paths'>, final = true): Promise<SearchFileText> | undefined {
   if (!/`{3}|~{3}|^(?: {4}|\t)/m.test(source)) return
   const nodes = parseMarkdownToStructure(source, markdown, { final })
   const replacements = new Map<ParsedNode, string>()
+  const rootLabels = new Map<ParsedNode, (workspace: string) => string>()
   const pending: Promise<void>[] = []
   const visit = (node: ParsedNode) => {
     const value = node as ParsedNode & { code?: string; language?: string; loading?: boolean; diff?: boolean }
@@ -70,7 +74,10 @@ export function resolveSearchFileText(source: string, files: Pick<MarkdownFiles,
       const rows = fileBlockCandidates((value.code ?? '').replace(/\n$/, ''), value.language, files.paths)
       const candidates = rows?.flatMap(row => row.candidate ? [row.candidate] : [])
       if (candidates?.length) pending.push(Promise.all(candidates.map(candidate => resolveCandidate(files, candidate))).then(values => {
-        if (values.every(value => value.status === 'resolved')) replacements.set(node, values.map((value, index) => fileReferenceLabel(candidates[index]!, value.path, workspace)).join('\n') + '\n')
+        if (!values.every(value => value.status === 'resolved')) return
+        const label = (workspace: string) => values.map((value, index) => fileReferenceLabel(candidates[index]!, value.path, workspace)).join('\n') + '\n'
+        if (values.some(value => value.path === '.')) rootLabels.set(node, label)
+        else replacements.set(node, label(''))
       }, () => {}))
     }
     for (const child of Object.values(node)) {
@@ -80,7 +87,13 @@ export function resolveSearchFileText(source: string, files: Pick<MarkdownFiles,
   }
   nodes.forEach(visit)
   if (!pending.length) return
-  return Promise.all(pending).then(() => normalizeSearchText(nodes.map(node => nodeText(node, replacements)).join('\n')))
+  return Promise.all(pending).then(() => {
+    const render = (workspace: string) => {
+      for (const [node, label] of rootLabels) replacements.set(node, label(workspace))
+      return normalizeSearchText(nodes.map(node => nodeText(node, replacements)).join('\n'))
+    }
+    return rootLabels.size ? render : render('')
+  })
 }
 
 /** 代码面板在开放的 Shadow DOM 中；同时观察正文和这些独立的节点树。 */
@@ -176,7 +189,7 @@ function renderedSearchText(row: HTMLElement, label?: HTMLElement) {
     }
     if (!(node instanceof Element)) return
     if (node.matches('button:not(.markdown-file-reference):not([data-mention]), svg, style, script, [hidden], .sr-only, .code-block-header, .katex-mathml, [data-gutter], [data-line-number-content], [data-search-ignore]')) return
-    const block = node.matches('p, pre, li, h1, h2, h3, h4, h5, h6, blockquote, tr, td, th, [role="heading"], .user-message-content > div, [data-line], .markdown-file-row')
+    const block = node.matches('p, pre, li, h1, h2, h3, h4, h5, h6, blockquote, tr, td, th, [role="heading"], .user-message-content > div, [data-line], [data-slot="code-block-line"], .markdown-file-row')
     if (block || node.tagName === 'BR') space()
     for (const child of (node.shadowRoot ?? node).childNodes) visit(child)
     if (block) space()
@@ -203,15 +216,16 @@ export function searchRanges(row: HTMLElement, location: SearchLocation): Range[
   if (location.tool && !label) return []
   const { text, spans } = renderedSearchText(row, label)
   const query = normalizeSearchText(location.query)
-  if (!query || location.end <= location.start || searchExpression(query).exec(text.slice(location.start, location.end))?.[0].length !== location.end - location.start) return []
+  if (!matchesAt(text, query, location.start, location.end)) return []
   const ranges: Range[] = []
-  let root: Node | undefined
+  let previousBoundary: Node | undefined
   for (const span of spans) {
     const from = Math.max(location.start, span.start), to = Math.min(location.end, span.end)
     if (from >= to) continue
-    // 同一匹配跨正文和代码的独立节点树时，按连续片段分别创建范围。
-    if (span.node.getRootNode() !== root) {
-      root = span.node.getRootNode()
+    // 代码与正文可在同一 DOM 树内。跨过工具栏时另起选区，避免把复制按钮也标黄。
+    const boundary = span.node.parentElement?.closest('pre') ?? span.node.getRootNode()
+    if (boundary !== previousBoundary) {
+      previousBoundary = boundary
       const range = row.ownerDocument.createRange()
       range.setStart(span.node, span.offset + from - span.start)
       ranges.push(range)

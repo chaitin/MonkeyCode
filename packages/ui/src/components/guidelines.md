@@ -8,9 +8,11 @@
 
 成员清单：
 
+- `direction.tsx`：导出 Base UI 的方向 Provider；菜单、浮层和键盘交互继承桌面的阅读方向。
+
 - `code-block.tsx`：shadcn/ui Base UI 代码块的标题、操作、正文、行和底部插槽；行号不进入代码选区。
 
-- `alert-dialog.tsx`：确认对话框；主题统一淡描边、柔和阴影、缩放、内容渐显与关闭动效。
+- `alert-dialog.tsx`：确认对话框；主题统一淡描边、柔和阴影、缩放、内容渐显与关闭动效。 宽窗口标题与正文按界面阅读方向对齐。
 - `alert.tsx`：警示内容。
 - `avatar.tsx`：头像与缺省内容。
 - `badge.tsx`：标记。
@@ -42,10 +44,10 @@
 - `sidebar-menu-variants.ts`：侧栏菜单按钮的外观与尺寸配方；折叠优先级保持不变。
 - `sidebar.tsx`：响应式侧栏、快捷键与折叠上下文；可选 rail 插槽只挂载于桌面可折叠侧栏，作为 sidebar-inner 的兄弟节点，避免手柄被内容或壁纸裁切；`SidebarRail` 单击不切换折叠，接了 `onResize` 后可拖动调宽（拖动每帧只在侧栏子树写最新 `--sidebar-width`，相同像素宽度不重复写；松手取消待执行帧并同步最终宽度到壳层，再回调保存；取消和卸载移除局部预览并清理帧，折叠态拖动先钉开）。默认不带 title，避免系统提示盖住主题；说明由调用方放在 aria-label。
 - `skeleton.tsx`：加载占位。
-- `sonner.tsx`：为通知提供主题和状态图标。Sonner 按调用方指定的位置计算锚点、堆叠和动画，弹窗开关期间沿用同一位置。
+- `sonner.tsx`：为通知提供主题和状态图标，允许调用方传入读屏文案和卡片类名。Sonner 按调用方指定的位置计算锚点、堆叠和动画，弹窗开关期间沿用同一位置。
 - `spinner.tsx`：加载旋转图标，细弧线样式；只用于真正在等加载的地方，任务进行中不用它。
 - `status.tsx`：复用 Badge 显示状态、脉冲和可翻译标签。
-- `switch.tsx`：开关。
+- `switch.tsx` 两种尺寸的开关共用选中位移，滑块沿当前阅读方向在轨道内移动。
 - `table.tsx`：表格结构。
 - `sliding-indicator.tsx`：手写分段的选中底板。按选中项真实边框写入共享滑板变量，和页签 Indicator 用同一套 220ms 滑动。
 - `tabs.tsx`：标签页。底色页签滑一块选中底板，下划线页签滑同一条下划线，时长相同；调用方可用 indicator 关掉。
@@ -53,6 +55,8 @@
 - `toggle-group.tsx`：切换按钮组。
 - `toggle.tsx`：切换按钮。
 - `tooltip.tsx`：Base UI 悬停提示与 Portal 定位；使用比菜单更轻的主题阴影，保留原背景与箭头；内容保留 tooltip-content 标记，原生预览按此识别无 role 的可见浮层。
+
+SidebarTrigger 的隐藏文字沿用调用方提供的读屏名称。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 - 选择框入口默认沿用双箭头；同一业务行需要统一展开标记时，仅该入口传入 indicator，不改变其他选择框或键盘交互。

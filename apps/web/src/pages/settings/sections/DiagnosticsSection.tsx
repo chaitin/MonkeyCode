@@ -31,7 +31,7 @@ function StatusRow({ label, children }: { label: string; children: ReactNode }) 
 }
 
 export function DiagnosticsSection() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const ready = useSessions((s) => s.ready)
   const status = useSettings((s) => s.status)
   const sync = useSettings((s) => s.config?.models.status ?? null)
@@ -167,7 +167,7 @@ export function DiagnosticsSection() {
               <span>{sync ? t(`settings.models.syncState.${sync.state}`) : t('settings.diagnostics.noTeam')}</span>
               {sync?.fetchedAt && (
                 <time dateTime={sync.fetchedAt} className="text-xs text-muted-foreground">
-                  {new Date(sync.fetchedAt).toLocaleString()}
+                  {new Date(sync.fetchedAt).toLocaleString(i18n.language)}
                 </time>
               )}
             </div>

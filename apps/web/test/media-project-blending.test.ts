@@ -1,9 +1,17 @@
-import test from 'node:test'
+/**
+ * [INPUT]: 读取媒体工程编辑器、真实桌面词表与可控的媒体数据。
+ * [OUTPUT]: 核对属性编辑操作与底层轨道、预览和导出参数。
+ * [POS]: 媒体工程的交互与数据契约回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import test, { before } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import type { MediaProjectCanvasNode, MediaProjectMediaClip, MediaProjectTrack } from '@monkeyai/protocol'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createMediaProjectExportMock } from './helpers/media-project-export-mock.ts'
 
@@ -33,7 +41,7 @@ test('混合控件实时作用于整层，支持撤销重做与保存，不重�
   await click('选择片段 上层')
   const image = host.querySelector('.media-project-player-stage img')
   await click('混合模式')
-  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(item => item.textContent === 'Multiply')!
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(item => item.textContent === '正片叠底')!
   assert.ok(option)
   await React.act(async () => { option.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true })); option.click() })
   const wrap = () => host.querySelector<HTMLElement>('.media-project-player-layer-wrap')!
@@ -68,7 +76,7 @@ test('文字先改混合透明度再选模式，保存规范化回显后仍可�
   const input = host.querySelector<HTMLInputElement>('[aria-label="混合不透明度"]')!
   await React.act(async () => { Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(input, '50'); input.dispatchEvent(new window.Event('input', { bubbles: true })) })
   await click('混合模式')
-  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(item => item.textContent === 'Multiply')!
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(item => item.textContent === '正片叠底')!
   await React.act(async () => { option.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true })); option.click() })
   await click('保存')
   assert.equal(host.querySelector<HTMLButtonElement>('[aria-label="撤销"]')!.disabled, false)

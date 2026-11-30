@@ -1,9 +1,11 @@
 /**
- * [INPUT]: 接收固定底图、可选已有批注及显式保存回调。
+ * [INPUT]: 接收当前界面语言、固定底图、可选已有批注及显式保存回调。
  * [OUTPUT]: 可信截图编辑层，支持元素选区、拖拽区域、稳定编号、多行输入与编辑删除，最后一条删除同步移除附件；改文字保留目标快照，重画区域清除元素信息。
  * [POS]: 固定附件编辑层；网页就地输入由独立原生浮层承载，保存只交付聊天草稿。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { errorMessage } from '@/shared/errors'
+import { useTranslation } from 'react-i18next'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { BROWSER_ANNOTATION_LIMITS as LIMITS, isBrowserAnnotation, type BrowserAnnotation, type BrowserAnnotationItem, type BrowserAnnotationRect } from '@monkeyai/protocol'
 import type { BrowserAnnotationCapture } from '@monkeyai/host-bridge'
@@ -20,6 +22,8 @@ export function BrowserAnnotationEditor({ capture, initial, selectedId, region =
   onClose(): void
   onRemove?(): void
 }) {
+  const { t, i18n } = useTranslation()
+  const number = (value: number) => value.toLocaleString(i18n.language)
   const [items] = useState(initial?.items ?? [])
   const selected = initial?.items.find(item => item.id === selectedId)
   const [rect, setRect] = useState<BrowserAnnotationRect | null>(selected?.rect ?? (region ? null : capture.rect))
@@ -61,10 +65,10 @@ export function BrowserAnnotationEditor({ capture, initial, selectedId, region =
   const persist = async (next: BrowserAnnotationItem[]) => {
     if (busy || !next.length) return
     const annotation: BrowserAnnotation = { version: 1, id: capture.id, url: capture.url, title: capture.title, capturedAt: capture.capturedAt, width: capture.width, height: capture.height, baseUri: capture.baseUri, items: next }
-    if (!isBrowserAnnotation(annotation)) { setError('批注超出数量或文字上限，请精简后重试'); return }
+    if (!isBrowserAnnotation(annotation)) { setError('annotation_limit_exceeded'); return }
     setBusy(true); setError('')
     try { await onCommit(annotation, await renderBrowserAnnotation(capture.dataUrl, annotation)) }
-    catch (error) { if (mounted.current) setError(annotationError(error)) }
+    catch (error) { if (mounted.current) setError(errorMessage(error)) }
     finally { if (mounted.current) setBusy(false) }
   }
   const save = () => {
@@ -98,26 +102,26 @@ export function BrowserAnnotationEditor({ capture, initial, selectedId, region =
         if (Math.abs(p.x - start.x) * size.width < 4 && Math.abs(p.y - start.y) * size.height < 4) setRect({ x: Math.max(0, p.x - 0.015), y: Math.max(0, p.y - 0.015), width: Math.min(0.03, 1 - Math.max(0, p.x - 0.015)), height: Math.min(0.03, 1 - Math.max(0, p.y - 0.015)) })
         input.current?.focus()
       }} onPointerCancel={() => { drag.current = null }}>
-      <img src={capture.dataUrl} alt="批注所用的固定网页截图" draggable={false} />
-      {items.map(item => <button key={item.id} type="button" className="browser-annotation-mark" style={rectStyle(item.rect)} aria-label={'编辑批注 ' + item.number} disabled={busy} onClick={() => select(item)}><span>{item.number}</span></button>)}
+      <img src={capture.dataUrl} alt={t('webAnnotation.frozenAlt')} draggable={false} />
+      {items.map(item => <button key={item.id} type="button" className="browser-annotation-mark" style={rectStyle(item.rect)} aria-label={t('webAnnotation.editItem', { number: item.number })} disabled={busy} onClick={() => select(item)}><span>{item.number}</span></button>)}
       {rect && <div className="browser-annotation-selection" style={rectStyle(rect)} />}
-      {rect && <div className="browser-annotation-popover" role="dialog" aria-label={editing ? '编辑网页批注' : '添加网页批注'} style={{ left, top, width: popupWidth }}>
-        <header><strong><span className="browser-annotation-number">{items.find(item => item.id === editing)?.number ?? nextNumber.current}</span> {editing ? '编辑批注' : '添加批注'}</strong><button type="button" aria-label="关闭批注编辑" disabled={busy} onClick={onClose}>×</button></header>
-        <textarea ref={input} value={text} rows={3} placeholder="描述你希望修改的地方…" aria-label="批注内容" disabled={busy}
+      {rect && <div className="browser-annotation-popover" role="dialog" aria-label={editing ? t('webAnnotation.editDialog') : t('webAnnotation.addDialog')} style={{ left, top, width: popupWidth }}>
+        <header><strong><span className="browser-annotation-number">{items.find(item => item.id === editing)?.number ?? nextNumber.current}</span> {editing ? t('webAnnotation.editTitle') : t('webAnnotation.addTitle')}</strong><button type="button" aria-label={t('webAnnotation.closeEditor')} disabled={busy} onClick={onClose}>×</button></header>
+        <textarea dir="auto" ref={input} value={text} rows={3} placeholder={t('webAnnotation.placeholder')} aria-label={t('webAnnotation.text')} disabled={busy}
           onChange={event => setText(event.target.value)}
           onKeyDown={event => {
             event.stopPropagation()
             if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) { event.preventDefault(); save() }
           }} />
-        {error && <p className="browser-annotation-error" role="alert">{error}</p>}
-        <footer><small>{Array.from(text).length}/{LIMITS.text}</small>
-          {editing && (items.length > 1 || onRemove) && <Button type="button" size="sm" variant="ghost" className="browser-annotation-remove" disabled={busy} onClick={() => { if (items.length === 1) onRemove?.(); else void persist(items.filter(item => item.id !== editing)) }}>删除</Button>}
-          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onClose}>取消</Button>
-          <Button type="button" size="sm" disabled={busy || !text.trim() || Array.from(text).length > LIMITS.text} onClick={save}>{busy ? '正在保存…' : editing ? '保存修改' : '加入聊天'}</Button></footer>
-        <small className="browser-annotation-key-hint">Ctrl / ⌘ + Enter 保存 · Enter 换行</small>
+        {error && <p className="browser-annotation-error" role="alert">{annotationError(error, t)}</p>}
+        <footer><small>{number(Array.from(text).length)}/{number(LIMITS.text)}</small>
+          {editing && (items.length > 1 || onRemove) && <Button type="button" size="sm" variant="ghost" className="browser-annotation-remove" disabled={busy} onClick={() => { if (items.length === 1) onRemove?.(); else void persist(items.filter(item => item.id !== editing)) }}>{t('webAnnotation.delete')}</Button>}
+          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onClose}>{t('webAnnotation.cancel')}</Button>
+          <Button type="button" size="sm" disabled={busy || !text.trim() || Array.from(text).length > LIMITS.text} onClick={save}>{busy ? t('webAnnotation.saving') : editing ? t('webAnnotation.saveChanges') : t('webAnnotation.addToChat')}</Button></footer>
+        <small className="browser-annotation-key-hint">{t('webAnnotation.keyboard')}</small>
       </div>}
     </div>
-    <div className="browser-annotation-caption"><span>{rect ? '当前截图已定格，拖动可重新选区' : '在画面上拖动，选择要批注的区域'}</span><Button type="button" size="sm" variant="outline" disabled={busy} onClick={onClose}>{initial ? '返回预览' : '返回网页'}</Button></div>
+    <div className="browser-annotation-caption"><span>{rect ? t('webAnnotation.reselect') : t('webAnnotation.selectRegion')}</span><Button type="button" size="sm" variant="outline" disabled={busy} onClick={onClose}>{initial ? t('webAnnotation.backToPreview') : t('webAnnotation.backToPage')}</Button></div>
   </div>
 }
 function rectStyle(rect: BrowserAnnotationRect) { return { left: rect.x * 100 + '%', top: rect.y * 100 + '%', width: rect.width * 100 + '%', height: rect.height * 100 + '%' } }

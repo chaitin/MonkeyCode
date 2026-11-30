@@ -1,16 +1,122 @@
 /**
- * [INPUT]: 依赖实际鸿蒙打包入口、Node 构建子进程及含快捷方式与 ohpm 清单的临时工程。
- * [OUTPUT]: 验证包名与版本同步、旧壳重建、公钥进入新输出、签名凭据隔离，以及构建失败时停止组包。
- * [POS]: HAP 组包前的桌面壳回归；在 SDK 准备前终止，不冒充鸿蒙实机验收。
+ * [INPUT]: 读取桌面语言清单、随包政策和原生权限配置，以临时工程执行组包准备。
+ * [OUTPUT]: 验证离线正文、权限用途及范围、包名与版本同步、桌面壳重建与签名凭据隔离。
+ * [POS]: 桌面 HAP 的源码资源与构建入口回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { generateKeyPairSync } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { packageOhos } from './package-ohos.mjs'
+import { vendorPermissions, verifyPrivacyDocuments } from './harmony-hap-dep-seed.mjs'
+import { DESKTOP_LOCALES, desktopLanguageDirection } from '../packages/protocol/src/desktop-locale.ts'
+
+const resources = new URL('../harmony/electron/src/main/resources/', import.meta.url)
+const nativeLocales = {
+  'zh-CN': 'zh', 'zh-TW': 'zh_Hant', 'en-US': 'base', 'ja-JP': 'ja', 'ko-KR': 'ko',
+  'es-419': 'es', 'fr-FR': 'fr', 'de-DE': 'de', 'ru-RU': 'ru', ar: 'ar',
+}
+
+function strings(file) {
+  const entries = JSON.parse(readFileSync(file, 'utf8')).string
+  return Object.fromEntries(entries.map(({ name, value }) => [name, value]))
+}
+
+test('每种桌面语言有完整的原生按钮、离线政策和对应书写方向', () => {
+  assert.deepEqual(Object.keys(nativeLocales).sort(), DESKTOP_LOCALES.map(option => option.value).sort())
+  const expected = Object.keys(strings(new URL('base/element/string.json', resources))).sort()
+  const documents = new Set()
+  for (const [locale, directory] of Object.entries(nativeLocales)) {
+    const copy = strings(new URL(`${directory}/element/string.json`, resources))
+    assert.deepEqual(Object.keys(copy).sort(), expected, locale)
+    assert(Object.values(copy).every(value => typeof value === 'string' && value.trim()), locale)
+    assert.notEqual(copy.privacy_agree, copy.privacy_disagree)
+    assert.notEqual(copy.OpenNewWindow_label, 'OpenNewWindow')
+    assert.equal(copy.EntryAbility_label, locale.startsWith('zh') ? '百智办公' : 'MonkeyAI')
+    documents.add(copy.privacy_document)
+    const html = readFileSync(new URL(`rawfile/${copy.privacy_document}`, resources), 'utf8')
+    assert.match(html, new RegExp(`<html lang="${locale}"`))
+    assert.equal(html.match(/<html[^>]* dir="([^"]+)"/)?.[1] ?? 'ltr', desktopLanguageDirection(locale))
+    assert.equal(html.match(/<h2>/g)?.length, 9)
+    assert.equal(html.match(/<li>/g)?.length, 20)
+    assert.equal(html.match(/<h1>([^<]+)<\/h1>/)?.[1], html.match(/<title>([^<]+)<\/title>/)?.[1])
+    assert.match(html, /<link rel="stylesheet" href="privacy\.css"/)
+    assert.doesNotMatch(html, /<script\b|(?:href|src)="(?:https?:)?\/\//i)
+  }
+  assert.equal(documents.size, DESKTOP_LOCALES.length)
+  assert(existsSync(new URL('rawfile/privacy.css', resources)))
+})
+
+test('构包前拒绝串用正文、错误方向和缺失的离线资源', t => {
+  const project = mkdtempSync(join(tmpdir(), 'ohos-policy-'))
+  t.after(() => rmSync(project, { recursive: true, force: true }))
+  const root = join(project, 'harmony/electron/src/main/resources')
+  cpSync(resources, root, { recursive: true })
+  verifyPrivacyDocuments(project)
+  const japanese = join(root, 'ja/element/string.json')
+  const original = readFileSync(japanese, 'utf8')
+  writeFileSync(japanese, original.replace('privacy_ja.html', 'privacy_en.html'))
+  assert.throws(() => verifyPrivacyDocuments(project), /ja-JP.*privacy_en\.html/)
+  writeFileSync(japanese, original)
+  const arabic = join(root, 'rawfile/privacy_ar.html')
+  const rtl = readFileSync(arabic, 'utf8')
+  writeFileSync(arabic, rtl.replace('dir="rtl"', 'dir="ltr"'))
+  assert.throws(() => verifyPrivacyDocuments(project), /ar.*privacy_ar\.html/)
+  writeFileSync(arabic, rtl)
+  rmSync(join(root, 'rawfile/privacy_ja.html'))
+  assert.throws(() => verifyPrivacyDocuments(project), /ja 隐私政策：privacy_ja\.html/)
+  cpSync(new URL('rawfile/privacy_ja.html', resources), join(root, 'rawfile/privacy_ja.html'))
+  rmSync(join(root, 'rawfile/privacy.css'))
+  assert.throws(() => verifyPrivacyDocuments(project), /privacy\.css/)
+})
+
+test('权限文案跟随上游实际声明，覆盖已有地区占位符和缺少的语言目录', t => {
+  const project = mkdtempSync(join(tmpdir(), 'ohos-permissions-'))
+  t.after(() => rmSync(project, { recursive: true, force: true }))
+  const main = join(project, 'harmony/web_engine/src/main')
+  const root = join(main, 'resources')
+  const file = (directory) => join(root, directory, 'element/string.json')
+  const manifest = join(main, 'module.json5')
+  for (const directory of ['en_US', 'zh_TW', 'zh_Hans_HK', 'it']) {
+    mkdirSync(join(root, directory, 'element'), { recursive: true })
+    writeFileSync(file(directory), JSON.stringify({ string: [
+      { name: 'microphone', value: 'upstream' }, { name: 'untouched', value: 'original' },
+    ] }))
+  }
+  const putPermissions = names => writeFileSync(manifest, JSON.stringify({
+    module: { requestPermissions: names.map(name => ({ name: 'ohos.permission.' + name })) },
+  }, null, 2).replaceAll('\n', '\r\n'))
+  putPermissions(['CAMERA', 'MICROPHONE', 'INTERNET'])
+  vendorPermissions(project)
+  let listed = JSON.parse(readFileSync(manifest, 'utf8')).module.requestPermissions
+  assert.deepEqual(listed, [
+    { name: 'ohos.permission.MICROPHONE', reason: '$string:microphone', usedScene: { abilities: ['EntryAbility'], when: 'inuse' } },
+    { name: 'ohos.permission.INTERNET' },
+  ])
+  for (const directory of Object.values(nativeLocales)) {
+    assert.deepEqual(Object.keys(strings(file(directory))), ['microphone'])
+  }
+  putPermissions(['MICROPHONE', 'READ_PASTEBOARD', 'INTERNET'])
+  vendorPermissions(project)
+  listed = JSON.parse(readFileSync(manifest, 'utf8')).module.requestPermissions
+  assert.deepEqual(listed[1], { name: 'ohos.permission.READ_PASTEBOARD', reason: '$string:access_pasteboard', usedScene: { abilities: ['EntryAbility'], when: 'inuse' } })
+  const localized = Object.values(nativeLocales).map(directory => strings(file(directory)))
+  for (const key of ['microphone', 'access_pasteboard']) {
+    assert(localized.every(copy => copy[key]?.trim()))
+    assert.equal(new Set(localized.map(copy => copy[key])).size, localized.length)
+  }
+  for (const [region, fallback] of [['en_US', 'base'], ['zh_TW', 'zh_Hant'], ['zh_Hans_HK', 'zh']]) {
+    assert.deepEqual(strings(file(region)), { microphone: strings(file(fallback)).microphone, untouched: 'original' })
+  }
+  assert.equal(strings(file('it')).microphone, 'upstream')
+  const before = readFileSync(manifest, 'utf8')
+  vendorPermissions(project)
+  assert.equal(readFileSync(manifest, 'utf8'), before)
+  assert.deepEqual(Object.values(nativeLocales).map(directory => strings(file(directory))), localized)
+})
 
 test('桌面 HAP 配置禁止压缩动态库，保留可执行文件声明', () => {
   const manifest = readFileSync(new URL('../harmony/electron/src/main/module.json5', import.meta.url), 'utf8')

@@ -9,14 +9,16 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { DESKTOP_LOCALES } from '@monkeyai/host-bridge'
 import type { ModelListing, ResourceCategory } from '@monkeyai/protocol'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
 
 const { JSDOM } = createRequire(import.meta.url)('jsdom')
 const dom = new JSDOM('<!doctype html><html><body></body></html>')
 after(() => dom.window.close())
+let language = 'en-US'
 const loader = createSourceLoader({
-  'react-i18next': fakeTranslation(),
+  'react-i18next': { useTranslation: () => fakeTranslation(language).useTranslation() },
   '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
   '../ResourceList': { ResourceOwner: ({ user }: { user: { name: string } }) => React.createElement('span', null, user.name) },
 })
@@ -40,11 +42,19 @@ test('model identity uses the upstream model instead of the alias or API protoco
 })
 
 test('context abbreviations remain exact and full limits remain accessible', () => {
-  for (const [tokens, compact] of [[200000, '200K'], [1000000, '1M'], [128512, '128,512']] as const) {
-    const context = render({ context_window_tokens: tokens }).querySelector('.model-resource-context')!
-    assert.ok(context.textContent!.includes(`size=${compact}`))
-    assert.ok(context.getAttribute('aria-label')!.includes(`size=${tokens.toLocaleString()}`))
+  for (const { value: locale } of DESKTOP_LOCALES) {
+    language = locale
+    for (const tokens of [200000, 1000000, 128512, 12345000]) {
+      const context = render({ context_window_tokens: tokens }).querySelector('.model-resource-context')!
+      const full = tokens.toLocaleString(locale)
+      const compact = tokens % 1000 ? full : tokens.toLocaleString(locale, { notation: 'compact', maximumSignificantDigits: 21 })
+      assert.ok(context.textContent!.includes(`size=${compact}`))
+      assert.ok(context.getAttribute('aria-label')!.includes(`size=${full}`))
+    }
+    const rate = render({ credit_multiplier: 0.125 }).querySelector('.model-resource-rate')!
+    assert.ok(rate.textContent!.includes((0.125).toLocaleString(locale)))
   }
+  language = 'en-US'
   assert.equal(render({ context_window_tokens: 0 }).querySelector('.model-resource-context'), null)
   assert.equal(render({ context_window_tokens: NaN }).querySelector('.model-resource-context'), null)
 })

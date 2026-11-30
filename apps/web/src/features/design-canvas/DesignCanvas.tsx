@@ -1,25 +1,32 @@
 /**
- * [INPUT]: 依赖画布实体状态、设计服务、文件协调器、连接恢复通知和页面注入的会话操作。
- * [OUTPUT]: 导入前按目标设备校验媒体工具。按设计图片状态禁用新图片操作，保留原图与旧任务入口； 提供 DesignCanvas，展示和编辑节点，执行预览、导出与媒体操作；底部工具栏集中提供整份 PPT 的校对、预览与下载。
+ * [INPUT]: 依赖画布实体状态、桌面词表、设计服务、文件协调器、连接恢复通知和页面注入的会话操作。
+ * [OUTPUT]: 指针工具和视频工程入口使用窗口语言。合成入口按窗口语言显示模式、选区要求和提交结果。按当前窗口语言展示图层、素材导入结果和音轨保存状态。导入前按目标设备校验媒体工具，按当前语言确认 GIF 追加与展开。按设计图片状态禁用新图片操作，保留原图与旧任务入口； 按窗口语言命名裁剪、钢笔抠图与消除副本，并展示生成进度、文件失败和恢复操作。提供 DesignCanvas，展示和编辑节点，执行预览、导出与媒体操作；按当前窗口语言展示 PPTX 校对、预览和下载，执行中切换语言保留进度。
+ * 空格在聚焦按钮上执行默认操作，画布区域仍支持按住空格临时平移。
  * [POS]: design-canvas 的画布组合入口；远程正文走文件通道，连接恢复重载失败资源；会话发送与工具面板开关由页面提供，工具外框由 workspace 承载。
+ * 撤销与重做失败时，在原会话以当前窗口语言显示原因。
+ * 分离出的 WAV 与无声视频用发起操作时的语言命名。视频导出按失败发生时的窗口语言说明素材、调色和字幕字体错误。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { requireDesignTool, useDesignImagesOnly } from '@/services/design/availability'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type FormEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type WheelEvent } from 'react'
 import type { AudioCanvasNode, CanvasBezierAnchor, CanvasCompositeMode, CanvasNode, CanvasOperation, DesignType, HtmlCanvasNode, ImageCanvasNode, MediaProjectCanvasNode, ModelListing, SessionFilePreview, TextCanvasNode, VideoCanvasNode, VideoGenerationParameters, VideoSequenceCanvas, VideoTimelineClip, VideoAudioTrack, VideoSubtitle, VideoWatermark } from '@monkeyai/protocol'
-import { productionState } from '@monkeyai/protocol'
+import { DESIGN_IMPORT_BYTES_MAX, ErrorCode, productionState } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { connect, onConnection } from '@/services/acp'
 import { clientFiles } from '@/services/acp/files'
 import { notifyError } from '@/shared/notify-error'
-import { errorMessage, friendlyError } from '@/shared/errors'
+import { friendlyError } from '@/shared/errors'
 import i18next from 'i18next'
+import { useTranslation } from 'react-i18next'
 import { SelectField } from '@/shared/ui/SelectField'
 import { designCall } from '@/services/design'
 import { toast } from 'sonner'
 import { useImageProcessing } from './use-image-processing'
 import { ImageProcessingNotice } from './ImageProcessingNotice'
 import { useDesignCanvas } from '@/entities/design-canvas/store'
+import { CanvasPointerTools } from './CanvasPointerTools'
+import { isCompositeImage } from '@/entities/design-canvas/composite'
+import { compositeFailureDetail, missingPreviewResource, previewErrorChain, previewFailureDetail } from './canvas-preview-error'
 import { canvasFrameDocument, hydrateHtmlAssets } from '@/entities/design-canvas/html-artifact'
 import './design-canvas.css'
 import '@/shared/ui/composer.css'
@@ -31,37 +38,44 @@ import { GridSliceSelection } from './GridSliceSelection'
 import { GridSizePicker } from './GridSizePicker'
 import { CanvasNavigation } from './CanvasNavigation'
 import { CanvasRecentResults } from './CanvasRecentResults'
+import { GroupDeleteDialog, GroupMoveDialog } from './CanvasGroupDialogs'
 import { CanvasGroupCard } from './CanvasGroupCard'
 import { ProductionSourceChanges } from './ProductionSourceChanges'
 import { arrangeCanvasGroup, canvasGroupDropTarget, canvasGroupLeaveTarget, canvasScopeNodes, createCanvasGroup, groupBreadcrumbAvoidance, groupBreadcrumbChromeEdges, moveCanvasNodesToGroup, removeCanvasNodesFromGroup, ungroupCanvasNodes, type CanvasRect, type GroupBreadcrumbObstacle } from './canvas-groups'
-import { canvasContextActions, canvasNodeFile, revealContainerLabel } from './canvas-context-menu'
+import { CanvasActionMenu } from './CanvasActionMenu'
+import { canvasNodeLabel, containerTypeTag, ContainerTypeTag, ToolbarIdentity } from './CanvasNodeIdentity'
+import { canvasContextActions, canvasNodeFile, revealContainerLabelKey } from './canvas-context-menu'
 import { canHandleCanvasWheel } from './canvas-wheel'
 import { canvasBackgroundVars, readCanvasAppearance, writeCanvasAppearance, type CanvasAppearance } from './canvas-appearance'
 import { canvasOffsetForView, readSessionUiState, writeSessionUiState, type SessionCanvasView } from '@/shared/session-ui-state'
 import { bounds, centerRect, fitView, fitSideEditorView, iframeViewportPoint, nodeBounds, sideEditorPanelPlacement } from './navigation-geometry'
 import { canDownloadSvg, downloadCanvasImage, type ImageExportFormat } from './download-image'
-import { repairSlideLayout } from './pptx-layout-repair'
+import { repairSlideLayout, repairStatusText, type PptxRepairStatus } from './pptx-layout-repair'
 import { canExportSlideDeck, DELIVERY_PPTX, downloadSlideDeck, exportSlideDeck, pptxDownloadError, pptxExportError, type PptxExportMode, type PptxExportProgress } from './export-pptx'
+import { canvasShortcutKeys } from './canvas-shortcuts'
 import { cropRatios, fitCrop, type CropRatio } from './crop-geometry'
 import { HtmlElementEditor, installBundledFonts } from './HtmlElementEditor'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuItem, DropdownMenuSeparator } from '@monkeyai/ui/components/dropdown-menu'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { AiBackgroundEraserIcon, ArrowDown01Icon, ArrowUp02Icon, CanvasIcon, Copy01Icon, Cursor01Icon, Delete02Icon, Download01Icon, Edit02Icon, Eraser01Icon, Folder01Icon, FolderExportIcon, FolderOpenIcon, GridViewIcon, Layers01Icon, MagicWand01Icon, RepairIcon, SparklesIcon, TextCheckIcon } from '@hugeicons/core-free-icons'
+import { AiBackgroundEraserIcon, ArrowDown01Icon, ArrowUp02Icon, CanvasIcon, Copy01Icon, Delete02Icon, Download01Icon, Edit02Icon, Eraser01Icon, Folder01Icon, FolderExportIcon, FolderOpenIcon, GridViewIcon, Layers01Icon, MagicWand01Icon, RepairIcon, SparklesIcon, TextCheckIcon } from '@hugeicons/core-free-icons'
 import { CanvasAssetSidebar, canvasLayers, type AssetPanelMode } from './CanvasAssetSidebar'
 import { CanvasHelpMenu, type CanvasHelpMenuProps } from './CanvasHelpMenu'
 import { supportsBrowserPreview } from './browser-preview'
 import { parseWorkspaceImageDrag, WORKSPACE_IMAGE_DRAG_TYPE } from '@/shared/workspace-image-drag'
-import { DEFAULT_VIDEO_WATERMARK, VideoFrameDialog, VideoNodeContent, VideoPreviewDialog, VideoPromptComposer, VideoTimelineDialog, VideoTrimDialog, VideoWatermarkDialog, captureVideoFrame, type VideoGenerationRequest } from './VideoTools'
+import { VideoFrameReadError } from './video-frame-source'
+import { VideoFrameDialog, VideoNodeContent, VideoPreviewDialog, VideoPromptComposer, VideoTimelineDialog, VideoTrimDialog, VideoWatermarkDialog, captureVideoFrame, type VideoGenerationRequest } from './VideoTools'
 import { ImageGeneration } from '@monkeyai/ui/components/image-generation'
 import { ImagePromptComposer, type ImageGenerationParameters } from './ImageTools'
 import { ImageMarkupLayer, ImageMarkupToolbar } from './ImageMarkupLayer'
 import { applyMarkupStyle, markupSizePx, type MarkupTool } from './image-markups.ts'
-import { VideoAudioDialog } from './VideoAudioDialog'
+import { VideoAudioDialog, VideoAudioSaveError } from './VideoAudioDialog'
 import { VideoColorDialog } from './VideoColorTools'
-import { hasColorGrading } from './color-grading'
+import { MediaProjectFileError } from './media-project-files'
+import { MediaProjectFontError } from './media-project-fonts'
+import { ColorGradingError, hasColorGrading } from './color-grading'
 import { VideoSubtitlePanel, type VideoSubtitleEditor } from './VideoSubtitleTools'
 import { VideoSubtitleTimeline } from './VideoSubtitleTimeline'
-import { createVideoSubtitle } from './video-subtitles'
+import { createVideoSubtitle, SubtitleSaveError } from './video-subtitles'
 import { fitSubtitleEditorView, subtitleEditorPanelPlacement, subtitleTimelinePlacement } from './subtitle-editor-geometry'
 import { blankContainerPlacement, estimatedNodeLabelWidth, nodeLabelStackLevels, type BlankContainerKind } from './container-placement'
 import { COMPOSER_HEIGHT, composerPlacement, editorViewportInsets, htmlViewportInsets, imageViewportInsets, videoViewportInsets } from './composer-geometry'
@@ -75,7 +89,8 @@ import { withCanvasMediaFile } from './media-project-canvas-export'
 import { MediaProjectNodeContent } from './MediaProjectTools'
 import { MediaProjectExportStatus } from './MediaProjectExportStatus'
 import { appendProjectSource, canvasMediaProjectDropTarget, mediaProjectDuration, projectSourceFromNode } from './media-project-sources'
-import { imageSequenceDropTarget, imageSequenceTargetReason, sortSequenceImages, type ImageSequenceInput } from './image-sequence'
+import { GifAppendDialog, GifIntervalDialog } from './CanvasGifDialogs'
+import { GIF_INTERVAL_MS, IMAGE_SEQUENCE_MAX_FRAMES, type SequenceDropIssue, SequenceEditError, imageSequenceDropTarget, imageSequenceTargetReason, sortSequenceImages, type ImageSequenceInput } from './image-sequence'
 import { submitOnEnter } from '@/shared/ui/prompt-keys'
 
 const CROP_RATIO_GROUPS: CropRatio[][] = [
@@ -97,28 +112,28 @@ interface NodeContextMenu { left: number; top: number; nodeIds: string[] }
 type Tool = 'select' | 'hand' | 'zoom' | 'crop' | 'pen' | 'grid' | 'erase' | 'markup'
 type PromptedImageAction = 'extract_layers' | 'remove_background' | 'repair'
 const isGifImage = (node: ImageCanvasNode) => /\.gif(?:$|[?#])/i.test(node.source)
-interface GifTimelineInfo { nodeId: string; frameCount: number; durationMs: number; loopCount: number; startMs: number }
+interface GifTimelineInfo { nodeId: string; frameCount: number; durationMs: number; maxDurationMs: number }
 
 interface Interaction { kind: 'pan' | 'move' | 'resize' | 'rotate' | 'crop' | 'erase' | 'marquee' | 'html-press' | 'group-press'; pointerId: number; start: Point; origin: Point; node?: CanvasNode; moveMembers?: { id: string; x: number; y: number }[]; selectionBase?: string[]; clientStart?: Point; lastClient?: Point; viewStart?: { offset: Point; scale: number } }
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
 // 图片时间轴没有视频画面，空容器也无可截取内容：置灰时说明原因。
-const videoFrameGrabTitle = (node: VideoCanvasNode, locked: boolean) => locked
-  ? node.locked ? '容器已锁定，解锁后可截帧' : '容器正在处理，完成后即可截帧'
-  : node.clips?.length ? '图片时间轴没有视频画面，可导出 GIF'
-    : !node.source || node.empty ? '暂无可截取的画面' : undefined
+const videoFrameGrabTitle = (node: VideoCanvasNode, locked: boolean, t: typeof i18next.t) => locked
+  ? node.locked ? t('videoEdit.locked') : t('videoEdit.processing')
+  : node.clips?.length ? t('videoEdit.sequence')
+    : !node.source || node.empty ? t('videoEdit.empty') : undefined
 
 // 空容器还没有可播放的画面，置灰时说明原因；判定与 VideoNodeContent 的渲染口径保持一致。
-const videoPreviewTitle = (node: VideoCanvasNode) => node.empty || !node.source && !node.clips?.length ? '容器还没有画面，无法预览' : undefined
+const videoPreviewTitle = (node: VideoCanvasNode, t: typeof i18next.t) => node.empty || !node.source && !node.clips?.length ? t('videoEdit.preview.unavailable') : undefined
 
 const readFileDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
   const reader = new FileReader()
   reader.onload = () => resolve(String(reader.result))
-  reader.onerror = () => reject(new Error('读取文件失败'))
+  reader.onerror = () => reject(new Error(ErrorCode.fileReadFailed))
   reader.readAsDataURL(file)
 })
 
-const readVideoMetadata = (file: File) => new Promise<{ width: number; height: number; durationMs: number }>((resolve, reject) => {
+const readVideoMetadata = (file: File, t: typeof i18next.t) => new Promise<{ width: number; height: number; durationMs: number }>((resolve, reject) => {
   const video = document.createElement('video')
   const url = URL.createObjectURL(file)
   const cleanup = () => { video.onloadedmetadata = null; video.onerror = null; video.removeAttribute('src'); video.load(); URL.revokeObjectURL(url) }
@@ -126,14 +141,14 @@ const readVideoMetadata = (file: File) => new Promise<{ width: number; height: n
   video.onloadedmetadata = () => {
     const width = video.videoWidth, height = video.videoHeight, durationMs = Math.round(video.duration * 1000)
     cleanup()
-    if (!width || !height || !Number.isFinite(durationMs) || durationMs <= 0) reject(new Error('无法读取视频尺寸或时长'))
+    if (!width || !height || !Number.isFinite(durationMs) || durationMs <= 0) reject(new Error(t('canvasAssets.imports.videoMetadata')))
     else resolve({ width, height, durationMs })
   }
-  video.onerror = () => { cleanup(); reject(new Error('无法读取视频文件')) }
+  video.onerror = () => { cleanup(); reject(new Error(t('mediaTimeline.pick.readError'))) }
   video.src = url
 })
 
-const readAudioDuration = (file: File) => new Promise<number>((resolve, reject) => {
+const readAudioDuration = (file: File, t: typeof i18next.t) => new Promise<number>((resolve, reject) => {
   const audio = document.createElement('audio')
   const url = URL.createObjectURL(file)
   const cleanup = () => { audio.onloadedmetadata = null; audio.onerror = null; audio.removeAttribute('src'); audio.load(); URL.revokeObjectURL(url) }
@@ -141,12 +156,17 @@ const readAudioDuration = (file: File) => new Promise<number>((resolve, reject) 
   audio.onloadedmetadata = () => {
     const durationMs = Math.round(audio.duration * 1000)
     cleanup()
-    if (!Number.isFinite(durationMs) || durationMs <= 0) reject(new Error('无法读取音频时长'))
+    if (!Number.isFinite(durationMs) || durationMs <= 0) reject(new Error(t('mediaTimeline.pick.noDuration')))
     else resolve(durationMs)
   }
-  audio.onerror = () => { cleanup(); reject(new Error('无法读取音频文件')) }
+  audio.onerror = () => { cleanup(); reject(new Error(t('mediaTimeline.pick.readError'))) }
   audio.src = url
 })
+
+const localMediaFileLimit = 20
+const audioImportFormats = ['MP3', 'WAV', 'M4A']
+const videoImportFormats = ['MP4', 'WebM', ...audioImportFormats]
+const canvasImportFormats = ['PNG', 'JPG', 'WebP', 'GIF', ...videoImportFormats]
 
 const canonicalAudioMime = (file: File): 'audio/mpeg' | 'audio/wav' | 'audio/mp4' | undefined => {
   const extension = file.name.toLowerCase().split('.').pop()
@@ -155,51 +175,6 @@ const canonicalAudioMime = (file: File): 'audio/mpeg' | 'audio/wav' | 'audio/mp4
   if (file.type === 'audio/mp4' || file.type === 'audio/x-m4a' || extension === 'm4a') return 'audio/mp4'
 }
 
-type ContainerKind = 'image' | 'video' | 'audio' | 'html' | 'slide' | 'text' | 'group'
-
-function containerTypeTag(node: CanvasNode, designType?: DesignType): { kind: ContainerKind; label: string } {
-  if (node.type === 'group') return { kind: 'group', label: '分组' }
-  if (node.type === 'image') return { kind: 'image', label: '图片' }
-  if (node.type === 'video') return { kind: 'video', label: node.clips?.length ? 'GIF 序列' : '视频' }
-  if (node.type === 'audio') return { kind: 'audio', label: '音频' }
-  if (node.type === 'text') return { kind: 'text', label: '文本' }
-  if (node.type === 'media-project') return { kind: node.projectKind, label: node.projectKind === 'video' ? '视频工程' : '音频工程' }
-  if (node.passThrough) return { kind: 'text', label: '文字' }
-  if (node.slideIndex !== undefined || designType === 'slide_deck') return { kind: 'slide', label: '幻灯片' }
-  if (designType === 'prototype' || designType === 'mobile' || designType === 'wireframe') return { kind: 'html', label: '网页' }
-  return { kind: 'html', label: 'HTML' }
-}
-
-function ContainerTypeIcon({ kind }: { kind: ContainerKind }) {
-  if (kind === 'group') return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3Z" /></svg>
-  if (kind === 'audio') return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M9 18V6l10-2v12" /><circle cx="6" cy="18" r="3" /><circle cx="16" cy="16" r="3" /></svg>
-  if (kind === 'video') return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="3" y="5" width="14" height="14" rx="2" /><path d="m17 10 4-2v8l-4-2z" /></svg>
-  if (kind === 'slide') return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5" /><path d="M8 20h8M12 16v4" /></svg>
-  if (kind === 'text') return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M5 6h14M12 6v12M8 18h8" /></svg>
-  if (kind === 'html') return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m9 8-4 4 4 4M15 8l4 4-4 4" /></svg>
-  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="m4 18 5-5 4 4 2-2 5 5" /></svg>
-}
-
-function ContainerTypeTag({ node, designType, side = false, style }: { node: CanvasNode; designType?: DesignType; side?: boolean; style?: CSSProperties }) {
-  const typeTag = containerTypeTag(node, designType)
-  return <span className={`design-canvas-node-type is-${typeTag.kind}${side ? ' is-side' : ''}`} style={style}><ContainerTypeIcon kind={typeTag.kind} /><span>{typeTag.label}</span></span>
-}
-
-function canvasNodeLabel(node: CanvasNode): string {
-  return node.title || (node.type === 'group' ? '分组' : node.type === 'html' ? 'HTML' : node.type === 'video' ? '视频' : node.type === 'audio' ? '音频' : node.type === 'text' ? '文本' : node.type === 'media-project' ? node.projectKind === 'video' ? '视频工程' : '音频工程' : '图片')
-}
-
-function ToolbarIdentity({ node }: { node: CanvasNode }) {
-  const fallback = node.type === 'group' ? '分组' : node.type === 'html' ? 'HTML' : node.type === 'video' ? '视频' : node.type === 'audio' ? '音频' : node.type === 'text' ? '文本' : node.type === 'media-project' ? node.projectKind === 'video' ? '视频工程' : '音频工程' : '图片'
-  const rawTitle = node.title?.trim() || fallback
-  const slideIndex = node.type === 'html' ? node.slideIndex : undefined
-  const index = slideIndex === undefined ? undefined : String(slideIndex).padStart(2, '0')
-  const title = index ? rawTitle.replace(new RegExp(`^(?:第\\s*)?0*${slideIndex}(?:\\s*[.、:：-]|\\s+)`), '').trim() || rawTitle : rawTitle
-  return <>
-    {index && <span className="design-canvas-image-toolbar-index">{index}</span>}
-    <span className="design-canvas-image-toolbar-title">{title}</span>
-  </>
-}
 const angleFromCenter = (node: CanvasNode, point: Point) => Math.atan2(point.y - node.y - node.height / 2, point.x - node.x - node.width / 2) * 180 / Math.PI
 const normalizeAngle = (angle: number) => (angle % 360 + 360) % 360
 
@@ -215,24 +190,25 @@ function imagePoint(node: ImageCanvasNode, point: Point, constrain = true): Poin
 
 
 
-function generationStatusText(designType: DesignType | undefined, nodeType?: CanvasNode['type']): string {
-  if (nodeType === 'video') return '视频生成中'
-  if (nodeType === 'image' || designType === 'image') return '图片生成中'
-  if (designType === 'slide_deck') return '演示文稿生成中'
-  if (designType === 'document') return '文档生成中'
-  if (designType === 'video' || designType === 'hyperframes') return '视频生成中'
-  if (designType === 'audio') return '音频生成中'
-  if (designType === 'brand') return '品牌设计生成中'
-  if (designType === 'design_system') return '设计系统生成中'
-  if (designType === 'mobile') return '移动端原型生成中'
-  if (designType === 'wireframe') return '线框图生成中'
-  if (designType === 'prototype' || designType === 'web_clone' || designType === 'live_artifact') return '网页原型生成中'
-  return '产物生成中'
+function generationStatusKey(designType: DesignType | undefined, nodeType?: CanvasNode['type']): string {
+  if (nodeType === 'video') return 'canvasStatus.video'
+  if (nodeType === 'image' || designType === 'image') return 'canvasStatus.image'
+  if (designType === 'slide_deck') return 'canvasStatus.deck'
+  if (designType === 'document') return 'canvasStatus.document'
+  if (designType === 'video' || designType === 'hyperframes') return 'canvasStatus.video'
+  if (designType === 'audio') return 'canvasStatus.audio'
+  if (designType === 'brand') return 'canvasStatus.brand'
+  if (designType === 'design_system') return 'canvasStatus.designSystem'
+  if (designType === 'mobile') return 'canvasStatus.mobile'
+  if (designType === 'wireframe') return 'canvasStatus.wireframe'
+  if (designType === 'prototype' || designType === 'web_clone' || designType === 'live_artifact') return 'canvasStatus.web'
+  return 'canvasStatus.artifact'
 }
 
-function CanvasNodePlaceholder({ active, label }: { active: boolean; label?: string }) {
-  return <div className={`design-canvas-node-state ${active ? 'is-loading' : 'is-idle'}`} aria-hidden="true">
-    {active && <div className="design-canvas-node-thinking"><img src="/composer-matrix-loader.svg" alt="" /><strong>{label ?? '加载中'}</strong></div>}
+function CanvasNodePlaceholder() {
+  const { t } = useTranslation()
+  return <div className="design-canvas-node-state is-loading" role="status">
+    <div className="design-canvas-node-thinking"><img src="/composer-matrix-loader.svg" alt="" /><strong>{t('canvasStatus.loading')}</strong></div>
   </div>
 }
 
@@ -243,32 +219,13 @@ function CanvasGenerationSurface({ label, showStatus = true }: { label: string; 
 }
 
 function CanvasNodeFailure({ title, detail, onRetry }: { title: string; detail: string; onRetry?(): void }) {
+  const { t } = useTranslation()
   return <div className="design-canvas-node-failure" role="alert">
     <span className="design-canvas-node-failure-icon" aria-hidden="true">!</span>
     <strong>{title}</strong>
-    <span title={detail}>{detail}</span>
-    {onRetry && <button type="button" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onRetry() }}>重新加载</button>}
+    <span className="design-canvas-node-failure-detail" title={detail}>{detail}</span>
+    {onRetry && <button type="button" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onRetry() }}>{t('routeError.reload')}</button>}
   </div>
-}
-
-function unavailableDetail({ reason, path }: SessionFilePreview): string {
-  const message = reason === 'too_large' ? '文件超过预览大小限制'
-    : reason === 'binary' ? '当前文件格式无法预览'
-      : reason === 'not_file' ? '资源路径不是有效文件'
-        : reason === 'missing' ? '文件不存在或无法访问' : '资源不可用'
-  return `${message}${reason ? `（${reason}）` : ''}${path ? `\n路径：${path}` : ''}`
-}
-
-function previewErrorDetail(error: unknown): string {
-  const messages: string[] = []
-  const seen = new Set<unknown>()
-  for (let current = error; current != null && !seen.has(current) && seen.size < 6;) {
-    seen.add(current)
-    const message = errorMessage(current)
-    if (!messages.includes(message)) messages.push(message)
-    current = typeof current === 'object' ? (current as { cause?: unknown }).cause : undefined
-  }
-  return messages.join('\n原因：') || errorMessage(error)
 }
 
 function imageIsVisuallyBlank(image: HTMLImageElement): boolean {
@@ -293,7 +250,8 @@ function imageIsVisuallyBlank(image: HTMLImageElement): boolean {
 }
 
 function NodeContent({ sessionId, designPath, designType, node, revision, agentRunning, editing, statusText, generationActive, previewWatermark, subtitleEditor, onDone, textDisabled, onVideoIntrinsicSize, viewScale }: { sessionId: string; designPath: string; designType?: DesignType; node: CanvasNode; revision: number; agentRunning?: boolean; editing?: boolean; statusText?: string; generationActive?: boolean; previewWatermark?: VideoWatermark | null; subtitleEditor?: VideoSubtitleEditor; viewScale?: number; onDone(): void; textDisabled?: boolean; onVideoIntrinsicSize?(width: number, height: number): void }) {
-  const [data, setData] = useState<(SessionFilePreview & { rawContent?: string; loadError?: string })>()
+  const { t } = useTranslation()
+  const [data, setData] = useState<(SessionFilePreview & { rawContent?: string; loadErrors?: unknown[] })>()
   const [imageFailure, setImageFailure] = useState<string>()
   const [failedPreview, setFailedPreview] = useState<string>()
   const [reload, setReload] = useState(0)
@@ -374,7 +332,7 @@ function NodeContent({ sessionId, designPath, designType, node, revision, agentR
     }).catch(error => {
       if (!cancelled && mounted.current && loadedResource.current === resource && revision >= loadedRevision.current) {
         loadedRevision.current = revision
-        setData({ path, kind: 'unavailable', loadError: `${previewErrorDetail(error)}${path ? `\n路径：${path}` : ''}` })
+        setData({ path, kind: 'unavailable', loadErrors: previewErrorChain(error) })
       }
       cancelled = true
       resourceUrls.forEach(url => clientFiles.releaseResource(url))
@@ -389,36 +347,36 @@ function NodeContent({ sessionId, designPath, designType, node, revision, agentR
   }, [data?.kind, imageFailure])
   useEffect(() => {
     // 写文件不一定改变画布版本；生成期间短暂缺失可恢复，但不无限轮询真实错误。
-    if (!agentRunning || data?.kind !== 'unavailable' || !(data.reason === 'missing' || /\b(?:missing|workspace_missing|ENOENT)\b/.test(data.loadError ?? '')) || automaticRetries.current >= 5) return
+    if (!agentRunning || data?.kind !== 'unavailable' || !(data.reason === 'missing' || data.loadErrors?.some(missingPreviewResource)) || automaticRetries.current >= 5) return
     const timer = window.setTimeout(() => { automaticRetries.current++; setReload(value => value + 1) }, 1000)
     return () => window.clearTimeout(timer)
   }, [agentRunning, data])
-  if (node.type === 'video') return generationActive ? <CanvasGenerationSurface label={statusText ?? '视频生成中'} showStatus={false} /> : <VideoNodeContent sessionId={sessionId} designPath={designPath} path={path} node={node} previewWatermark={previewWatermark} subtitleEditor={subtitleEditor} viewScale={viewScale} onIntrinsicSize={onVideoIntrinsicSize} />
+  if (node.type === 'video') return generationActive ? <CanvasGenerationSurface label={statusText ?? t('canvasStatus.video')} showStatus={false} /> : <VideoNodeContent sessionId={sessionId} designPath={designPath} path={path} node={node} previewWatermark={previewWatermark} subtitleEditor={subtitleEditor} viewScale={viewScale} onIntrinsicSize={onVideoIntrinsicSize} />
   if (node.type === 'audio') return <AudioNodeContent sessionId={sessionId} path={path!} node={node} />
   if (node.type === 'media-project') return <MediaProjectNodeContent sessionId={sessionId} designPath={designPath} node={node} />
   if (node.type === 'text') return <TextNodeCard node={node} />
-  if (node.type === 'image' && node.compositeError) return <CanvasNodeFailure title="合成失败" detail={node.compositeError} />
-  if (generationActive) return <CanvasGenerationSurface label={statusText ?? '产物生成中'} />
-  if (htmlDraft) return <div className="design-canvas-image-placeholder design-canvas-empty-html-placeholder"><strong>产物尚未完成</strong><span>在对话中继续生成</span></div>
-  if (!data) return statusText ? <CanvasGenerationSurface label={statusText} /> : <CanvasNodePlaceholder active label="加载中" />
+  if (node.type === 'image' && node.compositeError) return <CanvasNodeFailure title={t('canvasStatus.compositeFailed')} detail={compositeFailureDetail(node.compositeError, t)} />
+  if (generationActive) return <CanvasGenerationSurface label={statusText ?? t('canvasStatus.artifact')} />
+  if (htmlDraft) return <div className="design-canvas-image-placeholder design-canvas-empty-html-placeholder"><strong>{t('canvasStatus.incomplete')}</strong><span>{t('canvasStatus.continueChat')}</span></div>
+  if (!data) return statusText ? <CanvasGenerationSurface label={statusText} /> : <CanvasNodePlaceholder />
   if (node.type === 'html' && data.kind === 'unavailable' && statusText) return <CanvasGenerationSurface label={statusText} />
-  if (data.kind === 'unavailable') return <CanvasNodeFailure title={node.type === 'image' ? '图片加载失败' : '内容加载失败'} detail={data.loadError ?? unavailableDetail(data)} onRetry={retry} />
-  if (imageFailure) return <CanvasNodeFailure title="图片加载失败" detail={imageFailure} onRetry={retry} />
+  if (data.kind === 'unavailable') return <CanvasNodeFailure title={t(node.type === 'image' ? 'canvasStatus.imageFailed' : 'canvasStatus.contentFailed')} detail={previewFailureDetail(data, t)} onRetry={retry} />
+  if (imageFailure) return <CanvasNodeFailure title={t('canvasStatus.imageFailed')} detail={t(imageFailure)} onRetry={retry} />
   if (data.kind === 'image' && data.imageUrl) {
     const crop = node.type === 'image' ? node.crop ?? { x: 0, y: 0, width: 1, height: 1 } : { x: 0, y: 0, width: 1, height: 1 }
     const style: CSSProperties = { position: 'absolute', left: `${-crop.x * 100 / crop.width}%`, top: `${-crop.y * 100 / crop.height}%`, width: `${100 / crop.width}%`, height: `${100 / crop.height}%`, maxWidth: 'none' }
     const onImageError = () => {
       if (previewPath && data.path === previewPath) setFailedPreview(previewIdentity)
-      else setImageFailure('图片文件损坏或无法解码')
+      else setImageFailure('canvasStatus.decode')
     }
     return node.type === 'image' && node.empty === true
-      ? <><img src={data.imageUrl} alt="" draggable={false} style={style} onError={onImageError} /><div className={'design-canvas-image-placeholder' + (node.markups?.length ? ' is-marked' : '')}>{!node.markups?.length && <><strong>空白图片容器</strong><span>选中后，在对话中描述想放入的内容</span></>}</div></>
-      : <img src={data.imageUrl} alt={node.title ?? ''} draggable={false} style={style} onLoad={event => { if (node.title === '合成海报' && imageIsVisuallyBlank(event.currentTarget)) setImageFailure('合成结果为空白，请重新合成') }} onError={onImageError} />
+      ? <><img src={data.imageUrl} alt="" draggable={false} style={style} onError={onImageError} /><div className={'design-canvas-image-placeholder' + (node.markups?.length ? ' is-marked' : '')}>{!node.markups?.length && <><strong>{t('canvasStatus.blankImage')}</strong><span>{t('htmlEditor.blankHint')}</span></>}</div></>
+      : <img src={data.imageUrl} alt={node.title ?? ''} draggable={false} style={style} onLoad={event => { if (isCompositeImage(node) && imageIsVisuallyBlank(event.currentTarget)) setImageFailure('canvasStatus.blankComposite') }} onError={onImageError} />
   }
   if (node.type === 'html' && data.kind === 'html') {
     if (data.rawContent?.includes('<!-- monkeyai-empty-container -->')) {
-      const label = designType === 'prototype' ? '空白网页原型容器' : designType === 'slide_deck' ? '空白演示文稿容器' : '空白 HTML 容器'
-      return <div className="design-canvas-image-placeholder design-canvas-empty-html-placeholder"><strong>{label}</strong><span>选中后，在对话中描述想放入的内容</span></div>
+      const label = designType === 'prototype' ? 'htmlEditor.blankWeb' : designType === 'slide_deck' ? 'htmlEditor.blankDeck' : 'htmlEditor.blankHtml'
+      return <div className="design-canvas-image-placeholder design-canvas-empty-html-placeholder"><strong>{t(label)}</strong><span>{t('htmlEditor.blankHint')}</span></div>
     }
     const contentWidth = node.contentWidth ?? initialSize.current.width
     const contentHeight = node.contentHeight ?? initialSize.current.height
@@ -434,7 +392,7 @@ function NodeContent({ sessionId, designPath, designType, node, revision, agentR
       ? <HtmlElementEditor disabled={textDisabled} sessionId={sessionId} nodeId={node.id} content={html} rawContent={data.rawContent ?? data.content ?? ''} frameStyle={frameStyle} forwardCanvasWheel={designType === 'prototype' && node.slideIndex === undefined} onDone={onDone} />
       : <iframe title={node.title ?? node.id} tabIndex={-1} sandbox={node.passThrough ? 'allow-same-origin' : 'allow-scripts'} allow="autoplay" srcDoc={html} style={frameStyle} onLoad={event => { const doc = event.currentTarget.contentDocument; if (doc) installBundledFonts(doc) }} />
   }
-  return <CanvasNodeFailure title="内容加载失败" detail="资源类型与容器不匹配" />
+  return <CanvasNodeFailure title={t('canvasStatus.contentFailed')} detail={t('canvasStatus.mismatch')} />
 }
 
 function effectiveNode(node: CanvasNode, interaction: Interaction | null, point: Point | null): CanvasNode {
@@ -478,6 +436,15 @@ interface DesignCanvasProps extends CanvasHelpMenuProps {
 }
 
 export function DesignCanvas({ sessionId, cwd, designPath, models = [], designType, agentRunning = false, allowComposition = true, onComposeSelection, onRegenerateImage, onRegenerateVideo, onPreview, onOpenDeliveryPreview, onOpenMediaProject, onSendTextPrompt, onPptxRepairBatch, onSendProductionRequest, productionRequestDisabled = false, onOpenProduction, textWorkflowDisabled = false, onOpenSettings, onOpenFeedback, onClose }: DesignCanvasProps) {
+  const { t, i18n } = useTranslation()
+  const shortcutKeys = canvasShortcutKeys()
+  const cropRatioLabel = (ratio: CropRatio) => {
+    if (ratio === '适应（原始）') return t('imageEdit.crop.original')
+    if (ratio === '自定义') return t('mediaInspector.cropEditor.free')
+    if (ratio === '5.8寸') return t('imageEdit.crop.screenRatio', { size: 5.8 })
+    return ratio
+  }
+  const sequenceDropHint = (reason?: SequenceDropIssue) => t(`videoEdit.importFrames.${reason ?? 'drop'}`, { max: IMAGE_SEQUENCE_MAX_FRAMES })
   const imagesOnly = useDesignImagesOnly()
   const viewport = useRef<HTMLDivElement>(null)
   const breadcrumb = useRef<HTMLElement>(null)
@@ -500,7 +467,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
   }, [sessionId])
   const importing = useRef(false)
   const [dropActive, setDropActive] = useState(false)
-  const [externalSequenceTarget, setExternalSequenceTarget] = useState<{ nodeId: string; reason?: string }>()
+  const [externalSequenceTarget, setExternalSequenceTarget] = useState<{ nodeId: string; reason?: SequenceDropIssue }>()
   const [sequenceDrop, setSequenceDrop] = useState<{ nodeId: string; images: ImageSequenceInput[] }>()
   const [importBusy, setImportBusy] = useState(false)
   const [localGenerating, setLocalGenerating] = useState<Record<string, true>>({})
@@ -621,15 +588,14 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
   const clearEraseSelection = () => { updateEraseDraft(null); setEraseStrokes([]) }
   const [downloading, setDownloading] = useState(false)
   const [deliveryBusy, setDeliveryBusy] = useState(false)
-  const [pptxRepairStatus, setPptxRepairStatus] = useState<string | null>(null)
+  const [pptxRepairStatus, setPptxRepairStatus] = useState<PptxRepairStatus | null>(null)
   const [repairingPptx, setRepairingPptx] = useState(false)
   const pptxRepair = useRef<AbortController | null>(null)
   useEffect(() => () => { pptxRepair.current?.abort() }, [sessionId])
   const [pptxProgress, setPptxProgress] = useState<PptxExportProgress | null>(null)
   const pptxProgressLabel = pptxProgress?.phase === 'rendering'
-    ? (pptxProgress.completed ? `正在渲染 ${pptxProgress.completed}/${pptxProgress.total}` : '准备渲染…')
-    : pptxProgress?.phase === 'saving' ? '正在保存 PPTX…'
-    : pptxProgress?.phase === 'preparing' ? '正在准备预览…' : pptxProgress?.phase === 'validating' ? '整稿导出并校验中…' : pptxProgress ? '正在生成 PPTX…' : null
+    ? pptxProgress.completed ? t('pptx.renderCount', { done: pptxProgress.completed, total: pptxProgress.total }) : t('pptx.renderStart')
+    : pptxProgress ? t(`pptx.${pptxProgress.phase}`) : null
   const [requestingComposition, setRequestingComposition] = useState(false)
   const [compositionMode, setCompositionMode] = useState(false)
   const [compositeMode, setCompositeMode] = useState<CanvasCompositeMode>('current')
@@ -646,21 +612,21 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     try {
       const current = useDesignCanvas.getState().documents[sessionId]
       const segment = current && productionSegment(current, nodeId)
-      if (!segment || current?.nodes.find(node => node.id === nodeId)?.locked) throw new Error('片段归属已变化或已锁定，请重新检查')
+      if (!segment || current?.nodes.find(node => node.id === nodeId)?.locked) throw new Error(t('canvasStatus.segmentChanged'))
       const job = segment.root.production!.jobs.find(job => job.id === segment.jobId)
-      if (job?.nodeId !== nodeId) throw new Error('视频版本已变化，请重新查询旧版本')
+      if (job?.nodeId !== nodeId) throw new Error(t('canvasStatus.versionChanged'))
       // 查询原请求不依赖当前文稿、参考素材或新生成参数是否仍然可用。
       const root = segment.root
       if (committedSessionId.current !== sessionId) return
       onOpenProduction?.()
       await onSendTextPrompt(productionSegmentPrompt(root, segment.jobId))
-    } catch (error) { notifyError(error, '视频任务恢复失败') }
+    } catch (error) { notifyError(error, i18n.t('canvasStatus.resumeFailed')) }
     finally { productionLaunching.current = false; setProductionSending(false) }
   }
   const createVideoProject = async (nodeIds: string[]) => {
     const projectId = crypto.randomUUID()
     const updated = await useDesignCanvas.getState().production(sessionId, { root_id: nodeIds[0], action: 'create_project', project_id: projectId, node_ids: nodeIds })
-    if (!updated.nodes.some(node => node.id === projectId && node.type === 'media-project')) throw new Error('工程尚未保存')
+    if (!updated.nodes.some(node => node.id === projectId && node.type === 'media-project')) throw new Error(i18n.t('canvasAssets.tools.projectMissing'))
     if (committedSessionId.current === sessionId) onOpenMediaProject?.(projectId)
   }
   const startProduction = async (nodeId: string) => {
@@ -668,18 +634,18 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     productionLaunching.current = true; setProductionSending(true)
     try {
       const current = useDesignCanvas.getState().documents[sessionId]
-      if (!current) throw new Error('画布尚未加载')
+      if (!current) throw new Error(t('canvasGroup.notLoaded'))
       const source = current.nodes.find((node): node is TextCanvasNode => node.id === nodeId && node.type === 'text')
-      if (!source || !productionManuscriptAction(source, current)) throw new Error('请选择来源文稿')
-      if (source.locked || current.nodes.find(node => node.id === nodeId)?.locked || !source.content.trim()) throw new Error('制作来源为空或已锁定')
+      if (!source || !productionManuscriptAction(source, current)) throw new Error(t('whiteboard.selectSource'))
+      if (source.locked || !source.content.trim()) throw new Error(t('whiteboard.lockedSource'))
       const operationId = crypto.randomUUID()
       const updated = await useDesignCanvas.getState().production(sessionId, { root_id: source.id, action: 'create_storyboards', operation_id: operationId, expected_source_content: source.content })
       const operation = updated.nodes.find((node): node is TextCanvasNode => node.id === operationId && node.type === 'text')
-      if (!operation?.production || operation.production.kind !== 'storyboard') throw new Error('创作操作尚未保存')
+      if (!operation?.production || operation.production.kind !== 'storyboard') throw new Error(t('whiteboard.operationMissing'))
       if (committedSessionId.current !== sessionId) return
       onOpenProduction?.()
       await onSendTextPrompt(productionPrompt(operation))
-    } catch (error) { notifyError(error, '启动创作操作失败') }
+    } catch (error) { notifyError(error, t('whiteboard.startFailed')) }
     finally { productionLaunching.current = false; setProductionSending(false) }
   }
   const generateVideoPlan = async (groupId: string) => {
@@ -687,17 +653,17 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     productionLaunching.current = true; setProductionSending(true)
     try {
       const current = useDesignCanvas.getState().documents[sessionId]
-      if (!current) throw new Error('画布尚未加载')
-      const scope = productionStoryboardPlanScope(current, groupId)
-      if (!scope.root || scope.blockedReason) throw new Error(scope.blockedReason || '分镜归属已变化')
-      if (isNodeLocked(current.nodes.find(node => node.id === groupId)!)) throw new Error('分镜组正在处理或已锁定')
+      if (!current) throw new Error(t('canvasGroup.notLoaded'))
+      const scope = productionStoryboardPlanScope(current, groupId, reason => t('canvasGroup.' + reason))
+      if (!scope.root || scope.blockedReason) throw new Error(scope.blockedReason || t('canvasGroup.sourceChanged'))
+      if (isNodeLocked(current.nodes.find(node => node.id === groupId)!)) throw new Error(t('canvasGroup.groupBusy'))
       const updated = await useDesignCanvas.getState().production(sessionId, { root_id: scope.root.id, group_id: groupId, action: 'prepare_video_plan', expected_revision: scope.root.production!.revision })
       const root = updated.nodes.find((node): node is TextCanvasNode => node.id === scope.root!.id && node.type === 'text')
-      if (root?.production?.kind !== 'storyboard' || !root.production.jobs.some(job => job.kind === 'plan' && job.storyboardGroupId === groupId)) throw new Error('视频制作方案请求尚未保存')
+      if (root?.production?.kind !== 'storyboard' || !root.production.jobs.some(job => job.kind === 'plan' && job.storyboardGroupId === groupId)) throw new Error(t('canvasGroup.planNotSaved'))
       if (committedSessionId.current !== sessionId) return
       onOpenProduction?.()
       await onSendTextPrompt(productionVideoPlanPrompt(root, groupId))
-    } catch (error) { notifyError(error, '启动视频制作方案失败') }
+    } catch (error) { notifyError(error, t('canvasGroup.planFailed')) }
     finally { productionLaunching.current = false; setProductionSending(false) }
   }
   const queryProductionVersion = async (nodeId: string, versionNodeId: string) => {
@@ -705,13 +671,13 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     productionLaunching.current = true; setProductionSending(true)
     try {
       const current = useDesignCanvas.getState().documents[sessionId]
-      if (!current) throw new Error('画布尚未加载')
+      if (!current) throw new Error(t('canvasGroup.notLoaded'))
       const root = current.nodes.find((node): node is TextCanvasNode => node.id === nodeId && node.type === 'text')
-      if (!root) throw new Error('片段归属已变化，请重新选择')
+      if (!root) throw new Error(t('canvasStatus.reselect'))
       if (committedSessionId.current !== sessionId) return
       onOpenProduction?.()
       await onSendProductionRequest(`用户仅要求查询旧视频版本，root_id=${JSON.stringify(root.id)}，node_id=${JSON.stringify(versionNodeId)}。先read，核对recovery.submitted_tasks中的原node_id，再resume_task(node_id)查询原任务；不得POST新请求、修改当前版本、取消旧任务或重新授权生成。`)
-    } catch (error) { notifyError(error, '提交片段请求失败') }
+    } catch (error) { notifyError(error, i18n.t('canvasStatus.queryVersionFailed')) }
     finally { productionLaunching.current = false; setProductionSending(false) }
   }
   const [textPreviewId, setTextPreviewId] = useState<string>()
@@ -737,7 +703,15 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
   const [frameVideoId, setFrameVideoId] = useState<string>()
   const [previewVideoId, setPreviewVideoId] = useState<string>()
   const splitting = useDesignCanvas(state => state.splitting[sessionId])
-  const splitImage = (nodeId: string, retry = false, action: 'extract_layers' | 'remove_background' | 'upscale' | 'repair' = 'extract_layers', prompt?: string) => void useDesignCanvas.getState().split(sessionId, nodeId, retry, action, prompt).catch(error => notifyError(error, '处理失败，副本已保留，可重试'))
+  const splitImage = (nodeId: string, retry = false, action: 'extract_layers' | 'remove_background' | 'upscale' | 'repair' = 'extract_layers', prompt?: string) => {
+    const source = document?.nodes.find(node => node.id === nodeId)
+    const name = source?.title || t('canvasResults.image')
+    const resultTitle = retry && source?.title ? source.title : t(`imageEdit.processing.${action}.result`, { name })
+    const titles = action === 'remove_background'
+      ? { resultTitle, bestEffortTitle: t('imageEdit.processing.remove_background.review', { name }) }
+      : { resultTitle }
+    void useDesignCanvas.getState().split(sessionId, nodeId, retry, action, prompt, titles).catch(error => notifyError(error, i18n.t('canvasStatus.editFailed')))
+  }
   const retrySplitImage = (nodeId: string, action: 'extract_layers' | 'remove_background' | 'upscale' | 'repair' | 'erase') => { if (action !== 'erase') splitImage(nodeId, true, action, splitting?.[nodeId]?.prompt) }
   const imagePromptRef = useRef<HTMLTextAreaElement>(null)
   const [imagePromptComposer, setImagePromptComposer] = useState<{ nodeId: string; action: PromptedImageAction }>()
@@ -865,27 +839,27 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
   const cropImage = useCallback((node: ImageCanvasNode, selection: { crop?: ImageCanvasNode['crop']; mask?: Point[] }) => {
     const state = useDesignCanvas.getState()
     if (isNodeLocked(node) || state.processing[sessionId]?.[node.id]) return
-    void media(sessionId, { nodeId: node.id, action: 'crop', ...selection }).then(() => {
+    void media(sessionId, { nodeId: node.id, action: 'crop', ...selection, resultTitle: i18n.t('imageEdit.crop.result', { name: node.title || i18n.t('canvasResults.image') }) }).then(() => {
       setTool('select')
-      toast.success('裁切完成，新图片已放到原图旁边')
-    }).catch(error => notifyError(error, '图片裁切失败'))
-  }, [isNodeLocked, media, sessionId])
+      toast.success(i18n.t('imageEdit.crop.done'))
+    }).catch(error => notifyError(error, i18n.t('imageEdit.crop.failed')))
+  }, [i18n, isNodeLocked, media, sessionId])
   const penCutoutImage = useCallback((node: ImageCanvasNode) => {
     const state = useDesignCanvas.getState()
     if (!penClosed || penAnchors.length < 3 || isNodeLocked(node) || state.processing[sessionId]?.[node.id]) return
-    void media(sessionId, { nodeId: node.id, action: 'pen_cutout', path: penAnchors }).then(() => {
+    void media(sessionId, { nodeId: node.id, action: 'pen_cutout', path: penAnchors, resultTitle: i18n.t('imageEdit.pen.result', { name: node.title || i18n.t('canvasResults.image') }) }).then(() => {
       setPenAnchors([]); setPenClosed(false); setTool('select')
-      toast.success('钢笔抠图完成，新图片已放到原图旁边')
-    }).catch(error => notifyError(error, '钢笔抠图失败'))
-  }, [isNodeLocked, media, penAnchors, penClosed, sessionId])
+      toast.success(i18n.t('imageEdit.pen.done'))
+    }).catch(error => notifyError(error, i18n.t('imageEdit.pen.failed')))
+  }, [i18n, isNodeLocked, media, penAnchors, penClosed, sessionId])
   const sliceImage = useCallback((node: ImageCanvasNode) => {
     const state = useDesignCanvas.getState()
     if (isNodeLocked(node) || state.processing[sessionId]?.[node.id]) return
     void media(sessionId, { nodeId: node.id, action: 'grid_slice', columns: gridColumns, rows: gridRows }).then(() => {
       setTool('select')
-      toast.success('宫格切图完成，原图已保留')
-    }).catch(error => notifyError(error, '宫格切图失败'))
-  }, [isNodeLocked, gridColumns, gridRows, media, sessionId])
+      toast.success(i18n.t('imageGrid.done'))
+    }).catch(error => notifyError(error, i18n.t('imageGrid.failed')))
+  }, [isNodeLocked, gridColumns, gridRows, i18n, media, sessionId])
   const selectedNodeLocked = isNodeLocked(selectedNode)
   useEffect(() => { setTool('select'); setTextEditingId(undefined); setTextPreviewId(undefined) }, [sessionId])
   useEffect(() => { setTool(current => current === 'hand' ? current : 'select'); setCropDraft({ x: 0.1, y: 0.1, width: 0.8, height: 0.8 }); setCropRatio('自定义'); setPenAnchors([]); setPenClosed(false); setGridColumns([0.5]); setGridRows([0.5]); clearEraseSelection(); setEditingNodeId(compositionMode || selectedNodeLocked ? undefined : selected) }, [compositionMode, selected, selectedNodeLocked, sessionId])
@@ -915,9 +889,9 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
         const nodeIds = current.nodeIds.filter(id => !deletedIds.has(id))
         select(sessionId, nodeIds, current.focusedNodeId && deletedIds.has(current.focusedNodeId) ? nodeIds.at(-1) : current.focusedNodeId)
       }
-      toast.success(uniqueNodes.length === 1 ? '已删除容器，可撤销恢复' : `已删除 ${uniqueNodes.length} 个容器，可撤销恢复`)
-    } catch (error) { notifyError(error, '删除容器失败') }
-  }, [apply, isNodeLocked, select, sessionId])
+      toast.success(i18n.t('canvasItem.deleted', { count: deletedIds.size }))
+    } catch (error) { notifyError(error, i18n.t('canvasItem.deleteFailed')) }
+  }, [apply, i18n, isNodeLocked, select, sessionId])
   const deleteImage = useCallback((node: CanvasNode) => deleteNodes([node]), [deleteNodes])
   const downloadImage = async (node: CanvasNode, format: ImageExportFormat) => {
     if (downloading) return
@@ -930,18 +904,19 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       await downloadCanvasImage(node, [], designPath, async path => {
         const originalPath = compositeSource ? `${designPath}/${compositeSource}` : path
         return clientFiles.readBlob(agent, { sessionId, path: originalPath })
-      }, format)
-    } catch (error) { notifyError(error, '下载图片失败') }
+      }, format, i18n.t)
+    } catch (error) { notifyError(error, i18n.t('imageEdit.file.failed')) }
     finally { setDownloading(false) }
   }
   const expandGifTimeline = async (nodeId: string, startMs?: number) => {
     const taskKey = `${sessionId}:${nodeId}`
     setGifExpanding(current => ({ ...current, [taskKey]: true }))
     try {
-      const result = await useDesignCanvas.getState().expandGifTimeline(sessionId, { nodeId, ...(startMs === undefined ? {} : { startMs }) })
+      const result = await useDesignCanvas.getState().expandGifTimeline(sessionId, { nodeId, language: i18n.language, ...(startMs === undefined ? {} : { startMs }) })
       if (committedSessionId.current === sessionId) setGifTimelineInfo(current => current?.nodeId === nodeId ? undefined : current)
-      toast.success(`已展开为 ${result.frameCount} 帧 · ${(result.durationMs / 1000).toFixed(1)} 秒${result.sampled ? '（已智能抽帧）' : ''}`)
-    } catch (error) { notifyError(error, 'GIF 分帧失败') }
+      const duration = new Intl.NumberFormat(i18n.language, { style: 'unit', unit: 'second', maximumFractionDigits: 2 }).format(result.durationMs / 1000)
+      toast.success(i18n.t('videoEdit.importFrames.done', { frames: result.frameCount, duration }), { description: result.sampled ? i18n.t('videoEdit.importFrames.sampled') : undefined })
+    } catch (error) { notifyError(error, i18n.t('videoEdit.importFrames.extractFailed')) }
     finally { setGifExpanding(current => { const next = { ...current }; delete next[taskKey]; return next }) }
   }
   const openGifTimeline = async (node: ImageCanvasNode) => {
@@ -949,27 +924,28 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     if (isNodeLocked(node) || gifExpanding[taskKey]) return
     setGifExpanding(current => ({ ...current, [taskKey]: true }))
     try {
-      const info = await designCall<{ frameCount: number; durationMs: number; loopCount: number }>('canvas_inspect_gif', { sessionId, nodeId: node.id })
-      if (info.durationMs <= 10_000) await expandGifTimeline(node.id)
-      else if (committedSessionId.current === sessionId) setGifTimelineInfo({ nodeId: node.id, frameCount: info.frameCount, durationMs: info.durationMs, loopCount: info.loopCount, startMs: 0 })
-    } catch (error) { notifyError(error, '读取 GIF 信息失败') }
+      const info = await designCall<{ frameCount: number; durationMs: number; maxDurationMs?: number }>('canvas_inspect_gif', { sessionId, nodeId: node.id })
+      const maxDurationMs = info.maxDurationMs ?? GIF_INTERVAL_MS
+      if (info.durationMs <= maxDurationMs) await expandGifTimeline(node.id)
+      else if (committedSessionId.current === sessionId) setGifTimelineInfo({ nodeId: node.id, frameCount: info.frameCount, durationMs: info.durationMs, maxDurationMs })
+    } catch (error) { notifyError(error, i18n.t('videoEdit.importFrames.inspectFailed')) }
     finally { setGifExpanding(current => { const next = { ...current }; delete next[taskKey]; return next }) }
   }
   const exportVideoGif = async (node: VideoCanvasNode) => {
     if (downloading || !node.clips?.length) return
     setDownloading(true)
     try {
-      const result = await designCall<{ source: string }>('canvas_export_video_gif', { sessionId, nodeId: node.id })
+      const result = await designCall<{ source: string }>('canvas_export_video_gif', { sessionId, nodeId: node.id, language: i18n.language })
       const agent = await connect()
       const blobUrl = URL.createObjectURL(await clientFiles.readBlob(agent, { sessionId, path: `${designPath}/${result.source}` }))
       const anchor = window.document.createElement('a')
       anchor.href = blobUrl
-      anchor.download = `${(node.title?.trim() || '图片时间轴').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')}.gif`
+      anchor.download = `${(node.title?.trim() || i18n.t('canvasItem.gif')).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')}.gif`
       window.document.body.append(anchor)
       anchor.click()
       anchor.remove()
       setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000)
-    } catch (error) { notifyError(error, '导出 GIF 失败') }
+    } catch (error) { notifyError(error, i18n.t('videoEdit.gifFailed')) }
     finally { setDownloading(false) }
   }
   const downloadVideo = async (node: VideoCanvasNode) => {
@@ -987,23 +963,28 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       const extension = blob.type === 'video/webm' ? 'webm' : blob.type === 'video/mp4' ? 'mp4' : node.source.match(/\.([a-z0-9]{2,8})(?:[?#]|$)/i)?.[1]?.toLowerCase() ?? 'mp4'
       const anchor = window.document.createElement('a')
       anchor.href = blobUrl
-      anchor.download = `${(node.title?.trim() || '视频').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')}.${extension}`
+      anchor.download = `${(node.title?.trim() || i18n.t('canvasResults.video')).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')}.${extension}`
       window.document.body.append(anchor)
       anchor.click()
       anchor.remove()
       setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000)
-    } catch (error) { notifyError(error, '下载视频失败') }
+    } catch (error) {
+      if (error instanceof ColorGradingError) toast.error(i18n.t('grading.errors.' + error.reason))
+      else if (error instanceof MediaProjectFileError) toast.error(i18n.t('mediaTimeline.pick.' + error.reason))
+      else if (error instanceof MediaProjectFontError) toast.error(i18n.t('mediaInspector.textStyle.' + error.reason))
+      else notifyError(error, i18n.t('video.saveFailed'))
+    }
     finally { setDownloading(false) }
   }
   const slideNodes = () => document?.nodes.filter((node): node is HtmlCanvasNode => node.type === 'html' && node.slideIndex !== undefined && !node.hidden) ?? []
   const previewDelivery = async () => {
     if (downloading || pptxRepair.current || !deckMode) return
     if (agentRunning) {
-      toast.warning('PPT 设计任务仍在执行中，请等待任务结束后再预览。当前已生成的页面可在画布中查看。')
+      toast.warning(t('pptx.running'))
       return
     }
     if (slideNodes().some(node => node.draft)) {
-      toast.warning('还有页面尚未完成，暂时无法生成 PPT 预览。请先继续完成设计任务，已生成的页面可在画布中查看。')
+      toast.warning(t('pptx.errors.pptx_slide_not_committed'))
       return
     }
     setDownloading(true)
@@ -1013,7 +994,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       await exportSlideDeck({ sessionId, designPath, nodes: slideNodes(), title: document?.title, mode: 'editable', saveDialog: false, reuseExisting: true, onProgress: setPptxProgress })
       if (committedSessionId.current !== sessionId) return
       onOpenDeliveryPreview?.(DELIVERY_PPTX)
-    } catch (error) { if (committedSessionId.current === sessionId) notifyError(new Error(pptxExportError(error)), '无法打开交付预览') }
+    } catch (error) { if (committedSessionId.current === sessionId) notifyError(new Error(pptxExportError(error, i18n)), i18n.t('pptx.previewFailed')) }
     finally { setDownloading(false); setDeliveryBusy(false); setPptxProgress(null) }
   }
   const repairPptxLayout = async () => {
@@ -1024,6 +1005,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     setPptxRepairStatus(null)
     try {
       await repairSlideLayout({
+        t: i18n.t,
         signal: controller.signal,
         validate: async () => {
           const result = await exportSlideDeck({ sessionId, designPath, nodes: slideNodes(), title: document?.title, mode: 'editable', saveDialog: false })
@@ -1031,14 +1013,14 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
           return result.validation
         },
         repairBatch: onPptxRepairBatch,
-        onStatus: (message, kind) => {
+        onStatus: (status, kind) => {
           if (controller.signal.aborted || committedSessionId.current !== sessionId) return
-          if (kind === 'progress') setPptxRepairStatus(message)
-          else toast[kind](message)
+          if (kind === 'progress') setPptxRepairStatus(status)
+          else toast[kind](repairStatusText(status, i18n.t, i18n.language))
         },
       })
     } catch (error) {
-      if (!controller.signal.aborted && committedSessionId.current === sessionId) notifyError(new Error(pptxExportError(error)), '排版校对已停止')
+      if (!controller.signal.aborted && committedSessionId.current === sessionId) notifyError(new Error(pptxExportError(error, i18n)), i18n.t('pptx.stopped'))
     } finally {
       if (pptxRepair.current === controller) { pptxRepair.current = null; setRepairingPptx(false); setPptxRepairStatus(null) }
     }
@@ -1052,12 +1034,12 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
         setPptxProgress({ phase: 'saving', completed: 0, total: 0 })
         const result = await downloadSlideDeck({ sessionId, title: document?.title })
         if (committedSessionId.current !== sessionId) return
-        if (result.saved) toast.success('已保存当前 PPTX')
+        if (result.saved) toast.success(i18n.t('pptx.saved'))
       } else {
         const result = await exportSlideDeck({ sessionId, designPath, nodes: slideNodes(), title: document?.title, mode, onProgress: setPptxProgress })
-        toast.success(result.saved ? `已导出 ${result.slideCount} 页 PPTX（不可编辑版）` : `已生成 ${result.slideCount} 页 PPTX（不可编辑版），保存在工作区的 presentation.pptx`)
+        if (result.saved && committedSessionId.current === sessionId) toast.success(i18n.t('pptx.exported', { total: result.slideCount }))
       }
-    } catch (error) { if (committedSessionId.current === sessionId) notifyError(new Error(mode === 'editable' ? pptxDownloadError(error) : pptxExportError(error)), mode === 'editable' ? '保存 PPTX 失败' : '导出 PPTX 失败') }
+    } catch (error) { if (committedSessionId.current === sessionId) notifyError(new Error(mode === 'editable' ? pptxDownloadError(error, i18n) : pptxExportError(error, i18n)), i18n.t(mode === 'editable' ? 'pptx.saveFailed' : 'pptx.exportFailed')) }
     finally { setDownloading(false); setPptxProgress(null) }
   }
   const requestComposition = async (primaryNodeId: string) => {
@@ -1068,8 +1050,8 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       await syncSelection(sessionId)
       await onComposeSelection({ nodeIds: selection.nodeIds, primaryNodeId, compositeMode })
       setCompositionMode(false)
-      toast.success('已交给 Agent 合成，完成后会在画布右侧生成新图片')
-    } catch (error) { notifyError(error, '无法发起海报合成') }
+      toast.success(i18n.t('canvasAssets.composite.sent'))
+    } catch (error) { notifyError(error, i18n.t('canvasAssets.composite.failed')) }
     finally { setRequestingComposition(false) }
   }
   const normalizedRatio = selectedImage ? cropRatios[cropRatio] * selectedImage.height / selectedImage.width : 0
@@ -1111,20 +1093,23 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       }
       if (coloringVideoId || subtitleDraft) return
       const typing = Boolean(target?.closest('input, textarea, select, [contenteditable="true"], [role="slider"]'))
-      if (!typing && (event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'z') {
+      const key = event.key.toLowerCase()
+      const historyZ = (event.metaKey || event.ctrlKey) && key === 'z'
+      const historyY = event.ctrlKey && !event.metaKey && !event.shiftKey && key === 'y'
+      if (!typing && !event.altKey && (historyZ || historyY)) {
         event.preventDefault()
-        if (tool === 'pen' && !event.shiftKey && penAnchors.length) { undoPenAnchor(); return }
+        const isRedo = event.shiftKey || historyY
+        if (!isRedo && tool === 'pen' && penAnchors.length) { undoPenAnchor(); return }
         setMarkupDraftEpoch(value => value + 1)
-        void (event.shiftKey ? redo(sessionId) : undo(sessionId))
-        return
-      }
-      if (!typing && event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'y') {
-        event.preventDefault()
-        setMarkupDraftEpoch(value => value + 1)
-        void redo(sessionId)
+        const action = isRedo ? redo : undo
+        void action(sessionId).catch(error => {
+          if (committedSessionId.current === sessionId) notifyError(error, i18n.t(isRedo ? 'canvasItem.redoFailed' : 'canvasItem.undoFailed'))
+        })
         return
       }
       if (event.code === 'Space' && !typing) {
+        // 原生按钮在松开空格时执行点击，不能在按下时截走默认行为。
+        if (target?.closest('button, a[href], [role="button"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"]')) return
         event.preventDefault()
         if (!event.repeat) {
           spacePanRef.current = true
@@ -1199,7 +1184,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onBlur)
     }
-  }, [activeGroupId, apply, coloringVideoId, subtitleDraft, compositionMode, containerMenu, cropImage, cropDraft, deleteNodes, document, editingHtmlId, editingNodeId, groupDelete, groupMove, groupMoveBusy, leaveGroup, markupSelectionId, nodeContextMenu, penAnchors.length, penCutoutImage, redo, renamingNode, scopeNodes, select, selectedImage, selection.nodeIds, sessionId, sliceImage, textEditingId, tool, undo, undoPenAnchor])
+  }, [activeGroupId, apply, coloringVideoId, subtitleDraft, compositionMode, containerMenu, cropImage, cropDraft, deleteNodes, document, editingHtmlId, editingNodeId, groupDelete, groupMove, groupMoveBusy, i18n, leaveGroup, markupSelectionId, nodeContextMenu, penAnchors.length, penCutoutImage, redo, renamingNode, scopeNodes, select, selectedImage, selection.nodeIds, sessionId, sliceImage, textEditingId, tool, undo, undoPenAnchor])
 
   const worldPoint = (event: Pick<ReactPointerEvent, 'clientX' | 'clientY'>, view = { offset, scale }): Point => {
     const bounds = viewport.current?.getBoundingClientRect()
@@ -1217,56 +1202,56 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     return blankContainerPlacement({ kind, origin, viewport: bounds, offset, scale, longEdge })
   }
   const importDataUrl = async (name: string, dataUrl: string, origin: Point) => {
-    if (!/^data:image\/(png|jpeg|webp|gif);base64,/i.test(dataUrl)) throw new Error('仅支持 PNG、JPG、WebP、GIF 图片')
+    if (!/^data:image\/(png|jpeg|webp|gif);base64,/i.test(dataUrl)) throw new Error(i18n.t('videoEdit.importFrames.formats'))
     await useDesignCanvas.getState().importImage(sessionId, { ...scopeInput, name, dataUrl, x: origin.x, y: origin.y })
   }
   const commitSequenceImages = async (nodeId: string, images: ImageSequenceInput[]) => {
     const node = useDesignCanvas.getState().documents[sessionId]?.nodes.find(item => item.id === nodeId)
     if (!node || node.type !== 'video') return
     const reason = imageSequenceTargetReason(node, isNodeLocked(node))
-    if (reason) { toast.info(reason); return }
+    if (reason) { toast.info(sequenceDropHint(reason)); return }
     importing.current = true; setImportBusy(true)
     try {
-      await useDesignCanvas.getState().appendVideoImages(sessionId, { nodeId, images })
+      await useDesignCanvas.getState().appendVideoImages(sessionId, { nodeId, images, language: i18n.language })
       if (committedSessionId.current !== sessionId) return
       setSequenceDrop(undefined)
-      toast.success('已添加到图片序列，原图保持不变')
+      toast.success(i18n.t('videoEdit.importFrames.added'))
       if (!node.clips?.length && beginVideoEditor('timeline')) setTimelineVideoId(nodeId)
-    } catch (error) { notifyError(error, '添加图片序列失败；请检查总帧数（最多 120 帧）及图片大小') }
+    } catch (error) { notifyError(error, i18n.t('videoEdit.importFrames.sequenceFailed', { max: IMAGE_SEQUENCE_MAX_FRAMES })) }
     finally { importing.current = false; setImportBusy(false) }
   }
   const queueSequenceImages = async (nodeId: string, images: ImageSequenceInput[], hasGif: boolean) => {
-    if (sequenceDrop) { toast.info('请先确认或取消当前 GIF 添加'); return }
+    if (sequenceDrop) { toast.info(t('videoEdit.importFrames.pending')); return }
     if (hasGif) setSequenceDrop({ nodeId, images })
     else await commitSequenceImages(nodeId, images)
   }
   const appendMediaProjectFiles = async (node: MediaProjectCanvasNode, files: File[]) => {
-    if (files.length > 20) { toast.error('一次最多添加 20 个媒体文件'); return }
+    if (files.length > localMediaFileLimit) { toast.error(t('mediaTimeline.pick.tooMany', { limit: localMediaFileLimit })); return }
     importing.current = true; setImportBusy(true)
     let appended = 0
     try {
       for (const file of files) {
         try {
           if (['video/mp4', 'video/webm'].includes(file.type)) {
-            if (node.projectKind === 'audio') throw new Error('音频工程只能添加音频')
-            if (file.size > 30 * 1024 * 1024) throw new Error('每段视频不能超过 30 MB')
-            const { durationMs } = await readVideoMetadata(file)
+            if (node.projectKind === 'audio') throw new Error(i18n.t('canvasAssets.imports.audioOnly'))
+            if (file.size > DESIGN_IMPORT_BYTES_MAX) throw new Error(i18n.t('canvasAssets.imports.videoSize', { size: DESIGN_IMPORT_BYTES_MAX / 1024 ** 2 }))
+            const { durationMs } = await readVideoMetadata(file, i18n.t)
             await withCanvasMediaFile('canvas_append_media_project', sessionId, file, file.type, new AbortController().signal, uploadId => useDesignCanvas.getState().appendMediaProject(sessionId, { nodeId: node.id, kind: 'video', name: file.name, uploadId, durationMs }))
           } else if (canonicalAudioMime(file)) {
-            if (file.size > 30 * 1024 * 1024) throw new Error('每段音频不能超过 30 MB')
+            if (file.size > DESIGN_IMPORT_BYTES_MAX) throw new Error(i18n.t('canvasAssets.imports.audioSize', { size: DESIGN_IMPORT_BYTES_MAX / 1024 ** 2 }))
             const mimeType = canonicalAudioMime(file)!
-            const durationMs = await readAudioDuration(file)
+            const durationMs = await readAudioDuration(file, i18n.t)
             await withCanvasMediaFile('canvas_append_media_project', sessionId, file, mimeType, new AbortController().signal, uploadId => useDesignCanvas.getState().appendMediaProject(sessionId, { nodeId: node.id, kind: 'audio', name: file.name, uploadId, durationMs }))
-          } else throw new Error(node.projectKind === 'video' ? '视频工程仅支持 MP4、WebM、MP3、WAV、M4A' : '音频工程仅支持 MP3、WAV、M4A')
+          } else throw new Error(i18n.t(node.projectKind === 'video' ? 'canvasAssets.imports.videoFormats' : 'canvasAssets.imports.audioFormats', { formats: new Intl.ListFormat(i18n.language).format(node.projectKind === 'video' ? videoImportFormats : audioImportFormats) }))
           appended++
-        } catch (error) { notifyError(error, `添加 ${file.name} 失败`) }
+        } catch (error) { notifyError(error, i18n.t('canvasAssets.imports.addFailed', { name: file.name })) }
       }
-      if (appended) toast.success(`已添加 ${appended} 个片段到${node.projectKind === 'video' ? '视频' : '音频'}工程`)
+      if (appended) toast.success(i18n.t(node.projectKind === 'video' ? 'canvasAssets.imports.videoAdded' : 'canvasAssets.imports.audioAdded', { total: appended }))
     } finally { importing.current = false; setImportBusy(false) }
   }
   const importLocalFiles = async (files: File[], origin: Point) => {
     if (!files.length || importing.current) return
-    if (files.length > 20) { toast.error('一次最多导入 20 个媒体文件'); return }
+    if (files.length > localMediaFileLimit) { toast.error(t('mediaTimeline.pick.tooMany', { limit: localMediaFileLimit })); return }
     importing.current = true; setImportBusy(true)
     let imported = 0
     try {
@@ -1275,25 +1260,25 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
           const position = { x: origin.x + index * 32, y: origin.y + index * 32 }
           if (['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
             requireDesignTool('canvas_import_image')
-            if (file.size > 10 * 1024 * 1024) throw new Error('每张图片不能超过 10 MB')
+            if (file.size > 10 * 1024 * 1024) throw new Error(t('videoEdit.importFrames.size', { size: 10 }))
             const dataUrl = await readFileDataUrl(file)
             await importDataUrl(file.name, dataUrl, position)
           } else if (['video/mp4', 'video/webm'].includes(file.type)) {
             requireDesignTool('canvas_import_video')
-            if (file.size > 30 * 1024 * 1024) throw new Error('每段视频不能超过 30 MB')
-            const { width, height, durationMs } = await readVideoMetadata(file)
+            if (file.size > DESIGN_IMPORT_BYTES_MAX) throw new Error(i18n.t('canvasAssets.imports.videoSize', { size: DESIGN_IMPORT_BYTES_MAX / 1024 ** 2 }))
+            const { width, height, durationMs } = await readVideoMetadata(file, i18n.t)
             await withCanvasMediaFile('canvas_import_video', sessionId, file, file.type, new AbortController().signal, uploadId => useDesignCanvas.getState().importVideo(sessionId, { ...scopeInput, name: file.name, uploadId, ...position, width, height, durationMs }))
           } else if (canonicalAudioMime(file)) {
             requireDesignTool('canvas_import_audio')
-            if (file.size > 30 * 1024 * 1024) throw new Error('每段音频不能超过 30 MB')
+            if (file.size > DESIGN_IMPORT_BYTES_MAX) throw new Error(i18n.t('canvasAssets.imports.audioSize', { size: DESIGN_IMPORT_BYTES_MAX / 1024 ** 2 }))
             const mimeType = canonicalAudioMime(file)!
-            const durationMs = await readAudioDuration(file)
+            const durationMs = await readAudioDuration(file, i18n.t)
             await withCanvasMediaFile('canvas_import_audio', sessionId, file, mimeType, new AbortController().signal, uploadId => useDesignCanvas.getState().importAudio(sessionId, { ...scopeInput, name: file.name, uploadId, ...position, durationMs }))
-          } else throw new Error('仅支持 PNG、JPG、WebP、GIF 图片，MP4、WebM 视频及 MP3、WAV、M4A 音频')
+          } else throw new Error(i18n.t('canvasAssets.imports.formats', { formats: new Intl.ListFormat(i18n.language).format(canvasImportFormats) }))
           imported++
-        } catch (error) { notifyError(error, `导入 ${file.name} 失败`) }
+        } catch (error) { notifyError(error, i18n.t('canvasAssets.imports.failed', { name: file.name })) }
       }
-      if (imported) toast.success(`已导入 ${imported} 个媒体文件`)
+      if (imported) toast.success(i18n.t('canvasAssets.imports.imported', { total: imported }))
     } finally { importing.current = false; setImportBusy(false) }
   }
   const openTextEditor = (node: TextCanvasNode, event: ReactMouseEvent) => {
@@ -1318,8 +1303,8 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     const bounds = viewport.current?.getBoundingClientRect()
     if (!bounds) return
     setContainerMenu({
-      left: clamp(event.clientX - bounds.left, 12, Math.max(12, bounds.width - 228)),
-      top: clamp(event.clientY - bounds.top, 12, Math.max(12, bounds.height - 340)),
+      left: event.clientX - bounds.left,
+      top: event.clientY - bounds.top,
       origin: worldPoint(event),
     })
   }
@@ -1328,46 +1313,49 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     const input = blankContainerInput('image', containerMenu.origin)
     setContainerMenu(undefined)
     try {
-      await useDesignCanvas.getState().createImage(sessionId, { ...input, ...scopeInput })
-      toast.success('已创建图片容器')
-    } catch (error) { notifyError(error, '创建图片容器失败') }
+      await useDesignCanvas.getState().createImage(sessionId, { ...input, ...scopeInput, title: t('canvasCreate.image') })
+      toast.success(i18n.t('canvasCreate.imageAdded'))
+    } catch (error) { notifyError(error, i18n.t('canvasCreate.failed')) }
   }
   const createVideoContainer = async () => {
     if (!containerMenu) return
     const input = blankContainerInput('video', containerMenu.origin)
     setContainerMenu(undefined)
     try {
-      await useDesignCanvas.getState().createVideo(sessionId, { ...input, ...scopeInput })
-      toast.success('已创建视频容器')
-    } catch (error) { notifyError(error, '创建视频容器失败') }
+      await useDesignCanvas.getState().createVideo(sessionId, { ...input, ...scopeInput, title: t('canvasCreate.video') })
+      toast.success(i18n.t('canvasCreate.videoAdded'))
+    } catch (error) { notifyError(error, i18n.t('canvasCreate.failed')) }
   }
   const createTextContainer = async () => {
     if (!containerMenu) return
     const input = blankContainerInput('text', containerMenu.origin)
     setContainerMenu(undefined)
     try {
-      const nodeId = await useDesignCanvas.getState().createText(sessionId, { ...input, ...scopeInput, fontSize: Math.min(500, 14 / Math.max(scale, 0.01)) })
+      const nodeId = await useDesignCanvas.getState().createText(sessionId, { ...input, ...scopeInput, title: t('canvasCreate.text'), fontSize: Math.min(500, 14 / Math.max(scale, 0.01)) })
       if (nodeId) setEditingNodeId(nodeId)
-      toast.success('已创建文本容器')
-    } catch (error) { notifyError(error, '创建文本容器失败') }
+      toast.success(i18n.t('canvasCreate.textAdded'))
+    } catch (error) { notifyError(error, i18n.t('canvasCreate.failed')) }
   }
   const createMediaProjectContainer = async (projectKind: 'video' | 'audio') => {
     if (!containerMenu) return
     const input = blankContainerInput(projectKind === 'video' ? 'video-project' : 'audio-project', containerMenu.origin)
     setContainerMenu(undefined)
     try {
-      await useDesignCanvas.getState().createMediaProject(sessionId, { ...input, ...scopeInput, projectKind })
-      toast.success(`已创建${projectKind === 'video' ? '视频' : '音频'}工程`)
-    } catch (error) { notifyError(error, `创建${projectKind === 'video' ? '视频' : '音频'}工程失败`) }
+      await useDesignCanvas.getState().createMediaProject(sessionId, { ...input, ...scopeInput, projectKind,
+        title: t(projectKind === 'video' ? 'mediaExport.videoProject' : 'mediaExport.audioProject'),
+        initialTrackName: t(projectKind === 'video' ? 'canvasCreate.videoTrack' : 'canvasCreate.audioTrack', { count: 1 }),
+      })
+      toast.success(i18n.t(projectKind === 'video' ? 'canvasCreate.videoProjectAdded' : 'canvasCreate.audioProjectAdded'))
+    } catch (error) { notifyError(error, i18n.t('canvasCreate.failed')) }
   }
   const createHtmlContainer = async () => {
     if (!containerMenu) return
     const input = blankContainerInput(deckMode ? 'slide' : 'html', containerMenu.origin)
     setContainerMenu(undefined)
     try {
-      await useDesignCanvas.getState().createHtml(sessionId, { ...input, ...scopeInput })
-      toast.success('已创建 HTML 容器')
-    } catch (error) { notifyError(error, '创建 HTML 容器失败') }
+      await useDesignCanvas.getState().createHtml(sessionId, { ...input, ...scopeInput, title: t('canvasCreate.html'), language: i18n.language })
+      toast.success(i18n.t('canvasCreate.htmlAdded'))
+    } catch (error) { notifyError(error, i18n.t('canvasCreate.failed')) }
   }
   const placeAsset = async (path: string, name: string) => {
     if (importing.current) return
@@ -1375,10 +1363,10 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     try {
       const agent = await connect()
       const preview = await clientFiles.preview(agent, { sessionId, path })
-      if (preview.kind !== 'image' || !preview.imageUrl) throw new Error('仅支持 PNG、JPG、WebP、GIF 图片')
+      if (preview.kind !== 'image' || !preview.imageUrl) throw new Error(i18n.t('videoEdit.importFrames.formats'))
       await importDataUrl(name, preview.imageUrl, viewCenter())
-      toast.success('已添加到画布')
-    } catch (error) { notifyError(error, `导入 ${name} 失败`) }
+      toast.success(i18n.t('canvasAssets.imports.placed'))
+    } catch (error) { notifyError(error, i18n.t('canvasAssets.imports.failed', { name })) }
     finally { importing.current = false; setImportBusy(false) }
   }
   const toggleAssetPanel = (mode: AssetPanelMode) => setAssetPanel(current => current === mode ? null : mode)
@@ -1392,27 +1380,27 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     try {
       if (targetVideo) requireDesignTool('canvas_append_video_images')
       if (targetProject) requireDesignTool('canvas_append_media_project')
-    } catch (error) { notifyError(error, '导入素材失败'); return }
+    } catch (error) { notifyError(error, i18n.t('videoEdit.importFrames.importFailed')); return }
     if (targetVideo) {
       const reason = imageSequenceTargetReason(targetVideo, isNodeLocked(targetVideo))
-      if (reason) { toast.info(reason); return }
-    } else if (isNodeLocked(targetProject)) { toast.info('目标容器正在处理或已锁定，请稍后添加素材'); return }
+      if (reason) { toast.info(sequenceDropHint(reason)); return }
+    } else if (isNodeLocked(targetProject)) { toast.info(t('videoEdit.importFrames.mediaLocked')); return }
     const workspaceImage = parseWorkspaceImageDrag(event.dataTransfer.getData(WORKSPACE_IMAGE_DRAG_TYPE))
     if (workspaceImage) {
-      if (workspaceImage.sessionId !== sessionId) { toast.error('只能拖入当前会话的图片'); return }
+      if (workspaceImage.sessionId !== sessionId) { toast.error(t('videoEdit.importFrames.sameSession')); return }
       importing.current = true; setImportBusy(true)
       try {
         const agent = await connect()
         const preview = await clientFiles.preview(agent, { sessionId, path: workspaceImage.path })
-        if (preview.kind !== 'image' || !preview.imageUrl) throw new Error('仅支持 PNG、JPG、WebP、GIF 图片')
+        if (preview.kind !== 'image' || !preview.imageUrl) throw new Error(i18n.t('videoEdit.importFrames.formats'))
         if (committedSessionId.current !== sessionId) return
         if (targetVideo) {
           await queueSequenceImages(targetVideo.id, [{ name: workspaceImage.name, dataUrl: preview.imageUrl }], /\.gif$/i.test(workspaceImage.name) || /^data:image\/gif;/i.test(preview.imageUrl))
         } else {
           await importDataUrl(workspaceImage.name, preview.imageUrl, origin)
-          toast.success('已导入 1 张图片')
+          toast.success(i18n.t('videoEdit.importFrames.imported'))
         }
-      } catch (error) { notifyError(error, `导入 ${workspaceImage.name} 失败`) }
+      } catch (error) { notifyError(error, i18n.t('videoEdit.importFrames.fileFailed', { name: workspaceImage.name })) }
       finally { importing.current = false; setImportBusy(false) }
       return
     }
@@ -1422,16 +1410,16 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       return
     }
     if (targetVideo && files.length) {
-      if (files.length > 20) { toast.error('一次最多添加 20 张图片'); return }
+      if (files.length > 20) { toast.error(t('videoEdit.importFrames.files', { max: 20 })); return }
       importing.current = true; setImportBusy(true)
       try {
-        if (files.some(file => !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type))) throw new Error('图片序列仅支持 PNG、JPG、WebP、GIF 图片')
-        if (files.some(file => file.size > 10 * 1024 * 1024)) throw new Error('每张图片不能超过 10 MB')
-        if (files.reduce((sum, file) => sum + file.size, 0) > 14 * 1024 * 1024) throw new Error('单次添加图片的总大小不能超过 14 MB，请分批添加')
+        if (files.some(file => !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type))) throw new Error(t('videoEdit.importFrames.formats'))
+        if (files.some(file => file.size > 10 * 1024 * 1024)) throw new Error(t('videoEdit.importFrames.size', { size: 10 }))
+        if (files.reduce((sum, file) => sum + file.size, 0) > 14 * 1024 * 1024) throw new Error(t('videoEdit.importFrames.batch', { size: 14 }))
         const images: ImageSequenceInput[] = []
         for (const file of [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))) images.push({ name: file.name, dataUrl: await readFileDataUrl(file) })
         if (committedSessionId.current === sessionId) await queueSequenceImages(targetVideo.id, images, files.some(file => file.type === 'image/gif'))
-      } catch (error) { notifyError(error, '添加图片序列失败') }
+      } catch (error) { notifyError(error, i18n.t('videoEdit.importFrames.importFailed')) }
       finally { importing.current = false; setImportBusy(false) }
       return
     }
@@ -1620,7 +1608,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       select(sessionId, activeGroupId ? [] : [groupId], activeGroupId ? undefined : groupId)
       setEditingNodeId(undefined); setEditingHtmlId(undefined)
     }
-    toast.success(`已移入「${target.title || '未命名分组'}」`)
+    toast.success(i18n.t('canvasGroup.moved', { name: target.title || i18n.t('canvasResults.unnamedGroup') }))
   }
   const leaveGroupNodes = async (nodeIds: string[], groupId: string) => {
     const current = useDesignCanvas.getState().documents[sessionId]?.nodes ?? []
@@ -1632,7 +1620,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     // 移出的容器已经不在当前层级，选中状态必须清掉，否则会停留在不可见的层级上
     select(sessionId)
     setEditingNodeId(undefined); setEditingHtmlId(undefined)
-    toast.success(`已移出「${group.title || '未命名分组'}」到主画布`)
+    toast.success(i18n.t('canvasGroup.movedOut', { name: group.title || i18n.t('canvasResults.unnamedGroup') }))
   }
   const finish = (event: Pick<ReactPointerEvent, 'pointerId' | 'clientX' | 'clientY'> & { type?: string }) => {
     const current = interactionRef.current
@@ -1679,8 +1667,8 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       if (cancelled && (sequence || project)) return
       if (sequence) {
         const reason = imageSequenceTargetReason(sequence, isNodeLocked(sequence))
-        if (reason) { toast.info(reason); return }
-        if (importing.current) { toast.info('图片正在添加，请稍后重试'); return }
+        if (reason) { toast.info(sequenceDropHint(reason)); return }
+        if (importing.current) { toast.info(t('videoEdit.importFrames.adding')); return }
         const images = sortSequenceImages(members.map(member => latestNodes.find(node => node.id === member.id) as ImageCanvasNode))
         void queueSequenceImages(sequence.id, images.map(image => ({ imageNodeId: image.id })), images.some(isGifImage))
         return
@@ -1688,27 +1676,27 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       if (project) {
         let tracks = project.tracks
         for (const member of members) {
-          const source = projectSourceFromNode(latestNodes.find(node => node.id === member.id)!)
-          if (source) tracks = appendProjectSource(tracks, source, undefined, { separateVideoTrack: true })
+          const source = projectSourceFromNode(latestNodes.find(node => node.id === member.id)!, t)
+          if (source) tracks = appendProjectSource(tracks, source, undefined, { separateVideoTrack: true, t })
         }
-        void apply(sessionId, { type: 'node.update', nodeId: project.id, patch: { type: 'media-project', tracks, durationMs: mediaProjectDuration(tracks) } }).then(() => toast.success(`已添加 ${members.length} 个素材到${project.projectKind === 'video' ? '视频' : '音频'}工程`)).catch(error => notifyError(error, '添加工程素材失败'))
+        void apply(sessionId, { type: 'node.update', nodeId: project.id, patch: { type: 'media-project', tracks, durationMs: mediaProjectDuration(tracks) } }).then(() => toast.success(i18n.t(project.projectKind === 'video' ? 'canvasAssets.imports.videoAdded' : 'canvasAssets.imports.audioAdded', { total: members.length }))).catch(error => notifyError(error, i18n.t('mediaTimeline.project.saveFailed')))
         return
       }
       const target = cancelled ? undefined : dropGroupAt(current, point)
       if (target) {
-        void moveIntoGroup(members.map(member => member.id), target.id).catch(error => notifyError(error, '移入分组失败'))
+        void moveIntoGroup(members.map(member => member.id), target.id).catch(error => notifyError(error, i18n.t('canvasGroup.moveFailed')))
         return
       }
       const leave = cancelled ? undefined : dropLeaveAt(current, point)
       if (leave) {
-        void leaveGroupNodes(members.map(member => member.id), leave.id).catch(error => notifyError(error, '移出分组失败'))
+        void leaveGroupNodes(members.map(member => member.id), leave.id).catch(error => notifyError(error, i18n.t('canvasGroup.leaveFailed')))
         return
       }
       const operations: Exclude<CanvasOperation, { type: 'node.batch' }>[] = members.map(member => ({ type: 'node.move', nodeId: member.id, x: member.x + dx, y: member.y + dy }))
-      void apply(sessionId, { type: 'node.batch', operations }).catch(error => notifyError(error, '更新图层容器失败'))
+      void apply(sessionId, { type: 'node.batch', operations }).catch(error => notifyError(error, i18n.t('canvasAssets.tools.layerFailed')))
     }
     if (current.kind === 'resize') {
-      void apply(sessionId, { type: 'node.batch', operations: [{ type: 'node.resize', nodeId: preview.id, width: preview.width, height: preview.height, userInitiated: event.type !== 'pointercancel' }] }).catch(error => notifyError(error, '更新图层容器失败'))
+      void apply(sessionId, { type: 'node.batch', operations: [{ type: 'node.resize', nodeId: preview.id, width: preview.width, height: preview.height, userInitiated: event.type !== 'pointercancel' }] }).catch(error => notifyError(error, i18n.t('canvasAssets.tools.layerFailed')))
     }
     if (current.kind === 'rotate' && preview.type === 'image') {
       void apply(sessionId, { type: 'node.update', nodeId: preview.id, patch: { type: 'image', rotation: preview.rotation ?? 0 } }).catch(error => notifyError(error, '旋转图片容器失败'))
@@ -1761,9 +1749,9 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     }))
     clearEraseSelection()
     setTool('select')
-    void erase(sessionId, node.id, strokes)
-      .then(() => toast.success('已生成智能消除副本，原图保持不变'))
-      .catch(error => notifyError(error, '智能消除失败'))
+    void erase(sessionId, node.id, strokes, t('imageEdit.erase.result', { name: node.title || t('canvasResults.image') }))
+      .then(() => toast.success(i18n.t('imageEdit.erase.done')))
+      .catch(error => notifyError(error, i18n.t('imageEdit.erase.failed')))
   }
   const setImage = (patch: Partial<Pick<ImageCanvasNode, 'rotation' | 'flipX' | 'flipY' | 'opacity'>> & { crop?: ImageCanvasNode['crop'] | null; mask?: ImageCanvasNode['mask'] | null }) => selectedImage && !isNodeLocked(selectedImage) && void apply(sessionId, { type: 'node.update', nodeId: selectedImage.id, patch: { type: 'image', ...patch } })
   const commitMarkups = (node: ImageCanvasNode, markups: ImageCanvasNode['markups'], selectId?: string | null) => {
@@ -1841,7 +1829,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     ...node,
     x: node.x * scale,
     y: node.y * scale,
-    width: estimatedNodeLabelWidth(canvasNodeLabel(node), selection.nodeIds.includes(node.id) ? undefined : containerTypeTag(node, designType).label, node.width * labelVisualScale),
+    width: estimatedNodeLabelWidth(canvasNodeLabel(node, t), selection.nodeIds.includes(node.id) ? undefined : containerTypeTag(node, t, designType).label, node.width * labelVisualScale),
   })), 18 * labelVisualScale)
   const multiSelectionBounds = multiSelection ? bounds(selectedNodes.map(nodeBounds)) : undefined
   const multiSelectionDragNode = multiSelection ? selectedNodes.find(node => node.id === selected && !isNodeLocked(node)) ?? selectedNodes.find(node => !isNodeLocked(node)) : undefined
@@ -1849,14 +1837,12 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     ?? selectedNodes.find((node): node is HtmlCanvasNode => node.type === 'html')
   const selectedHtmlNodes = selectedNodes.filter((node): node is HtmlCanvasNode => node.type === 'html')
   const selectedImageNodes = selectedNodes.filter((node): node is ImageCanvasNode => node.type === 'image')
-  const canCompose = selectedHtmlNodes.length === 1 && selectedImageNodes.length > 0 && selectedNodes.every(node => !isNodeLocked(node))
-  const compositionHint = selectedHtmlNodes.length > 1
-    ? '一次只能选择一个文字容器'
-    : selectedHtmlNodes.length === 0
-      ? '还需要选择一个文字容器'
-      : selectedImageNodes.length === 0
-        ? '还需要选择一个图片容器'
-        : `已选择 ${selectedNodes.length} 个容器，可以合成`
+  const selectionHint = selectedNodes.some(isNodeLocked) ? 'locked'
+    : selectedHtmlNodes.length > 1 ? 'tooManyText'
+    : !selectedHtmlNodes.length ? 'needText'
+    : !selectedImageNodes.length ? 'needImage' : 'ready'
+  const canCompose = selectionHint === 'ready'
+  const compositionHint = t(`canvasAssets.composite.${selectionHint}`, { total: selectedNodes.length })
   const activateComposition = () => {
     setTool('select')
     setEditingNodeId(undefined)
@@ -1931,7 +1917,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     updateView(view.offset, view.scale, 'custom')
   }, [subtitlingVideo?.id, subtitlingVideo?.width, subtitlingVideo?.height, subtitleNodeResizing, sessionId, viewportSize.width, viewportSize.height, updateView, cancelViewAnimation])
   const orderedLayers = useMemo(() => [...nodes].sort((a, b) => b.zIndex - a.zIndex), [nodes])
-  const canvasLayerItems = useMemo(() => canvasLayers(nodes, designPath, new Set(nodes.filter(isNodeLocked).map(node => node.id))), [nodes, designPath, isNodeLocked])
+  const canvasLayerItems = useMemo(() => canvasLayers(nodes, designPath, t, new Set(nodes.filter(isNodeLocked).map(node => node.id))), [nodes, designPath, t, isNodeLocked])
   const reorderLayer = (nodeId: string, direction: -1 | 1) => {
     const target = nodes.find(node => node.id === nodeId)
     if (isNodeLocked(target)) return
@@ -1946,7 +1932,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       return node.zIndex === zIndex ? [] : [{ type: 'node.reorder' as const, nodeId: node.id, zIndex }]
     })
     if (operations.some(operation => 'nodeId' in operation && isNodeLocked(nodes.find(node => node.id === operation.nodeId)))) return
-    if (operations.length) void apply(sessionId, { type: 'node.batch', operations }).catch(error => notifyError(error, '调整图层顺序失败'))
+    if (operations.length) void apply(sessionId, { type: 'node.batch', operations }).catch(error => notifyError(error, i18n.t('canvasAssets.imports.reorderFailed')))
   }
   const moveLayer = (nodeId: string, toIndex: number) => {
     const target = nodes.find(node => node.id === nodeId)
@@ -1963,7 +1949,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       return node.zIndex === zIndex ? [] : [{ type: 'node.reorder' as const, nodeId: node.id, zIndex }]
     })
     if (operations.some(operation => 'nodeId' in operation && isNodeLocked(nodes.find(node => node.id === operation.nodeId)))) return
-    if (operations.length) void apply(sessionId, { type: 'node.batch', operations }).catch(error => notifyError(error, '调整图层顺序失败'))
+    if (operations.length) void apply(sessionId, { type: 'node.batch', operations }).catch(error => notifyError(error, i18n.t('canvasAssets.imports.reorderFailed')))
   }
   const animateViewTo = (targetOffset: Point, duration: number, targetScale = scale) => {
     const startOffset = offset
@@ -2056,11 +2042,12 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
   }
   const openVideoWatermark = (node: VideoCanvasNode) => {
     if (!beginVideoEditor('watermark')) return
-    setWatermarkPreview(node.watermark ?? DEFAULT_VIDEO_WATERMARK)
+    setWatermarkPreview(node.watermark)
     setWatermarkingVideoId(node.id)
   }
   const isNodeSelected = (node: CanvasNode) => selection.nodeIds.includes(node.id)
   const toolbarNode = nodes.find(node => node.id === selected)
+  const manuscriptAction = toolbarNode?.type === 'text' && onSendTextPrompt ? productionManuscriptAction(toolbarNode, document) : undefined
   const selectedLayerGroupId = toolbarNode?.type === 'image' ? toolbarNode.layerGroupId : undefined
   const containerLayers = selectedLayerGroupId
     ? nodes.filter((node): node is ImageCanvasNode => node.type === 'image' && node.layerGroupId === selectedLayerGroupId).sort((a, b) => b.zIndex - a.zIndex)
@@ -2075,15 +2062,24 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
   const containerToolbarBelow = Boolean(toolbarNode && !stickyWebToolbar && selectedNodeTop < 58 && toolbarNode.id !== subtitlingVideo?.id)
   const containerToolbarStyle: CSSProperties | undefined = toolbarNode ? (() => {
     const rect = nodeBounds(toolbarNode)
-    const left = offset.x + rect.x * scale, top = offset.y + rect.y * scale
+    const left = offset.x + rect.x * scale, nodeTop = offset.y + rect.y * scale
     const offscreen = viewportSize.width >= 64 && viewportSize.height >= 64 && (
       left + rect.width * scale <= 0 || left >= viewportSize.width ||
-      top + rect.height * scale <= 0 || top >= viewportSize.height
+      nodeTop + rect.height * scale <= 0 || nodeTop >= viewportSize.height
     )
     // 长网页滚动时保留工具栏；其他容器继续跟随边缘，完全离屏后均隐藏。
+    const center = offset.x + (toolbarNode.x + toolbarNode.width / 2) * scale
+    let top = stickyWebToolbar ? Math.max(58, selectedNodeTop) : containerToolbarBelow ? selectedNodeTop + toolbarNode.height * scale : selectedNodeTop
+    // 图片占满小窗口时，按钮放在可见的图片上。离屏容器仍由 visibility 隐藏。
+    if (toolbarNode.type === 'image' && containerToolbarBelow && top + 58 > viewportSize.height) top = Math.max(0, selectedNodeTop)
     return {
-      left: offset.x + (toolbarNode.x + toolbarNode.width / 2) * scale,
-      top: stickyWebToolbar ? Math.max(58, selectedNodeTop) : containerToolbarBelow ? selectedNodeTop + toolbarNode.height * scale : selectedNodeTop,
+      left: center,
+      top,
+      ...(toolbarNode.type === 'image' && {
+        '--image-toolbar-x': `${center}px`,
+        '--image-toolbar-y': `${top}px`,
+        '--image-toolbar-viewport': `${viewportSize.width}px`,
+      }),
       visibility: offscreen ? 'hidden' : undefined,
     }
   })() : undefined
@@ -2157,8 +2153,8 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
 
   const applyVideoTimeline = async (node: VideoCanvasNode, clips: VideoTimelineClip[], loopCount = node.loopCount ?? 0, canvas?: VideoSequenceCanvas) => {
     const latest = useDesignCanvas.getState().documents[sessionId]?.nodes.find(item => item.id === node.id)
-    if (!latest || latest.type !== 'video' || isNodeLocked(latest)) throw new Error('容器当前不可编辑，请稍后重试')
-    if (latest.source !== node.source || JSON.stringify(latest.clips ?? []) !== JSON.stringify(node.clips ?? []) || latest.loopCount !== node.loopCount || JSON.stringify(latest.sequenceCanvas) !== JSON.stringify(node.sequenceCanvas)) throw new Error('图片序列已变更，请重新打开编辑器')
+    if (!latest || latest.type !== 'video' || isNodeLocked(latest)) throw new SequenceEditError('locked')
+    if (latest.source !== node.source || JSON.stringify(latest.clips ?? []) !== JSON.stringify(node.clips ?? []) || latest.loopCount !== node.loopCount || JSON.stringify(latest.sequenceCanvas) !== JSON.stringify(node.sequenceCanvas)) throw new SequenceEditError('changed')
     const durationMs = Math.max(0, ...clips.map(clip => clip.startMs + clip.durationMs))
     const edge = Math.max(latest.width, latest.height)
     const displayScale = canvas ? edge / Math.max(canvas.width, canvas.height) : 1
@@ -2172,74 +2168,80 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     const previousAction = (node.trimStartMs ?? 0) > 0 || node.durationMs !== undefined && node.trimEndMs !== undefined && node.trimEndMs < node.durationMs ? 'trimmed' as const : 'generated' as const
     const version = { id: crypto.randomUUID(), source: node.source, createdAt: Date.now(), action: previousAction, ...(node.durationMs === undefined ? {} : { durationMs: node.durationMs }), ...(node.trimStartMs === undefined ? {} : { trimStartMs: node.trimStartMs }), ...(node.trimEndMs === undefined ? {} : { trimEndMs: node.trimEndMs }), ...(node.parameters === undefined ? {} : { parameters: node.parameters }), ...(node.colorGrading ? { colorGrading: node.colorGrading } : {}), ...(node.subtitles ? { subtitles: node.subtitles } : {}), ...(node.audioTracks ? { audioTracks: node.audioTracks } : {}) }
     void apply(sessionId, { type: 'node.update', nodeId: node.id, patch: { type: 'video', trimStartMs: startMs, trimEndMs: endMs, versions: [...(node.versions ?? []), version].slice(-50) } })
-      .then(() => { setTrimmingVideoId(undefined); toast.success('剪辑已应用，原版本已保留') })
-      .catch(error => notifyError(error, '视频剪辑失败'))
+      .then(() => { setTrimmingVideoId(undefined); toast.success(i18n.t('videoEdit.trimmed')) })
+      .catch(error => notifyError(error, i18n.t('videoEdit.trimFailed')))
   }
   const applyAudioTrim = (node: AudioCanvasNode, startMs: number, endMs: number) => {
     if (isNodeLocked(node) || endMs <= startMs) return
     if (startMs === (node.trimStartMs ?? 0) && endMs === (node.trimEndMs ?? node.durationMs)) { setTrimmingAudioId(undefined); return }
     void apply(sessionId, { type: 'node.update', nodeId: node.id, patch: { type: 'audio', trimStartMs: startMs, trimEndMs: endMs } })
-      .then(() => { setTrimmingAudioId(undefined); toast.success('音频剪辑已应用') })
-      .catch(error => notifyError(error, '音频剪辑失败'))
+      .then(() => { setTrimmingAudioId(undefined); toast.success(i18n.t('audioTrim.applied')) })
+      .catch(error => notifyError(error, i18n.t('audioTrim.failed')))
   }
   const restoreVideoVersion = (node: VideoCanvasNode, version: NonNullable<VideoCanvasNode['versions']>[number]) => {
     if (isNodeLocked(node)) return
     const current = node.source ? { id: crypto.randomUUID(), source: node.source, createdAt: Date.now(), action: 'restored' as const, ...(node.durationMs === undefined ? {} : { durationMs: node.durationMs }), ...(node.trimStartMs === undefined ? {} : { trimStartMs: node.trimStartMs }), ...(node.trimEndMs === undefined ? {} : { trimEndMs: node.trimEndMs }), ...(node.parameters === undefined ? {} : { parameters: node.parameters }), ...(node.colorGrading ? { colorGrading: node.colorGrading } : {}), ...(node.subtitles ? { subtitles: node.subtitles } : {}), ...(node.audioTracks ? { audioTracks: node.audioTracks } : {}) } : undefined
     void apply(sessionId, { type: 'node.update', nodeId: node.id, patch: { type: 'video', source: version.source, empty: null, durationMs: version.durationMs ?? null, trimStartMs: version.trimStartMs ?? null, trimEndMs: version.trimEndMs ?? null, parameters: version.parameters ?? null, colorGrading: version.colorGrading ?? null, subtitles: version.subtitles ?? null, audioTracks: version.audioTracks ?? null, versions: [...(node.versions ?? []), ...(current ? [current] : [])].slice(-50) } })
-      .then(() => toast.success('已恢复历史视频版本'))
-      .catch(error => notifyError(error, '恢复视频版本失败'))
+      .then(() => toast.success(i18n.t('videoEdit.restored')))
+      .catch(error => notifyError(error, i18n.t('videoEdit.restoreFailed')))
   }
   const saveVideoAudio = async (tracks: VideoAudioTrack[], original: VideoCanvasNode) => {
     const latest = useDesignCanvas.getState().documents[sessionId]?.nodes.find(node => node.id === original.id)
-    if (!latest || latest.type !== 'video' || isNodeLocked(latest)) throw new Error('视频当前不可编辑，请稍后重试')
-    if (latest.source !== original.source || latest.trimStartMs !== original.trimStartMs || latest.trimEndMs !== original.trimEndMs || latest.durationMs !== original.durationMs || JSON.stringify(latest.audioTracks ?? []) !== JSON.stringify(original.audioTracks ?? [])) throw new Error('视频或音轨已在其它位置修改，请重新打开音轨设置')
+    if (!latest || latest.type !== 'video' || isNodeLocked(latest)) throw new VideoAudioSaveError('locked')
+    if (latest.source !== original.source || latest.trimStartMs !== original.trimStartMs || latest.trimEndMs !== original.trimEndMs || latest.durationMs !== original.durationMs || JSON.stringify(latest.audioTracks ?? []) !== JSON.stringify(original.audioTracks ?? [])) throw new VideoAudioSaveError('changed')
     setAudioSaving(true)
     try {
       await apply(sessionId, { type: 'node.update', nodeId: latest.id, patch: { type: 'video', audioTracks: tracks.length ? tracks : null } })
       if (committedSessionId.current === sessionId) setAudioVideoId(current => current === original.id ? undefined : current)
-      toast.success(tracks.length ? '音轨已应用，原视频已保留' : '附加音轨已移除')
+      toast.success(i18n.t(tracks.length ? 'videoEdit.audioTracks.applied' : 'videoEdit.audioTracks.removed'))
     } finally { setAudioSaving(false) }
   }
   const openVideoSubtitles = (node: VideoCanvasNode) => {
     if (!node.source || node.empty || node.clips?.length || isNodeLocked(node) || subtitleSaving || !beginVideoEditor('subtitle')) return
     const original = structuredClone(node.subtitles ?? [])
-    const subtitles = original.length ? structuredClone(original) : [createVideoSubtitle()]
+    const subtitles = original.length ? structuredClone(original) : [createVideoSubtitle(t('subtitleEditor.seed'))]
     setSubtitleDraft({ sessionId, nodeId: node.id, source: node.source, original, subtitles, selectedId: subtitles[0]?.id })
   }
   const saveVideoSubtitles = async () => {
     if (!subtitleDraft || subtitleSaving) return
     const latest = useDesignCanvas.getState().documents[sessionId]?.nodes.find(node => node.id === subtitleDraft.nodeId)
-    if (!latest || latest.type !== 'video' || isNodeLocked(latest)) throw new Error('视频当前不可编辑，请稍后重试')
-    if (latest.source !== subtitleDraft.source) throw new Error('视频源已变更，请重新打开字幕设置')
-    if (JSON.stringify(latest.subtitles ?? []) !== JSON.stringify(subtitleDraft.original)) throw new Error('字幕已在其它位置修改，请重新打开字幕设置')
+    if (!latest || latest.type !== 'video' || isNodeLocked(latest)) throw new SubtitleSaveError('locked')
+    if (latest.source !== subtitleDraft.source) throw new SubtitleSaveError('sourceChanged')
+    if (JSON.stringify(latest.subtitles ?? []) !== JSON.stringify(subtitleDraft.original)) throw new SubtitleSaveError('conflict')
     setSubtitleSaving(true)
     try {
       const subtitles = subtitleDraft.subtitles.map(item => ({ ...item, text: item.text.trim() }))
       await apply(sessionId, { type: 'node.update', nodeId: latest.id, patch: { type: 'video', subtitles: subtitles.length ? subtitles : null } })
       setSubtitleDraft(undefined)
-      toast.success(subtitles.length ? '字幕已应用，原视频已保留' : '字幕已移除')
+      toast.success(i18n.t(subtitles.length ? 'subtitleEditor.applied' : 'subtitleEditor.removed'))
     } finally { setSubtitleSaving(false) }
   }
   const applyVideoWatermark = (node: VideoCanvasNode, watermark: VideoWatermark | null) => {
     if (isNodeLocked(node)) return
     void apply(sessionId, { type: 'node.update', nodeId: node.id, patch: { type: 'video', watermark } })
-      .then(() => { setWatermarkingVideoId(undefined); setWatermarkPreview(undefined); toast.success(watermark ? '水印已应用' : '水印已移除') })
-      .catch(error => notifyError(error, '水印设置失败'))
+      .then(() => { setWatermarkingVideoId(undefined); setWatermarkPreview(undefined); toast.success(i18n.t(watermark ? 'videoEdit.watermark.saved' : 'videoEdit.watermark.removed')) })
+      .catch(error => notifyError(error, i18n.t('videoEdit.watermark.failed')))
   }
   const extractVideoAudio = async (node: VideoCanvasNode) => {
     const taskKey = `${sessionId}:${node.id}`
     if (!node.source || node.empty || isNodeLocked(node) || extractingAudio[taskKey]) return
     setExtractingAudio(current => ({ ...current, [taskKey]: true }))
+    const names = {
+      video: t('videoEdit.extraction.names.video'),
+      audio: t('videoEdit.extraction.names.audio'),
+      silent: t('videoEdit.extraction.names.silent'),
+    }
     try {
       const agent = await connect()
       const original = await clientFiles.readBlob(agent, { sessionId, path: `${designPath}/${node.source}` })
       const result = await extractAudioFromVideo(original, {
-        name: node.title || node.source.split('/').at(-1),
+        name: node.title?.trim() || node.source.split('/').at(-1), names,
         startMs: node.trimStartMs,
         endMs: node.trimEndMs,
       })
-      if (result.audioFile.size > 30 * 1024 * 1024) throw new Error('分离后的音频超过 30 MB')
-      if (result.videoFile.size > 30 * 1024 * 1024) throw new Error('分离后的无声视频超过 30 MB')
+      const mib = DESIGN_IMPORT_BYTES_MAX / 1024 ** 2
+      if (result.audioFile.size > DESIGN_IMPORT_BYTES_MAX) throw new Error(i18n.t('videoEdit.audioTooLarge', { mib }))
+      if (result.videoFile.size > DESIGN_IMPORT_BYTES_MAX) throw new Error(i18n.t('videoEdit.videoTooLarge', { mib }))
       const outputX = node.x + node.width + 96
       const signal = new AbortController().signal
       await withCanvasMediaFile('canvas_import_extracted_media', sessionId, result.videoFile, result.videoFile.type, signal, videoUploadId =>
@@ -2250,8 +2252,8 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
             audio: { uploadId: audioUploadId, name: result.audioFile.name },
             x: outputX, y: node.y, width: node.width, height: node.height, durationMs: result.durationMs,
           })))
-      toast.success('已保留原视频，并分离出无声视频和独立音频')
-    } catch (error) { notifyError(error, '音频分离失败') }
+      toast.success(i18n.t('videoEdit.separated'))
+    } catch (error) { notifyError(error, i18n.t('videoEdit.separateFailed')) }
     finally { setExtractingAudio(current => { const next = { ...current }; delete next[taskKey]; return next }) }
   }
   const grabVideoFrame = async (node: VideoCanvasNode, timeMs: number) => {
@@ -2264,7 +2266,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       resourceUrl = await clientFiles.resourceUrl(agent, { sessionId, path: `${designPath}/${node.source}` })
       await useDesignCanvas.getState().importImage(sessionId, {
         ...scopeInput,
-        name: `${node.title?.trim() || '视频'}-截帧.jpg`,
+        name: i18n.t('videoEdit.frameName', { title: node.title?.trim() || i18n.t('canvasResults.video') }),
         dataUrl: await captureVideoFrame(resourceUrl, timeMs),
         x: node.x + node.width + 96,
         y: node.y,
@@ -2273,8 +2275,11 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
         height: node.height,
       })
       if (committedSessionId.current === sessionId) setFrameVideoId(current => current === node.id ? undefined : current)
-      toast.success('已把选中画面截取为图片容器')
-    } catch (error) { notifyError(error, '截帧失败') }
+      toast.success(i18n.t('videoEdit.frameAdded'))
+    } catch (error) {
+      const detail = error instanceof VideoFrameReadError ? i18n.t(`videoEdit.${error.reason}`) : error
+      notifyError(detail, i18n.t('videoEdit.frameFailed'))
+    }
     finally { if (resourceUrl) clientFiles.releaseResource(resourceUrl); setCapturingFrame(current => { const next = { ...current }; delete next[taskKey]; return next }) }
   }
   const resizeNodeToAspectRatio = (node: ImageCanvasNode | VideoCanvasNode, aspectRatio: string, failureMessage: string) => {
@@ -2352,7 +2357,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     try {
       await moveIntoGroup(groupMove.nodeIds, groupId)
       if (committedSessionId.current === sessionId) setGroupMove(undefined)
-    } catch (error) { notifyError(error, '移入分组失败') }
+    } catch (error) { notifyError(error, i18n.t('canvasGroup.moveFailed')) }
     finally { if (committedSessionId.current === sessionId) setGroupMoveBusy(false) }
   }
   const groupContextNodes = async () => {
@@ -2360,20 +2365,21 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     const id = crypto.randomUUID()
     setNodeContextMenu(undefined)
     try {
-      await apply(sessionId, createCanvasGroup(useDesignCanvas.getState().documents[sessionId]?.nodes ?? [], contextNodes.map(node => node.id), scale, id))
+      await apply(sessionId, createCanvasGroup(useDesignCanvas.getState().documents[sessionId]?.nodes ?? [], contextNodes.map(node => node.id), scale, id,
+        { storyboard: t('canvasGroup.storyGroup'), group: t('canvasGroup.itemGroup'), locale: i18n.language }))
       select(sessionId, [id], id)
       setEditingNodeId(undefined); setEditingHtmlId(undefined)
-      toast.success('已分组，点击卡片进入组内')
-    } catch (error) { notifyError(error, '分组失败') }
+      toast.success(i18n.t('canvasGroup.grouped'))
+    } catch (error) { notifyError(error, i18n.t('canvasGroup.groupFailed')) }
   }
   const arrangeGroup = async (node: CanvasNode) => {
     if (node.type !== 'group' || isNodeLocked(node)) return
     try {
-      const operation = arrangeCanvasGroup(useDesignCanvas.getState().documents[sessionId]?.nodes ?? [], node.id)
+      const operation = arrangeCanvasGroup(useDesignCanvas.getState().documents[sessionId]?.nodes ?? [], node.id, i18n.language)
       if (!operation) return
       await apply(sessionId, operation)
-      toast.success('已按容器名称整理排布')
-    } catch (error) { notifyError(error, '整理排布失败') }
+      toast.success(i18n.t('canvasGroup.arranged'))
+    } catch (error) { notifyError(error, i18n.t('canvasGroup.arrangeFailed')) }
   }
   const ungroupContextNodes = async () => {
     if (!contextGroup || contextActionsDisabled) return
@@ -2383,14 +2389,14 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       const members = current.filter(node => node.groupId === contextGroup.id)
       await apply(sessionId, ungroupCanvasNodes(current, contextGroup.id))
       select(sessionId, members.map(node => node.id), members.at(-1)?.id)
-      toast.success('已取消分组，容器内容与排布已保留')
-    } catch (error) { notifyError(error, '取消分组失败') }
+      toast.success(i18n.t('canvasGroup.ungrouped'))
+    } catch (error) { notifyError(error, i18n.t('canvasGroup.ungroupFailed')) }
   }
   const leaveContextNodes = async () => {
     if (!canLeaveContext || !activeGroupId || contextActionsDisabled || activeGroupLocked) return
     setNodeContextMenu(undefined)
     try { await leaveGroupNodes(contextNodes.map(node => node.id), activeGroupId) }
-    catch (error) { notifyError(error, '移出分组失败') }
+    catch (error) { notifyError(error, i18n.t('canvasGroup.leaveFailed')) }
   }
   const openNodeContextMenu = (event: ReactMouseEvent, node: CanvasNode) => {
     event.preventDefault()
@@ -2402,17 +2408,16 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       : [node.id]
     select(sessionId, nodeIds, node.id)
     setContainerMenu(undefined)
-    const menuHeight = (node.type === 'group' ? 264 : nodeIds.length === 1 ? 188 : 148) + (destinationGroups.length && node.type !== 'group' ? 36 : 0) + (canLeaveIds(nodeIds) ? 36 : 0)
-    setNodeContextMenu({ left: Math.min(Math.max(8, event.clientX - bounds.left), Math.max(8, bounds.width - 208)), top: Math.min(Math.max(8, event.clientY - bounds.top), Math.max(8, bounds.height - menuHeight)), nodeIds })
+    setNodeContextMenu({ left: event.clientX - bounds.left, top: event.clientY - bounds.top, nodeIds })
   }
-  const copyContextNodes = async () => {
+  const duplicateContextNodes = async () => {
     if (!contextNodes.length || contextActionsDisabled) return
     const count = contextNodes.length
     setNodeContextMenu(undefined)
     try {
       await duplicate(sessionId, contextNodes.map(node => node.id))
-      toast.success(count === 1 ? '已复制容器' : `已复制 ${count} 个容器`)
-    } catch (error) { notifyError(error, '复制容器失败') }
+      toast.success(i18n.t('canvasItem.duplicated', { count }))
+    } catch (error) { notifyError(error, i18n.t('canvasItem.duplicateFailed')) }
   }
   const revealContextNode = async () => {
     const node = contextNodes.length === 1 ? contextNodes[0] : undefined
@@ -2420,10 +2425,10 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     if (!file || host.kind !== 'electron') return
     setNodeContextMenu(undefined)
     const relative = workspaceRelativePath(`${designPath}/${file}`, cwd)
-    if (relative === null) { toast.error('容器文件不在当前工作区内'); return }
-    if (windowTarget()?.transport === 'relay') { toast.info('文件位于远程电脑，请从工作区下载后在本机打开'); return }
+    if (relative === null) { toast.error(i18n.t('files.reference.outside')); return }
+    if (windowTarget()?.transport === 'relay') { toast.info(i18n.t('canvasItem.remoteFile')); return }
     try { await host.revealInFolder(workspaceAbsolutePath(relative, cwd)) }
-    catch (error) { notifyError(error, '打开容器文件失败') }
+    catch (error) { notifyError(error, i18n.t('canvasItem.showFailed')) }
   }
   const deleteContextNodes = () => {
     if (!contextNodes.length || contextActionsDisabled) return
@@ -2439,8 +2444,8 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     try {
       await apply(sessionId, { type: 'node.update', nodeId: node.id, patch: { type: node.type, title } })
       setRenamingNode(undefined)
-      toast.success('已重命名容器')
-    } catch (error) { notifyError(error, '重命名容器失败') }
+      toast.success(i18n.t('canvasItem.renamed'))
+    } catch (error) { notifyError(error, i18n.t('canvasItem.renameFailed')) }
   }
   // 卡片标题的就地重命名与右键菜单走同一条更新，锁定/处理中的组保持只读。
   const renameGroupCard = async (nodeId: string, value: string) => {
@@ -2449,8 +2454,8 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     if (!node || !title || title === (node.title?.trim() ?? '') || isNodeLocked(node)) return
     try {
       await apply(sessionId, { type: 'node.update', nodeId, patch: { type: 'group', title } })
-      toast.success('已重命名分组')
-    } catch (error) { notifyError(error, '重命名分组失败') }
+      toast.success(i18n.t('canvasGroup.renamed'))
+    } catch (error) { notifyError(error, i18n.t('canvasGroup.renameFailed')) }
   }
 
   const marqueeStyle: CSSProperties | undefined = interaction?.kind === 'marquee' && pointer ? {
@@ -2472,25 +2477,22 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
     const videoGenerationTask = video ? videoGenerationTasks?.[node.id] : undefined
     const productionFeedback = video && document && !videoGenerationTask ? productionMediaFeedback(document, node.id) : undefined
     const generationActive = isGenerating(node) || Boolean(node.type === 'html' && node.draft && agentRunning)
-    const generationLabel = videoGenerationTask?.status === 'checking' ? '正在查询视频状态'
-      : videoGenerationTask?.status === 'waiting' ? '查询超时，等待复查'
-        : generationStatusText(deckMode ? 'slide_deck' : designType, node.type)
-    const backgroundText = task?.progress?.stage === 'compositing' ? '正在写回画布' : '正在分离主体'
-    const backgroundCompactText = task?.progress?.stage === 'compositing' ? '写回中' : '分离主体中'
-    const processingText = task?.action === 'extract_layers'
-      ? task.progress?.stage === 'generating' ? `正在生成 ${task.progress.current ?? 1}/${task.progress.total ?? '?'}`
-        : task.progress?.stage === 'compositing' ? '正在合成图层' : '正在识别元素'
-      : task?.action === 'remove_background' ? backgroundText
-        : task?.action === 'upscale' ? '正在高清处理'
-          : task?.action === 'repair' ? '正在修复瑕疵'
-            : task?.action === 'erase' ? '正在智能消除' : '正在处理'
-    const compactProcessingText = task?.action === 'extract_layers'
-      ? task.progress?.stage === 'generating' ? `生成 ${task.progress.current ?? 1}/${task.progress.total ?? '?'}`
-        : task.progress?.stage === 'compositing' ? '合成中' : '识别中'
-      : task?.action === 'remove_background' ? backgroundCompactText
-        : task?.action === 'upscale' ? '高清中'
-          : task?.action === 'repair' ? '修复中'
-            : task?.action === 'erase' ? '消除中' : '处理中'
+    const generationLabel = generationActive ? t(videoGenerationTask?.status === 'checking' ? 'canvasStatus.checking'
+      : videoGenerationTask?.status === 'waiting' ? 'canvasStatus.waiting'
+        : generationStatusKey(deckMode ? 'slide_deck' : designType, node.type)) : undefined
+    const progress = videoGenerationTask?.progress
+    const progressLabel = typeof progress === 'string' ? t('canvasStatus.' + progress)
+      : progress?.kind === 'raw' ? progress.message : progress && t('canvasStatus.' + progress.kind, { ...progress })
+    const stage = task?.progress?.stage
+    const layerCounts = task?.progress && (task.progress.current != null || task.progress.total != null)
+      ? { current: task.progress.current?.toLocaleString(i18n.language) ?? '—', total: task.progress.total?.toLocaleString(i18n.language) ?? '—' }
+      : undefined
+    const processingKey = task?.action === 'extract_layers'
+      ? stage === 'generating' ? layerCounts ? 'renderAt' : 'renderLayers' : stage === 'compositing' ? 'compositeLayers' : 'detect'
+      : task?.action === 'remove_background' ? stage === 'compositing' ? 'writeBack' : 'isolate'
+        : task?.action ?? 'processing'
+    const processingText = task?.status === 'running' ? t('canvasStatus.' + processingKey, layerCounts) : undefined
+    const compactProcessingText = task?.status === 'running' ? t('canvasStatus.' + processingKey + 'Short', layerCounts) : undefined
     const mask = image?.mask?.map(point => `${point.x * 100}% ${point.y * 100}%`).join(',')
     const compactProcessing = node.width * scale < 180 || node.height * scale < 96
     const processingPillStyle = {
@@ -2501,34 +2503,34 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
       '--design-failure-inverse-scale': 1 / scale,
       '--design-failure-max-width': `${Math.max(60, node.width * scale - 16)}px`,
     } as CSSProperties
-    const failureMessage = task?.status === 'failed' && task.error ? friendlyError(task.error, (key, options) => String(i18next.t(key, options))) : undefined
+    const failureMessage = task?.status === 'failed' && task.error ? friendlyError(task.error, (key, options) => String(t(key, options))) : undefined
     const editingHtml = node.type === 'html' && editingHtmlId === node.id
     const editingNode = editingNodeId === node.id
     const slide = node.type === 'html' && node.slideIndex !== undefined
-    const nodeLabel = canvasNodeLabel(node)
+    const nodeLabel = canvasNodeLabel(node, t)
     const labelScale = 1 / Math.max(scale, 0.2)
     const labelStackLevel = labelStackLevels.get(node.id) ?? 0
     const nodeLabelStyle = { transform: `scale(${labelScale})`, transformOrigin: 'left bottom', bottom: `calc(100% + ${(3 + labelStackLevel * 18) * labelScale}px)` } as CSSProperties
     const sideTagStyle = { transform: `scale(${labelScale})`, transformOrigin: 'right top', right: `calc(100% + ${8 * labelScale}px)`, top: 0 } as CSSProperties
-    const nodeLabelElement = <div className="design-canvas-node-label" style={project ? undefined : nodeLabelStyle} hidden={(slide && isNodeSelected(node)) || (selected === node.id && !multiSelection)} onPointerDown={event => { event.stopPropagation(); if (tool === 'hand' || spacePanRef.current) { imagePointerDown(event, node); return } if (compositionMode && !isNodeLocked(node)) { toggleCompositionNode(node); return } if (selection.nodeIds.includes(node.id)) imagePointerDown(event, node); else { beginEditing(node); setLayerPanelOpen(false) } }}>{!isNodeSelected(node) && <ContainerTypeTag node={node} designType={designType} />}<span className="design-canvas-node-label-text">{nodeLabel}</span></div>
+    const nodeLabelElement = <div className="design-canvas-node-label" style={project ? undefined : nodeLabelStyle} hidden={(slide && isNodeSelected(node)) || (selected === node.id && !multiSelection)} onPointerDown={event => { event.stopPropagation(); if (tool === 'hand' || spacePanRef.current) { imagePointerDown(event, node); return } if (compositionMode && !isNodeLocked(node)) { toggleCompositionNode(node); return } if (selection.nodeIds.includes(node.id)) imagePointerDown(event, node); else { beginEditing(node); setLayerPanelOpen(false) } }}>{!isNodeSelected(node) && <ContainerTypeTag node={node} designType={designType} />}<span className="design-canvas-node-label-text" dir="auto">{nodeLabel}</span></div>
     return <div key={node.id} data-canvas-node={node.id} className={'design-canvas-node' + (image ? ' is-image' : '') + (video ? ' is-video' : '') + (audio ? ' is-audio' : '') + (project ? ' is-media-project' : '') + (dropMediaProject?.id === node.id ? ' is-media-project-drop-target' : '') + (sequenceDropTarget?.nodeId === node.id ? sequenceDropTarget.reason ? ' is-sequence-drop-rejected' : ' is-sequence-drop-target' : '') + (text ? ' is-text' : '') + (group ? ' is-group' : '') + (dropGroup?.id === node.id ? ' is-group-drop-target' : '') + (video?.empty ? ' is-empty' : '') + (slide ? ' is-slide' : '') + (node.type === 'html' && node.passThrough ? ' is-pass-through' : '') + (editingHtml ? ' is-html-editing' : '') + (isNodeSelected(node) ? ' is-selected' : '') + (editingNode ? ' is-node-editing' : '') + (watermarkingVideoId === node.id ? ' is-watermark-editing' : '') + (nodeLocked ? ' is-locked' : '')} aria-disabled={nodeLocked} title={nodeLocked ? node.locked ? '容器已锁定' : '此容器正在处理，完成后即可编辑' : undefined} style={{ left: node.x, top: node.y, width: node.width, height: node.height, zIndex: movingNodeIds?.has(node.id) ? liftedZIndex + 1 : dropGroup?.id === node.id ? liftedZIndex : node.zIndex, transform: image ? `rotate(${image.rotation ?? 0}deg) scale(${image.flipX ? -1 : 1}, ${image.flipY ? -1 : 1})` : undefined }} onDoubleClick={event => { event.preventDefault(); event.stopPropagation(); if (project && !nodeLocked) onOpenMediaProject?.(project.id); else if (text) openTextEditor(text, event) }} onContextMenu={event => openNodeContextMenu(event, node)} onPointerDown={event => { if (!editingHtml || spacePanRef.current || slide) imagePointerDown(event, node) }} onPointerMove={event => { if (tool === 'erase' && image && selected === node.id && !nodeLocked) setEraseCursor({ nodeId: node.id, point: imagePoint(image, worldPoint(event)) }) }} onPointerLeave={() => { if (interactionRef.current?.kind !== 'erase') setEraseCursor(null) }}>
-      {dropMediaProject?.id === node.id && <div className="media-project-drop-hint" role="status">松手添加到{dropMediaProject.projectKind === 'video' ? '视频' : '音频'}工程</div>}
-      {sequenceDropTarget?.nodeId === node.id && <div className="image-sequence-drop-hint" role="status">{sequenceDropTarget.reason || '松手添加到图片序列 · 原图保留'}</div>}
+      {dropMediaProject?.id === node.id && <div className="media-project-drop-hint" role="status">{t(dropMediaProject.projectKind === 'video' ? 'canvasAssets.tools.dropVideo' : 'canvasAssets.tools.dropAudio')}</div>}
+      {sequenceDropTarget?.nodeId === node.id && <div className="image-sequence-drop-hint" role="status">{sequenceDropHint(sequenceDropTarget.reason)}</div>}
       {isNodeSelected(node) && <ContainerTypeTag node={node} designType={designType} side style={sideTagStyle} />}
       {project ? <div className="media-project-node-heading" style={{ ...nodeLabelStyle, width: node.width / labelScale }}>
         {nodeLabelElement}
         {(multiSelection || toolbarNode?.id !== node.id || !containerToolbarStyle) && <MediaProjectExportStatus sessionId={sessionId} nodeId={node.id} availableWidth={node.width / labelScale} onLocateResult={locateCanvasResult} />}
       </div> : nodeLabelElement}
       <div className={'design-canvas-node-content' + (editingHtml ? ' is-html-editing' : '') + (task?.status === 'running' || generationActive ? ' is-processing' : '')} style={image ? { opacity: image.opacity ?? 1, ...(mask ? { clipPath: `polygon(${mask})` } : {}) } : undefined}>
-        {group ? <CanvasGroupCard node={group} dropActive={dropGroup?.id === group.id} members={document?.nodes.filter(member => member.groupId === group.id) ?? []} renameDisabled={nodeLocked} onGenerateVideoPlan={onSendTextPrompt ? () => void generateVideoPlan(group.id) : undefined} videoPlanDisabledReason={nodeLocked ? '分镜组正在处理或已锁定' : productionSending ? '正在启动方案生成，请勿重复点击' : agentRunning ? '请等待当前执行结束' : textWorkflowDisabled ? '请先处理待回答问题或等待会话就绪' : document ? productionStoryboardPlanScope(document, group.id).blockedReason : '画布尚未加载'} onRename={title => void renameGroupCard(group.id, title)} onEnter={() => enterGroup(group.id)} /> : <NodeContent viewScale={scale} sessionId={sessionId} designPath={designPath} designType={deckMode ? 'slide_deck' : designType} node={node} revision={document?.updatedAt ?? 0} agentRunning={agentRunning} editing={editingHtml || node.type === 'text' && editingNode} statusText={task?.status === 'running' ? processingText : generationActive ? generationLabel : node.type === 'html' && agentProcessing?.[node.id] ? '正在更新网页' : undefined} generationActive={generationActive} previewWatermark={watermarkingVideoId === node.id ? watermarkPreview : undefined} subtitleEditor={subtitlingVideo?.id === node.id ? subtitleEditor : undefined} onVideoIntrinsicSize={node.type === 'video' ? (width, height) => { if (node.type === 'video') fitVideoNodeToMedia(node, width, height) } : undefined} onDone={() => setEditingHtmlId(undefined)} textDisabled={nodeLocked} />}
+        {group ? <CanvasGroupCard node={group} dropActive={dropGroup?.id === group.id} members={document?.nodes.filter(member => member.groupId === group.id) ?? []} renameDisabled={nodeLocked} onGenerateVideoPlan={onSendTextPrompt ? () => void generateVideoPlan(group.id) : undefined} videoPlanDisabledReason={nodeLocked ? t('canvasGroup.groupBusy') : productionSending ? t('canvasGroup.starting') : agentRunning ? t('canvasGroup.waitRun') : textWorkflowDisabled ? t('canvasGroup.waitChat') : document ? productionStoryboardPlanScope(document, group.id, reason => t('canvasGroup.' + reason)).blockedReason : t('canvasGroup.notLoaded')} onRename={title => void renameGroupCard(group.id, title)} onEnter={() => enterGroup(group.id)} /> : <NodeContent viewScale={scale} sessionId={sessionId} designPath={designPath} designType={deckMode ? 'slide_deck' : designType} node={node} revision={document?.updatedAt ?? 0} agentRunning={agentRunning} editing={editingHtml || node.type === 'text' && editingNode} statusText={task?.status === 'running' ? processingText : generationActive ? generationLabel : node.type === 'html' && agentProcessing?.[node.id] ? t('canvasStatus.updating') : undefined} generationActive={generationActive} previewWatermark={watermarkingVideoId === node.id ? watermarkPreview : undefined} subtitleEditor={subtitlingVideo?.id === node.id ? subtitleEditor : undefined} onVideoIntrinsicSize={node.type === 'video' ? (width, height) => { if (node.type === 'video') fitVideoNodeToMedia(node, width, height) } : undefined} onDone={() => setEditingHtmlId(undefined)} textDisabled={nodeLocked} />}
       </div>
-      {videoGenerationTask && ['failed', 'unconfirmed'].includes(videoGenerationTask.status) && !generationActive && <div className="design-video-generation-feedback is-failed" role="alert" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}><div><strong>{videoGenerationTask.status === 'unconfirmed' ? '暂未确认生成结果' : '视频生成失败'}</strong><p>{videoGenerationTask.error}</p><button type="button" disabled={nodeLocked || Boolean(processing?.[node.id])} onClick={() => void useDesignCanvas.getState().retryVideoGeneration(sessionId, node.id).catch(error => notifyError(error, '视频任务查询或重试失败'))}>{videoGenerationTask.status === 'unconfirmed' ? '继续查询' : '重试生成'}</button></div></div>}
-      {productionFeedback && !generationActive && <div className="design-video-generation-feedback is-failed" role="alert" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}><div><strong>{productionFeedback.status === 'unconfirmed' ? '暂未确认生成结果' : '视频生成失败'}</strong><p>{productionFeedback.error}</p><button type="button" disabled={productionFeedback.versionNodeId ? productionRequestDisabled || productionSending || !onSendProductionRequest : nodeLocked || !onSendTextPrompt || textWorkflowDisabled || agentRunning || productionSending} onClick={() => void (productionFeedback.versionNodeId ? queryProductionVersion(productionFeedback.rootId, productionFeedback.versionNodeId) : continueProductionVideo(node.id))}>{productionFeedback.versionNodeId ? '查询旧版本' : '继续查询'}</button></div></div>}
-      {generationActive && video && <div className="design-video-generation-feedback is-retrying" role="status" aria-live="polite"><div><strong>{generationLabel}</strong>{videoGenerationTask?.progress && <p>{videoGenerationTask.progress}</p>}</div></div>}
+      {videoGenerationTask && ['failed', 'unconfirmed'].includes(videoGenerationTask.status) && !generationActive && <div className="design-video-generation-feedback is-failed" role="alert" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}><div><strong>{videoGenerationTask.status === 'unconfirmed' ? t('canvasStatus.unconfirmed') : t('canvasStatus.videoFailed')}</strong><p><bdi>{videoGenerationTask.error}</bdi></p><button type="button" disabled={nodeLocked || Boolean(processing?.[node.id])} onClick={() => void useDesignCanvas.getState().retryVideoGeneration(sessionId, node.id).catch(error => notifyError(error, i18n.t('canvasStatus.queryFailed')))}>{videoGenerationTask.status === 'unconfirmed' ? t('canvasStatus.continueQuery') : t('canvasStatus.retryGeneration')}</button></div></div>}
+      {productionFeedback && !generationActive && <div className="design-video-generation-feedback is-failed" role="alert" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}><div><strong>{productionFeedback.status === 'unconfirmed' ? t('canvasStatus.unconfirmed') : t('canvasStatus.videoFailed')}</strong><p>{productionFeedback.error ? <bdi>{productionFeedback.error}</bdi> : t(productionFeedback.status === 'unconfirmed' ? 'canvasStatus.unconfirmedHint' : 'canvasStatus.failedHint')}</p><button type="button" disabled={productionFeedback.versionNodeId ? productionRequestDisabled || productionSending || !onSendProductionRequest : nodeLocked || !onSendTextPrompt || textWorkflowDisabled || agentRunning || productionSending} onClick={() => void (productionFeedback.versionNodeId ? queryProductionVersion(productionFeedback.rootId, productionFeedback.versionNodeId) : continueProductionVideo(node.id))}>{productionFeedback.versionNodeId ? t('canvasStatus.queryVersion') : t('canvasStatus.continueQuery')}</button></div></div>}
+      {generationActive && video && <div className="design-video-generation-feedback is-retrying" role="status" aria-live="polite"><div><strong>{generationLabel}</strong>{progressLabel && <p>{progressLabel}</p>}</div></div>}
       {task?.status === 'running' && node.type === 'image' && <div className="design-image-processing is-running" role="status" aria-live="polite" aria-label={`${processingText}…`}><div className={'design-image-processing-pill' + (compactProcessing ? ' is-compact' : '')} style={processingPillStyle}><span className="design-image-processing-spinner" aria-hidden="true" /><span>{compactProcessing ? compactProcessingText : `${processingText}…`}</span></div></div>}
-      {task?.status === 'failed' && <div className={'design-image-failure' + (node.width * scale < 180 ? ' is-compact' : '')} style={failureStyle} role="alert" aria-label={failureMessage ?? '图片处理未完成'} title={failureMessage} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}><span className="design-image-failure-label">{task.action === 'extract_layers' ? '图层分离失败' : task.action === 'remove_background' ? '主体分离未完成' : '图片处理失败'}</span>{task.action !== 'erase' && <button className="design-image-failure-retry" type="button" disabled={nodeLocked} title="重新处理图片" aria-label="重试图片处理" onClick={() => retrySplitImage(node.id, task.action)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.6 5.5A5 5 0 1 0 13 9M12.6 2v3.5H9" /></svg><span>重试</span></button>}<button className="design-image-failure-close" type="button" title="关闭提示，保留图片" aria-label="关闭图片处理提示" onClick={() => dismissSplitFailure(sessionId, node.id)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7" /></svg></button></div>}
-      {selected === node.id && !multiSelection && !nodeLocked && tool === 'select' && <button type="button" aria-label="调整节点尺寸" className="design-canvas-resize" onPointerDown={event => begin(event, 'resize', node)} />}
-      {selected === node.id && !multiSelection && image && !nodeLocked && tool === 'select' && <button type="button" aria-label="旋转图片容器" className="design-canvas-rotate" onPointerDown={event => begin(event, 'rotate', node)} />}
+      {task?.status === 'failed' && <div className={'design-image-failure' + (node.width * scale < 180 ? ' is-compact' : '')} style={failureStyle} role="alert" aria-label={failureMessage ?? t('canvasStatus.notDone')} title={failureMessage} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}><span className="design-image-failure-label">{t(task.action === 'extract_layers' ? 'canvasStatus.layersFailed' : task.action === 'remove_background' ? 'canvasStatus.subjectIncomplete' : 'canvasStatus.editFailed')}</span>{task.action !== 'erase' && <button className="design-image-failure-retry" type="button" disabled={nodeLocked} title={t('canvasStatus.retryImage')} aria-label={t('canvasStatus.retryImage')} onClick={() => retrySplitImage(node.id, task.action)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.6 5.5A5 5 0 1 0 13 9M12.6 2v3.5H9" /></svg><span>{t('canvasStatus.retry')}</span></button>}<button className="design-image-failure-close" type="button" title={t('canvasStatus.closeKeep')} aria-label={t('canvasStatus.dismissImage')} onClick={() => dismissSplitFailure(sessionId, node.id)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7" /></svg></button></div>}
+      {selected === node.id && !multiSelection && !nodeLocked && tool === 'select' && <button type="button" aria-label={t('canvasItem.resize')} className="design-canvas-resize" onPointerDown={event => begin(event, 'resize', node)} />}
+      {selected === node.id && !multiSelection && image && !nodeLocked && tool === 'select' && <button type="button" aria-label={t('canvasItem.rotateImage')} className="design-canvas-rotate" onPointerDown={event => begin(event, 'rotate', node)} />}
       {image && !generationActive && (image.markups?.length || selected === node.id && tool === 'markup') && <ImageMarkupLayer node={image} scale={scale} draftEpoch={markupDraftEpoch} interactive={selected === node.id && tool === 'markup' && !nodeLocked && !processing?.[node.id]} tool={markupTool} color={markupColor} size={markupTool === 'text' ? markupTextSize : markupStrokeSize} selectedId={selected === node.id ? markupSelectionId : null} liveStyle={markupLive && selected === node.id ? { color: markupColor, size: markupTool === 'text' || image.markups?.find(mark => mark.id === markupSelectionId)?.kind === 'text' ? markupTextSize : markupStrokeSize } : undefined} pointAt={event => imagePoint(image, worldPoint(event), false)} onSelect={id => selectMarkup(image, id)} onCommit={(markups, selectId) => commitMarkups(image, markups, selectId)} />}
       {selected === node.id && image && !nodeLocked && tool === 'crop' && <CropSelection node={image} crop={cropDraft} ratio={normalizedRatio} scale={scale} disabled={selectedNodeProcessing} onChange={setCropDraft} />}
       {selected === node.id && image && !nodeLocked && tool === 'pen' && <PenSelection node={image} anchors={penAnchors} closed={penClosed} scale={scale} disabled={selectedNodeProcessing} pointAt={event => imagePoint(image, worldPoint(event), false)} onChange={setPenAnchors} onClose={() => setPenClosed(true)} />}
@@ -2545,7 +2547,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
   const editingText = nodes.find((node): node is TextCanvasNode => node.type === 'text' && node.id === textEditingId)
   const previewText = nodes.find((node): node is TextCanvasNode => node.type === 'text' && node.id === textPreviewId)
   const groupDeleteCount = document?.nodes.filter(node => node.type !== 'group' && (groupDelete?.nodeIds.includes(node.id) || node.groupId && groupDelete?.nodeIds.includes(node.groupId))).length ?? 0
-  return <section className="design-canvas" aria-label="设计画布" tabIndex={-1}>
+  return <section className="design-canvas" aria-label={t('canvasItem.canvas')} tabIndex={-1}>
     <ImageProcessingNotice sessionId={sessionId} view={imageFeatures} />
     {previewText && <TextWhiteboardPreview key={`${sessionId}:${previewText.id}`} node={previewText} onClose={() => setTextPreviewId(undefined)} />}
     {editingText && <TextWhiteboardEditor key={`${sessionId}:${editingText.id}`} node={editingText} disabled={isNodeLocked(editingText)} onClose={() => setTextEditingId(undefined)} onSave={async content => {
@@ -2569,316 +2571,295 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
           setNodeContextMenu(undefined)
           begin(event, 'marquee')
         }} onPointerMove={move} onPointerUp={finish} onPointerCancel={event => { const current = interactionRef.current; if (current?.pointerId === event.pointerId && current.lastClient && ['move', 'resize', 'rotate'].includes(current.kind)) finish({ type: 'pointercancel', pointerId: event.pointerId, clientX: current.lastClient.x, clientY: current.lastClient.y }); else releaseGesture(event.pointerId) }} onWheel={zoom}>
-        {activeGroup && <nav ref={breadcrumb} className={'design-canvas-group-breadcrumb' + (leaveGroupDrop ? ' is-group-leave-target' : '') + (breadcrumbAvoidance ? ' is-avoiding-surface' : '')} style={breadcrumbAvoidance ? { '--group-breadcrumb-min-left': `${breadcrumbAvoidance.minLeft}px`, '--group-breadcrumb-max-width': `${breadcrumbAvoidance.maxWidth}px` } as CSSProperties : undefined} aria-label="分组导航" onPointerDown={event => event.stopPropagation()}>
-          <button type="button" onClick={leaveGroup} title="返回主画布">主画布</button>
+        {activeGroup && <nav ref={breadcrumb} className={'design-canvas-group-breadcrumb' + (leaveGroupDrop ? ' is-group-leave-target' : '') + (breadcrumbAvoidance ? ' is-avoiding-surface' : '')} style={breadcrumbAvoidance ? { '--group-breadcrumb-min-left': `${breadcrumbAvoidance.minLeft}px`, '--group-breadcrumb-max-width': `${breadcrumbAvoidance.maxWidth}px` } as CSSProperties : undefined} aria-label={t('canvasGroup.nav')} onPointerDown={event => event.stopPropagation()}>
+          <button type="button" onClick={leaveGroup} title={t('canvasGroup.backMain')}>{t('canvasGroup.main')}</button>
           <span className="design-canvas-group-breadcrumb-separator" aria-hidden="true">/</span>
-          <strong aria-current="location" title={activeGroup.title || '未命名分组'}><HugeiconsIcon icon={FolderOpenIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{activeGroup.title || '未命名分组'}</span></strong>
-          {leaveGroupDrop && <span className="design-canvas-group-leave-label" role="status">松手移出分组</span>}
+          <strong aria-current="location" title={activeGroup.title || t('canvasResults.unnamedGroup')}><HugeiconsIcon icon={FolderOpenIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{activeGroup.title || t('canvasResults.unnamedGroup')}</span></strong>
+          {leaveGroupDrop && <span className="design-canvas-group-leave-label" role="status">{t('canvasGroup.dropOut')}</span>}
         </nav>}
-        {(dropActive || importBusy) && <div className="design-canvas-drop-hint" role="status">{importBusy ? '正在导入媒体…' : externalSequenceTarget ? externalSequenceTarget.reason || '松手添加图片序列 · 原图保留' : '松手添加图片 / GIF / 视频 / 音频到画布'}</div>}
-        {!loading && !error && document && nodes.length === 0 && !containerMenu && <div className="design-canvas-create-hint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 3.5 19 9.2l-6.1 2.1-2.2 6.2L4.5 3.5Z" /></svg><span><strong>双击画布</strong><span>自由创建容器</span></span></div>}
+        {(dropActive || importBusy) && <div className="design-canvas-drop-hint" role="status">{importBusy ? t('mediaTimeline.pick.importing') : externalSequenceTarget ? sequenceDropHint(externalSequenceTarget.reason) : t(imagesOnly ? 'videoEdit.importFrames.dropImages' : 'videoEdit.importFrames.dropMedia')}</div>}
+        {!loading && !error && document && nodes.length === 0 && !containerMenu && <div className="design-canvas-create-hint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 3.5 19 9.2l-6.1 2.1-2.2 6.2L4.5 3.5Z" /></svg><span><strong>{t('canvasAssets.tools.emptyAction')}</strong><span>{t('canvasAssets.tools.emptyResult')}</span></span></div>}
         <div className="design-canvas-world" style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`, '--selection-outline-width': `${1 / scale}px`, '--selection-dash-width': `${1.5 / scale}px`, '--selection-dash-length': `${8 / scale}px`, '--selection-dash-cycle': `${14 / scale}px`, '--resize-handle-size': `${10 / scale}px`, '--resize-handle-offset': `${-5 / scale}px`, '--rotate-handle-size': `${10 / scale}px`, '--rotate-handle-offset': `${-26 / scale}px`, '--rotate-connector-right': `${9 / scale}px`, '--rotate-connector-width': `${16 / scale}px`, '--control-border-width': `${1 / scale}px`, '--placeholder-gap': `${8 / scale}px`, '--placeholder-icon-size': `${24 / scale}px`, '--placeholder-font-size': `${14 / scale}px`, '--placeholder-hint-font-size': `${12 / scale}px`, '--image-placeholder-font-size': `${22 / scale}px`, '--image-placeholder-hint-font-size': `${16 / scale}px`, '--image-placeholder-padding': `${12 / scale}px` } as CSSProperties}>
           {nodes.map(renderNode)}
           {multiSelectionBounds && <div className={'design-canvas-multi-selection' + (multiSelectionDragNode ? '' : ' is-disabled')} style={{ left: multiSelectionBounds.x, top: multiSelectionBounds.y, width: multiSelectionBounds.width, height: multiSelectionBounds.height }} role="group" aria-label={`移动选中的 ${selectedNodes.length} 个容器`} aria-disabled={!multiSelectionDragNode} onPointerDown={event => { if (multiSelectionDragNode) begin(event, 'move', multiSelectionDragNode) }} onContextMenu={event => { if (multiSelectionDragNode) openNodeContextMenu(event, multiSelectionDragNode) }} />}
           {marqueeStyle && <div className="design-canvas-marquee" style={marqueeStyle} aria-hidden="true" />}
         </div>
-        {containerMenu && <div className="design-canvas-create-menu" role="menu" aria-label="选择容器类型" style={{ left: containerMenu.left, top: containerMenu.top }} onPointerDown={event => event.stopPropagation()}>
-          <div className="design-canvas-create-menu-title">创建容器</div>
-          <button disabled={imageDisabled} type="button" role="menuitem" onClick={() => void createImageContainer()}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="m4 18 5-5 4 4 2-2 5 5" /></svg></span><span><strong>图片容器</strong><small>创建空白图片容器</small></span></button>
+        {containerMenu && <CanvasActionMenu className="design-canvas-create-menu" label={t('canvasCreate.menu')} left={containerMenu.left} top={containerMenu.top}>
+          <div className="design-canvas-create-menu-title">{t('canvasCreate.title')}</div>
+          <button disabled={imageDisabled} type="button" role="menuitem" onClick={() => void createImageContainer()}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="m4 18 5-5 4 4 2-2 5 5" /></svg></span><span><strong>{t('canvasCreate.image')}</strong><small>{t('canvasCreate.imageHint')}</small></span></button>
           {!imagesOnly && <>
-          <button type="button" role="menuitem" onClick={() => void createVideoContainer()}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="5" width="14" height="14" rx="2" /><path d="m17 10 4-2v8l-4-2z" /><path d="m9 9 4 3-4 3z" /></svg></span><span><strong>视频容器</strong><small>创建空白视频容器</small></span></button>
-          <button type="button" role="menuitem" onClick={() => void createMediaProjectContainer('video')}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9h10M7 13h10M7 17h6" /></svg></span><span><strong>视频工程</strong><small>多轨视频、音频与字幕</small></span></button>
-          <button type="button" role="menuitem" disabled title="暂不可用"><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M4 12h2l2-6 3 12 3-9 2 6 2-3h2" /></svg></span><span><strong>音频工程</strong><small>多轨配音、音乐与音效</small></span></button>
-          <button type="button" role="menuitem" onClick={() => void createTextContainer()}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M5 6h14M12 6v12M8 18h8" /></svg></span><span><strong>文本容器</strong><small>记录备忘、灵感与剧本</small></span></button>
-          <button type="button" role="menuitem" onClick={() => void createHtmlContainer()}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m9 8-4 4 4 4M15 8l4 4-4 4M14 5l-4 14" /></svg></span><span><strong>网页原型容器</strong><small>创建透明网页原型容器</small></span></button>
+          <button type="button" role="menuitem" onClick={() => void createVideoContainer()}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="5" width="14" height="14" rx="2" /><path d="m17 10 4-2v8l-4-2z" /><path d="m9 9 4 3-4 3z" /></svg></span><span><strong>{t('canvasCreate.video')}</strong><small>{t('canvasCreate.videoHint')}</small></span></button>
+          <button type="button" role="menuitem" onClick={() => void createMediaProjectContainer('video')}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9h10M7 13h10M7 17h6" /></svg></span><span><strong>{t('mediaExport.videoProject')}</strong><small>{t('canvasCreate.videoProjectHint')}</small></span></button>
+          <button type="button" role="menuitem" disabled title={t('canvasCreate.disabled')}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M4 12h2l2-6 3 12 3-9 2 6 2-3h2" /></svg></span><span><strong>{t('mediaExport.audioProject')}</strong><small>{t('canvasCreate.audioProjectHint')}</small></span></button>
+          <button type="button" role="menuitem" onClick={() => void createTextContainer()}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M5 6h14M12 6v12M8 18h8" /></svg></span><span><strong>{t('canvasCreate.text')}</strong><small>{t('canvasCreate.textHint')}</small></span></button>
+          <button type="button" role="menuitem" onClick={() => void createHtmlContainer()}><span className="design-canvas-create-menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m9 8-4 4 4 4M15 8l4 4-4 4M14 5l-4 14" /></svg></span><span><strong>{t('canvasCreate.html')}</strong><small>{t('canvasCreate.htmlHint')}</small></span></button>
           </>}
-        </div>}
-        {nodeContextMenu && contextNodes.length > 0 && <div className="design-canvas-context-menu" role="menu" aria-label="容器操作" style={{ left: nodeContextMenu.left, top: nodeContextMenu.top }} onPointerDown={event => event.stopPropagation()}>
-          {canGroupContext && <button type="button" role="menuitem" disabled={contextActionsDisabled} onClick={() => void groupContextNodes()}><HugeiconsIcon icon={Folder01Icon} size={17} strokeWidth={1.7} aria-hidden="true" /><span>分组</span></button>}
-          {canMoveContext && <button type="button" role="menuitem" disabled={contextActionsDisabled} onClick={() => { setGroupMove({ nodeIds: contextNodes.map(node => node.id) }); setNodeContextMenu(undefined) }}><HugeiconsIcon icon={FolderOpenIcon} size={17} strokeWidth={1.7} aria-hidden="true" /><span>移入分组…</span></button>}
-          {canLeaveContext && <button type="button" role="menuitem" disabled={contextActionsDisabled || activeGroupLocked} onClick={() => void leaveContextNodes()}><HugeiconsIcon icon={FolderExportIcon} size={17} strokeWidth={1.7} aria-hidden="true" /><span>移出分组</span></button>}
-          {contextGroup && <><button type="button" role="menuitem" onClick={() => enterGroup(contextGroup.id)}><HugeiconsIcon icon={FolderOpenIcon} size={17} strokeWidth={1.7} aria-hidden="true" /><span>进入分组</span></button><button type="button" role="menuitem" disabled={contextActionsDisabled} onClick={() => void ungroupContextNodes()}><HugeiconsIcon icon={Layers01Icon} size={17} strokeWidth={1.7} aria-hidden="true" /><span>取消分组</span></button></>}
-          <button type="button" role="menuitem" disabled={contextActionsDisabled} onClick={() => void copyContextNodes()}><HugeiconsIcon icon={Copy01Icon} size={17} strokeWidth={1.7} aria-hidden="true" /><span>复制</span></button>
-          {canvasContextActions(contextNodes.length).includes('rename') && <button type="button" role="menuitem" disabled={contextActionsDisabled} onClick={() => { const node = contextNodes[0]!; setNodeContextMenu(undefined); setRenamingNode({ nodeId: node.id, value: node.title?.trim() || (node.type === 'group' ? '分组' : node.type === 'html' ? 'HTML' : node.type === 'video' ? '视频' : node.type === 'audio' ? '音频' : node.type === 'text' ? '文本' : node.type === 'media-project' ? node.projectKind === 'video' ? '视频工程' : '音频工程' : '图片') }) }}><HugeiconsIcon icon={Edit02Icon} size={17} strokeWidth={1.7} aria-hidden="true" /><span>重命名</span></button>}
-          {canvasContextActions(contextNodes.length).includes('reveal') && <button type="button" role="menuitem" disabled={host.kind !== 'electron' || !canvasNodeFile(contextNodes[0]!)} title={host.kind === 'electron' && canvasNodeFile(contextNodes[0]!) ? undefined : '暂不支持'} onClick={() => void revealContextNode()}><HugeiconsIcon icon={FolderOpenIcon} size={17} strokeWidth={1.7} aria-hidden="true" /><span>{revealContainerLabel(host.platform)}</span></button>}
+        </CanvasActionMenu>}
+        {nodeContextMenu && contextNodes.length > 0 && <CanvasActionMenu className="design-canvas-context-menu" label={t('canvasItem.menu')} left={nodeContextMenu.left} top={nodeContextMenu.top}>
+          {canGroupContext && <button type="button" role="menuitem" disabled={contextActionsDisabled} onClick={() => void groupContextNodes()}><HugeiconsIcon icon={Folder01Icon} size={17} strokeWidth={1.7} aria-hidden="true" /><span>{t('canvasGroup.group')}</span></button>}
+          {canMoveContext && <button type="button" role="menuitem" disabled={contextActionsDisabled} onClick={() => { setGroupMove({ nodeIds: contextNodes.map(node => node.id) }); setNodeContextMenu(undefined) }}><HugeiconsIcon icon={FolderOpenIcon} size={17} strokeWidth={1.7} aria-hidden="true" /><span>{t('canvasGroup.moveMenu')}</span></button>}
+          {canLeaveContext && <button type="button" role="menuitem" disabled={contextActionsDisabled || activeGroupLocked} onClick={() => void leaveContextNodes()}><HugeiconsIcon icon={FolderExportIcon} size={17} strokeWidth={1.7} aria-hidden="true" /><span>{t('canvasGroup.moveOut')}</span></button>}
+          {contextGroup && <><button type="button" role="menuitem" onClick={() => enterGroup(contextGroup.id)}><HugeiconsIcon icon={FolderOpenIcon} size={17} strokeWidth={1.7} aria-hidden="true" /><span>{t('canvasGroup.enter')}</span></button><button type="button" role="menuitem" disabled={contextActionsDisabled} onClick={() => void ungroupContextNodes()}><HugeiconsIcon icon={Layers01Icon} size={17} strokeWidth={1.7} aria-hidden="true" /><span>{t('canvasGroup.ungroup')}</span></button></>}
+          <button type="button" role="menuitem" disabled={contextActionsDisabled} onClick={() => void duplicateContextNodes()}><HugeiconsIcon icon={Copy01Icon} size={17} strokeWidth={1.7} aria-hidden="true" /><span>{t('canvasItem.duplicate')}</span></button>
+          {canvasContextActions(contextNodes.length).includes('rename') && <button type="button" role="menuitem" disabled={contextActionsDisabled} onClick={() => { const node = contextNodes[0]!; setNodeContextMenu(undefined); setRenamingNode({ nodeId: node.id, value: canvasNodeLabel(node, t) }) }}><HugeiconsIcon icon={Edit02Icon} size={17} strokeWidth={1.7} aria-hidden="true" /><span>{t('canvasItem.rename')}</span></button>}
+          {canvasContextActions(contextNodes.length).includes('reveal') && <button type="button" role="menuitem" disabled={host.kind !== 'electron' || !canvasNodeFile(contextNodes[0]!)} title={host.kind === 'electron' && canvasNodeFile(contextNodes[0]!) ? undefined : t('canvasItem.noFile')} onClick={() => void revealContextNode()}><HugeiconsIcon icon={FolderOpenIcon} size={17} strokeWidth={1.7} aria-hidden="true" /><span>{t(revealContainerLabelKey(host.platform))}</span></button>}
           <div className="design-canvas-context-menu-separator" role="separator" />
-          <button type="button" role="menuitem" className="is-danger" disabled={contextActionsDisabled} onClick={deleteContextNodes}><HugeiconsIcon icon={Delete02Icon} size={17} strokeWidth={1.7} aria-hidden="true" /><span>删除</span></button>
-        </div>}
-        {groupDelete && <div className="design-canvas-rename-backdrop" onPointerDown={() => setGroupDelete(undefined)}><div className="design-canvas-rename-dialog" role="dialog" aria-modal="true" aria-labelledby="design-group-delete-title" onPointerDown={event => event.stopPropagation()}><h2 id="design-group-delete-title">删除分组及其内容？</h2><p>将同时删除选中的分组及其包含的 {groupDeleteCount} 个容器，可通过撤销恢复。仅收回到主画布请使用「取消分组」。</p><div><button type="button" autoFocus onClick={() => setGroupDelete(undefined)}>取消</button><button type="button" className="is-primary" onClick={() => { const targets = scopeNodes.filter(node => groupDelete.nodeIds.includes(node.id)); setGroupDelete(undefined); void deleteNodes(targets, true) }}>删除分组及内容</button></div></div></div>}
-        {groupMove && <div className="design-canvas-rename-backdrop" onPointerDown={() => { if (!groupMoveBusy) setGroupMove(undefined) }}><form className="design-canvas-rename-dialog design-canvas-group-move-dialog" role="dialog" aria-modal="true" aria-labelledby="design-group-move-title" onPointerDown={event => event.stopPropagation()} onSubmit={event => void submitGroupMove(event)}><h2 id="design-group-move-title">移入分组</h2><p>将 {groupMove.nodeIds.length} 个容器移入所选分组，保留内容和相对排布。</p><SelectField label="目标分组" value={groupMove.target ?? ''} autoFocus disabled={groupMoveBusy} options={[{ value: '', label: '选择目标分组', disabled: true }, ...destinationGroups.map(group => ({ value: group.id, label: `${group.title || '未命名分组'}${isNodeLocked(group) ? '（已锁定或处理中）' : ''}`, disabled: isNodeLocked(group) }))]} onChange={target => setGroupMove(current => current && { ...current, target })} /><div><button type="button" disabled={groupMoveBusy} onClick={() => setGroupMove(undefined)}>取消</button><button type="submit" className="is-primary" disabled={groupMoveBusy || !groupMove.target || !destinationGroups.some(group => !isNodeLocked(group))}>{groupMoveBusy ? '正在移入…' : '移入分组'}</button></div></form></div>}
+          <button type="button" role="menuitem" className="is-danger" disabled={contextActionsDisabled} onClick={deleteContextNodes}><HugeiconsIcon icon={Delete02Icon} size={17} strokeWidth={1.7} aria-hidden="true" /><span>{t('canvasItem.delete')}</span></button>
+        </CanvasActionMenu>}
+        {groupDelete && <GroupDeleteDialog count={groupDeleteCount} onCancel={() => setGroupDelete(undefined)} onDelete={() => {
+          const targets = scopeNodes.filter(node => groupDelete.nodeIds.includes(node.id))
+          setGroupDelete(undefined)
+          void deleteNodes(targets, true)
+        }} />}
+        {groupMove && <GroupMoveDialog count={groupMove.nodeIds.length} groups={destinationGroups} isLocked={isNodeLocked}
+          target={groupMove.target} busy={groupMoveBusy} onTarget={target => setGroupMove(current => current && { ...current, target })}
+          onCancel={() => setGroupMove(undefined)} onSubmit={event => void submitGroupMove(event)} />}
         {renamingNode && <div className="design-canvas-rename-backdrop" onPointerDown={() => setRenamingNode(undefined)}>
           <form className="design-canvas-rename-dialog" role="dialog" aria-modal="true" aria-labelledby="design-canvas-rename-title" onPointerDown={event => event.stopPropagation()} onSubmit={renameContextNode}>
-            <h2 id="design-canvas-rename-title">重命名容器</h2>
-            <input autoFocus aria-label="容器名称" maxLength={80} value={renamingNode.value} onChange={event => setRenamingNode({ ...renamingNode, value: event.target.value })} />
-            <div><button type="button" onClick={() => setRenamingNode(undefined)}>取消</button><button type="submit" className="is-primary" disabled={!renamingNode.value.trim()}>保存</button></div>
+            <h2 id="design-canvas-rename-title">{t('canvasItem.renameTitle')}</h2>
+            <input autoFocus aria-label={t('canvasItem.name')} dir="auto" maxLength={80} value={renamingNode.value} onChange={event => setRenamingNode({ ...renamingNode, value: event.target.value })} />
+            <div><button type="button" onClick={() => setRenamingNode(undefined)}>{t('common.cancel')}</button><button type="submit" className="is-primary" disabled={!renamingNode.value.trim()}>{t('common.save')}</button></div>
           </form>
         </div>}
         {imagePromptComposerStyle && imagePromptComposer && toolbarNode?.type === 'image' && (() => {
           const action = imagePromptComposer.action
-          const label = action === 'remove_background' ? '消除背景' : action === 'extract_layers' ? '图像分层' : '修复'
-          const inputLabel = action === 'remove_background' ? '消除背景主体' : action === 'extract_layers' ? '图像分层要求' : '重点修复区域'
-          const placeholder = action === 'remove_background'
-            ? '不填则自动识别主体；也可描述要保留的内容，例如「只要耳机」'
-            : action === 'extract_layers'
-              ? '描述希望分成几层，例如「分成 3 层：背景、人物、文字」；如果不输入，模型将自主判断层数'
-              : '描述重点修复图片的哪个部分，例如「修复人物面部和手部」'
+          const label = t(`imageEdit.processing.${action}.label`)
+          const startLabel = t(`imageEdit.processing.${action}.start`)
           const icon = action === 'remove_background' ? AiBackgroundEraserIcon : action === 'extract_layers' ? Layers01Icon : RepairIcon
           const disabled = imageDisabled || selectedNodeProcessing || selectedCanvasImageIsGif || toolbarNode.locked
           return <div ref={composerRef} className="conversation-composer design-image-composer-position" data-canvas-layout style={imagePromptComposerStyle} onPointerDown={event => event.stopPropagation()}>
             <form className="composer-frame design-background-composer" aria-label={label} onSubmit={event => { event.preventDefault(); if (disabled) return; const failed = splitting?.[toolbarNode.id]?.status === 'failed' && splitting[toolbarNode.id]?.action === action; splitImage(toolbarNode.id, failed, action, imagePromptDraft.trim() || undefined); setImagePromptComposer(undefined); setImagePromptDraft('') }}>
-              <textarea ref={imagePromptRef} aria-label={inputLabel} placeholder={placeholder} value={imagePromptDraft} rows={3} maxLength={2000} disabled={disabled} onChange={event => setImagePromptDraft(event.target.value)} onKeyDown={submitOnEnter} />
+              <textarea ref={imagePromptRef} dir="auto" aria-label={t(`imageEdit.processing.${action}.input`)} placeholder={t(`imageEdit.processing.${action}.example`)} value={imagePromptDraft} rows={3} maxLength={2000} disabled={disabled} onChange={event => setImagePromptDraft(event.target.value)} onKeyDown={submitOnEnter} />
               <div className="design-background-composer-bar">
                 <span className="design-background-composer-action"><HugeiconsIcon icon={icon} size={15} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span></span>
-                <Button type="submit" size="icon-sm" className="composer-send" aria-label={`开始${label}`} title={`开始${label}`} disabled={disabled}><HugeiconsIcon icon={ArrowUp02Icon} size={19} strokeWidth={2} aria-hidden="true" /></Button>
+                <Button type="submit" size="icon-sm" className="composer-send" aria-label={startLabel} title={startLabel} disabled={disabled}><HugeiconsIcon icon={ArrowUp02Icon} size={19} strokeWidth={2} aria-hidden="true" /></Button>
               </div>
             </form>
           </div>
         })()}
         {selectedCanvasImage && imageComposerStyle && <div ref={composerRef} className="design-image-composer-position" style={imageComposerStyle}><ImagePromptComposer unavailable={imageDisabled} key={selectedCanvasImage.id} sessionId={sessionId} node={selectedCanvasImage} models={models} disabled={selectedNodeLocked || selectedCanvasImageIsGif} onAspectRatioChange={aspectRatio => resizeImageToAspectRatio(selectedCanvasImage, aspectRatio)} onSubmit={onRegenerateImage ? async (prompt, parameters) => { setGenerating(selectedCanvasImage.id, true); try { await onRegenerateImage(selectedCanvasImage, prompt, parameters) } finally { setGenerating(selectedCanvasImage.id, false) } } : undefined} /></div>}
-        {selectedCanvasVideo && videoComposerStyle && <div ref={composerRef} className="design-video-composer-position" hidden={hideVideoComposer} style={videoComposerStyle}><VideoPromptComposer key={selectedCanvasVideo.id} sessionId={sessionId} node={selectedCanvasVideo} models={models} mediaOptions={document?.nodes.flatMap(item => item.id !== selectedCanvasVideo.id && (item.type === 'audio' || item.type === 'video' && !item.empty) && item.source ? [{ id: item.id, title: item.title?.trim() || (item.type === 'audio' ? '音频' : '视频'), sourcePath: `${designPath}/${item.source}`, role: item.type === 'audio' ? 'reference_audio' as const : 'reference_video' as const }] : [])} frameOptions={document?.nodes.flatMap(item => item.type === 'image' && !item.empty ? [{ id: item.id, title: item.title?.trim() || '图片', sourcePath: `${designPath}/${item.source}` }] : [])} textOptions={document?.nodes.flatMap(item => item.type === 'text' && item.content.trim() ? [{ id: item.id, title: item.title?.trim() || '文本', content: item.content }] : [])} disabled={selectedNodeLocked} onAspectRatioChange={aspectRatio => resizeVideoToAspectRatio(selectedCanvasVideo, aspectRatio)} onSubmit={onRegenerateVideo ? async (prompt, parameters, generation) => { setGenerating(selectedCanvasVideo.id, true); try { await onRegenerateVideo(selectedCanvasVideo, prompt, parameters, generation) } finally { setGenerating(selectedCanvasVideo.id, false) } } : undefined} /></div>}
+        {selectedCanvasVideo && videoComposerStyle && <div ref={composerRef} className="design-video-composer-position" hidden={hideVideoComposer} style={videoComposerStyle}><VideoPromptComposer key={selectedCanvasVideo.id} sessionId={sessionId} node={selectedCanvasVideo} models={models} mediaOptions={document?.nodes.flatMap(item => item.id !== selectedCanvasVideo.id && (item.type === 'audio' || item.type === 'video' && !item.empty) && item.source ? [{ id: item.id, title: item.title?.trim() || t(item.type === 'audio' ? 'canvasItem.audio' : 'canvasResults.video'), sourcePath: `${designPath}/${item.source}`, role: item.type === 'audio' ? 'reference_audio' as const : 'reference_video' as const }] : [])} frameOptions={document?.nodes.flatMap(item => item.type === 'image' && !item.empty ? [{ id: item.id, title: item.title?.trim() || t('canvasResults.image'), sourcePath: `${designPath}/${item.source}` }] : [])} textOptions={document?.nodes.flatMap(item => item.type === 'text' && item.content.trim() ? [{ id: item.id, title: item.title?.trim() || '', content: item.content }] : [])} disabled={selectedNodeLocked} onAspectRatioChange={aspectRatio => resizeVideoToAspectRatio(selectedCanvasVideo, aspectRatio)} onSubmit={onRegenerateVideo ? async (prompt, parameters, generation) => { setGenerating(selectedCanvasVideo.id, true); try { await onRegenerateVideo(selectedCanvasVideo, prompt, parameters, generation) } finally { setGenerating(selectedCanvasVideo.id, false) } } : undefined} /></div>}
         {showNodeDownload && toolbarNode && nodeDownloadStyle && (toolbarNode.type === 'video'
-          ? <button type="button" className="design-canvas-node-download" style={nodeDownloadStyle} aria-label={toolbarNode.clips?.length ? '导出 GIF' : '下载视频'} title={toolbarNode.clips?.length ? '导出 GIF' : '下载视频'} disabled={downloading || toolbarNode.empty || !toolbarNode.source && !toolbarNode.clips?.length} onPointerDown={event => event.stopPropagation()} onClick={() => void (toolbarNode.clips?.length ? exportVideoGif(toolbarNode) : downloadVideo(toolbarNode))}><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.4} aria-hidden="true" /></button>
+          ? <button type="button" className="design-canvas-node-download" style={nodeDownloadStyle} aria-label={t(toolbarNode.clips?.length ? 'videoEdit.exportGif' : 'video.save')} title={t(toolbarNode.clips?.length ? 'videoEdit.exportGif' : 'video.save')} disabled={downloading || toolbarNode.empty || !toolbarNode.source && !toolbarNode.clips?.length} onPointerDown={event => event.stopPropagation()} onClick={() => void (toolbarNode.clips?.length ? exportVideoGif(toolbarNode) : downloadVideo(toolbarNode))}><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.4} aria-hidden="true" /></button>
           : <DropdownMenu>
-            <DropdownMenuTrigger className="design-canvas-node-download" style={nodeDownloadStyle} aria-label="下载容器" title="下载" disabled={downloading || toolbarNode.type === 'html' && !toolbarNode.preview} onPointerDown={event => event.stopPropagation()}><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.4} aria-hidden="true" /></DropdownMenuTrigger>
+            <DropdownMenuTrigger className="design-canvas-node-download" style={nodeDownloadStyle} aria-label={t('imageEdit.file.download')} title={t('imageEdit.file.download')} disabled={downloading || toolbarNode.type === 'html' && !toolbarNode.preview} onPointerDown={event => event.stopPropagation()}><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.4} aria-hidden="true" /></DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={6} className="design-container-menu" onPointerDown={event => event.stopPropagation()}>
-              {canDownloadSvg(toolbarNode) && <DropdownMenuItem title="下载原始 SVG 文件（不包含画布上的裁切、旋转、标注等编辑）" onClick={() => void downloadImage(toolbarNode, 'svg')}>SVG 源文件</DropdownMenuItem>}
+              {canDownloadSvg(toolbarNode) && <DropdownMenuItem title={t('imageEdit.file.sourceHint')} onClick={() => void downloadImage(toolbarNode, 'svg')}>{t('imageEdit.file.source')}</DropdownMenuItem>}
               {(['png', 'jpg', 'webp'] as const).map(format => <DropdownMenuItem key={format} onClick={() => void downloadImage(toolbarNode, format)}>{format.toUpperCase()}</DropdownMenuItem>)}
-              {toolbarNode.type === 'html' && deckMode && <><DropdownMenuSeparator /><DropdownMenuItem disabled={!canExportSlideDeck} title="元素可继续编辑，但不能保证格式与原稿完全一致" onClick={() => void downloadPptx('editable')}>PPTX（可编辑版）</DropdownMenuItem><DropdownMenuItem disabled={!canExportSlideDeck} title="每页以整张图片导出，不可编辑，但可保证格式" onClick={() => void downloadPptx('image')}>PPTX（不可编辑版）</DropdownMenuItem></>}
+              {toolbarNode.type === 'html' && deckMode && <><DropdownMenuSeparator /><DropdownMenuItem disabled={!canExportSlideDeck} title={t('pptx.editableFormat')} onClick={() => void downloadPptx('editable')}>{t('pptx.editable')}</DropdownMenuItem><DropdownMenuItem disabled={!canExportSlideDeck} title={t('pptx.imageHint')} onClick={() => void downloadPptx('image')}>{t('pptx.image')}</DropdownMenuItem></>}
             </DropdownMenuContent>
           </DropdownMenu>)}
-        {toolbarNode && !multiSelection && toolbarNode.type === 'image' && containerToolbarStyle && <div className={'design-canvas-image-toolbar' + (containerToolbarBelow ? ' is-below' : '') } style={containerToolbarStyle} role="toolbar" aria-label="容器工具" onPointerDown={event => event.stopPropagation()}>
+        {toolbarNode && !multiSelection && toolbarNode.type === 'image' && containerToolbarStyle && <div className={'design-canvas-image-toolbar design-image-actions' + (containerToolbarBelow ? ' is-below' : '') } style={containerToolbarStyle} role="toolbar" aria-label={t('imageEdit.markup.toolbar')} onPointerDown={event => event.stopPropagation()}>
           <ToolbarIdentity node={toolbarNode} />
           <span className="design-canvas-image-toolbar-divider" />
-          {onPreview && <button type="button" title={toolbarNode.empty ? '暂不支持' : toolbarNode.markups?.length ? '在浏览器中预览原图，不含标注' : '在浏览器中预览图片'} disabled={toolbarNode.empty} onClick={() => onPreview(toolbarNode.id)}>预览</button>}
-          {editingNodeId === toolbarNode.id && tool === 'select' && <button type="button" className="is-exit" onClick={() => exitEditing()}>完成</button>}
+          {onPreview && <button type="button" title={t(toolbarNode.empty ? 'imageEdit.markup.previewEmpty' : toolbarNode.markups?.length ? 'imageEdit.markup.previewOriginal' : 'imageEdit.markup.previewImage')} disabled={toolbarNode.empty} onClick={() => onPreview(toolbarNode.id)}>{t('videoEdit.preview.open')}</button>}
+          {editingNodeId === toolbarNode.id && tool === 'select' && <button type="button" className="is-exit" onClick={() => exitEditing()}>{t('imageEdit.markup.done')}</button>}
           {selectedCanvasImage && (tool === 'grid' ? <>
             <GridSizePicker columns={gridColumns.length + 1} rows={gridRows.length + 1} disabled={selectedNodeProcessing} onChange={(columns, rows) => {
               setGridColumns(Array.from({ length: columns - 1 }, (_, index) => (index + 1) / columns))
               setGridRows(Array.from({ length: rows - 1 }, (_, index) => (index + 1) / rows))
             }} />
             <span className="design-canvas-image-toolbar-divider" />
-            <button type="button" disabled={selectedNodeProcessing} onClick={() => setTool('select')}>取消</button>
-            <button type="button" className="design-crop-confirm" disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => sliceImage(selectedCanvasImage)}>{selectedNodeProcessing ? '切图中…' : '生成切图'}</button>
+            <button type="button" disabled={selectedNodeProcessing} onClick={() => setTool('select')}>{t('common.cancel')}</button>
+            <button type="button" className="design-crop-confirm" disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => sliceImage(selectedCanvasImage)}>{t(selectedNodeProcessing ? 'imageGrid.running' : 'imageGrid.apply')}</button>
           </> : tool === 'pen' ? <>
-            <span className="design-pen-toolbar-status" title={penClosed ? '路径已闭合。拖直角锚点拉出手柄，按住 Alt 移动锚点；已有手柄时直接拖是移动，Alt 调整手柄' : '点击添加直角点；贴着或略超出图片边缘会落到边上。拖动新点拉出手柄，点击首个节点闭合'}>{penAnchors.length} 点 · {penClosed ? '已闭合' : '未闭合'}</span>
+            <span className="design-pen-toolbar-status" title={t(penClosed ? 'imageEdit.pen.closedHint' : 'imageEdit.pen.openHint', { alt: shortcutKeys.alt })}>{t(penClosed ? 'imageEdit.pen.closedStatus' : 'imageEdit.pen.openStatus', { total: penAnchors.length })}</span>
             <span className="design-canvas-image-toolbar-divider" />
-            <button type="button" disabled={!penAnchors.length || selectedNodeProcessing} title="回退上个节点（⌘/Ctrl+Z 或 Backspace）" aria-label="回退上个节点" onClick={undoPenAnchor}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M5.5 4 2.5 7l3 3" /><path d="M3 7h5.5a4 4 0 0 1 4 4v1" /></svg><span>回退</span></button>
-            <button type="button" disabled={!penAnchors.length || selectedNodeProcessing} title="清空全部节点" aria-label="清空全部节点" onClick={() => { setPenAnchors([]); setPenClosed(false) }}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3.5 4.5h9M6 2.5h4M5 4.5l.5 8h5l.5-8" /><path d="M7 6.5v4M9 6.5v4" /></svg><span>清空</span></button>
+            <button type="button" disabled={!penAnchors.length || selectedNodeProcessing} title={t('imageEdit.pen.undoHint', { undo: shortcutKeys.mod + '+Z', back: shortcutKeys.del })} aria-label={t('canvasHelp.penBack')} onClick={undoPenAnchor}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M5.5 4 2.5 7l3 3" /><path d="M3 7h5.5a4 4 0 0 1 4 4v1" /></svg><span>{t('edit.undo')}</span></button>
+            <button type="button" disabled={!penAnchors.length || selectedNodeProcessing} title={t('imageEdit.pen.clear')} aria-label={t('imageEdit.pen.clear')} onClick={() => { setPenAnchors([]); setPenClosed(false) }}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3.5 4.5h9M6 2.5h4M5 4.5l.5 8h5l.5-8" /><path d="M7 6.5v4M9 6.5v4" /></svg><span>{t('imageEdit.markup.clear')}</span></button>
             <span className="design-canvas-image-toolbar-divider" />
-            <button type="button" title="取消钢笔抠图" onClick={() => setTool('select')}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg><span>取消</span></button>
-            <button type="button" className="design-crop-confirm" title="按当前闭合路径生成透明图片" disabled={imageDisabled || !penClosed || penAnchors.length < 3 || selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => penCutoutImage(selectedCanvasImage)}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3.5 8 3 3 6-6" /></svg><span>{selectedNodeProcessing ? '生成中…' : '完成'}</span></button>
+            <button type="button" title={t('common.cancel')} onClick={() => setTool('select')}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg><span>{t('common.cancel')}</span></button>
+            <button type="button" className="design-crop-confirm" title={t('imageEdit.pen.applyHint')} disabled={imageDisabled || !penClosed || penAnchors.length < 3 || selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => penCutoutImage(selectedCanvasImage)}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m3.5 8 3 3 6-6" /></svg><span>{t(selectedNodeProcessing ? 'imageGeneration.generating' : 'imageEdit.markup.done')}</span></button>
           </> : tool === 'crop' ? <>
             <DropdownMenu>
-              <DropdownMenuTrigger className="design-crop-ratio-trigger" aria-label="裁剪比例" disabled={selectedNodeProcessing}>{cropRatio}<HugeiconsIcon icon={ArrowDown01Icon} size={14} aria-hidden="true" /></DropdownMenuTrigger>
+              <DropdownMenuTrigger className="design-crop-ratio-trigger" aria-label={t('mediaInspector.cropEditor.ratio')} disabled={selectedNodeProcessing}><bdi>{cropRatioLabel(cropRatio)}</bdi><HugeiconsIcon icon={ArrowDown01Icon} size={14} aria-hidden="true" /></DropdownMenuTrigger>
               <DropdownMenuContent className="design-crop-ratio-menu" align="start" sideOffset={8} onPointerDown={event => event.stopPropagation()}>
                 <DropdownMenuRadioGroup value={cropRatio} onValueChange={value => applyCropRatio(value as CropRatio)}>
                   {CROP_RATIO_GROUPS.map((group, groupIndex) => <Fragment key={groupIndex}>
                     {groupIndex > 0 && <DropdownMenuSeparator />}
                     {group.map(ratio => <DropdownMenuRadioItem key={ratio} value={ratio} className={`design-crop-ratio-option${cropRatio === ratio ? ' is-selected' : ''}`}>
-                      <span>{ratio}</span>
+                      <bdi>{cropRatioLabel(ratio)}</bdi>
                       {cropRatioPreviewStyle(ratio) && <i className="design-crop-ratio-preview" style={cropRatioPreviewStyle(ratio)} aria-hidden="true" />}
                     </DropdownMenuRadioItem>)}
                   </Fragment>)}
                 </DropdownMenuRadioGroup>
               </DropdownMenuContent>
             </DropdownMenu>
-            <input aria-label="裁剪宽度" title="裁剪宽度（画布尺寸）" type="number" min="1" max={Math.round(selectedCanvasImage.width)} value={Math.round(cropDraft.width * selectedCanvasImage.width)} disabled={selectedNodeProcessing} onChange={event => {
-              const width = Number(event.target.value) / selectedCanvasImage.width
-              if (width > 0) setCropDraft(fitCrop(cropDraft, width, cropDraft.height, normalizedRatio))
-            }} />
-            <span>×</span>
-            <input aria-label="裁剪高度" title="裁剪高度（画布尺寸）" type="number" min="1" max={Math.round(selectedCanvasImage.height)} value={Math.round(cropDraft.height * selectedCanvasImage.height)} disabled={selectedNodeProcessing} onChange={event => {
-              const height = Number(event.target.value) / selectedCanvasImage.height
-              if (height > 0) setCropDraft(fitCrop(cropDraft, normalizedRatio ? height * normalizedRatio : cropDraft.width, height, normalizedRatio))
-            }} />
-            <button type="button" disabled={selectedNodeProcessing} onClick={() => setTool('select')}>取消</button>
-            <button type="button" className="design-crop-confirm" disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => cropImage(selectedCanvasImage, { crop: cropDraft })}>{selectedNodeProcessing ? '裁剪中…' : '裁剪'}</button>
+            <span className="design-crop-dimensions" dir="ltr">
+              <input aria-label={t('imageEdit.crop.width')} title={t('imageEdit.crop.widthHint')} dir="ltr" type="number" min="1" max={Math.round(selectedCanvasImage.width)} value={Math.round(cropDraft.width * selectedCanvasImage.width)} disabled={selectedNodeProcessing} onChange={event => {
+                const width = Number(event.target.value) / selectedCanvasImage.width
+                if (width > 0) setCropDraft(fitCrop(cropDraft, width, cropDraft.height, normalizedRatio))
+              }} />
+              <span>×</span>
+              <input aria-label={t('imageEdit.crop.height')} title={t('imageEdit.crop.heightHint')} dir="ltr" type="number" min="1" max={Math.round(selectedCanvasImage.height)} value={Math.round(cropDraft.height * selectedCanvasImage.height)} disabled={selectedNodeProcessing} onChange={event => {
+                const height = Number(event.target.value) / selectedCanvasImage.height
+                if (height > 0) setCropDraft(fitCrop(cropDraft, normalizedRatio ? height * normalizedRatio : cropDraft.width, height, normalizedRatio))
+              }} />
+            </span>
+            <button type="button" disabled={selectedNodeProcessing} onClick={() => setTool('select')}>{t('common.cancel')}</button>
+            <button type="button" className="design-crop-confirm" disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => cropImage(selectedCanvasImage, { crop: cropDraft })}>{t(selectedNodeProcessing ? 'imageEdit.crop.running' : 'imageEdit.crop.open')}</button>
           </> : tool === 'erase' ? <>
-            <InlineSlider compact className="design-erase-size" label="橡皮擦" aria-label="橡皮擦大小" min={8} max={160} step={4} value={eraseSize} format={value => `${value}px`} snapToStops={false} disabled={selectedNodeProcessing} onValueChange={setEraseSize} />
-            <button type="button" disabled={!eraseStrokes.length} onClick={clearEraseSelection}>清除</button>
-            <button type="button" onClick={() => { clearEraseSelection(); setTool('select') }}>取消</button>
-            <button type="button" className="design-crop-confirm" disabled={imageDisabled || !eraseStrokes.length || selectedNodeProcessing || selectedCanvasImage.locked || selectedCanvasImageIsGif} onClick={() => startErase(selectedCanvasImage)}>开始消除</button>
+            <InlineSlider compact className="design-erase-size" label={t('imageEdit.erase.open')} aria-label={t('imageEdit.erase.size')} min={8} max={160} step={4} value={eraseSize} format={value => t('videoEdit.watermark.pixels', { size: value })} snapToStops={false} disabled={selectedNodeProcessing} onValueChange={setEraseSize} />
+            <button type="button" disabled={!eraseStrokes.length} onClick={clearEraseSelection}>{t('imageEdit.erase.clear')}</button>
+            <button type="button" onClick={() => { clearEraseSelection(); setTool('select') }}>{t('common.cancel')}</button>
+            <button type="button" className="design-crop-confirm" disabled={imageDisabled || !eraseStrokes.length || selectedNodeProcessing || selectedCanvasImage.locked || selectedCanvasImageIsGif} onClick={() => startErase(selectedCanvasImage)}>{t('imageEdit.erase.apply')}</button>
           </> : tool === 'markup' ? <ImageMarkupToolbar tool={markupTool} color={markupColor} size={markupTool === 'text' || selectedCanvasImage.markups?.find(mark => mark.id === markupSelectionId)?.kind === 'text' ? markupTextSize : markupStrokeSize} sizingText={markupTool === 'text' || selectedCanvasImage.markups?.find(mark => mark.id === markupSelectionId)?.kind === 'text'} disabled={selectedNodeProcessing || selectedCanvasImage.locked} canDelete={Boolean(markupSelectionId)} canClear={Boolean(selectedCanvasImage.markups?.length)} onTool={setMarkupTool} onColor={value => { setMarkupColor(value); if (markupSelectionId) setMarkupLive(true) }} onColorCommit={value => { setMarkupColor(value); setMarkupLive(false); const mark = selectedCanvasImage.markups?.find(item => item.id === markupSelectionId); if (mark) commitMarkups(selectedCanvasImage, selectedCanvasImage.markups!.map(item => item.id === mark.id ? applyMarkupStyle(item, value, markupSizePx(item, selectedCanvasImage.width, selectedCanvasImage.height), selectedCanvasImage.width, selectedCanvasImage.height) : item)) }} onSize={value => { if (markupTool === 'text' || selectedCanvasImage.markups?.find(mark => mark.id === markupSelectionId)?.kind === 'text') setMarkupTextSize(value); else setMarkupStrokeSize(value); if (markupSelectionId) setMarkupLive(true) }} onSizeCommit={nextSize => { setMarkupLive(false); const mark = selectedCanvasImage.markups?.find(item => item.id === markupSelectionId); if (mark) commitMarkups(selectedCanvasImage, selectedCanvasImage.markups!.map(item => item.id === mark.id ? applyMarkupStyle(item, item.color, nextSize, selectedCanvasImage.width, selectedCanvasImage.height) : item)) }} onDelete={() => { if (!markupSelectionId || !selectedCanvasImage.markups) return; const markups = selectedCanvasImage.markups.filter(mark => mark.id !== markupSelectionId); setMarkupSelectionId(null); commitMarkups(selectedCanvasImage, markups, null) }} onClear={() => { setMarkupSelectionId(null); commitMarkups(selectedCanvasImage, [], null) }} onDone={() => setTool('select')} /> : <>
-            {!imagesOnly && selectedCanvasImageIsGif && <button type="button" title="将 GIF 分帧后放入相邻时间轴" disabled={selectedNodeProcessing || gifExpanding[`${sessionId}:${selectedCanvasImage.id}`]} onClick={() => void openGifTimeline(selectedCanvasImage)}><HugeiconsIcon icon={Layers01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{gifExpanding[`${sessionId}:${selectedCanvasImage.id}`] ? '分帧中…' : '时间轴编辑'}</span></button>}
-            <button type="button" title={selectedCanvasImageIsGif ? '暂不支持处理 GIF 图片' : '涂抹图片中需要消除的区域（快捷键 E）'} disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImage.locked || selectedCanvasImageIsGif} onClick={() => setTool('erase')}><HugeiconsIcon icon={Eraser01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>橡皮擦</span></button>
-            <button type="button" title={selectedCanvasImageIsGif ? '暂不支持处理 GIF 图片' : '在容器下方描述要保留的主体，留空则自动识别'} disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImageIsGif} onClick={() => { setImagePromptComposer({ nodeId: selectedCanvasImage.id, action: 'remove_background' }); setImagePromptDraft('') }}><HugeiconsIcon icon={AiBackgroundEraserIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>消除背景</span></button>
-            {!imagesOnly && <button type="button" title={selectedCanvasImageIsGif ? '暂不支持处理 GIF 图片' : '描述期望的分层数量和内容，再生成可独立移动的透明图层'} disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImageIsGif} onClick={() => { setImagePromptComposer({ nodeId: selectedCanvasImage.id, action: 'extract_layers' }); setImagePromptDraft('') }}><HugeiconsIcon icon={Layers01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>图像分层</span></button>}
-            <button type="button" title={selectedCanvasImageIsGif ? '暂不支持处理 GIF 图片' : '描述要重点修复的区域，再生成修复副本'} disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImageIsGif} onClick={() => { setImagePromptComposer({ nodeId: selectedCanvasImage.id, action: 'repair' }); setImagePromptDraft('') }}><HugeiconsIcon icon={RepairIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>修复</span></button>
-            <button type="button" title={selectedCanvasImageIsGif ? '暂不支持处理 GIF 图片' : '复制图片容器，在副本中生成 2K 高清版本'} disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImageIsGif} onClick={() => splitImage(selectedCanvasImage.id, false, 'upscale')}><HugeiconsIcon icon={SparklesIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>高清</span></button>
+            {!imagesOnly && selectedCanvasImageIsGif && <button type="button" title={t('videoEdit.importFrames.editHint')} disabled={selectedNodeProcessing || gifExpanding[`${sessionId}:${selectedCanvasImage.id}`]} onClick={() => void openGifTimeline(selectedCanvasImage)}><HugeiconsIcon icon={Layers01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{gifExpanding[`${sessionId}:${selectedCanvasImage.id}`] ? t('videoEdit.importFrames.extracting') : t('videoEdit.importFrames.edit')}</span></button>}
+            <button type="button" title={t(selectedCanvasImageIsGif ? 'imageEdit.erase.gif' : 'imageEdit.erase.entryHint')} disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImage.locked || selectedCanvasImageIsGif} onClick={() => setTool('erase')}><HugeiconsIcon icon={Eraser01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{t('imageEdit.erase.open')}</span></button>
+            <button type="button" title={t(selectedCanvasImageIsGif ? 'imageEdit.erase.gif' : 'imageEdit.processing.remove_background.hint')} disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImageIsGif} onClick={() => { setImagePromptComposer({ nodeId: selectedCanvasImage.id, action: 'remove_background' }); setImagePromptDraft('') }}><HugeiconsIcon icon={AiBackgroundEraserIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{t('imageEdit.processing.remove_background.label')}</span></button>
+            {!imagesOnly && <button type="button" title={t(selectedCanvasImageIsGif ? 'imageEdit.erase.gif' : 'imageEdit.processing.extract_layers.hint')} disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImageIsGif} onClick={() => { setImagePromptComposer({ nodeId: selectedCanvasImage.id, action: 'extract_layers' }); setImagePromptDraft('') }}><HugeiconsIcon icon={Layers01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{t('imageEdit.processing.extract_layers.label')}</span></button>}
+            <button type="button" title={t(selectedCanvasImageIsGif ? 'imageEdit.erase.gif' : 'imageEdit.processing.repair.hint')} disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImageIsGif} onClick={() => { setImagePromptComposer({ nodeId: selectedCanvasImage.id, action: 'repair' }); setImagePromptDraft('') }}><HugeiconsIcon icon={RepairIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{t('imageEdit.processing.repair.label')}</span></button>
+            <button type="button" title={t(selectedCanvasImageIsGif ? 'imageEdit.erase.gif' : 'imageEdit.processing.upscale.hint')} disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImageIsGif} onClick={() => splitImage(selectedCanvasImage.id, false, 'upscale')}><HugeiconsIcon icon={SparklesIcon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{t('imageEdit.processing.upscale.label')}</span></button>
           </>)}
           {selectedCanvasImage && tool !== 'grid' && tool !== 'pen' && tool !== 'markup' && <DropdownMenu>
-            <DropdownMenuTrigger className="design-container-more" aria-label="更多容器操作" title="更多">
+            <DropdownMenuTrigger className="design-container-more" aria-label={t('imageEdit.markup.more')} title={t('imageEdit.markup.more')}>
               <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><circle cx="4" cy="9" r="1.6" /><circle cx="9" cy="9" r="1.6" /><circle cx="14" cy="9" r="1.6" /></svg>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={8} className="design-container-menu" onPointerDown={event => event.stopPropagation()}>
               <>
                 <label className="flex flex-col gap-2 px-2 py-2 text-xs" onKeyDown={event => event.stopPropagation()}>
-                  <span>透明度 {Math.round((selectedCanvasImage.opacity ?? 1) * 100)}%</span>
-                  <input aria-label="透明度" type="range" min="0" max="1" step="0.05" disabled={selectedNodeProcessing || selectedCanvasImage.locked} value={selectedCanvasImage.opacity ?? 1} onChange={event => setImage({ opacity: Number(event.target.value) })} />
+                  <span>{t('mediaInspector.opacity')} <bdi>{new Intl.NumberFormat(i18n.language, { style: 'percent' }).format(selectedCanvasImage.opacity ?? 1)}</bdi></span>
+                  <input aria-label={t('mediaInspector.opacity')} type="range" min="0" max="1" step="0.05" disabled={selectedNodeProcessing || selectedCanvasImage.locked} value={selectedCanvasImage.opacity ?? 1} onChange={event => setImage({ opacity: Number(event.target.value) })} />
                 </label>
-                <DropdownMenuItem title="在图片上画笔、放图形和写文字（快捷键 M）" disabled={selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => setTool('markup')}>标注</DropdownMenuItem>
-                <DropdownMenuItem disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => setTool('crop')}>裁剪</DropdownMenuItem>
-                <DropdownMenuItem title="用钢笔路径精确保留图片区域（快捷键 P）" disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => setTool('pen')}>钢笔抠图</DropdownMenuItem>
-                <DropdownMenuItem disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => setTool('grid')}>宫格切图</DropdownMenuItem>
-                <DropdownMenuItem disabled={selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => setImage({ flipX: !selectedCanvasImage.flipX })}>翻转</DropdownMenuItem>
+                <DropdownMenuItem title={t('imageEdit.markup.openHint')} disabled={selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => setTool('markup')}>{t('imageEdit.markup.open')}</DropdownMenuItem>
+                <DropdownMenuItem disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => setTool('crop')}>{t('imageEdit.crop.open')}</DropdownMenuItem>
+                <DropdownMenuItem title={t('imageEdit.pen.entryHint')} disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => setTool('pen')}>{t('imageEdit.pen.open')}</DropdownMenuItem>
+                <DropdownMenuItem disabled={imageDisabled || selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => setTool('grid')}>{t('imageGrid.open')}</DropdownMenuItem>
+                <DropdownMenuItem disabled={selectedNodeProcessing || selectedCanvasImage.locked} onClick={() => setImage({ flipX: !selectedCanvasImage.flipX })}>{t('imageEdit.file.flip')}</DropdownMenuItem>
                 <DropdownMenuSeparator />
               </>
-              <DropdownMenuItem variant="destructive" disabled={selectedNodeProcessing || toolbarNode.locked} onClick={() => void deleteImage(toolbarNode)}>删除</DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" disabled={selectedNodeProcessing || toolbarNode.locked} onClick={() => void deleteImage(toolbarNode)}>{t('canvasItem.delete')}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>}
         </div>}
-        {toolbarNode && !multiSelection && toolbarNode.type === 'video' && containerToolbarStyle && <div className={'design-canvas-image-toolbar design-canvas-video-toolbar' + (containerToolbarBelow ? ' is-below' : '') } style={containerToolbarStyle} role="toolbar" aria-label="视频容器工具" onPointerDown={event => event.stopPropagation()}>
+        {toolbarNode && !multiSelection && toolbarNode.type === 'video' && containerToolbarStyle && <div className={'design-canvas-image-toolbar design-canvas-video-toolbar' + (containerToolbarBelow ? ' is-below' : '') } style={containerToolbarStyle} role="toolbar" aria-label={t('videoEdit.toolbar')} onPointerDown={event => event.stopPropagation()}>
           <ToolbarIdentity node={toolbarNode} />
           <span className="design-canvas-image-toolbar-divider" />
-          <button type="button" disabled={toolbarNode.empty || !toolbarNode.source && !toolbarNode.clips?.length} title={videoPreviewTitle(toolbarNode)} onClick={() => openVideoPreview(toolbarNode)}><svg className="design-video-tool-icon is-preview" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2.5 12S6 6.5 12 6.5 21.5 12 21.5 12 18 17.5 12 17.5 2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="2.25" /></svg><span>预览</span></button>
-          <button type="button" disabled={!toolbarNode.source && !toolbarNode.clips?.length || isNodeLocked(toolbarNode)} onClick={() => { if (!beginVideoEditor(toolbarNode.clips?.length ? 'timeline' : 'trim')) return; if (toolbarNode.clips?.length) setTimelineVideoId(toolbarNode.id); else setTrimmingVideoId(toolbarNode.id) }}><svg className="design-video-tool-icon is-trim" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="m8.2 8.2 12 12M8.2 15.8 20.2 3.8M14 12h2m3 0h2" /></svg><span>{toolbarNode.clips?.length ? '编辑序列' : '剪辑'}</span></button>
-          {!toolbarNode.clips?.length && <><button type="button" disabled={!toolbarNode.source || toolbarNode.empty || Boolean(toolbarNode.clips?.length) || isNodeLocked(toolbarNode) || subtitleSaving} aria-pressed={Boolean(toolbarNode.subtitles?.length)} onClick={() => openVideoSubtitles(toolbarNode)}><span className="design-video-tool-icon is-subtitle" aria-hidden="true" /><span>字幕</span></button>
-          <button type="button" disabled={!toolbarNode.source || toolbarNode.empty || !toolbarNode.durationMs || isNodeLocked(toolbarNode)} aria-pressed={Boolean(toolbarNode.audioTracks?.length)} onClick={() => { if (!beginVideoEditor('audio')) return; viewport.current?.querySelector<HTMLVideoElement>(`[data-canvas-node="${toolbarNode.id}"] video`)?.pause(); setAudioVideoId(toolbarNode.id) }}><svg className="design-video-tool-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M9 18V5l12-2v13M9 9l12-2" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg><span>音轨</span></button>
-          <button type="button" disabled={!toolbarNode.source || toolbarNode.empty || Boolean(toolbarNode.clips?.length) || isNodeLocked(toolbarNode)} aria-pressed={hasColorGrading(toolbarNode.colorGrading)} onClick={() => { if (beginVideoEditor('color')) setColoringVideoId(toolbarNode.id) }}><span className="design-video-tool-icon is-color" aria-hidden="true" /><span>调色</span></button>
-          <button type="button" disabled={!toolbarNode.source || toolbarNode.empty || selectedNodeProcessing || extractingAudio[`${sessionId}:${toolbarNode.id}`]} onClick={() => void extractVideoAudio(toolbarNode)}><svg className="design-video-tool-icon is-audio" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 4H5v5m0 6v5h3m8-16h3v5m0 6v5h-3M10 15V8l5-1v7" /><ellipse cx="8" cy="16" rx="2" ry="1.5" /><ellipse cx="13" cy="15" rx="2" ry="1.5" /></svg><span>{extractingAudio[`${sessionId}:${toolbarNode.id}`] ? '分离中…' : '音频分离'}</span></button></>}
-          {Boolean(toolbarNode.clips?.length) && <button type="button" disabled={downloading} onClick={() => void exportVideoGif(toolbarNode)}><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{downloading ? '导出中…' : '导出 GIF'}</span></button>}
-          {Boolean(toolbarNode.clips?.length) && <span className="image-sequence-toolbar-summary">{toolbarNode.clips!.length} 帧 · {((toolbarNode.durationMs ?? 0) / 1000).toFixed(2)} 秒</span>}
+          <button type="button" disabled={toolbarNode.empty || !toolbarNode.source && !toolbarNode.clips?.length} title={videoPreviewTitle(toolbarNode, t)} onClick={() => openVideoPreview(toolbarNode)}><svg className="design-video-tool-icon is-preview" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2.5 12S6 6.5 12 6.5 21.5 12 21.5 12 18 17.5 12 17.5 2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="2.25" /></svg><span>{t('videoEdit.preview.open')}</span></button>
+          <button type="button" disabled={!toolbarNode.source && !toolbarNode.clips?.length || isNodeLocked(toolbarNode)} onClick={() => { if (!beginVideoEditor(toolbarNode.clips?.length ? 'timeline' : 'trim')) return; if (toolbarNode.clips?.length) setTimelineVideoId(toolbarNode.id); else setTrimmingVideoId(toolbarNode.id) }}><svg className="design-video-tool-icon is-trim" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="m8.2 8.2 12 12M8.2 15.8 20.2 3.8M14 12h2m3 0h2" /></svg><span>{t(toolbarNode.clips?.length ? 'videoEdit.editSequence' : 'videoEdit.trim')}</span></button>
+          {!toolbarNode.clips?.length && <><button type="button" disabled={!toolbarNode.source || toolbarNode.empty || Boolean(toolbarNode.clips?.length) || isNodeLocked(toolbarNode) || subtitleSaving} aria-pressed={Boolean(toolbarNode.subtitles?.length)} onClick={() => openVideoSubtitles(toolbarNode)}><span className="design-video-tool-icon is-subtitle" aria-hidden="true" /><span>{t('subtitleEditor.label')}</span></button>
+          <button type="button" disabled={!toolbarNode.source || toolbarNode.empty || !toolbarNode.durationMs || isNodeLocked(toolbarNode)} aria-pressed={Boolean(toolbarNode.audioTracks?.length)} onClick={() => { if (!beginVideoEditor('audio')) return; viewport.current?.querySelector<HTMLVideoElement>(`[data-canvas-node="${toolbarNode.id}"] video`)?.pause(); setAudioVideoId(toolbarNode.id) }}><svg className="design-video-tool-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M9 18V5l12-2v13M9 9l12-2" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg><span>{t('videoEdit.tracks')}</span></button>
+          <button type="button" disabled={!toolbarNode.source || toolbarNode.empty || Boolean(toolbarNode.clips?.length) || isNodeLocked(toolbarNode)} aria-pressed={hasColorGrading(toolbarNode.colorGrading)} onClick={() => { if (beginVideoEditor('color')) setColoringVideoId(toolbarNode.id) }}><span className="design-video-tool-icon is-color" aria-hidden="true" /><span>{t('grading.ui.title')}</span></button>
+          <button type="button" disabled={!toolbarNode.source || toolbarNode.empty || selectedNodeProcessing || extractingAudio[`${sessionId}:${toolbarNode.id}`]} onClick={() => void extractVideoAudio(toolbarNode)}><svg className="design-video-tool-icon is-audio" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 4H5v5m0 6v5h3m8-16h3v5m0 6v5h-3M10 15V8l5-1v7" /><ellipse cx="8" cy="16" rx="2" ry="1.5" /><ellipse cx="13" cy="15" rx="2" ry="1.5" /></svg><span>{extractingAudio[`${sessionId}:${toolbarNode.id}`] ? t('videoEdit.separating') : t('videoEdit.separate')}</span></button></>}
+          {Boolean(toolbarNode.clips?.length) && <button type="button" disabled={downloading} onClick={() => void exportVideoGif(toolbarNode)}><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{t(downloading ? 'videoEdit.exporting' : 'videoEdit.exportGif')}</span></button>}
+          {Boolean(toolbarNode.clips?.length) && <span className="image-sequence-toolbar-summary">{t('videoEdit.preview.frames', { total: toolbarNode.clips!.length })} · {((toolbarNode.durationMs ?? 0) / 1000).toLocaleString(i18n.language, { style: 'unit', unit: 'second', minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>}
           <DropdownMenu>
-            <DropdownMenuTrigger className="design-container-more" aria-label="更多视频操作" title="更多"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><circle cx="4" cy="9" r="1.6" /><circle cx="9" cy="9" r="1.6" /><circle cx="14" cy="9" r="1.6" /></svg></DropdownMenuTrigger>
+            <DropdownMenuTrigger className="design-container-more" aria-label={t('videoEdit.more')} title={t('videoEdit.more')}><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><circle cx="4" cy="9" r="1.6" /><circle cx="9" cy="9" r="1.6" /><circle cx="14" cy="9" r="1.6" /></svg></DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={8} className="design-container-menu design-video-history-menu" onPointerDown={event => event.stopPropagation()}>
-              <DropdownMenuItem disabled={isNodeLocked(toolbarNode) || Boolean(toolbarNode.clips?.length)} title={toolbarNode.clips?.length ? '图片序列暂不支持水印' : undefined} onClick={() => openVideoWatermark(toolbarNode)}><span className="flex items-center gap-2"><svg className="design-video-tool-icon is-watermark" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6a3 3 0 0 1 6 0c0 2-1 3-1 5v2h3a2 2 0 0 1 2 2v2H5v-2a2 2 0 0 1 2-2h3v-2c0-2-1-3-1-5ZM3 21h18" /></svg><span>水印</span></span></DropdownMenuItem>
-              <DropdownMenuItem disabled={!toolbarNode.source || toolbarNode.empty || Boolean(toolbarNode.clips?.length) || isNodeLocked(toolbarNode)} title={videoFrameGrabTitle(toolbarNode, isNodeLocked(toolbarNode))} onClick={() => openVideoFrame(toolbarNode)}><span className="flex items-center gap-2"><svg className="design-video-tool-icon is-frame" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 4H5.5A1.5 1.5 0 0 0 4 5.5V8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16" /><circle cx="12" cy="12" r="2.25" /></svg><span>截帧</span></span></DropdownMenuItem>
+              <DropdownMenuItem disabled={isNodeLocked(toolbarNode) || Boolean(toolbarNode.clips?.length)} title={toolbarNode.clips?.length ? t('videoEdit.watermark.unavailable') : undefined} onClick={() => openVideoWatermark(toolbarNode)}><span className="flex items-center gap-2"><svg className="design-video-tool-icon is-watermark" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6a3 3 0 0 1 6 0c0 2-1 3-1 5v2h3a2 2 0 0 1 2 2v2H5v-2a2 2 0 0 1 2-2h3v-2c0-2-1-3-1-5ZM3 21h18" /></svg><span>{t('videoEdit.watermark.name')}</span></span></DropdownMenuItem>
+              <DropdownMenuItem disabled={!toolbarNode.source || toolbarNode.empty || Boolean(toolbarNode.clips?.length) || isNodeLocked(toolbarNode)} title={videoFrameGrabTitle(toolbarNode, isNodeLocked(toolbarNode), t)} onClick={() => openVideoFrame(toolbarNode)}><span className="flex items-center gap-2"><svg className="design-video-tool-icon is-frame" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 4H5.5A1.5 1.5 0 0 0 4 5.5V8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16" /><circle cx="12" cy="12" r="2.25" /></svg><span>{t('videoEdit.frame')}</span></span></DropdownMenuItem>
               <DropdownMenuSeparator />
-              {!toolbarNode.clips?.length && (toolbarNode.versions?.length ?? 0) > 0 ? <><div className="design-video-history-title">历史版本</div>{toolbarNode.versions!.slice().reverse().map((version, index) => <DropdownMenuItem key={version.id} disabled={selectedNodeProcessing} onClick={() => restoreVideoVersion(toolbarNode, version)}><span>版本 {toolbarNode.versions!.length - index}</span><small>{new Date(version.createdAt).toLocaleString()}</small></DropdownMenuItem>)}<DropdownMenuSeparator /></> : null}
-              <DropdownMenuItem variant="destructive" disabled={selectedNodeProcessing} onClick={() => void deleteImage(toolbarNode)}>删除</DropdownMenuItem>
+              {!toolbarNode.clips?.length && (toolbarNode.versions?.length ?? 0) > 0 ? <><div className="design-video-history-title">{t('videoEdit.history')}</div>{toolbarNode.versions!.slice().reverse().map((version, index) => <DropdownMenuItem key={version.id} disabled={selectedNodeProcessing} onClick={() => restoreVideoVersion(toolbarNode, version)}><span>{t('videoEdit.version', { index: toolbarNode.versions!.length - index })}</span><small>{new Date(version.createdAt).toLocaleString(i18n.language)}</small></DropdownMenuItem>)}<DropdownMenuSeparator /></> : null}
+              <DropdownMenuItem variant="destructive" disabled={selectedNodeProcessing} onClick={() => void deleteImage(toolbarNode)}>{t('canvasItem.delete')}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>}
-        {toolbarNode && !multiSelection && toolbarNode.type === 'audio' && containerToolbarStyle && <div className={'design-canvas-image-toolbar design-canvas-audio-toolbar' + (containerToolbarBelow ? ' is-below' : '') } style={containerToolbarStyle} role="toolbar" aria-label="音频容器工具" onPointerDown={event => event.stopPropagation()}>
+        {toolbarNode && !multiSelection && toolbarNode.type === 'audio' && containerToolbarStyle && <div className={'design-canvas-image-toolbar design-canvas-audio-toolbar' + (containerToolbarBelow ? ' is-below' : '') } style={containerToolbarStyle} role="toolbar" aria-label={t('audioTrim.toolbar')} onPointerDown={event => event.stopPropagation()}>
           <ToolbarIdentity node={toolbarNode} />
           <span className="design-canvas-image-toolbar-divider" />
-          <button type="button" disabled={selectedNodeProcessing} onClick={() => setTrimmingAudioId(toolbarNode.id)}><svg className="design-video-tool-icon is-trim" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="m8.2 8.2 12 12M8.2 15.8 20.2 3.8M14 12h2m3 0h2" /></svg><span>剪辑</span></button>
+          <button type="button" disabled={selectedNodeProcessing} onClick={() => setTrimmingAudioId(toolbarNode.id)}><svg className="design-video-tool-icon is-trim" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="m8.2 8.2 12 12M8.2 15.8 20.2 3.8M14 12h2m3 0h2" /></svg><span>{t('videoEdit.trim')}</span></button>
           <DropdownMenu>
-            <DropdownMenuTrigger className="design-container-more" aria-label="更多音频操作" title="更多"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><circle cx="4" cy="9" r="1.6" /><circle cx="9" cy="9" r="1.6" /><circle cx="14" cy="9" r="1.6" /></svg></DropdownMenuTrigger>
-            <DropdownMenuContent align="end" sideOffset={8} className="design-container-menu" onPointerDown={event => event.stopPropagation()}><DropdownMenuItem variant="destructive" disabled={selectedNodeProcessing} onClick={() => void deleteImage(toolbarNode)}>删除</DropdownMenuItem></DropdownMenuContent>
+            <DropdownMenuTrigger className="design-container-more" aria-label={t('audioTrim.more')} title={t('audioTrim.more')}><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><circle cx="4" cy="9" r="1.6" /><circle cx="9" cy="9" r="1.6" /><circle cx="14" cy="9" r="1.6" /></svg></DropdownMenuTrigger>
+            <DropdownMenuContent align="end" sideOffset={8} className="design-container-menu" onPointerDown={event => event.stopPropagation()}><DropdownMenuItem variant="destructive" disabled={selectedNodeProcessing} onClick={() => void deleteImage(toolbarNode)}>{t('canvasItem.delete')}</DropdownMenuItem></DropdownMenuContent>
           </DropdownMenu>
         </div>}
-        {toolbarNode && !multiSelection && toolbarNode.type === 'media-project' && containerToolbarStyle && <div className={'design-canvas-image-toolbar media-project-toolbar' + (containerToolbarBelow ? ' is-below' : '') } style={containerToolbarStyle} role="toolbar" aria-label={`${toolbarNode.projectKind === 'video' ? '视频' : '音频'}工程工具`} onPointerDown={event => event.stopPropagation()}>
+        {toolbarNode && !multiSelection && toolbarNode.type === 'media-project' && containerToolbarStyle && <div className={'design-canvas-image-toolbar media-project-toolbar' + (containerToolbarBelow ? ' is-below' : '') } style={containerToolbarStyle} role="toolbar" aria-label={t('canvasAssets.tools.projectActions', { project: t(toolbarNode.projectKind === 'video' ? 'mediaExport.videoProject' : 'mediaExport.audioProject') })} onPointerDown={event => event.stopPropagation()}>
           <ToolbarIdentity node={toolbarNode} />
           <span className="design-canvas-image-toolbar-divider" />
-          <button type="button" disabled={selectedNodeProcessing} onClick={() => onOpenMediaProject?.(toolbarNode.id)}>打开工程</button>
-          <button type="button" className="media-project-toolbar-export" disabled={!toolbarNode.durationMs || selectedNodeProcessing} onClick={() => onOpenMediaProject?.(toolbarNode.id)}>导出</button>
-          <span className="media-project-toolbar-tracks">{toolbarNode.tracks.length} 条轨道</span>
+          <button type="button" disabled={selectedNodeProcessing} onClick={() => onOpenMediaProject?.(toolbarNode.id)}>{t('canvasAssets.tools.open')}</button>
+          <button type="button" className="media-project-toolbar-export" disabled={!toolbarNode.durationMs || selectedNodeProcessing} onClick={() => onOpenMediaProject?.(toolbarNode.id)}>{t('canvasAssets.tools.export')}</button>
+          <span className="media-project-toolbar-tracks">{t('canvasAssets.tools.tracks', { total: toolbarNode.tracks.length })}</span>
           <MediaProjectExportStatus sessionId={sessionId} nodeId={toolbarNode.id} availableWidth={240} onLocateResult={locateCanvasResult} />
-          <DropdownMenu><DropdownMenuTrigger className="design-container-more" aria-label="更多工程操作" title="更多"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><circle cx="4" cy="9" r="1.6" /><circle cx="9" cy="9" r="1.6" /><circle cx="14" cy="9" r="1.6" /></svg></DropdownMenuTrigger><DropdownMenuContent align="end" sideOffset={8} className="design-container-menu" onPointerDown={event => event.stopPropagation()}><DropdownMenuItem variant="destructive" disabled={selectedNodeProcessing} onClick={() => void deleteImage(toolbarNode)}>删除</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
+          <DropdownMenu><DropdownMenuTrigger className="design-container-more" aria-label={t('canvasAssets.tools.more')} title={t('canvasAssets.tools.more')}><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><circle cx="4" cy="9" r="1.6" /><circle cx="9" cy="9" r="1.6" /><circle cx="14" cy="9" r="1.6" /></svg></DropdownMenuTrigger><DropdownMenuContent align="end" sideOffset={8} className="design-container-menu" onPointerDown={event => event.stopPropagation()}><DropdownMenuItem variant="destructive" disabled={selectedNodeProcessing} onClick={() => void deleteImage(toolbarNode)}>{t('canvasItem.delete')}</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
         </div>}
-        {toolbarNode && !multiSelection && toolbarNode.type === 'group' && containerToolbarStyle && <div className={'design-canvas-image-toolbar' + (containerToolbarBelow ? ' is-below' : '')} style={containerToolbarStyle} role="toolbar" aria-label="分组容器工具" onPointerDown={event => event.stopPropagation()}>
+        {toolbarNode && !multiSelection && toolbarNode.type === 'group' && containerToolbarStyle && <div className={'design-canvas-image-toolbar' + (containerToolbarBelow ? ' is-below' : '')} style={containerToolbarStyle} role="toolbar" aria-label={t('canvasAssets.tools.groupActions')} onPointerDown={event => event.stopPropagation()}>
           <ToolbarIdentity node={toolbarNode} />
           <span className="design-canvas-image-toolbar-divider" />
-          <button type="button" title="按容器名称排序，以统一间距排列组内容器，保留原尺寸" disabled={selectedNodeProcessing || (document?.nodes.filter(node => node.groupId === toolbarNode.id).length ?? 0) < 2} onClick={() => void arrangeGroup(toolbarNode)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></svg><span>分组排布</span></button>
+          <button type="button" title={t('canvasGroup.arrangeHint')} disabled={selectedNodeProcessing || (document?.nodes.filter(node => node.groupId === toolbarNode.id).length ?? 0) < 2} onClick={() => void arrangeGroup(toolbarNode)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></svg><span>{t('canvasGroup.arrange')}</span></button>
         </div>}
-        {toolbarNode && !multiSelection && toolbarNode.type === 'text' && containerToolbarStyle && <div className={'design-canvas-image-toolbar design-canvas-text-toolbar' + (containerToolbarBelow ? ' is-below' : '') } style={containerToolbarStyle} role="toolbar" aria-label="文本容器工具" onPointerDown={event => event.stopPropagation()}>
+        {toolbarNode && !multiSelection && toolbarNode.type === 'text' && containerToolbarStyle && <div className={'design-canvas-image-toolbar design-canvas-text-toolbar' + (containerToolbarBelow ? ' is-below' : '') } style={containerToolbarStyle} role="toolbar" aria-label={t('whiteboard.canvasTools')} onPointerDown={event => event.stopPropagation()}>
           <ToolbarIdentity node={toolbarNode} />
           <span className="design-canvas-image-toolbar-divider" />
-          <button type="button" title="只读预览完整文本" onClick={() => setTextPreviewId(toolbarNode.id)}>预览</button>
-          {toolbarNode.production && document && <button type="button" onClick={() => setSourceChangesId(toolbarNode.id)}>{productionState(toolbarNode, document).sourceUpdates.length ? '来源已变化 · 查看差异' : '查看来源版本'}</button>}
-          {onSendTextPrompt && productionManuscriptAction(toolbarNode, document) && <button type="button" disabled={selectedNodeLocked || textWorkflowDisabled || agentRunning || productionSending || !toolbarNode.content.trim()} onClick={() => void startProduction(toolbarNode.id)}>{productionSending ? '正在启动…' : productionManuscriptAction(toolbarNode, document)?.label}</button>}
+          <button type="button" title={t('whiteboard.previewHint')} onClick={() => setTextPreviewId(toolbarNode.id)}>{t('files.preview')}</button>
+          {toolbarNode.production && document && <button type="button" onClick={() => setSourceChangesId(toolbarNode.id)}>{t(productionState(toolbarNode, document).sourceUpdates.length ? 'whiteboard.sourceChanged' : 'whiteboard.sourceVersion')}</button>}
+          {manuscriptAction && <button type="button" disabled={selectedNodeLocked || textWorkflowDisabled || agentRunning || productionSending || !toolbarNode.content.trim()} onClick={() => void startProduction(toolbarNode.id)}>{t(productionSending ? 'whiteboard.starting' : manuscriptAction)}</button>}
         </div>}
-        {toolbarNode && !multiSelection && toolbarNode.type === 'html' && containerToolbarStyle && <div className={'design-canvas-editing-toolbar' + (containerToolbarBelow ? ' is-below' : '') } style={containerToolbarStyle} role="toolbar" aria-label="容器工具" onPointerDown={event => event.stopPropagation()}>
+        {toolbarNode && !multiSelection && toolbarNode.type === 'html' && containerToolbarStyle && <div className={'design-canvas-editing-toolbar' + (containerToolbarBelow ? ' is-below' : '') } style={containerToolbarStyle} role="toolbar" aria-label={t('htmlEditor.toolbar')} onPointerDown={event => event.stopPropagation()}>
           <ToolbarIdentity node={toolbarNode} />
           <span className="design-canvas-image-toolbar-divider" />
-          {!deckMode && onPreview && <button type="button" title={supportsBrowserPreview(designType, [toolbarNode]) ? '在浏览器中预览当前画布' : '暂不支持'} disabled={!supportsBrowserPreview(designType, [toolbarNode])} onClick={() => onPreview(toolbarNode.id)}>预览</button>}
-          {designType === 'image' && toolbarNode.preview && !toolbarNode.passThrough && <button type="button" title="从旧海报的预览图生成可独立移动的图层" disabled={selectedNodeProcessing} onClick={() => splitImage(toolbarNode.id)}><HugeiconsIcon icon={Layers01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>图像分层</span></button>}
+          {!deckMode && onPreview && <button type="button" title={supportsBrowserPreview(designType, [toolbarNode]) ? t('htmlEditor.previewCanvas') : t('htmlEditor.previewUnsupported')} disabled={!supportsBrowserPreview(designType, [toolbarNode])} onClick={() => onPreview(toolbarNode.id)}>{t('files.preview')}</button>}
+          {designType === 'image' && toolbarNode.preview && !toolbarNode.passThrough && <button type="button" title={t('htmlEditor.splitHint')} disabled={selectedNodeProcessing} onClick={() => splitImage(toolbarNode.id)}><HugeiconsIcon icon={Layers01Icon} size={16} strokeWidth={1.7} aria-hidden="true" /><span>{t('htmlEditor.split')}</span></button>}
           {editingHtmlId === toolbarNode.id
-            ? <button type="button" className="is-exit" onClick={() => exitEditing()}>完成</button>
-            : <button type="button" disabled={selectedNodeProcessing} onClick={() => beginEditing(toolbarNode)}>编辑</button>}
+            ? <button type="button" className="is-exit" onClick={() => exitEditing()}>{t('htmlEditor.done')}</button>
+            : <button type="button" disabled={selectedNodeProcessing} onClick={() => beginEditing(toolbarNode)}>{t('htmlEditor.edit')}</button>}
           <DropdownMenu>
-            <DropdownMenuTrigger className="design-container-more" aria-label="更多容器操作" title="更多" disabled={selectedNodeProcessing}>
+            <DropdownMenuTrigger className="design-container-more" aria-label={t('htmlEditor.moreActions')} title={t('htmlEditor.more')} disabled={selectedNodeProcessing}>
               <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><circle cx="4" cy="9" r="1.6" /><circle cx="9" cy="9" r="1.6" /><circle cx="14" cy="9" r="1.6" /></svg>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={8} className="design-container-menu" onPointerDown={event => event.stopPropagation()}>
-              <DropdownMenuItem variant="destructive" disabled={selectedNodeProcessing || toolbarNode.locked} onClick={() => void deleteImage(toolbarNode)}>删除</DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" disabled={selectedNodeProcessing || toolbarNode.locked} onClick={() => void deleteImage(toolbarNode)}>{t('canvasItem.delete')}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>}
-        {gifTimelineInfo && <div className="video-trim-backdrop" role="presentation" onPointerDown={event => { if (event.target === event.currentTarget && !gifExpanding[`${sessionId}:${gifTimelineInfo.nodeId}`]) setGifTimelineInfo(undefined) }}>
-          <section className="video-trim-dialog gif-timeline-dialog" role="dialog" aria-modal="true" aria-labelledby="gif-timeline-title" onPointerDown={event => event.stopPropagation()}>
-            <header><div><h2 id="gif-timeline-title">选择 GIF 编辑区间</h2><p>GIF 共 {gifTimelineInfo.frameCount} 帧 · {(gifTimelineInfo.durationMs / 1000).toFixed(1)} 秒；一次最多展开 10 秒</p></div><button type="button" aria-label="关闭 GIF 区间选择" disabled={Boolean(gifExpanding[`${sessionId}:${gifTimelineInfo.nodeId}`])} onClick={() => setGifTimelineInfo(undefined)}>×</button></header>
-            <div className="gif-timeline-range">
-              <label><span>开始时间</span><strong>{(gifTimelineInfo.startMs / 1000).toFixed(1)}s</strong></label>
-              <input aria-label="GIF 编辑开始时间" type="range" min="0" max={Math.max(0, gifTimelineInfo.durationMs - 10_000)} step="100" value={gifTimelineInfo.startMs} disabled={Boolean(gifExpanding[`${sessionId}:${gifTimelineInfo.nodeId}`])} onChange={event => setGifTimelineInfo(current => current ? { ...current, startMs: Number(event.target.value) } : current)} />
-              <div><span>0s</span><span>结束 {(Math.min(gifTimelineInfo.durationMs, gifTimelineInfo.startMs + 10_000) / 1000).toFixed(1)}s</span><span>{(gifTimelineInfo.durationMs / 1000).toFixed(1)}s</span></div>
-            </div>
-            <footer><button type="button" disabled={Boolean(gifExpanding[`${sessionId}:${gifTimelineInfo.nodeId}`])} onClick={() => setGifTimelineInfo(undefined)}>取消</button><button type="button" className="is-primary" disabled={Boolean(gifExpanding[`${sessionId}:${gifTimelineInfo.nodeId}`])} onClick={() => void expandGifTimeline(gifTimelineInfo.nodeId, gifTimelineInfo.startMs)}>{gifExpanding[`${sessionId}:${gifTimelineInfo.nodeId}`] ? '分帧中…' : '展开到时间轴'}</button></footer>
-          </section>
-        </div>}
-        {sequenceDrop && <div className="video-trim-backdrop" role="presentation" onPointerDown={event => { if (event.target === event.currentTarget && !importBusy) setSequenceDrop(undefined) }}>
-          <section className="video-trim-dialog image-sequence-gif-dialog" role="dialog" aria-modal="true" aria-labelledby="sequence-gif-title" onPointerDown={event => event.stopPropagation()} onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape' && !importBusy) setSequenceDrop(undefined) }}>
-            <header><div><h2 id="sequence-gif-title">展开 GIF 动画帧？</h2><p>保留原 GIF，将动画帧按原有时长追加到图片序列，不会只取第一帧。</p></div></header>
-            <p className="image-sequence-gif-description">每个 GIF 取前 10 秒，超过 120 帧时抽帧；整条序列最多 120 帧。可在编辑序列中调整顺序、时长和循环。</p>
-            <footer><button type="button" autoFocus disabled={importBusy} onClick={() => setSequenceDrop(undefined)}>取消</button><button type="button" className="is-primary" disabled={importBusy} onClick={() => void commitSequenceImages(sequenceDrop.nodeId, sequenceDrop.images.map(image => ({ ...image, expandGif: true })))}>{importBusy ? '分帧中…' : '展开动画帧并添加'}</button></footer>
-          </section>
-        </div>}
+        {gifTimelineInfo && <GifIntervalDialog key={`${sessionId}:${gifTimelineInfo.nodeId}`} frames={gifTimelineInfo.frameCount} durationMs={gifTimelineInfo.durationMs} maxDurationMs={gifTimelineInfo.maxDurationMs}
+          busy={Boolean(gifExpanding[`${sessionId}:${gifTimelineInfo.nodeId}`])} onClose={() => setGifTimelineInfo(undefined)} onConfirm={startMs => void expandGifTimeline(gifTimelineInfo.nodeId, startMs)} />}
+        {sequenceDrop && <GifAppendDialog busy={importBusy} onClose={() => setSequenceDrop(undefined)} onConfirm={() => void commitSequenceImages(sequenceDrop.nodeId, sequenceDrop.images.map(image => ({ ...image, expandGif: true })))} />}
         {timelineVideo && <VideoTimelineDialog key={`${sessionId}:${timelineVideo.id}`} sessionId={sessionId} designPath={designPath} node={timelineVideo} onClose={() => setTimelineVideoId(undefined)} onConfirm={(clips, loopCount, original, canvas) => applyVideoTimeline(original ?? timelineVideo, clips, loopCount, canvas)} />}
         {coloringVideo && <VideoColorDialog key={`${sessionId}:${coloringVideo.id}`} sessionId={sessionId} designPath={designPath} node={coloringVideo} onClose={() => setColoringVideoId(undefined)} onConfirm={async (colorGrading, source) => {
           const latest = useDesignCanvas.getState().documents[sessionId]?.nodes.find(node => node.id === coloringVideo.id)
-          if (!latest || latest.type !== 'video' || isNodeLocked(latest)) throw new Error('视频当前不可编辑，请稍后重试')
-          if (latest.source !== source) throw new Error('视频源已变更，请重新打开调色工具')
+          if (!latest || latest.type !== 'video' || isNodeLocked(latest)) throw new ColorGradingError('locked')
+          if (latest.source !== source) throw new ColorGradingError('changed')
           await apply(sessionId, { type: 'node.update', nodeId: latest.id, patch: { type: 'video', colorGrading } })
           setColoringVideoId(undefined)
-          toast.success(colorGrading ? '调色已应用，原视频已保留' : '调色已重置')
+          toast.success(t(colorGrading ? 'grading.ui.applied' : 'grading.ui.cleared'))
         }} />}
-        {frameVideo && <VideoFrameDialog sessionId={sessionId} designPath={designPath} node={frameVideo} busy={Boolean(capturingFrame[`${sessionId}:${frameVideo.id}`])} onClose={() => setFrameVideoId(undefined)} onConfirm={timeMs => void grabVideoFrame(frameVideo, timeMs)} />}
-        {audioVideo && <VideoAudioDialog key={`${sessionId}:${audioVideo.id}`} sessionId={sessionId} designPath={designPath} node={audioVideo} sources={nodes.flatMap(node => node.type === 'audio' ? [projectSourceFromNode(node)].filter((source): source is NonNullable<typeof source> => Boolean(source)) : [])} disabled={isNodeLocked(audioVideo)} onClose={() => { if (!audioSaving) setAudioVideoId(undefined) }} onConfirm={saveVideoAudio} />}
+        {frameVideo && <VideoFrameDialog key={frameVideo.id} sessionId={sessionId} designPath={designPath} node={frameVideo} busy={Boolean(capturingFrame[`${sessionId}:${frameVideo.id}`])} onClose={() => setFrameVideoId(undefined)} onConfirm={timeMs => void grabVideoFrame(frameVideo, timeMs)} />}
+        {audioVideo && <VideoAudioDialog key={`${sessionId}:${audioVideo.id}`} sessionId={sessionId} designPath={designPath} node={audioVideo} sources={nodes.flatMap(node => node.type === 'audio' ? [projectSourceFromNode(node, t)].filter((source): source is NonNullable<typeof source> => Boolean(source)) : [])} disabled={isNodeLocked(audioVideo)} onClose={() => { if (!audioSaving) setAudioVideoId(undefined) }} onConfirm={saveVideoAudio} />}
         {previewVideo && <VideoPreviewDialog sessionId={sessionId} designPath={designPath} node={previewVideo} onClose={() => setPreviewVideoId(undefined)} />}
-        {trimmingVideo && <VideoTrimDialog sessionId={sessionId} designPath={designPath} node={trimmingVideo} onClose={() => setTrimmingVideoId(undefined)} onConfirm={(startMs, endMs) => applyVideoTrim(trimmingVideo, startMs, endMs)} />}
+        {trimmingVideo && <VideoTrimDialog key={trimmingVideo.id} sessionId={sessionId} designPath={designPath} node={trimmingVideo} onClose={() => setTrimmingVideoId(undefined)} onConfirm={(startMs, endMs) => applyVideoTrim(trimmingVideo, startMs, endMs)} />}
         {trimmingAudio && <AudioTrimDialog sessionId={sessionId} designPath={designPath} node={trimmingAudio} onClose={() => setTrimmingAudioId(undefined)} onConfirm={(startMs, endMs) => applyAudioTrim(trimmingAudio, startMs, endMs)} />}
-        {watermarkingVideo && <VideoWatermarkDialog node={watermarkingVideo} style={watermarkDialogStyle} onPreview={setWatermarkPreview} onClose={() => { setWatermarkingVideoId(undefined); setWatermarkPreview(undefined) }} onConfirm={watermark => applyVideoWatermark(watermarkingVideo, watermark)} onRemove={() => applyVideoWatermark(watermarkingVideo, null)} />}
+        {watermarkingVideo && <VideoWatermarkDialog key={watermarkingVideo.id} node={watermarkingVideo} style={watermarkDialogStyle} onPreview={setWatermarkPreview} onClose={() => { setWatermarkingVideoId(undefined); setWatermarkPreview(undefined) }} onConfirm={watermark => applyVideoWatermark(watermarkingVideo, watermark)} onRemove={() => applyVideoWatermark(watermarkingVideo, null)} />}
         {subtitlingVideo && subtitleEditor && <VideoSubtitleTimeline key={`timeline:${sessionId}:${subtitlingVideo.id}:${subtitlingVideo.source}`} node={subtitlingVideo} editor={subtitleEditor} videoRoot={viewport} style={subtitleTimelineStyle} onClose={() => { if (!subtitleSaving) setSubtitleDraft(undefined) }} onConfirm={saveVideoSubtitles} />}
         {subtitlingVideo && subtitleEditor && <VideoSubtitlePanel key={`${sessionId}:${subtitlingVideo.id}:${subtitlingVideo.source}`} node={subtitlingVideo} editor={subtitleEditor} style={subtitleDialogStyle} onClose={() => { if (!subtitleSaving) setSubtitleDraft(undefined) }} />}
-        {compositionMode && <div className={'design-canvas-compose-hint' + (canCompose ? ' is-ready' : '')} role="status">{selectedNodes.length === 0 ? '请选择要合成的图片和文字容器，可点击或框选' : compositionHint}<span>Esc 取消</span></div>}
+        {compositionMode && <div className={'design-canvas-compose-hint' + (canCompose ? ' is-ready' : '')} role="status">{selectedNodes.length === 0 ? t('canvasAssets.composite.instruction') : compositionHint}<span>{t('canvasAssets.composite.cancel')}</span></div>}
         {assetPanel && <CanvasAssetSidebar sessionId={sessionId} designType={deckMode ? 'slide_deck' : designType} mode={assetPanel} layers={canvasLayerItems} selectedId={selected} refreshKey={document?.updatedAt ?? 0} onModeChange={setAssetPanel} onFocus={nodeId => { const node = document?.nodes.find(item => item.id === nodeId); if (node) focusLayer(node) }} onReorder={reorderLayer} onMove={moveLayer} onPlace={(path, name) => void placeAsset(path, name)} onUpload={files => void importLocalFiles(files, viewCenter())} onClose={() => setAssetPanel(null)} />}
-        <div className="design-canvas-global-toolbar" role="toolbar" aria-label="画布工具" onPointerDown={event => event.stopPropagation()}>
+        <div className="design-canvas-global-toolbar" role="toolbar" aria-label={t('canvasAssets.tools.title')} onPointerDown={event => event.stopPropagation()}>
           <div className="design-global-toolbar-group">
-            <button type="button" className="design-global-icon-button" aria-label="画布" title="画布上的文件" aria-pressed={assetPanel === 'canvas'} aria-expanded={assetPanel === 'canvas'} onClick={() => toggleAssetPanel('canvas')}><HugeiconsIcon icon={CanvasIcon} size={16} strokeWidth={1.5} aria-hidden="true" /></button>
-            <button type="button" className="design-global-icon-button" aria-label="素材" title="可添加到画布的图片素材" aria-pressed={assetPanel === 'workspace'} aria-expanded={assetPanel === 'workspace'} onClick={() => toggleAssetPanel('workspace')}><HugeiconsIcon icon={Folder01Icon} size={16} strokeWidth={1.5} aria-hidden="true" /></button>
-            {selectedNodes.length > 0 && selectedNodes.every(node => node.type === 'video' && !node.empty && node.source) && <button type="button" disabled={selectedNodes.some(node => isNodeLocked(node)) || productionSending} onClick={() => void createVideoProject(selectedNodes.map(node => node.id)).catch(error => notifyError(error, '创建工程失败'))}>创建所选视频工程</button>}
+            <button type="button" className="design-global-icon-button" aria-label={t('canvasAssets.actions.canvas')} title={t('canvasAssets.actions.canvasHint')} aria-pressed={assetPanel === 'canvas'} aria-expanded={assetPanel === 'canvas'} onClick={() => toggleAssetPanel('canvas')}><HugeiconsIcon icon={CanvasIcon} size={16} strokeWidth={1.5} aria-hidden="true" /></button>
+            <button type="button" className="design-global-icon-button" aria-label={t('canvasAssets.workspace.tab')} title={t('canvasAssets.actions.imagesHint')} aria-pressed={assetPanel === 'workspace'} aria-expanded={assetPanel === 'workspace'} onClick={() => toggleAssetPanel('workspace')}><HugeiconsIcon icon={Folder01Icon} size={16} strokeWidth={1.5} aria-hidden="true" /></button>
+            {selectedNodes.length > 0 && selectedNodes.every(node => node.type === 'video' && !node.empty && node.source) && <button type="button" disabled={selectedNodes.some(node => isNodeLocked(node)) || productionSending} onClick={() => void createVideoProject(selectedNodes.map(node => node.id)).catch(error => notifyError(error, i18n.t('canvasAssets.tools.projectFailed')))}>{t('canvasAssets.tools.project')}</button>}
           </div>
           <div className="design-global-toolbar-group">
-          <DropdownMenu>
-            <DropdownMenuTrigger className="design-global-tool-picker" aria-label={tool === 'hand' || spacePan ? '移动画布，快捷键 H，按住空格临时移动' : '选择画布工具，快捷键 V'} aria-keyshortcuts={tool === 'hand' || spacePan ? 'H Space' : 'V'} data-tip={tool === 'hand' || spacePan ? '快捷键 H，按住空格临时移动' : '快捷键 V'}>
-              {tool === 'hand' || spacePan ? <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M5.3 7V3.8a1 1 0 0 1 2 0V7 3a1 1 0 0 1 2 0v4-2.4a1 1 0 0 1 2 0V7l.3-.9a1 1 0 0 1 1.9.6l-1 3.5A4 4 0 0 1 8.7 13H8a4 4 0 0 1-3.5-2.1L2.7 7.6a1 1 0 0 1 1.7-1L5.3 8V7Z" /></svg> : <HugeiconsIcon icon={Cursor01Icon} size={16} strokeWidth={1.5} aria-hidden="true" />}
-              <span>{tool === 'hand' || spacePan ? '移动' : '选择'}</span><HugeiconsIcon className="design-global-tool-chevron" icon={ArrowDown01Icon} size={12} strokeWidth={1.5} aria-hidden="true" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" side="top" sideOffset={10} className="design-tool-menu" onPointerDown={event => event.stopPropagation()}>
-              <DropdownMenuItem className={tool === 'select' && !spacePan ? 'is-active' : undefined} title="快捷键 V" aria-keyshortcuts="V" onClick={() => selectTool('select')}><span className="design-tool-menu-check">{tool === 'select' && !spacePan ? '✓' : ''}</span><HugeiconsIcon icon={Cursor01Icon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>选择</span></DropdownMenuItem>
-              <DropdownMenuItem className={tool === 'hand' || spacePan ? 'is-active' : undefined} title="快捷键 H" aria-keyshortcuts="H" onClick={() => selectTool('hand')}><span className="design-tool-menu-check">{tool === 'hand' || spacePan ? '✓' : ''}</span><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M5.3 7V3.8a1 1 0 0 1 2 0V7 3a1 1 0 0 1 2 0v4-2.4a1 1 0 0 1 2 0V7l.3-.9a1 1 0 0 1 1.9.6l-1 3.5A4 4 0 0 1 8.7 13H8a4 4 0 0 1-3.5-2.1L2.7 7.6a1 1 0 0 1 1.7-1L5.3 8V7Z" /></svg><span>移动</span></DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+            <CanvasPointerTools active={spacePan || tool === 'hand' ? 'hand' : tool === 'select' ? 'select' : undefined} onSelect={selectTool} />
           </div>
           {activeGroup && <div className="design-global-toolbar-group">
-          <button type="button" aria-label="分组排布" title="按容器名称排序，以统一间距排列当前组的全部容器，保留原尺寸" disabled={activeGroupLocked || scopeNodes.length < 2} onClick={() => void arrangeGroup(activeGroup)}><HugeiconsIcon icon={GridViewIcon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>分组排布</span></button>
+          <button type="button" aria-label={t('canvasGroup.arrange')} title={t('canvasGroup.arrangeHint')} disabled={activeGroupLocked || scopeNodes.length < 2} onClick={() => void arrangeGroup(activeGroup)}><HugeiconsIcon icon={GridViewIcon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>{t('canvasGroup.arrange')}</span></button>
           </div>}
           {!activeGroup && allowComposition && <div className="design-global-toolbar-group">
           <div className="design-global-compose-group">
-            <button type="button" className="design-global-compose" aria-pressed={compositionMode} disabled={requestingComposition || (compositionMode && !canCompose)} title={compositionMode ? compositionHint : '选择多个容器并合成为新的图片容器'} onClick={() => compositionMode ? compositeNode && void requestComposition(compositeNode.id) : activateComposition()}><HugeiconsIcon icon={MagicWand01Icon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>{requestingComposition ? '正在合成…' : compositionMode ? canCompose ? `${compositeMode === 'current' ? '按当前效果合成' : '自动对齐合成'} · ${selectedNodes.length}` : '请选择容器' : '合成图片'}</span></button>
+            <button type="button" className="design-global-compose" aria-pressed={compositionMode} disabled={requestingComposition || (compositionMode && !canCompose)} title={compositionMode ? compositionHint : t('canvasAssets.composite.hint')} onClick={() => compositionMode ? compositeNode && void requestComposition(compositeNode.id) : activateComposition()}><HugeiconsIcon icon={MagicWand01Icon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>{requestingComposition ? t('canvasAssets.composite.sending') : compositionMode ? canCompose ? t('canvasAssets.composite.selectedMode', { mode: t(`canvasAssets.composite.${compositeMode}`), total: selectedNodes.length }) : t('canvasAssets.composite.select') : t('canvasAssets.composite.start')}</span></button>
             <DropdownMenu>
-              <DropdownMenuTrigger className="design-global-compose-menu" aria-label="选择合成模式" disabled={requestingComposition} onClick={() => { if (!compositionMode) activateComposition() }}><HugeiconsIcon icon={ArrowDown01Icon} size={12} strokeWidth={1.5} aria-hidden="true" /></DropdownMenuTrigger>
+              <DropdownMenuTrigger className="design-global-compose-menu" aria-label={t('canvasAssets.composite.mode')} disabled={requestingComposition} onClick={() => { if (!compositionMode) activateComposition() }}><HugeiconsIcon icon={ArrowDown01Icon} size={12} strokeWidth={1.5} aria-hidden="true" /></DropdownMenuTrigger>
               <DropdownMenuContent align="end" side="top" sideOffset={10} className="design-compose-mode-menu">
                 <DropdownMenuRadioGroup value={compositeMode} onValueChange={value => setCompositeMode(value as CanvasCompositeMode)}>
-                  <DropdownMenuRadioItem value="current"><span><strong>按当前效果合成</strong><small>保留位置、旋转、裁剪和透明度</small></span></DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="align"><span><strong>自动对齐后合成</strong><small>以图片容器为基准精确重叠</small></span></DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="current"><span><strong>{t('canvasAssets.composite.current')}</strong><small>{t('canvasAssets.composite.currentHint')}</small></span></DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="align"><span><strong>{t('canvasAssets.composite.align')}</strong><small>{t('canvasAssets.composite.alignHint')}</small></span></DropdownMenuRadioItem>
                 </DropdownMenuRadioGroup>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
           </div>}
           {deckMode && <div className="design-global-toolbar-group">
-          <button type="button" disabled={downloading || repairingPptx || textWorkflowDisabled || agentRunning || !onPptxRepairBatch || !canExportSlideDeck} title="检查整稿并批量修正排版问题，每轮统一复检，最多 3 轮" onClick={() => void repairPptxLayout()}><HugeiconsIcon icon={TextCheckIcon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>{repairingPptx ? (pptxRepairStatus ?? '校对排版中…') : '校对排版'}</span></button>
-          <button type="button" aria-label="预览 PPT" title="预览整份可编辑 PPTX；页面内容未变时复用已有文件" disabled={downloading || repairingPptx || !canExportSlideDeck} onClick={() => void previewDelivery()}>
+          <button type="button" disabled={downloading || repairingPptx || textWorkflowDisabled || agentRunning || !onPptxRepairBatch || !canExportSlideDeck} title={t('pptx.repairHint')} onClick={() => void repairPptxLayout()}><HugeiconsIcon icon={TextCheckIcon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>{repairingPptx ? repairStatusText(pptxRepairStatus ?? { step: 'checking' }, t, i18n.language) : t('pptx.checkLayout')}</span></button>
+          <button type="button" aria-label={t('pptx.preview')} title={t('pptx.previewHint')} disabled={downloading || repairingPptx || !canExportSlideDeck} onClick={() => void previewDelivery()}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>
-            <span>{deliveryBusy ? (pptxProgressLabel ?? '正在准备预览…') : '预览 PPT'}</span>
+            <span>{deliveryBusy ? (pptxProgressLabel ?? t('pptx.preparing')) : t('pptx.preview')}</span>
           </button>
           <DropdownMenu>
-            <DropdownMenuTrigger disabled={downloading || repairingPptx || !canExportSlideDeck} title="另存已有 PPTX；图片版单独生成"><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>{deliveryBusy ? '下载' : (pptxProgressLabel ?? (downloading ? '正在导出…' : '下载'))}</span></DropdownMenuTrigger>
+            <DropdownMenuTrigger disabled={downloading || repairingPptx || !canExportSlideDeck} title={t('pptx.downloadHint')}><HugeiconsIcon icon={Download01Icon} size={16} strokeWidth={1.5} aria-hidden="true" /><span>{deliveryBusy ? t('pptx.download') : (pptxProgressLabel ?? t(downloading ? 'pptx.exporting' : 'pptx.download'))}</span></DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="top" sideOffset={10} className="design-container-menu design-compose-mode-menu">
-              <DropdownMenuItem title="将已导出的 PPTX 复制到所选位置，不重新生成或校对" onClick={() => void downloadPptx('editable')}><span><strong>可编辑 PPTX</strong><small>保存当前交付文件，不重复生成</small></span></DropdownMenuItem>
-              <DropdownMenuItem title="每页以整张图片导出，不可编辑，但可保证格式" onClick={() => void downloadPptx('image')}><span><strong>不可编辑版本（图片）</strong><small>不可单独编辑，可保证格式</small></span></DropdownMenuItem>
+              <DropdownMenuItem title={t('pptx.editableHint')} onClick={() => void downloadPptx('editable')}><span><strong>{t('pptx.editable')}</strong><small>{t('pptx.editableNote')}</small></span></DropdownMenuItem>
+              <DropdownMenuItem title={t('pptx.imageHint')} onClick={() => void downloadPptx('image')}><span><strong>{t('pptx.image')}</strong><small>{t('pptx.imageNote')}</small></span></DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           </div>}
@@ -2886,12 +2867,12 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
         </div>
         <CanvasRecentResults key={`recent:${sessionId}`} document={document} activeGroupId={activeGroupId} offset={offset} scale={scale} size={viewportSize} onLocate={nodeId => locateCanvasResult(nodeId, true)} followTextResults={agentRunning && !interaction && !editingText && !previewText} onReveal={nodeId => locateCanvasResult(nodeId, true, false)} />
         <CanvasNavigation key={sessionId} viewport={viewport} nodes={navigationNodes} offset={offset} scale={scale} fitMode={zoomMode === 'fit'} fitRevision={fitRevision} followNodeChanges={agentRunning} fitWebPages={designType === 'prototype'} fitInsets={fitInsets} focusedNodeId={selected} activeNodeIds={minimapActiveNodeIds} completedNodeIds={minimapCompletedNodeIds} appearance={appearance} onAppearance={next => { setAppearance(next); writeCanvasAppearance(sessionId, next) }} onView={updateView} onFocusNode={nodeId => { const node = document?.nodes.find(item => item.id === nodeId && !item.hidden); if (node) focusFromMinimap(node) }} onClose={onClose} />
-        {interaction?.kind === 'crop' && pointer && interaction.node && <div className="design-canvas-crop-hint">拖动框选保留区域</div>}
-        {tool === 'erase' && selectedCanvasImage && !interaction && <div className="design-canvas-crop-hint">在图片上涂抹要消除的区域</div>}
+        {interaction?.kind === 'crop' && pointer && interaction.node && <div className="design-canvas-crop-hint">{t('imageEdit.crop.drag')}</div>}
+        {tool === 'erase' && selectedCanvasImage && !interaction && <div className="design-canvas-crop-hint">{t('imageEdit.erase.paint')}</div>}
         {toolbarNode && layerPanelStyle && <div className={'design-canvas-layer-panel' + (layerPanelOpen ? ' is-open' : '')} style={layerPanelStyle} onPointerDown={event => event.stopPropagation()} onMouseEnter={() => setLayerPanelOpen(true)} onMouseLeave={() => setLayerPanelOpen(false)}>
-          <button type="button" className="design-canvas-layer-panel-trigger" aria-label={`${toolbarNode.title || '当前容器'}的图层列表`} aria-expanded={layerPanelOpen} onClick={() => setLayerPanelOpen(open => !open)}><HugeiconsIcon icon={Layers01Icon} size={15} strokeWidth={1.7} aria-hidden="true" /><span>{containerLayers.length} 个图层</span></button>
-          {layerPanelOpen && <div className="design-canvas-layer-panel-list" role="listbox" aria-label={`${toolbarNode.title || '当前容器'}的图层列表`}>
-            {containerLayers.map(candidate => <button key={candidate.id} type="button" role="option" aria-selected={selected === candidate.id} className={selected === candidate.id ? 'is-active' : ''} onClick={() => beginEditing(candidate)}><span className="design-layer-kind">{candidate.layerKind === 'background' ? '背景' : candidate.layerKind === 'text' ? '文字' : candidate.layerKind === 'effect' ? '效果' : '对象'}</span><span className="design-layer-name">{candidate.title || candidate.id.slice(0, 6)}</span></button>)}
+          <button type="button" className="design-canvas-layer-panel-trigger" aria-label={t('canvasAssets.actions.list', { name: toolbarNode.title || t('canvasAssets.actions.current') })} aria-expanded={layerPanelOpen} onClick={() => setLayerPanelOpen(open => !open)}><HugeiconsIcon icon={Layers01Icon} size={15} strokeWidth={1.7} aria-hidden="true" /><span>{t('canvasAssets.layers.count', { total: containerLayers.length })}</span></button>
+          {layerPanelOpen && <div className="design-canvas-layer-panel-list" role="listbox" aria-label={t('canvasAssets.actions.list', { name: toolbarNode.title || t('canvasAssets.actions.current') })}>
+            {containerLayers.map(candidate => <button key={candidate.id} type="button" role="option" aria-selected={selected === candidate.id} className={selected === candidate.id ? 'is-active' : ''} onClick={() => beginEditing(candidate)}><span className="design-layer-kind">{t('canvasAssets.actions.' + (candidate.layerKind ?? 'object'))}</span><span className="design-layer-name" dir="auto">{candidate.title || candidate.id.slice(0, 6)}</span></button>)}
           </div>}
         </div>}
         {document && sourceChangesRoot && <ProductionSourceChanges root={sourceChangesRoot} document={document} disabled={productionSending || agentRunning || Boolean(textWorkflowDisabled)} onClose={() => setSourceChangesId(undefined)} onCreate={sourceChangesRoot.production!.kind === 'storyboard' ? () => { const root = sourceChangesRoot; setSourceChangesId(undefined); void startProduction(root.production!.source.nodeId) } : undefined} />}

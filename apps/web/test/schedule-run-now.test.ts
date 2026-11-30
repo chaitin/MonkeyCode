@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖工作台、手动回执及设备通知替身。
- * [OUTPUT]: 验证重试、运行跳转和会话归属变更后的侧栏刷新。
+ * [INPUT]: 依赖工作台、十语离线词表、手动回执及设备通知替身。
+ * [OUTPUT]: 验证切换语言时的进度、按原请求重试、运行跳转及侧栏刷新。
  * [POS]: 运行记录与普通会话入口的交互回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,22 +8,31 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { act, createElement, type ReactNode } from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
 
 test('立即运行只打开本次对话，启动失败或主动离开时不跳转', async t => {
   const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
-  t.after(async () => { await act(async () => root.unmount()); dom.close() })
+  const noticeArea = document.body.appendChild(document.createElement('aside'))
+  const noticeRoot = createRoot(noticeArea)
+  t.after(async () => { await act(async () => { root.unmount(); noticeRoot.unmount() }); dom.close() })
+  const languages = ['ja-JP','zh-CN','en-US','zh-TW','ko-KR','es-419','fr-FR','de-DE','ru-RU','ar']
+  const i18n = await initTestI18n(...languages)
   const run = { id: 'run', plan: 'plan', name: '提醒我下班', due: 1, started: 1, status: 'running', session: '', manual: true }
   const plan = { id: 'plan', name: run.name, prompt: run.name }
   const selectedPlan = plan.id, history = [{...run,status:'unknown'}]
-  const routes: string[] = [], notifications: string[] = [], requests: string[] = []
+  const routes: string[] = [], requests: string[] = []
   let finish!: (value: object) => void, fail!: (err:Error) => void, locationKey = 'detail'
   const lookups: string[] = []
   let offline = false
   const rows = [{...run,id:'queued',session:'queued-chat'}]
   type Ready = (n: {id:string; plan:string; session:string}) => void
-  const listeners = new Set<Ready>(), hints = new Map<string,string>()
+  const listeners = new Set<Ready>(), hints = new Map<string,ReactNode>()
+  let notice: ReactNode
+  function renderNotices() {
+    noticeRoot.render(createElement('div', {}, createElement('output', {}, notice),
+      ...Array.from(hints, ([key, title]) => createElement('p', {key}, title))))
+  }
   const acp = { supportsScheduleCalendar: () => true, supportsPlanFields: () => true,
     onScheduleSessionReady: (fn: Ready) => { listeners.add(fn); return () => listeners.delete(fn) } }
   const dataLoader = createSourceLoader({ '@/services/acp': acp })
@@ -31,8 +40,9 @@ test('立即运行只打开本次对话，启动失败或主动离开时不跳�
   const loader = createSourceLoader({
     '@monkeyai/ui/components/sidebar': { useSidebar: () => ({ open: true, isMobile: false }) },
     'react-router': { useNavigate: () => (url: string) => routes.push(url), useParams: () => ({planId:selectedPlan}), useSearchParams: () => [new URLSearchParams('run=run')], useLocation: () => ({key:locationKey}) },
-    'react-i18next': fakeTranslation(), 'sonner': { toast: Object.assign((s: string) => notifications.push(s), {
-      loading: (s:string, opts:{id?:string}) => { const id=opts.id ?? crypto.randomUUID(); hints.set(id,s); return id }, dismiss: (s:string) => hints.delete(s),
+    'sonner': { toast: Object.assign((s: ReactNode) => { notice = s; renderNotices() }, {
+      loading: (s:ReactNode, opts:{id?:string}) => { const id=opts.id ?? crypto.randomUUID(); hints.set(id,s); renderNotices(); return id },
+      dismiss: (id:string) => { hints.delete(id); renderNotices() },
     }) },
     '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: () => null },
@@ -54,12 +64,18 @@ test('立即运行只打开本次对话，启动失败或主动离开时不跳�
   await render()
   const button = () => document.querySelector<HTMLButtonElement>('.schedule-detail-dialog .schedule-create')!
   const click = async () => {
-    assert.equal(button().textContent, 'schedule.run')
+    assert.equal(button().textContent, i18n.t('schedule.run'))
     assert.equal(button().disabled, false)
     await act(async () => button().click())
     assert.equal(document.querySelector('.schedule-confirm'), null)
   }
   await click()
+  for (const language of languages) {
+    await act(async () => { await i18n.changeLanguage(language) })
+    assert.equal(noticeArea.querySelector('p')?.textContent, i18n.t('schedule.submitting'))
+    assert.equal(button().textContent, i18n.t('schedule.run'))
+    assert.equal(requests.length, 1)
+  }
   await click()
   assert.equal(requests.length, 1, '等待回执时连点只提交一次')
   await act(async () => finish({...run, id:requests[0], session:'first'}))
@@ -67,10 +83,10 @@ test('立即运行只打开本次对话，启动失败或主动离开时不跳�
   await click()
   rows[0]!.id = requests[1]!
   await act(async () => finish({...run,id:requests[1],status:'queued'}))
-  assert.deepEqual([...hints.values()], ['schedule.queued'])
+  assert.equal(noticeArea.querySelector('p')?.textContent, i18n.t('schedule.queued'))
   await click()
   assert.equal(requests.length, 2, '排队时再点也不会追加任务')
-  assert.equal(button().textContent, 'schedule.run')
+  assert.equal(button().textContent, i18n.t('schedule.run'))
   assert.equal(button().disabled, false)
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 600)) })
   assert.equal(routes.at(-1), '/sessions/queued-chat?schedule=plan&run='+requests[1])
@@ -81,7 +97,7 @@ test('立即运行只打开本次对话，启动失败或主动离开时不跳�
   assert.equal(routes.length, 2)
   assert.equal(listeners.size, 0)
   await click()
-  assert.deepEqual([...hints.values()], ['schedule.checkingReceipt'])
+  assert.equal(noticeArea.querySelector('p')?.textContent, i18n.t('schedule.checkingReceipt'))
   const id = requests.at(-1)!
   for (const notify of listeners) {
     notify({id:'earlier',plan:plan.id,session:'wrong'})
@@ -97,7 +113,13 @@ test('立即运行只打开本次对话，启动失败或主动离开时不跳�
   await click()
   const lost = requests.at(-1)!, writes = requests.length
   await act(async () => fail(new Error('acp_timeout')))
-  assert.equal(notifications.at(-1),'schedule.runUnconfirmed')
+  for (const language of languages) {
+    await act(async () => { await i18n.changeLanguage(language) })
+    const action = button().textContent!
+    assert.equal(noticeArea.querySelector('output')?.textContent, i18n.t('schedule.runUnconfirmed', {action}))
+    assert.ok(noticeArea.querySelector('output')?.textContent?.includes(action), language)
+    assert.equal(requests.length, writes)
+  }
   offline = true
   await click()
   assert.equal(lookups.at(-1),lost)
@@ -117,6 +139,19 @@ test('立即运行只打开本次对话，启动失败或主动离开时不跳�
   assert.equal(requests.length,writes+2)
   assert.equal(requests.at(-1),unsent,'查不到时只用原编号补交')
   await act(async () => finish({...run,id:unsent,session:'retried'}))
+
+  await click()
+  const accepted = requests.at(-1)!, count = requests.length
+  offline = true
+  await act(async () => finish({...run,id:accepted,status:'queued'}))
+  await act(async () => { await i18n.changeLanguage('ja-JP'); await new Promise(resolve => setTimeout(resolve, 600)) })
+  assert.equal(noticeArea.querySelector('output')?.textContent, i18n.t('schedule.runStatusUnavailable', {action:button().textContent}))
+  assert.ok(noticeArea.querySelector('output')?.textContent?.includes('今すぐ実行'))
+  offline = false
+  rows.push({...run,id:accepted,session:'accepted-chat'})
+  await click()
+  assert.equal(routes.at(-1),'/sessions/accepted-chat?schedule=plan&run='+accepted)
+  assert.equal(requests.length,count)
 })
 
 test('运行通知直接打开已有聊天，没有聊天的通知不提供打开入口', async t => {

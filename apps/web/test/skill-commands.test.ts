@@ -1,3 +1,13 @@
+/**
+ * [INPUT]: 使用桌面输入框的斜杠命令补全、内置命令与候选菜单。
+ * [OUTPUT]: 验证光标范围、候选顺序、同名技能与内置命令的选择提示。
+ * [POS]: 会话输入框命令解析及菜单展示的回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import type { SkillCommand } from '@monkeyai/protocol'
+import { createSourceLoader } from './helpers/load-source.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { beginSkillCommand, builtinCommand, completeSkillCommand, matchSkillCommands, slashQuery, withBuiltinCommands } from '../src/features/sessions/skill-commands.ts'
@@ -44,4 +54,19 @@ test('builtin commands lead the list, shadow same-named skills, and are only rec
   assert.equal(builtinCommand('/review', commands), null, 'skills are expanded by the engine, not locally')
   assert.equal(builtinCommand('compact', commands), null)
   assert.deepEqual(matchSkillCommands(commands, 'comp').map(s => s.name), ['compact'])
+})
+
+test('菜单只为可选项提示回车动作，同名技能仍插入命令', () => {
+  const loader = createSourceLoader({ 'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) } })
+  const { SkillCommandMenu } = loader.load(loader.source('features/sessions/SkillCommandMenu.tsx'))
+  function menu(commands: SkillCommand[], loading = false) {
+    return renderToStaticMarkup(createElement(SkillCommandMenu, {
+      id: 'commands', commands, activeIndex: 0, loading, onChoose() {}, onActiveChange() {},
+    }))
+  }
+  const skill = { name: 'goal', description: 'A library skill' }
+  assert.match(menu([skill]), /capabilities\.skills\.pickHint/)
+  assert.match(menu([{ ...skill, builtin: true }]), /capabilities\.skills\.goalPickHint/)
+  assert.doesNotMatch(menu([]), /pickHint/i)
+  assert.doesNotMatch(menu([skill], true), /pickHint/i)
 })

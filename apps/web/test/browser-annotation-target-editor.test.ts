@@ -4,13 +4,15 @@
  * [POS]: 目标信息编辑保真的独立回归，不修改旧测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { test, type TestContext } from 'node:test'
+import { before, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
 import type { BrowserAnnotation, BrowserAnnotationItem } from '@monkeyai/protocol'
 import type { BrowserAnnotationCapture } from '@monkeyai/host-bridge'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 const item: BrowserAnnotationItem = { id: 'note', number: 7, text: '放大数字', rect: { x: .1, y: .2, width: .3, height: .2 }, point: { x: .2, y: .3 }, target: { kind: 'element', tag: 'strong', name: '000', selector: 'strong#metric' } }
 const capture: BrowserAnnotationCapture = { id: 'capture', url: 'file:///fixture.html', title: '页面', capturedAt: 1000, width: 100, height: 80, baseUri: 'file:///base.png', dataUrl: 'data:image/png;base64,test', rect: item.rect, point: item.point, target: item.target }

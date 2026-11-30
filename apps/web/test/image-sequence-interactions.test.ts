@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实画布、存储校验、DOM 与本机宿主替身。
- * [OUTPUT]: 验证多图拖放、GIF 确认、输出比例与裁剪保存。
+ * [OUTPUT]: 验证多图拖放、切换语言后 GIF 确认与保存目标、输出比例与裁剪保存。
  * [POS]: 图片序列的画布交互回归；图片能力订阅使用明确的本机设备目标。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,10 +8,10 @@ import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
-import type { CanvasDocument, VideoCanvasNode } from '@monkeyai/protocol'
+import type { CanvasDocument, VideoCanvasNode, VideoTimelineClip } from '@monkeyai/protocol'
 import { applyCanvasOperation, parseCanvasOperation } from '../../design-provider/src/canvas/store.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 
 const base = { x: 800, y: 0, width: 100, height: 100, zIndex: 1 }
 const images = [
@@ -22,6 +22,7 @@ const images = [
 const blank = { ...base, id: 'target', type: 'video', x: 0, width: 500, height: 300, empty: true } as const
 
 async function canvasSetup(t: TestContext, realEditor = false) {
+  const i18n = await initTestI18n('zh-CN', 'ar')
   const dom = createMarkdownDom()
   let persisted: CanvasDocument = { schemaVersion: 1, id: 'canvas', title: '序列', nodes: [blank, ...images], createdAt: 1, updatedAt: 1 }
   const requests: any[] = []
@@ -89,7 +90,7 @@ async function canvasSetup(t: TestContext, realEditor = false) {
     persisted = applyCanvasOperation(persisted, { type: 'node.update', nodeId: 'target', patch: { type: 'video', ...patch } }, persisted.updatedAt + 1)
     store.setState({ documents: { s: structuredClone(persisted) } })
   })
-  return { host, store, requests, errors, messages, start, pointer, viewport, update, targetElement, persisted: () => persisted, editor: () => editor }
+  return { host, store, i18n, requests, errors, messages, start, pointer, viewport, update, targetElement, persisted: () => persisted, editor: () => editor }
 }
 
 test('canvas multi-image drops preserve originals, append in spatial order and undo as one step', async t => {
@@ -136,17 +137,27 @@ test('dropping a GIF asks before expanding and cancellation leaves the document 
   await s.pointer(s.viewport, 'pointerup', 150, 130)
   assert.equal(s.requests.length, 0)
   const dialog = s.host.querySelector('[aria-labelledby="sequence-gif-title"]')!
-  assert.match(dialog.textContent!, /不会只取第一帧/)
+  assert.match(dialog.querySelector('#sequence-gif-hint')!.textContent!, /原 GIF 会保留/)
+  assert.match(dialog.querySelector('#sequence-gif-limits')!.textContent!, /120/)
   await React.act(async () => (Array.from(dialog.querySelectorAll('button')).find(button => button.textContent === '取消') as HTMLButtonElement).click())
   assert.equal(s.requests.length, 0)
   await s.start()
   await s.pointer(s.viewport, 'pointerup', 150, 130)
-  await React.act(async () => (Array.from(s.host.querySelectorAll('button')).find(button => button.textContent === '展开动画帧并添加') as HTMLButtonElement).click())
+  await React.act(async () => { await s.i18n.changeLanguage('ar') })
+  const pending = s.host.querySelector('[aria-labelledby="sequence-gif-title"]')!
+  assert.equal(pending.getAttribute('lang'), 'ar')
+  assert.equal(pending.querySelector('h2')!.textContent, 'هل تريد استخراج إطارات GIF المتحركة؟')
+  assert.equal(s.requests.length, 0)
+  await React.act(async () => (pending.querySelector('.is-primary') as HTMLButtonElement).click())
+  assert.equal(s.requests[0].input.language, 'ar')
+  assert.equal(s.requests[0].input.nodeId, 'target')
+  assert.equal(s.requests[0].input.images[0].imageNodeId, 'left')
   assert.equal(s.requests[0].input.images[0].expandGif, true)
   assert.deepEqual(s.errors, [])
 })
 
 async function editorSetup(t: TestContext) {
+  const i18n = await initTestI18n('zh-CN', 'de-DE', 'ar')
   const dom = createMarkdownDom()
   const loader = createSourceLoader({
     '@/services/acp': { connect: async () => ({ request: async (_name: string, input: any) => ({ url: `https://media.example/${input.path}` }) }) },
@@ -175,7 +186,7 @@ async function editorSetup(t: TestContext) {
     assert.ok(option)
     await React.act(async () => { option.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, button: 0 })); option.click() })
   }
-  return { host, saved, click, input, button, choose }
+  return { host, saved, click, input, button, choose, i18n }
 }
 
 test('saved output canvas changes the display ratio without changing its center and is undoable', async t => {
@@ -193,7 +204,7 @@ test('saved output canvas changes the display ratio without changing its center 
   assert.deepEqual([current().width, current().height, current().x, current().y], [500, 300, 0, 0])
   await React.act(async () => s.store.getState().redo('s'))
   assert.deepEqual(current().sequenceCanvas, settings)
-  await assert.rejects(editor.onConfirm(editor.node.clips, 0, editor.node, settings), /已变更/)
+  await assert.rejects(editor.onConfirm(editor.node.clips, 0, editor.node, settings), { reason: 'changed' })
   await React.act(async () => editor.onConfirm([], 0, current(), settings))
   assert.equal(current().empty, true)
   assert.deepEqual(current().clips, [])
@@ -269,7 +280,24 @@ test('sequence editor reorders, changes frame duration and fps, and allows clear
   assert.equal(s.saved[0][1], 1)
   await s.click('删除第 1 帧')
   await s.click('删除第 1 帧')
-  assert.match(s.host.textContent!, /保存后回到空容器/)
+  assert.match(s.host.textContent!, /保存后，容器会移除所有序列帧/)
   await React.act(async () => (Array.from(s.host.querySelectorAll('button')).find(button => button.textContent === '清空序列') as HTMLButtonElement).click())
   assert.deepEqual(s.saved[1][0], [])
+})
+
+test('排序后切换阿语和德语仍保存相同的帧、时长和裁剪位置', async t => {
+  const s = await editorSetup(t)
+  await s.click('后移第 1 帧')
+  await s.input('第 1 帧时长（毫秒）', '251', true)
+  await s.button('裁剪填满')
+  const crop = s.host.querySelector<HTMLInputElement>('[aria-label="水平裁剪位置"]')!
+  await React.act(async () => { crop.focus(); await s.i18n.changeLanguage('ar') })
+  assert.equal(document.activeElement, crop)
+  assert.equal(crop.dir, 'ltr')
+  assert.equal(crop.getAttribute('aria-label'), s.i18n.t('videoEdit.gif.cropX'))
+  await s.input(s.i18n.t('videoEdit.gif.cropX'), '75')
+  await React.act(async () => { await s.i18n.changeLanguage('de-DE') })
+  await s.button(s.i18n.t('videoEdit.gif.save'))
+  assert.deepEqual(s.saved[0][0].map((frame: VideoTimelineClip) => [frame.title, frame.startMs, frame.durationMs]), [['B', 0, 250], ['A', 250, 100]])
+  assert.equal(s.saved[0][3].positionX, 0.75)
 })

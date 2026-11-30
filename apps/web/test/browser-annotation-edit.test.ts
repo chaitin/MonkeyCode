@@ -4,16 +4,19 @@
  * [POS]: 网页注释交互回归，不访问用户文件或调用模型。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { test, type TestContext } from 'node:test'
+import { before, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import * as protocol from '../../../packages/protocol/src/browser-annotations.ts'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { fixture as composerFixture } from './helpers/composer.ts'
 import { getDraft } from '../src/features/sessions/drafts.ts'
+
+let language: Awaited<ReturnType<typeof initTestI18n>>
+before(async () => { language = await initTestI18n('zh-CN', 'ar') })
 
 const annotation: protocol.BrowserAnnotation = {
   version: 1, id: 'capture', url: 'https://example.test/', title: '页面', capturedAt: 1,
@@ -29,8 +32,8 @@ async function fixture(t: TestContext, readonly = false) {
   let removed = 0, failure = '', accept = true, locate: Promise<object> | undefined
   const edits: Array<{ target: object; id: string; itemId: string }> = []
   const element = (props: { children?: React.ReactNode; className?: string }) => React.createElement('div', { className: props.className }, props.children)
+  const real = createSourceLoader({})
   const loader = createSourceLoader({
-    '@monkeyai/protocol': protocol,
     '@monkeyai/ui/components/button': { Button: ({ variant: _variant, size: _size, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string; size?: string }) => React.createElement('button', props) },
     '@monkeyai/ui/components/dialog': {
       Dialog: ({ open, children, onOpenChange }: { open: boolean; children: React.ReactNode; onOpenChange(open: boolean): void }) => open ? React.createElement('div', { 'data-test-dialog': true },
@@ -48,7 +51,7 @@ async function fixture(t: TestContext, readonly = false) {
       loadImagePreview: async (source: { uri: string }) => ({ kind: 'image', url: source.uri }),
     },
     './browser-annotation': {
-      annotationError: (error: unknown) => error instanceof Error ? error.message : String(error),
+      annotationError: real.load(real.source('entities/image-preview/browser-annotation.ts')).annotationError,
       renderBrowserAnnotation: async (_source: string, value: protocol.BrowserAnnotation) => { renders.push(value); return 'data:image/png;base64,marked' },
     },
   })
@@ -181,4 +184,22 @@ test('历史或队列只读预览不显示修改、删除或可点击编号', as
   assert.equal(f.button('编辑截图标记 3'), undefined)
   assert.equal(f.button('编辑批注'), undefined)
   assert.match(f.container.textContent!, /第三条/)
+})
+
+test('批注预览切换为阿语时重新显示失败原因并保留原截图编号和用户文字', async t => {
+  const f = await fixture(t)
+  await f.open()
+  f.fail('annotation_capture_changed')
+  await f.click('修改批注 3')
+  const alert = f.container.querySelector('[role="alert"]')!
+  assert.match(alert.textContent!, /截图期间页面发生了变化/)
+  try {
+    await React.act(async () => { await language.changeLanguage('ar') })
+    assert.equal(alert.textContent, 'تغيّرت الصفحة أثناء التقاط الصورة. حدّد موضع التعليق مجددًا.')
+    assert.ok(f.button('تعديل التعليق رقم 3'))
+    assert.equal(f.container.querySelector('.browser-annotation-comment-text:last-of-type')?.getAttribute('dir'), 'auto')
+    assert.ok(f.container.textContent?.includes(annotation.items[1]!.text))
+  } finally {
+    await React.act(async () => { await language.changeLanguage('zh-CN') })
+  }
 })

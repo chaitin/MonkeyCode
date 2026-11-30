@@ -28,6 +28,7 @@
 - `DATA-LOCATION-PLAN.md`：自定义数据存储位置、整体迁移与普通对话工作目录修正的方案。
 - `DESIGN-CANVAS-ARCHITECTURE.md`：本地无限画布的目标、范围和架构。
 - `DESIGN-RESOURCES-INTEGRATION.md`：Desktop 设计资源接入的实施说明，含接口契约、目录命名、改造点、测试与验收；第 16 节记匿名公开目录兜底，来源选择区分签发拒绝和 hub 故障。
+- [DESKTOP-I18N-PLAN.md](DESKTOP-I18N-PLAN.md) 按术语试点、高频流程、画布与原生界面、装机验收安排桌面十语改造。首个工程样例区分本机登录过期、远程设备授权与暂时断线，记录十语通知、双向混排和保留授权请求的回归。包含桌面配对、启动恢复、文件预览、PPTX 报告、审批、反馈、更新及各平台验收进度。
 - `DESIGN-RESPUB-LOCAL.md`：通过临时 Node 环境配置本地 JWT 验证设计资源，包含 Desktop/独立 provider 启动、单样本烟测、签发拒绝与凭据清除。
 - `DESIGN-RESPUB-PERFORMANCE.md`：Desktop 设计资源代理、目录合并与搜索防抖的修复、fixture 性能证据及取消边界。
 - `DEVICE-RUNTIME-DEFINITIONS.md`：设备目标、工作台、窗口、runtime 与连接的定义；区分设备来源、运行方式和后续云资源生命周期。

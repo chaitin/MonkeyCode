@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖已确认的引擎目标快照和页面注入的控制动作。
- * [OUTPUT]: 位于输入框背后、较窄且叠接的单行目标背板，含暂停继续、编辑和清除；常驻条只显示状态和一项用量，不放目标正文，点击不展开；进行中有预算时显示用量比例，否则显示用时；暂停和受阻不显示用量；编辑框与卡片同层，不套凹槽；所有状态在同一行保留耗时和紧凑 Token 用量；有预算时始终显示已记录用量/总额度，包括完成和未完整计量；悬停说明统计不完整；停止原因留在状态提示里；不足一分钟显示秒数，活动目标每秒刷新耗时，停止后以引擎快照为准。
+ * [OUTPUT]: 展示目标状态与控制。按界面语言显示活动耗时或 Token 用量，区分已记录用量和完整用量。
  * [POS]: 纯展示与交互层；不自行调度、猜测完成比例或修改聊天记录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Delete02Icon, Edit02Icon, PauseIcon } from '@hugeicons/core-free-icons'
@@ -18,17 +18,18 @@ export function GoalIcon() {
   return <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" aria-hidden="true"><circle cx="8" cy="8" r="5.6" /><circle cx="8" cy="8" r="2.5" /><path d="M8 8 13.5 2.5M10.5 2.5h3v3" /></svg>
 }
 
-export function goalDuration(seconds: number): string {
+export function goalDuration(seconds: number, locale: string): string {
   const elapsed = Math.floor(Math.max(0, seconds))
-  if (elapsed < 60) return elapsed + 's'
+  const unit = (value: number, unit: 'second' | 'minute' | 'hour') =>
+    value.toLocaleString(locale, { style: 'unit', unit, unitDisplay: 'narrow' })
+  if (elapsed < 60) return unit(elapsed, 'second')
   const minutes = Math.floor(elapsed / 60)
-  return minutes >= 60 ? Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm' : minutes + 'm'
+  return minutes >= 60 ? unit(Math.floor(minutes / 60), 'hour') + ' ' + unit(minutes % 60, 'minute') : unit(minutes, 'minute')
 }
 
-const tokenFormat = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
 const stopReasonCodes = new Set(['usage_unknown', 'runtime_error', 'empty_response', 'execution_failure', 'permission_denied', 'unsupported_capability', 'provider_usage_limit', 'token_budget', 'auto_turn_budget', 'active_time_budget', 'user_paused', 'interrupted', 'resume_confirmation', 'interrupted_unknown', 'handoff_recovery_confirmation'])
 
-function GoalElapsed({ goal }: { goal: SessionGoal }) {
+function GoalElapsed({ goal, locale }: { goal: SessionGoal; locale: string }) {
   const [seconds, setSeconds] = useState(goal.active_seconds)
   const running = goal.is_current && goal.status === 'active'
   useEffect(() => {
@@ -38,7 +39,7 @@ function GoalElapsed({ goal }: { goal: SessionGoal }) {
     const timer = setInterval(() => setSeconds(goal.active_seconds + Math.floor(Math.max(0, Date.now() - started) / 1000)), 1000)
     return () => clearInterval(timer)
   }, [goal.goal_id, goal.generation, goal.active_seconds, running])
-  return goalDuration(seconds)
+  return goalDuration(seconds, locale)
 }
 
 export function GoalPanel({ goal, disabled, onAction }: {
@@ -46,7 +47,8 @@ export function GoalPanel({ goal, disabled, onAction }: {
   disabled?: boolean
   onAction(action: SessionGoalRequest['action'], objective?: string): Promise<void>
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const tokenFormat = useMemo(() => new Intl.NumberFormat(i18n.language, { notation: 'compact', maximumFractionDigits: 1 }), [i18n.language])
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(goal.objective)
   const [editGeneration, setEditGeneration] = useState(goal.generation)
@@ -85,8 +87,8 @@ export function GoalPanel({ goal, disabled, onAction }: {
       </div>
       <div className="composer-goal-controls">
         {!editing && (showElapsed || showBudget || showTokens || showUnknown) && <span className="composer-goal-time">
-          {showElapsed && <span className="composer-goal-elapsed" title={t('goal.elapsed')}><GoalElapsed goal={goal} /></span>}
-          {(showBudget || showTokens || showUnknown) && <span className="composer-goal-tokens" title={t('goal.tokenUsage') + ': ' + t(tokenLabel, { count: goal.usage.charged_tokens }) + (showBudget && budget ? ' / ' + budget : '')}>
+          {showElapsed && <span className="composer-goal-elapsed" title={t('goal.elapsed')}><GoalElapsed goal={goal} locale={i18n.language} /></span>}
+          {(showBudget || showTokens || showUnknown) && <span className="composer-goal-tokens" title={t('goal.tokenUsage') + ': ' + t(tokenLabel, { count: goal.usage.charged_tokens }) + (showBudget && budget != null ? ' / ' + budget.toLocaleString(i18n.language) : '')}>
             {showBudget ? t('goal.tokenBudget', { used: tokenFormat.format(goal.usage.charged_tokens), budget: tokenFormat.format(budget!) })
               : t('goal.tokensCompact', { value: tokenFormat.format(goal.usage.charged_tokens) })}
           </span>}

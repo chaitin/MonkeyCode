@@ -1,7 +1,8 @@
 /**
  * [INPUT]: 依赖真实画布状态、React DOM、账号订阅替身和可控媒体任务。
- * [OUTPUT]: 验证整图设备的文件导入边界及不同容器与会话的任务锁；生成中的图片不把标注画在点阵上面。
+ * [OUTPUT]: 验证长 GIF 跨语言确认时的起点与焦点、整图设备的文件导入边界及不同容器与会话的任务锁；生成中的图片不把标注画在点阵上面。
  * [POS]: 画布并发操作回归；媒体输入直接提供 Blob，宿主显式提供本机设备目标。
+ * 验证分离产物沿用发起语言，失败通知使用当前语言。验证带音轨的视频下载在切换语言后按当前语言说明字幕字体错误。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
@@ -11,7 +12,7 @@ import * as React from 'react'
 import type { CanvasDocument, CanvasNode, MediaProjectTrack } from '@monkeyai/protocol'
 import { applyCanvasOperation } from '../../design-provider/src/canvas/store.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 
 const base = { x: 0, y: 0, width: 200, height: 100, zIndex: 1 }
 const textStyle = { fontFamily: 'Arial', fontSize: 14, fontWeight: 400, color: '#000000', textAlign: 'left' as const, lineHeight: 1.5, letterSpacing: 0 }
@@ -40,16 +41,21 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-async function fixture(t: TestContext, imagesOnly = false) {
+async function fixture(t: TestContext, imagesOnly = false, gif = { durationMs: 1000, maxDurationMs: 10000 }) {
+  const i18n = await initTestI18n('zh-CN', 'ar')
+  const gifRequests: Array<{ nodeId: string; language: string; startMs?: number }> = []
   const dom = createMarkdownDom()
   const previousReader = Object.getOwnPropertyDescriptor(globalThis, 'FileReader')
   Object.defineProperty(globalThis, 'FileReader', { configurable: true, value: window.FileReader })
   let persisted: CanvasDocument = { schemaVersion: 1, id: 'canvas', title: '锁隔离', nodes: structuredClone(nodes), createdAt: 1, updatedAt: 1 }
+  const splitOptions: Array<{ name: string; names: { video: string; audio: string; silent: string } }> = []
+  const splitAlerts: string[] = []
   const audioJobs = new Map<string, ReturnType<typeof deferred<any>>>()
   const frameJobs = new Map<string, ReturnType<typeof deferred<string>>>()
   const gifJobs = new Map<string, ReturnType<typeof deferred<any>>>()
   const audioImported = deferred<void>()
   const errors: unknown[] = []
+  const toastErrors: string[] = []
   let navigation: any
   let outputs = 0
   const wrapper = ({ children }: any) => React.createElement('div', null, children)
@@ -62,8 +68,9 @@ async function fixture(t: TestContext, imagesOnly = false) {
         persisted = applyCanvasOperation(persisted, input.operation, persisted.updatedAt + 1)
         return { document: structuredClone(persisted) }
       }
-      if (name === 'canvas_inspect_gif') return { frameCount: 10, durationMs: 1000, loopCount: 1 }
+      if (name === 'canvas_inspect_gif') return { frameCount: 10, ...gif, loopCount: 1 }
       if (name === 'canvas_expand_gif_timeline') {
+        gifRequests.push(input)
         const job = deferred<any>(); gifJobs.set(input.nodeId, job)
         await job.promise
         return { document: structuredClone(persisted), nodeIds: [], frameCount: 10, durationMs: 1000 }
@@ -90,8 +97,8 @@ async function fixture(t: TestContext, imagesOnly = false) {
     } } } : {}),
     '@/services/host': { windowTarget: () => imagesOnly ? { transport: 'relay' } : undefined, host: { kind: 'web', platform: 'linux' } },
     '@/entities/account/store': { useAuth: Object.assign((selector: (state: { account: null }) => unknown) => selector({ account: null }), { getState: () => ({ account: null }) }) },
-    '@/shared/notify-error': { notifyError: (error: unknown) => errors.push(error) },
-    'sonner': { toast: { success() {}, error() {}, info() {} } },
+    '@/shared/notify-error': { notifyError: (error: unknown, title?: string) => { errors.push(error); if (title) splitAlerts.push(title) } },
+    'sonner': { toast: { success() {}, error(message: string) { toastErrors.push(message) }, info() {} } },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/dropdown-menu': { DropdownMenu: wrapper, DropdownMenuTrigger: button, DropdownMenuContent: wrapper, DropdownMenuRadioGroup: wrapper, DropdownMenuRadioItem: wrapper, DropdownMenuItem: button, DropdownMenuSeparator: () => null },
@@ -102,7 +109,7 @@ async function fixture(t: TestContext, imagesOnly = false) {
     './HtmlElementEditor': { HtmlElementEditor: () => null, installBundledFonts() {} },
     './media-project-canvas-export': { withCanvasMediaFile: async (_tool: string, _sessionId: string, _file: File, _mime: string, _signal: AbortSignal, commit: (id: string) => Promise<unknown>) => commit('upload') },
     './audio-extraction': { extractAudioFromVideo: async (_blob: Blob, options: any) => {
-      const job = deferred<any>(); audioJobs.set(options.name, job); return job.promise
+      splitOptions.push(options); const job = deferred<any>(); audioJobs.set(options.name, job); return job.promise
     } },
     './VideoTools': { VideoNodeContent: () => null, VideoPromptComposer: () => null, captureVideoFrame: async (url: string) => { const job = deferred<string>(); frameJobs.set(url, job); return job.promise }, VideoFrameDialog: ({ node, onClose, onConfirm, busy }: any) => React.createElement('div', { 'data-frame-dialog': node.id, 'data-busy': String(busy) },
       React.createElement('button', { onClick: onClose }, '关闭截帧'), React.createElement('button', { disabled: busy, onClick: () => onConfirm(1000) }, '确认截帧')) },
@@ -145,8 +152,43 @@ async function fixture(t: TestContext, imagesOnly = false) {
     const event = new window.MouseEvent(type, { bubbles: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y })
     Object.defineProperty(event, 'pointerId', { value: 1 }); target.dispatchEvent(event)
   })
-  return { container, useDesignCanvas, viewport, render, select, click, pointer, audioJobs, frameJobs, gifJobs, audioImported, errors }
+  return { container, i18n, gifRequests, useDesignCanvas, viewport, render, select, click, pointer, audioJobs, frameJobs, gifJobs, audioImported, errors, toastErrors, loader, splitOptions, splitAlerts }
 }
+
+test('读取素材期间切换语言，分离产物沿用点击时的名称，失败通知按新语言显示', async t => {
+  const f = await fixture(t)
+  const files = f.loader.load(f.loader.source('services/acp/files.ts'))
+  const reading = deferred<void>(), source = deferred<Blob>()
+  t.mock.method(files.clientFiles, 'readBlob', async () => { reading.resolve(); return source.promise })
+  await f.select('video-a')
+  await f.click('音频分离')
+  await reading.promise
+  await React.act(async () => { await f.i18n.changeLanguage('ar'); source.resolve(new Blob(['video'])) })
+  assert.deepEqual(f.splitOptions[0]?.names, { video: '视频', audio: '音频', silent: '无声' })
+  await React.act(async () => f.audioJobs.get('video-a')!.reject(new Error('canvas_extract_no_audio')))
+  assert.equal(f.splitAlerts.at(-1), f.i18n.t('videoEdit.separateFailed'))
+  assert.equal(f.useDesignCanvas.getState().documents.s.nodes.some((n: CanvasDocument['nodes'][number]) => n.id.startsWith('output-')), false)
+})
+
+test('下载带音轨的视频时切换语言，迟到的字幕字体错误按当前语言显示', async t => {
+  const f = await fixture(t)
+  const doc: CanvasDocument = f.useDesignCanvas.getState().documents.s
+  const track = { id: 'sound', source: 'audio.wav', startMs: 0, sourceStartMs: 0, sourceEndMs: 500, sourceDurationMs: 1000, volume: 1 }
+  await React.act(async () => f.useDesignCanvas.setState({ documents: { s: { ...doc, nodes: doc.nodes.map(n => n.id === 'video-a' ? { ...n, audioTracks: [track] } : n) } } }))
+  const files = f.loader.load(f.loader.source('services/acp/files.ts'))
+  t.mock.method(files.clientFiles, 'readBlob', async () => new Blob(['video']))
+  const { MediaProjectFontError } = f.loader.load(f.loader.source('features/design-canvas/media-project-fonts.ts'))
+  const exporter = f.loader.load(f.loader.source('features/design-canvas/video-audio-export.ts'))
+  const started = deferred<void>(), encoding = deferred<Blob>()
+  t.mock.method(exporter, 'exportVideoWithAudio', async () => { started.resolve(); return encoding.promise })
+  await f.select('video-a')
+  const download = f.container.querySelector<HTMLButtonElement>('button.design-canvas-node-download')!
+  await React.act(async () => { download.click(); await started.promise })
+  await React.act(async () => { await f.i18n.changeLanguage('ar') })
+  await React.act(async () => { encoding.reject(new MediaProjectFontError('loadFailed')); await Promise.resolve() })
+  assert.equal(f.toastErrors.at(-1), f.i18n.t('mediaInspector.textStyle.loadFailed'))
+  assert.deepEqual(f.errors, [])
+})
 
 test('first-frame generation stays inside its existing placeholder without rendering a third image container', async t => {
   const f = await fixture(t)
@@ -241,7 +283,7 @@ test('busy media and HTML toolbars reflect their own lock without disabling idle
   const f = await fixture(t)
   for (const [id, labels] of [
     ['video-a', ['音频分离', '删除', '版本 1']], ['audio', ['剪辑', '删除']],
-    ['video-project', ['打开工程', '导出', '删除']], ['audio-project', ['打开工程', '导出', '删除']], ['html', ['编辑']],
+    ['video-project', ['打开工程', '导出…', '删除']], ['audio-project', ['打开工程', '导出…', '删除']], ['html', ['编辑']],
   ] as const) {
     await f.select(id)
     for (const busy of [true, false]) {
@@ -307,6 +349,29 @@ test('GIF expansion is isolated per image and failure only releases that image',
   await React.act(async () => f.gifJobs.get('gif-b')!.resolve({}))
   await f.select('gif-b')
   assert.equal([...f.container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '时间轴编辑')?.disabled, false)
+})
+
+test('长 GIF 的区间与请求语言在确认时写入，切换语言保留起点和键盘焦点', async t => {
+  const f = await fixture(t, false, { durationMs: 19000, maxDurationMs: 6000 })
+  await f.select('gif-a'); await f.click('时间轴编辑')
+  const slider = f.container.querySelector<HTMLInputElement>('#gif-timeline-start')!
+  assert.equal(slider.max, '13000')
+  await React.act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(slider, '3200')
+    slider.dispatchEvent(new window.Event('input', { bubbles: true }))
+  })
+  await React.act(async () => { await f.i18n.changeLanguage('ar') })
+  assert.equal(slider.value, '3200')
+  assert.equal(slider.dir, 'ltr')
+  assert.equal(document.activeElement, slider)
+  const seconds = new Intl.NumberFormat('ar', { style: 'unit', unit: 'second', maximumFractionDigits: 2 })
+  assert.equal(slider.getAttribute('aria-valuetext'), seconds.format(3.2))
+  assert.ok(f.container.querySelector('#gif-timeline-title')!.textContent!.match(/[؀-ۿ]/u))
+  assert.deepEqual(f.gifRequests, [])
+  await f.click(f.i18n.t('videoEdit.importFrames.extract'))
+  assert.deepEqual(f.gifRequests.map(({ nodeId, startMs, language }) => ({ nodeId, startMs, language })), [{ nodeId: 'gif-a', startMs: 3200, language: 'ar' }])
+  await React.act(async () => f.gifJobs.get('gif-a')!.resolve({}))
+  assert.equal(f.container.querySelector('#gif-timeline-start'), null)
 })
 
 test('video frame capture is isolated and a finished task does not close another video dialog', async t => {

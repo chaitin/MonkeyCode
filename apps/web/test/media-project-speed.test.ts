@@ -1,18 +1,22 @@
 /**
  * [INPUT]: 依赖媒体实现、源码加载器和显式宿主替身。
- * [OUTPUT]: 验证速度参数、曲线积分和素材时间映射。
+ * [OUTPUT]: 验证速度参数、曲线积分、素材时间映射，以及热切换语言后的关键帧交互。
  * [POS]: 媒体功能回归；纯计算用例不读取真实宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import test from 'node:test'
+import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import type { MediaProjectMediaClip } from '@monkeyai/protocol'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 
 const loader = createSourceLoader({ '@/services/host': { windowTarget: () => null, host: {} }, '@/services/acp': { connect: async () => ({}) }, './color-grading-renderer': { ColorGradingRenderer: class {} } })
+const require = createRequire(import.meta.url)
+let i18n: Awaited<ReturnType<typeof initTestI18n>>
+before(async () => { i18n = await initTestI18n('zh-CN', 'ja-JP', 'ar') })
+
 const { SPEED_PRESETS, SPEED_CURVE_PRESETS, MediaProjectSpeedEngine, mediaProjectSpeedData, updateMediaProjectSpeed, mediaProjectPlaybackRate } = loader.load(loader.source('features/design-canvas/media-project-speed.ts')) as any
 const { sliceMediaProjectSpeedClip } = loader.load(loader.source('features/design-canvas/media-project-speed-slice.ts')) as any
 const { mediaProjectClipSourceTime } = loader.load(loader.source('features/design-canvas/media-project-transitions.ts')) as any
@@ -38,7 +42,7 @@ test('原版九档速度及0.1–100倍自定义改变时长，不改变素材�
 })
 
 test('原版六种曲线预设保留时间比例、速度、缓动及数值积分映射', () => {
-  assert.deepEqual(SPEED_CURVE_PRESETS.map((preset: any) => preset.name), ['闪速', '平滑慢动作', '跳切', '蒙太奇', '高光时刻', '子弹时间'])
+  assert.deepEqual(SPEED_CURVE_PRESETS.map((preset: any) => preset.id), ['flash', 'smooth-slow-mo', 'jump-cut', 'montage', 'hero-moment', 'bullet-time'])
   const next = updateMediaProjectSpeed(clip, {}, { keyframes: [{ id: 'a', time: 0, speed: 1, easing: 'linear' }, { id: 'b', time: 4, speed: 2, easing: 'linear' }] })
   const engine = new MediaProjectSpeedEngine(next)
   assert.ok(Math.abs(engine.getEffectiveDuration() - 4 * Math.log(2)) < .005)
@@ -194,4 +198,59 @@ test('速度面板保留实际变速能力，不显示未实现的防抖和光�
   assert.doesNotMatch(host.textContent!, /光流插帧/)
   locked = true; await render()
   assert.ok([...host.querySelectorAll<HTMLButtonElement>('.media-project-speed-presets button')].every(button => button.disabled))
+})
+
+test('日语切换到阿语后保持曲线、播放位置与编辑中的关键帧', async t => {
+  const dom = createMarkdownDom()
+  const root = require('react-dom/client').createRoot(document.body.appendChild(document.createElement('div')))
+  const { MediaProjectSpeedPanel } = loader.load(loader.source('features/design-canvas/MediaProjectSpeedPanel.tsx'))
+  const seek = 1500
+  let current = clip, writes = 0
+  t.after(async () => {
+    await React.act(async () => root.unmount())
+    await i18n.changeLanguage('zh-CN')
+    dom.close()
+  })
+  const render = () => React.act(async () => root.render(React.createElement(MediaProjectSpeedPanel, {
+    clip: current, currentMs: seek, disabled: false, onChange(update: (value: MediaProjectMediaClip) => MediaProjectMediaClip) {
+      current = update(current)
+      writes++
+    },
+  })))
+  await i18n.changeLanguage('ja-JP')
+  await render()
+  const preset = [...document.querySelectorAll('button')].find(button => button.textContent === 'モンタージュ')!
+  await React.act(async () => preset.click())
+  await render()
+  assert.deepEqual(current.speedRamp!.keyframes.map(frame => frame.time), [0, 2, 4])
+  const graph = document.querySelector('canvas')!
+  assert.equal(graph.getAttribute('aria-label'), '速度カーブのキーフレーム')
+  const beforeSwitch = current
+  document.documentElement.dir = 'rtl'
+  await React.act(async () => { await i18n.changeLanguage('ar') })
+  assert.strictEqual(current, beforeSwitch)
+  assert.equal(writes, 1)
+  assert.equal(document.querySelector('canvas'), graph)
+  assert.equal(graph.dir, 'ltr')
+  assert.equal(graph.getAttribute('aria-label'), 'الإطارات الرئيسية لمنحنى السرعة')
+  assert.equal(document.querySelector('.media-project-speed-disclosure')?.getAttribute('aria-expanded'), 'true')
+  const halfSpeed = new Intl.NumberFormat('ar').format(.5) + '×'
+  assert.ok([...document.querySelectorAll('button')].some(button => button.getAttribute('aria-label') === 'سرعة التشغيل ' + halfSpeed))
+  graph.getBoundingClientRect = () => ({ left: 0, top: 0, width: 280, height: 120 }) as DOMRect
+  const pointer = (type: string, x: number) => React.act(async () => {
+    graph.dispatchEvent(new window.MouseEvent(type, { bubbles: true, clientX: x, clientY: 50 }))
+  })
+  await pointer('pointerdown', 80)
+  await pointer('pointerup', 80)
+  await render()
+  const added = current.speedRamp!.keyframes.find(frame => frame.time === 1)!
+  assert.ok(added, '横轴左侧四分之一仍对应源素材的第一秒')
+  await pointer('pointerdown', 80)
+  await pointer('pointermove', 200)
+  await pointer('pointerup', 200)
+  assert.equal(current.speedRamp!.keyframes.find(frame => frame.id === added.id)?.time, 3)
+  await render()
+  const freeze = [...document.querySelectorAll('button')].find(button => button.textContent?.includes('إضافة إطار تجميد عند مؤشر التشغيل'))!
+  await React.act(async () => freeze.click())
+  assert.equal(current.speedRamp!.freezeFrames[0]!.startTime, .5)
 })

@@ -1,9 +1,18 @@
 /**
  * [INPUT]: 只依赖 DOM 与媒体元素事件，不引入界面依赖。
- * [OUTPUT]: 导出 clamp、openFrameSource、seekFrameSource、releaseFrameSource 与 captureVideoFrames。
+ * [OUTPUT]: 提供媒体源的打开、定位和释放，生成整帧 JPEG 与缩略图。VideoFrameReadError 区分解码失败和超时。
  * [POS]: design-canvas 的取帧底座：视频工具的单帧截取与媒体工程时间轴的胶片条共用同一套解码会话与超时约定。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+
+export class VideoFrameReadError extends Error {
+  readonly reason: 'readTimeout' | 'readFailed'
+
+  constructor(reason: 'readTimeout' | 'readFailed') {
+    super(reason === 'readTimeout' ? '取帧超时，请重试' : '无法读取视频画面，请重试')
+    this.reason = reason
+  }
+}
 
 export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
@@ -21,14 +30,14 @@ function waitForMedia(video: HTMLVideoElement, event: 'onloadedmetadata' | 'onlo
       video.onerror = null
       settle()
     }
-    const failed = (message: string) => finish(() => { reject(new Error(message)) })
+    const failed = (reason: 'readTimeout' | 'readFailed') => finish(() => { reject(new VideoFrameReadError(reason)) })
     const cancelled = () => finish(() => { reject(new DOMException('已取消取帧', 'AbortError')) })
     // 片段被删除或换排帧计划后没人再看这条胶片条，等待要能立刻收工，不留 30s 的兜底定时器。
     if (signal?.aborted) { cancelled(); return }
-    timer = window.setTimeout(() => failed('取帧超时，请重试'), 30_000)
+    timer = window.setTimeout(() => failed('readTimeout'), 30_000)
     signal?.addEventListener('abort', cancelled, { once: true })
     video[event] = () => { finish(resolve) }
-    video.onerror = () => failed('无法读取视频画面，请重试')
+    video.onerror = () => failed('readFailed')
     start?.()
   })
 }
@@ -103,5 +112,51 @@ export async function captureVideoFrames(url: string, timesMs: number[], options
       context.drawImage(video, 0, 0, canvas.width, canvas.height)
       onFrame?.(index, canvas.toDataURL('image/jpeg', quality))
     }
+  } finally { releaseFrameSource(video) }
+}
+
+/** 截取视频在指定时间点（毫秒）的画面：与剪辑缩略图共用取帧方式，长边超过上限时等比缩小。 */
+export async function captureVideoFrame(url: string, timeMs: number, maxEdge = 1920): Promise<string> {
+  if (!url || typeof document === 'undefined') throw new VideoFrameReadError('readFailed')
+  const video = await openFrameSource(url)
+  try {
+    const requested = Math.max(0, (Number.isFinite(timeMs) ? timeMs : 0) / 1000)
+    const duration = Number.isFinite(video.duration) ? video.duration : 0
+    await seekFrameSource(video, duration > 0 ? clamp(requested, 0, Math.max(0, duration - 0.05)) : requested)
+    const sourceWidth = video.videoWidth
+    const sourceHeight = video.videoHeight
+    const canvas = document.createElement('canvas')
+    const scale = Math.min(1, maxEdge / Math.max(sourceWidth, sourceHeight))
+    canvas.width = Math.max(1, Math.round(sourceWidth * scale))
+    canvas.height = Math.max(1, Math.round(sourceHeight * scale))
+    const context = canvas.getContext('2d')
+    if (!sourceWidth || !sourceHeight || !context) throw new VideoFrameReadError('readFailed')
+    context.drawImage(video, 0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL('image/jpeg', 0.92)
+  } finally { releaseFrameSource(video) }
+}
+
+export async function captureFrames(url: string, duration: number, count: number): Promise<string[]> {
+  if (!url || !duration || typeof document === 'undefined') return []
+  const video = await openFrameSource(url)
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = 160
+    canvas.height = 90
+    const context = canvas.getContext('2d')
+    if (!context) return []
+    const frames: string[] = []
+    for (let index = 0; index < count; index++) {
+      await seekFrameSource(video, clamp((index + 0.5) / count * duration, 0, Math.max(0, duration - 0.05)))
+      const sourceWidth = video.videoWidth
+      const sourceHeight = video.videoHeight
+      const sourceAspect = sourceWidth / sourceHeight
+      const targetAspect = canvas.width / canvas.height
+      const cropWidth = sourceAspect > targetAspect ? sourceHeight * targetAspect : sourceWidth
+      const cropHeight = sourceAspect > targetAspect ? sourceHeight : sourceWidth / targetAspect
+      context.drawImage(video, (sourceWidth - cropWidth) / 2, (sourceHeight - cropHeight) / 2, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height)
+      frames.push(canvas.toDataURL('image/jpeg', 0.72))
+    }
+    return frames
   } finally { releaseFrameSource(video) }
 }

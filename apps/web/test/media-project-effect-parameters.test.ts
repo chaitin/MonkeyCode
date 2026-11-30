@@ -1,9 +1,17 @@
-import test from 'node:test'
+/**
+ * [INPUT]: 读取媒体工程编辑器、真实桌面词表与可控的媒体数据。
+ * [OUTPUT]: 核对属性编辑、跨语言切换、保存重开、预览及导出坐标。
+ * [POS]: 媒体工程的交互与数据契约回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import test, { before } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
-import { MEDIA_PROJECT_EFFECT_PARAMETERS, type MediaProjectEffect, type MediaProjectMediaClip } from '@monkeyai/protocol'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { MEDIA_PROJECT_EFFECT_PARAMETERS, type MediaProjectEffect, type MediaProjectMediaClip, type MediaProjectTrack } from '@monkeyai/protocol'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 
 const loader = createSourceLoader({ '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {}, '@/services/acp': { connect: async () => ({ request: async () => ({}) }) }, './AudioNodeContent': { AudioClipWaveform: () => null } })
@@ -46,7 +54,7 @@ test('调整效果只展示有实际逻辑的分区，未迁移能力没有入�
   assert.ok(host.querySelector('[aria-label="启用色键"]'))
   assert.equal(host.querySelector('[aria-label="追踪区域宽度"]'), null)
   assert.doesNotMatch(host.textContent!, /暂未支持|Enable Green Screen|创建复合素材|添加调整图层/)
-  assert.ok(host.textContent!.includes('No effects applied'))
+  assert.ok(host.textContent!.includes('尚未应用效果'))
   assert.equal(host.querySelectorAll('.media-project-pip-presets button').length, 11)
   await click('[aria-label="画中画左上"]')
   assert.ok(Math.abs(clip.transform!.x - .15) < 1e-12)
@@ -205,4 +213,74 @@ test('adjust effect controls edit dedicated parameters, toggle, reset and add ef
   await render()
   assert.ok(host.querySelector('[aria-label="投影偏移 X"]'))
   assert.ok(host.querySelector('[aria-label="投影模糊"]'))
+})
+
+test('日语画中画和色键在阿语下可继续编辑蒙版，保存重开保留素材坐标', async t => {
+  const dom = createMarkdownDom()
+  const i18n = await initTestI18n('ja-JP', 'ar', 'de-DE')
+  const { createRoot } = createRequire(import.meta.url)('react-dom/client')
+  const { MediaProjectEditor } = loader.load(loader.source('features/design-canvas/MediaProjectTools.tsx')) as { MediaProjectEditor(props: Record<string, unknown>): React.ReactNode }
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
+  const original: MediaProjectTrack[] = [{ id: 'v', kind: 'video', name: '夜景 / Shot A', clips: [{
+    id: 'clip', kind: 'image', source: 'assets/images/لقطة.png', title: 'لقطة / 夜景', startMs: 0, durationMs: 3000,
+  }] }]
+  let saved: MediaProjectTrack[] = []
+  const open = (tracks: MediaProjectTrack[], key: string) => React.act(async () => root.render(React.createElement(MediaProjectEditor, {
+    key, sessionId: 's', designPath: 'd', node: { id: 'p', projectKind: 'video', width: 640, height: 360, durationMs: 3000, tracks }, nodes: [],
+    onClose() {}, onConfirm(value: MediaProjectTrack[]) { saved = structuredClone(value) },
+  })))
+  const get = <E extends HTMLElement = HTMLButtonElement>(selector: string) => {
+    const el = host.querySelector<E>(selector)
+    assert.ok(el, selector)
+    return el
+  }
+  const click = (selector: string) => React.act(async () => get(selector).click())
+  const section = (id: string) => click(`[data-section-id="${id}"] > button`)
+  const inspect = async () => {
+    await click('[data-media-clip="clip"]')
+    await click('#adjust-tab-effects')
+    await section('pip')
+    await section('green-screen')
+    await section('masking')
+  }
+  await open(original, 'first')
+  await inspect()
+  await click('[aria-label="ピクチャーインピクチャー：右上"]')
+  await click('[aria-label="クロマキーを有効にする"]')
+  await click('[aria-label="キーの色：青"]')
+  await click('[aria-label="長方形マスクを追加"]')
+  await click('[data-mask-id] button[aria-expanded]')
+  const id = get('[data-mask-id]').dataset.maskId
+  const point = get<HTMLInputElement>('[data-mask-id] input[aria-label$="X 座標"]')
+  point.focus()
+  await React.act(async () => { await i18n.changeLanguage('ar') })
+  assert.equal(document.activeElement, point)
+  assert.equal(point.dir, 'ltr')
+  assert.equal(point.getAttribute('aria-label'), i18n.t('mediaInspector.fx.mask.point', { index: 1, point: 1, axis: 'X' }))
+  assert.equal(get('.media-project-pip-presets [aria-pressed="true"]').textContent, 'أعلى اليمين')
+  await React.act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(point, '0.26')
+    point.dispatchEvent(new window.Event('input', { bubbles: true }))
+  })
+  await click('.media-project-topbar-actions > button')
+  const clip = saved[0]!.clips[0] as MediaProjectMediaClip
+  assert.equal(clip.title, 'لقطة / 夜景')
+  assert.equal(clip.source, 'assets/images/لقطة.png')
+  assert.equal(saved[0]!.name, original[0]!.name)
+  assert.deepEqual([clip.transform!.x, clip.transform!.scaleX, clip.transform!.scaleY], [.85, .3, .3])
+  assert.ok(Math.abs(clip.transform!.y - .15) < 1e-12)
+  assert.deepEqual(clip.chromaKey, { enabled: true, keyColor: { r: 0, g: 0, b: 1 }, tolerance: .3, edgeSoftness: .1, spillSuppression: .5 })
+  assert.deepEqual(clip.masks, [{ id, shape: 'rectangle', inverted: false, expansion: 0, feathering: 0, opacity: 1, points: [{ x: .26, y: .25 }, { x: .75, y: .75 }] }])
+  await React.act(async () => { await i18n.changeLanguage('de-DE') })
+  await open(saved, 'reopened')
+  await inspect()
+  assert.equal(get('.media-project-pip-presets [aria-pressed="true"]').textContent, 'Oben rechts')
+  assert.equal(get('[aria-label="Schlüsselfarbe: Blau"]').getAttribute('aria-pressed'), 'true')
+  assert.equal(get('[data-mask-id]').dataset.maskId, id)
+  await click('[data-mask-id] button[aria-expanded]')
+  assert.equal(get<HTMLInputElement>('[aria-label="Maske 1, Punkt 1, X-Koordinate"]').value, '0.26')
+  assert.equal(get('[aria-label="Maske 1, Punkt 1, X-Koordinate"]').getAttribute('aria-valuetext'), '0,26')
 })

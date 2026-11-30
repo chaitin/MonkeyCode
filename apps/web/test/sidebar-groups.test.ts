@@ -53,8 +53,8 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
     '@/features/settings/useSettingsDialog': { useSettingsDialog: () => ({ isOpen: false, show() {} }) },
     '@/features/sessions/SessionStatus': { SessionStatusBadge: ({ status }: any) => status ? React.createElement('span', { 'data-session-status': status }) : null },
     '@/entities/account/store': { useAuth: Object.assign((select: (state: unknown) => unknown) => select({ account: null, accounts: [] }), { getState: () => ({ hydrate: async () => {} }) }) },
-    '@/shared/prefs/store': { usePrefs: Object.assign((select: any) => select({ hideIdentity: false, update() {} }), { getState: () => ({ hydrate: async () => {}, locale: 'en' }) }) },
-    '@/shared/i18n': { initI18n: async () => {} },
+    '@/shared/prefs/store': { usePrefs: Object.assign((select: any) => select({ hideIdentity: false, update() {} }), { getState: () => ({ hydrate: async () => {}, locale: 'en-US' }), subscribe: () => () => {} }) },
+    '@/shared/i18n': { initI18n: async (locale: string) => locale },
     './compose': { composeStores() {} },
     './providers': { Providers: Pass },
     './router': { get router() { return router } },
@@ -283,7 +283,7 @@ test('pinned sessions lead, archived ones collapse at the bottom, and projects r
   projects.projects = []
   await React.act(async () => useSessions.setState({ sessions: [] }))
   assert.ok(toggle(), 'the global search remains available with an empty workspace')
-  assert.ok(shows('nav.noSessions'))
+  assert.ok(shows('nav.noSessions action=nav.newSession'))
   projects.projects = [project('p')]
   await React.act(async () => useSessions.setState({ sessions: [] }))
   assert.ok(toggle(), 'the magnifier comes back with something to search')

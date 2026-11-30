@@ -1,0 +1,11 @@
+{
+  "extensionName": {
+    "message": "Браузер MonkeyAI"
+  },
+  "extensionNameDevelopment": {
+    "message": "Браузер MonkeyAI (для разработки)"
+  },
+  "extensionDescription": {
+    "message": "Разрешите MonkeyAI работать с вкладкой браузера в чате. Управление можно в любой момент приостановить или завершить."
+  }
+}

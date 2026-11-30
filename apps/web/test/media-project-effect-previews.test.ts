@@ -1,9 +1,17 @@
-import test, { type TestContext } from 'node:test'
+/**
+ * [INPUT]: 读取真实桌面词表和效果面板，替换素材读取、解码与 GPU。
+ * [OUTPUT]: 校验预览图、悬停重绘、资源错误与取消加载。
+ * [POS]: 媒体工程效果库的异步渲染回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import test, { before, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 type Capture = { url: string; times: number[]; options: { signal: AbortSignal; onFrame(index: number, url: string): void } }
 

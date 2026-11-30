@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖项目记录、按设备分派的目录选择与 relocate 动作。
+ * [INPUT]: 依赖共享错误翻译、项目记录、按设备分派的目录选择与 relocate 动作。
  * [OUTPUT]: 提供 RelocateProjectDialog，保存已有项目的新目录。
  * [POS]: projects 的目录修复表单；更新目录时保留项目身份和会话关联。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -13,7 +13,7 @@ import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@monkeyai/ui/components/input-group'
 import { Label } from '@monkeyai/ui/components/label'
-import { errorMessage } from '@/shared/errors'
+import { errorMessage, friendlyError } from '@/shared/errors'
 import { useFolderPicker } from './useFolderPicker'
 import { useProjects } from './store'
 
@@ -53,7 +53,7 @@ export function RelocateProjectDialog({ project, onClose }: { project: Project; 
       // 原因码在 ACP 错误的结构化字段里；读 err.message 只会拿到 Invalid params 这类信封
       const message = errorMessage(err)
       const code = message.match(/project_(folder_invalid|folder_exists)/)?.[0]
-      setError(code ? t('projects.errors.' + code) : message)
+      setError(code ?? message)
       setBusy(false)
     }
   }
@@ -81,6 +81,7 @@ export function RelocateProjectDialog({ project, onClose }: { project: Project; 
             <InputGroup>
               <InputGroupInput
                 id="relocate-folder"
+                dir="ltr"
                 autoFocus
                 value={cwd}
                 onChange={(event) => {
@@ -110,7 +111,7 @@ export function RelocateProjectDialog({ project, onClose }: { project: Project; 
           </div>
           {error && (
             <p role="alert" className="text-xs break-all text-destructive">
-              {error}
+              {friendlyError(error, t)}
             </p>
           )}
           <DialogFooter>

@@ -8,12 +8,12 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { CircleArrowUp02Icon, MonitorCloudIcon } from '@hugeicons/core-free-icons'
-import { ENVIRONMENT_PAGE_SIZE, ENVIRONMENT_POLL_MS, ENVIRONMENT_MAX_BACKOFF_MS, environmentState, isCreditAmount, type CloudEnvironment, type EnvironmentOperation, type EnvironmentResult, type EnvironmentRuntime } from '@monkeyai/protocol'
+import { ENVIRONMENT_PAGE_SIZE, ENVIRONMENT_POLL_MS, ENVIRONMENT_MAX_BACKOFF_MS, environmentState, type CloudEnvironment, type EnvironmentOperation, type EnvironmentResult, type EnvironmentRuntime } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { hasRuntimeUpdate, type CloudComputersState } from '@/features/settings/useCloudComputers'
-import { formatCredits } from '@/features/billing/format'
+import { formatBillingDate, formatCredits } from '@/features/billing/format'
 import { observeScrollActivity } from '@/shared/scroll-activity'
 import type { EnvironmentClient } from '@/services/environments'
 
@@ -90,7 +90,7 @@ export function CloudComputerDetails({ initial, view, client, canChange, onRunti
   const p = 'settings.cloudComputers.'
   const status = environmentState(environment)
   const billing = environment.billing
-  const displayCredits = (value: string) => isCreditAmount(value) ? formatCredits(value, i18n.language) : value
+  const displayCredits = (value: string) => formatCredits(value, i18n.language)
   const usage = environment.usage
   const error = failure || actionError
   const runtime = runtimeResult?.data
@@ -136,7 +136,7 @@ export function CloudComputerDetails({ initial, view, client, canChange, onRunti
         <HugeiconsIcon icon={MonitorCloudIcon} size={22} strokeWidth={1.7} />
       </span>
       <div className="min-w-0 space-y-1">
-        <DialogTitle className="line-clamp-2 text-xl leading-tight font-semibold" title={view === 'details' ? environment.name : undefined}>{view === 'runtime' ? t(p + 'actions.upgrade') : environment.name}</DialogTitle>
+        <DialogTitle className="line-clamp-2 text-xl leading-tight font-semibold" title={view === 'details' ? environment.name : undefined}>{view === 'runtime' ? t(p + 'actions.upgrade') : <bdi>{environment.name}</bdi>}</DialogTitle>
         <DialogDescription className="flex items-baseline gap-1.5 text-xs">
           {view === 'runtime' && <span className="line-clamp-2">{environment.name}</span>}
           {(view === 'details' || !pending) && <span className="inline-flex shrink-0 items-center gap-1.5">
@@ -174,16 +174,16 @@ export function CloudComputerDetails({ initial, view, client, canChange, onRunti
         {view === 'details' && <>
           {billing && <section className="space-y-3 text-sm">
             <h3 className="font-semibold">{t(p + 'billingStates.' + billing.state)}</h3>
-            <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 text-right tabular-nums">
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 text-end tabular-nums">
               {billing.state !== 'disabled' && <>
-                <dt className="text-left text-muted-foreground">{t(p + 'hourlyRate')}</dt>
+                <dt className="text-start text-muted-foreground">{t(p + 'hourlyRate')}</dt>
                 <dd>{t(p + 'creditAmount', { credits: displayCredits(billing.hourly_credits) })}</dd>
               </>}
-              <dt className="text-left text-muted-foreground">{t(p + 'settledTotal')}</dt>
+              <dt className="text-start text-muted-foreground">{t(p + 'settledTotal')}</dt>
               <dd className="text-base font-semibold">{t(p + 'creditAmount', { credits: displayCredits(billing.settled_credits) })}</dd>
               {billing.prepaid_until && <>
-                <dt className="text-left text-muted-foreground">{t(p + 'prepaidThrough')}</dt>
-                <dd><time dateTime={billing.prepaid_until}>{new Date(billing.prepaid_until).toLocaleString(i18n.language)}</time></dd>
+                <dt className="text-start text-muted-foreground">{t(p + 'prepaidThrough')}</dt>
+                <dd><time dateTime={billing.prepaid_until}>{formatBillingDate(billing.prepaid_until, i18n.language, true)}</time></dd>
               </>}
             </dl>
             {billing.budget?.low_balance && <p>{t(p + 'lowBalance', { balance: displayCredits(billing.budget.balance) })}</p>}

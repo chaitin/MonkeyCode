@@ -1,0 +1,8 @@
+/*
+ * [INPUT]: 依赖桌面打包配置保留 macOS 语言目录。
+ * [OUTPUT]: 提供德语的网站摄像头与麦克风用途。
+ * [POS]: macOS 按系统或应用首选语言读取；网站级选择由桌面浏览器保存。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+"NSCameraUsageDescription" = "Eine Website im integrierten Browser möchte Ihre Kamera verwenden.";
+"NSMicrophoneUsageDescription" = "Eine Website im integrierten Browser möchte Ihr Mikrofon verwenden.";

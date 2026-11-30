@@ -20,7 +20,7 @@ packages/ - 共享协议、宿主桥接、能力工具包、UI 与契约测试�
 docs/ - 架构、存储和功能规格。
 scripts/ - 构建、发布、协议生成与兼容检查。
 build/ - 固定的兼容工具链、摘要与补丁。
-vendor/ - 上游 OhMyAgent 子模块；源码在独立仓库维护，本仓经明确授权更新锁定提交。
+vendor/ - 本仓随包构建的 Office 预览服务与独立维护的 OhMyAgent 子模块。见[依赖地图](vendor/guidelines.md)。
 patches/ - 依赖补丁。
 release-notes/ - 发布说明。
 </directory>
@@ -53,7 +53,7 @@ apps/runtime/go.mod - Go 运行时依赖。
 - [Web 客户端](apps/web/guidelines.md)：ACP 查询与界面。
 - [设计能力](apps/design-provider/guidelines.md)：画布和媒体调用。
 - [鸿蒙工程](harmony/docs/guidelines.md)：HAP 结构、随包二进制来源与依赖补丁。
-- [协议](packages/protocol/guidelines.md)：共享类型与方法表。
+- [协议](packages/protocol/guidelines.md)：共享类型、方法表，以及桌面与浏览器扩展共用的语言契约。
 - [共享 UI](packages/ui/guidelines.md)：组件、主题与浏览器兼容样式。
 - [能力工具包](packages/capability-kit/guidelines.md)：注入传输的能力连接与回环 MCP 服务。
 - [宿主桥](packages/host-bridge/guidelines.md)：宿主契约与登录前的公开品牌查询。

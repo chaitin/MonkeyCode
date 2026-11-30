@@ -1,16 +1,19 @@
 /**
  * [INPUT]: 依赖侧栏手机配对入口、配对面板与输码弹窗、React DOM、可控宿主和时钟。
- * [OUTPUT]: 验证打开入口才取码、向导先下载后登录码、半程换新、扫码后输码、成功/超时终态、关闭复用缓存及迟到回应隔离；设备页不再挂配对卡片。
+ * [OUTPUT]: 验证二维码生命周期，以及十语切换时保留输入、批准错误与远程访问选择。登录成功以手机消费回执为准。
  * [POS]: 手机配对交互回归；控件原语替换为 DOM，不调用真实账号或手机服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { after, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
+import { useTranslation } from 'react-i18next'
+import type { i18n as I18n } from 'i18next'
 import { create as createStore } from 'zustand'
 import type { PairingHost, PairingSession, PairingStatus } from '@monkeyai/host-bridge'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, fakeTranslation, initTestI18n } from './helpers/load-source.ts'
+import { DESKTOP_LOCALES } from '../../../packages/protocol/src/desktop-locale.ts'
 import { pairingQrSvg } from '../src/features/pairing/pairing-qr.ts'
 import { MOBILE_APP_DOWNLOAD_URL } from '../src/shared/links.ts'
 
@@ -24,7 +27,7 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-async function fixture(t: TestContext, options: { remoteCount?: number; remote?: boolean; supported?: boolean; strict?: boolean; create?: PairingHost['create']; approve?: PairingHost['approve'] } = {}) {
+async function fixture(t: TestContext, options: { locale?: I18n; remoteCount?: number; remote?: boolean; supported?: boolean; strict?: boolean; create?: PairingHost['create']; approve?: PairingHost['approve'] } = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: Date.UTC(2026, 10, 4) })
   const account = createStore(() => ({ account: { id: 'account-a', user: { id: 'account-a' }, server: { url: 'https://server.test' } } }))
   const created: string[] = [], cancelled: string[] = [], approved: { id: string; code: string }[] = []
@@ -42,10 +45,10 @@ async function fixture(t: TestContext, options: { remoteCount?: number; remote?:
   const external: string[] = []
   const enabled: boolean[] = []
   const host = {kind:'electron', remoteAccess:{onChanged:()=>()=>{},status: async()=>({supported:options.remoteCount !== undefined, phase:'disabled',device:{enabled:false}}), setEnabled:async(value:boolean)=>{enabled.push(value);return {device:{enabled:value}}}}, pairing: options.supported === false ? undefined : pairing, devices: { list: async () => ({ supported: true, devices: Array.from({length: options.remoteCount ?? 0},()=>({target:{transport:'relay'},executionSupported:true,compatible:true,status:'online',accessState:'enabled'})) }) }, openExternal: async (url: string) => { external.push(url) } }
-  const Plain = ({ children, className }: React.PropsWithChildren<{ className?: string }>) => React.createElement('div', { className }, children)
+  const Plain = ({ children, className, id }: React.PropsWithChildren<{ className?: string; id?: string }>) => React.createElement('div', { className, id }, children)
   const DialogContext = React.createContext<(() => void) | null>(null)
   const loader = createSourceLoader({
-    'react-i18next': fakeTranslation(),
+    'react-i18next': options.locale ? { useTranslation: () => useTranslation(undefined, { i18n: options.locale }) } : fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => React.createElement('svg', { 'aria-hidden': true }) },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/lib/utils': { cn: (...parts: unknown[]) => parts.filter(Boolean).join(' ') },
@@ -59,7 +62,8 @@ async function fixture(t: TestContext, options: { remoteCount?: number; remote?:
     '../ResourceEditor': { ResourceDialog: Plain, ResourceActions: Plain },
     '@monkeyai/ui/components/button': { Button: ({ children, variant: _variant, size: _size, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string; size?: string }) => React.createElement('button', props, children) },
     '@monkeyai/ui/components/input': { Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => React.createElement('input', props) },
-    '@monkeyai/ui/components/switch': {Switch: ({checked,onCheckedChange}:{checked:boolean;onCheckedChange(value:boolean):void}) => React.createElement('button',{role:'switch','aria-checked':checked,onClick:()=>onCheckedChange(!checked)})},
+    '@monkeyai/ui/components/switch': { Switch: ({ checked, disabled, onCheckedChange }: { checked: boolean; disabled?: boolean; onCheckedChange(value: boolean): void }) =>
+      React.createElement('button', { type: 'button', role: 'switch', 'aria-checked': checked, disabled, onClick: () => onCheckedChange(!checked) }) },
     '@monkeyai/ui/components/spinner': { Spinner: () => React.createElement('span', { 'aria-hidden': true }) },
     '@monkeyai/ui/components/dialog': {
       Dialog: ({ open, children, onOpenChange }: React.PropsWithChildren<{ open: boolean; onOpenChange(value: boolean): void }>) => open ? React.createElement(DialogContext.Provider, { value: () => onOpenChange(false) }, React.createElement('div', { role: 'dialog', onKeyDown: (event: React.KeyboardEvent) => { if (event.key === 'Escape') onOpenChange(false) } }, children)) : null,
@@ -108,9 +112,9 @@ async function fixture(t: TestContext, options: { remoteCount?: number; remote?:
   }
   const digits = () => [...node.querySelectorAll('[data-pairing-code-slot]')].map(slot => slot.textContent).join('')
   const dialog = () => node.querySelector('[role=dialog]')
-  const openDialog = async () => { await click('nav.phonePairing') }
+  const openDialog = async () => { await click(options.locale?.t('nav.phonePairing') ?? 'nav.phonePairing') }
   // 向导第一步只给下载码，需要看登录码时先点「我已安装好 APP」。
-  const showSignIn = async () => { await click('settings.pairing.installed') }
+  const showSignIn = async () => { await click(options.locale?.t('settings.pairing.installed') ?? 'settings.pairing.installed') }
   return { enabled, node, host, external, rerender, remount, unmount, account, created, cancelled, approved, reads: () => reads, openDialog, showSignIn, session, pairing, button, click, advance, input, key, digits, dialog, join: async (deadline = 60_000) => { status = 'joined'; expiresAt = Date.now() + deadline; await advance() }, setStatus: (next: PairingStatus['status'], deadline = expiresAt) => { status = next; expiresAt = deadline }, deferStatus: (promise: Promise<PairingStatus>) => { pendingStatus = promise } }
 }
 
@@ -187,7 +191,7 @@ test('the dialog is a two-step wizard: download QR first, sign-in QR only after 
   assert.equal(dialog().querySelector('[aria-label="settings.pairing.downloadQrLabel"]'), null, 'step 1 folds away')
   assert.ok(dialog().textContent?.includes('settings.pairing.downloadTitle'), 'step 1 keeps its title')
   assert.equal(collapsed().length, 1, 'step 1 collapses as step 2 expands')
-  assert.ok(collapsed()[0].textContent?.includes('settings.pairing.downloadBrowserPrefix'), 'step 1 detail is folded away')
+  assert.ok(collapsed()[0].textContent?.includes('settings.pairing.downloadFromLink'), 'the folded step still identifies the download link')
   assert.ok(dialog().querySelector('[data-testid="pairing-countdown"]'))
 })
 
@@ -290,10 +294,24 @@ test('eight-slot editing supports arrows, delete, backspace, full replacement an
   assert.equal(f.button('settings.pairing.confirm')?.disabled, true)
 })
 
+test('pasting a localized code accepts separators but never submits a truncated or altered code', async t => {
+  const f = await fixture(t)
+  await f.openDialog()
+  await f.join()
+  await f.input('ＡＢ')
+  for (const pasted of ['ABCD-23456', 'ABCD-02345', 'Code: ABCD-2345', 'ABCD-②345']) {
+    await f.input(pasted)
+    assert.equal(f.digits(), 'AB')
+    assert.deepEqual(f.approved, [])
+  }
+  await f.input('\u200eＡＢＣＤ‑٢۳４５\u200e')
+  assert.deepEqual(f.approved, [{ id: 'pair-1', code: 'ABCD-2345' }])
+})
+
 test('submitting locks all eight slots and a rejected code clears them for another attempt', async t => {
   const pending = deferred<void>()
   let first = true
-  const f = await fixture(t, { approve: async () => { if (first) { first = false; await pending.promise; throw new Error('invalid_pairing_code') } } })
+  const f = await fixture(t, { approve: async () => { if (first) { first = false; await pending.promise; throw new Error('invalid_user_code') } } })
   await f.openDialog()
   await f.join()
   await f.input('ABCD-EFGH')
@@ -374,6 +392,88 @@ test('Switching steps keeps the session and a scanned phone is never cached', as
   await f.openDialog()
   assert.deepEqual(f.created, ['pair-1', 'pair-2'])
   assert.equal(f.dialog()?.querySelector('[role=textbox]'), null, 'a new session starts at step 1')
+})
+
+test('桌面在十语间切换时保留扫码会话、配对码、错误及远程访问选择', async t => {
+  const languages = DESKTOP_LOCALES.map(item => item.value)
+  const locale = await initTestI18n(...languages)
+  const pending = deferred<void>()
+  let attempts = 0
+  const f = await fixture(t, { locale, remoteCount: 1, approve: async () => {
+    if (++attempts === 1) {
+      await pending.promise
+      throw new Error("Error invoking remote method 'pairing:approve': Error: invalid_user_code")
+    }
+  } })
+  await f.openDialog()
+  await f.showSignIn()
+  const qr = f.dialog()!.querySelector('[role=img]')!
+  const svg = qr.innerHTML
+  for (const language of languages) {
+    await React.act(async () => { await locale.changeLanguage(language) })
+    assert.equal(qr.getAttribute('aria-label'), locale.t('settings.pairing.qrLabel'))
+    assert.equal(qr.innerHTML, svg)
+    assert.equal(f.dialog()!.querySelector('[data-testid=pairing-countdown]')!.textContent, locale.t('settings.pairing.qrCountdown', { seconds: 29 }))
+  }
+  await f.join()
+  const field = f.dialog()!.querySelector<HTMLElement>('[role=textbox]')!
+  const hint = document.getElementById(field.getAttribute('aria-labelledby')!)!
+  const control = f.dialog()!.querySelector<HTMLButtonElement>('[role=switch]')!
+  await React.act(async () => control.click())
+  await f.input('ＡＢ')
+  await f.key('Ｃ')
+  for (const language of languages) {
+    await React.act(async () => { await locale.changeLanguage(language) })
+    assert.equal(document.activeElement, field)
+    assert.equal(field.dir, 'ltr')
+    assert.equal(hint.textContent, locale.t('settings.pairing.codeHint'))
+    assert.equal(f.digits(), 'ABC')
+  }
+  assert.equal(f.approved.length, 0)
+  await f.input('Ｄ-٢۳４５')
+  assert.equal(control.disabled, true)
+  await React.act(async () => pending.resolve())
+  for (const language of languages) {
+    await React.act(async () => { await locale.changeLanguage(language) })
+    assert.equal(f.dialog()!.querySelector('[role=alert]')?.textContent, locale.t('settings.pairing.codeMismatch'))
+    assert.equal(f.digits(), '')
+    assert.equal(control.getAttribute('aria-checked'), 'false')
+  }
+  await f.input('WXYZ-6789')
+  assert.equal(f.dialog()!.querySelector('[role=status]')?.textContent, locale.t('settings.pairing.waitingPhone'))
+  assert.equal(f.dialog()!.textContent?.includes(locale.t('settings.pairing.codeHint')), false)
+  f.setStatus('consumed')
+  await f.advance()
+  assert.equal(f.dialog()!.querySelector('[role=status]')?.textContent, locale.t('settings.pairing.doneTitleNamed', { deviceName: 'My phone' }))
+  assert.deepEqual(f.created, ['pair-1'])
+  assert.deepEqual(f.approved.map(item => item.code), ['ABCD-2345', 'WXYZ-6789'])
+  assert.deepEqual(f.enabled, [])
+})
+
+test('失效的配对码停止接受输入，重新打开后创建新码', async t => {
+  const f = await fixture(t, { approve: async () => { throw new Error('too_many_attempts') } })
+  await f.openDialog()
+  await f.join()
+  await f.input('ABCD-2345')
+  assert.equal(f.dialog()!.querySelector('[role=alert]')?.textContent, 'settings.pairing.attemptsExceeded')
+  assert.equal(f.dialog()!.querySelector('[role=textbox]'), null)
+  assert.equal(f.button('settings.pairing.confirm'), undefined)
+  assert.doesNotMatch(f.dialog()!.textContent!, /codeHint/)
+  await f.click('settings.common.close')
+  await f.openDialog()
+  assert.deepEqual(f.created, ['pair-1', 'pair-2'])
+})
+
+test('未确认的批准结果提示先检查手机，保留重试入口并隐藏原始错误', async t => {
+  const f = await fixture(t, { approve: async () => { throw new Error('private upstream diagnostic') } })
+  await f.openDialog()
+  await f.join()
+  await f.input('ABCD-2345')
+  assert.equal(f.dialog()!.querySelector('[role=alert]')?.textContent, 'settings.pairing.verifyUnavailable')
+  assert.doesNotMatch(f.dialog()!.textContent!, /private upstream/)
+  assert.equal(f.digits(), '')
+  assert.ok(f.dialog()!.querySelector('[role=textbox]'))
+  assert.equal(f.approved.length, 1)
 })
 
 test('a host without the pairing capability hides the entry', async t => {

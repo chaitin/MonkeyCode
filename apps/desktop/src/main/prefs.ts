@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 Electron 设备目录、可信工作台列表与原子文件替换。
+ * [INPUT]: 依赖本机语言匹配、Electron 设备目录、可信工作台列表与原子文件替换。
  * [OUTPUT]: 校验并广播共用工作区的四边停靠与宽高；提供浏览器标签栏开合、设备偏好、缩放、自定义主题色与本地背景校验、工作台偏好广播和稳定 machine_id。
  * [POS]: 保存旧账号目录沿用的安装级机器标识；renderer 不可改写该标识。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -9,7 +9,8 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { app, nativeTheme } from 'electron'
 import { handle, liveWindows, none } from './ipc'
-import { isCustomBackground, isUiScale, normalizeCombo } from '@monkeyai/host-bridge'
+import { isCustomBackground, isDesktopLocale, isUiScale, normalizeCombo } from '@monkeyai/host-bridge'
+import { resolveDeviceLocale } from './locale'
 import { ErrorCode } from '@monkeyai/protocol'
 
 // UI 偏好由前端定义；宿主负责存取，并同步原生窗口和菜单的主题。
@@ -27,7 +28,7 @@ const RENDERER_KEYS: Record<string, (value: unknown) => boolean> = {
   // 主题色清单由前端定义，宿主只校验是不是一个颜色标识；认不出的值由前端退回默认色
   accent: value => typeof value === 'string' && /^[a-z]{1,32}$/.test(value),
   customAccent: value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value),
-  locale: value => typeof value === 'string' && /^[A-Za-z]{2,8}(-[A-Za-z0-9]{2,8})*$/.test(value),
+  locale: isDesktopLocale,
   sidebarOpen: value => typeof value === 'boolean',
   wideChat: value => typeof value === 'boolean',
   browserTabsExpanded: value => typeof value === 'boolean',
@@ -61,8 +62,13 @@ export function validatePrefsPatch(value: unknown): Prefs {
   return { ...patch }
 }
 
+/** 设备偏好只保存手动选择。读给界面时为旧安装补上系统匹配值。 */
+function withEffectiveLocale(prefs: Prefs): Prefs {
+  return { ...prefs, locale: resolveDeviceLocale(prefs.locale, app) }
+}
+
 export function readPrefs(): Prefs {
-  return read()
+  return withEffectiveLocale(read())
 }
 
 type PrefsListener = (next: Prefs, patch: Prefs) => void
@@ -110,8 +116,8 @@ function write(prefs: Prefs): void {
 export function setupPrefs(): void {
   // setupPrefs 在创建窗口前调用，启动时即可使用上次选择的主题。
   applyNativeTheme(read()?.theme)
-  onPrefsChanged(next => { for (const owner of liveWindows()) owner.webContents.send('prefs:changed', next) })
-  handle('prefs:get', none, () => read())
+  onPrefsChanged(next => { for (const owner of liveWindows()) owner.webContents.send('prefs:changed', withEffectiveLocale(next)) })
+  handle('prefs:get', none, readPrefs)
   handle('prefs:set', (args): [Prefs] => [validatePrefsPatch(args[0])], (_event, patch) => writePrefsPatch(patch))
 }
 

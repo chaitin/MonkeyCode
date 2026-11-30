@@ -1,12 +1,20 @@
-import test, { type TestContext } from 'node:test'
+/**
+ * [INPUT]: 依赖媒体导出任务与门控的编码、保存回调。
+ * [OUTPUT]: 检验本地和画布导出从菜单、编码设置到真实任务结果的交互。
+ * [POS]: 渲染端媒体工程导出回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { before, test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import type { MediaProjectCanvasNode } from '@monkeyai/protocol'
 import type { MediaProjectExportChoice } from '../src/features/design-canvas/MediaProjectExportDialog.tsx'
 import type { MediaProjectExportProgress } from '../src/features/design-canvas/media-project-export.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 async function setup(t: TestContext, node?: MediaProjectCanvasNode, options: { importGate?: Promise<void>; importError?: string; encodeGate?: Promise<void>; saveGate?: Promise<void>; saveError?: string; saveCanceled?: boolean } = {}) {
   const dom = createMarkdownDom()

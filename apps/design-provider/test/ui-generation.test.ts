@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 使用桌面工具入口、临时工作区和本地画布服务。
+ * [OUTPUT]: 验证物件创建、生成与恢复写入正确的画布状态和文件；核对 GIF 序列十语命名与既有调用回退。
+ * 直接画布编辑校验观察版本；旧调用可省略版本。
+ * [POS]: 设计服务与桌面之间的集成回归，复用实际持久化实现。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -69,6 +76,25 @@ async function fixture(t: TestContext, titleRequest?: (params: { sessionId: stri
 const titleSettled = () => new Promise<void>(resolve => setImmediate(resolve))
 const videoInput = { kind: 'video', model: 'chosen-video', mode: 'text_to_video', references: [], parameters: {} }
 
+test('直接画布编辑拒绝过期或无效的观察版本，旧调用可以省略版本', async t => {
+  const f = await fixture(t)
+  const sessionId = 'session'
+  const { node } = await f.canvas.createBlankImage(sessionId, { x: 0, y: 0 })
+  const before = (await f.canvas.get(sessionId)).document
+  const operation = { type: 'node.move', nodeId: node.id, x: 12, y: 23 }
+  const edit = (extra: Record<string, unknown>) => f.invoke('canvas_apply', { sessionId, operation, ...extra })
+  for (const [revision, reason] of [[before.revision! - 1, 'canvas_revision_conflict'], ['1', 'invalid_canvas_revision'], [-1, 'invalid_canvas_revision']] as const) {
+    const rejected = await edit({ expectedRevision: revision })
+    assert.equal(rejected.isError, true)
+    assert.deepEqual(rejected.content, [{ type: 'text', text: reason }])
+  }
+  assert.deepEqual((await f.canvas.get(sessionId)).document, before)
+  assert.equal(f.notifications.length, 0)
+  assert.ok(!(await edit({ expectedRevision: before.revision })).isError)
+  assert.ok(!(await edit({})).isError)
+  assert.equal((await f.canvas.get(sessionId)).document.revision, before.revision! + 2)
+})
+
 test('UI prepares workspace or local project sources without creating canvas nodes or saving draft tracks', async t => {
   const f = await fixture(t)
   const project = (await f.canvas.createMediaProject('session', { projectKind: 'video', x: 0, y: 0 })).node
@@ -88,6 +114,73 @@ test('UI prepares workspace or local project sources without creating canvas nod
   assert.equal(f.notifications.length, 0)
   const invalid = await f.invoke('canvas_import_project_source', { sessionId: 'session', nodeId: project.id, kind: 'text', sourcePath: 'reference.png' })
   assert.equal(invalid.isError, true)
+})
+
+test('桌面创建物件时保存给定名称、轨道名和空白网页语言，原有物件保留原文', async t => {
+  const f = await fixture(t)
+  const add = async (method: string, args: Record<string, unknown> = {}) => {
+    const created = await f.invoke(method, { sessionId: 'session', x: 40, y: 50, ...args })
+    assert.notEqual(created.isError, true, JSON.stringify(created.content))
+    const { nodeIds, document } = (created.structuredContent as { result: CanvasMediaResponse }).result
+    return document.nodes.find(node => node.id === nodeIds[0])!
+  }
+  const old = await add('canvas_create_video')
+  assert.equal(old.title, '视频容器')
+  for (const [kind, title] of [['image', '画像枠'], ['video', '動画枠'], ['text', 'مربع نص']] as const) {
+    assert.equal((await add('canvas_create_' + kind, { title })).title, title)
+  }
+  const project = await add('canvas_create_media_project', { projectKind: 'video', title: 'مشروع فيديو', initialTrackName: 'مسار الفيديو ١' })
+  assert.ok(project.type === 'media-project')
+  assert.equal(project.tracks[0]?.name, 'مسار الفيديو ١')
+  const page = await add('canvas_create_html', { title: 'نموذج أولي للويب', language: 'ar' })
+  assert.ok(page.type === 'html')
+  assert.match(readFileSync(join(f.cwd, '.monkeyai', 'design', 'canvas', page.entry), 'utf8'), /<html lang="ar" dir="rtl">/)
+  const persisted = (await f.canvas.get('session')).document
+  for (const item of [old, page, project]) assert.equal(persisted.nodes.find(node => node.id === item.id)?.title, item.title)
+})
+
+test('桌面展开真实 GIF 时按十语命名，已有来源、帧时长和已存标题独立于后续操作语言', async t => {
+  const f = await fixture(t)
+  const bytes = await sharp(Buffer.from([255, 0, 0, 255, 0, 0, 255, 255]), { raw: { width: 1, height: 2, channels: 4, pageHeight: 1 } })
+    .gif({ delay: [100, 250], loop: 3 }).toBuffer()
+  const image = (await f.canvas.importImage('session', { name: '旅程-$&.gif', dataUrl: 'data:image/gif;base64,' + bytes.toString('base64'), x: 12, y: 24 })).node
+  const names = [
+    ['zh-CN', '时间轴', '帧'], ['en-US', 'Timeline', 'Frame'], ['zh-TW', '時間軸', '影格'],
+    ['ja-JP', 'タイムライン', 'フレーム'], ['ko-KR', '타임라인', '프레임'], ['es-419', 'Línea de tiempo', 'Fotograma'],
+    ['fr-FR', 'Timeline', 'Image'], ['de-DE', 'Zeitleiste', 'Einzelbild'], ['ru-RU', 'Шкала времени', 'Кадр'],
+    ['ar', 'المخطط الزمني', 'إطار'], ['old-client', '时间轴', '帧'],
+  ]
+  const saved = new Map<string, string>()
+  for (const [language, timeline, frame] of names) {
+    const legacy = language === 'old-client'
+    const result = await f.invoke('canvas_expand_gif_timeline', { sessionId: 'session', nodeId: image.id, ...(legacy ? {} : { language }), startMs: 50 })
+    assert.notEqual(result.isError, true, JSON.stringify(result.content))
+    const { document, nodeIds } = (result.structuredContent as { result: CanvasMediaResponse }).result
+    const node = document.nodes.find(item => item.id === nodeIds[0])!
+    assert.ok(node.type === 'video')
+    assert.equal(node.title, `${image.title} · ${timeline}`)
+    const format = new Intl.NumberFormat(legacy ? 'zh-CN' : language, { useGrouping: false })
+    assert.deepEqual(node.clips?.map(clip => [clip.title, clip.startMs, clip.durationMs]), [[frame + ' ' + format.format(1), 0, 50], [frame + ' ' + format.format(2), 50, 250]])
+    assert.equal(node.loopCount, 3)
+    saved.set(node.id, node.title!)
+  }
+  const target = (await f.canvas.createBlankVideo('session', { x: 0, y: 0, title: 'My 序列' })).node
+  const added = await f.invoke('canvas_append_video_images', { sessionId: 'session', nodeId: target.id, language: 'es-419', images: [{ imageNodeId: image.id, expandGif: true }] })
+  assert.notEqual(added.isError, true, JSON.stringify(added.content))
+  const persisted = (await f.canvas.get('session')).document
+  const sequence = persisted.nodes.find(node => node.id === target.id)!
+  assert.ok(sequence.type === 'video')
+  assert.equal(sequence.title, 'My 序列')
+  assert.deepEqual(sequence.clips?.map(clip => clip.title), [image.title + ' · Fotograma 1', image.title + ' · Fotograma 2'])
+  assert.deepEqual(persisted.nodes.find(node => node.id === image.id), image)
+  for (const [id, title] of saved) assert.equal(persisted.nodes.find(node => node.id === id)?.title, title)
+  const badRange = await f.invoke('canvas_expand_gif_timeline', { sessionId: 'session', nodeId: image.id, startMs: -1 })
+  assert.equal(badRange.isError, true)
+  assert.match(JSON.stringify(badRange.content), /invalid_canvas_gif_range/)
+  await f.canvas.apply('session', { type: 'node.update', nodeId: image.id, patch: { type: 'image', locked: true } })
+  const locked = await f.invoke('canvas_expand_gif_timeline', { sessionId: 'session', nodeId: image.id })
+  assert.equal(locked.isError, true)
+  assert.match(JSON.stringify(locked.content), /canvas_node_locked/)
 })
 
 test('HTML UI saves require a current file baseline even before an Agent commit', async t => {

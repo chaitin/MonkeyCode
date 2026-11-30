@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 读取当前账号可访问的知识库，以及调用方传入的已选和排除项。
+ * [OUTPUT]: ExpertKnowledgePicker 提供搜索、分页和选择，返回所选知识库 ID。
+ * [POS]: 专家编辑与 ZIP 导入共用的知识库选择器，导入时每个引用单选并排除已绑定项。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { KNOWLEDGE_PAGE_SIZE, KNOWLEDGE_SELECTION_LIMIT } from '@monkeyai/protocol'

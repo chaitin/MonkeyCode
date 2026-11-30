@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 PPTX 导出宿主源码和用 vm 执行脚本的 Electron 替身。
- * [OUTPUT]: 验证页面求值、报告独立失效与完整产物依赖；疑似差异由客户端接受同一摘要，交付门禁及保存时产物替换防护。
+ * [OUTPUT]: 验证小屏宿主显式设置原稿视口、页面求值、报告独立失效与完整产物依赖；疑似差异由客户端接受同一摘要，交付门禁及保存时产物替换防护。
  * [POS]: 桌面可编辑 PPTX 导出的脚本执行边界回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -27,8 +27,10 @@ new Function('require', 'exports', 'module', cacheCode)(id => id === '@monkeyai/
 const { PptxDeliveryCache } = cacheModule.exports
 
 function fixture(options = {}) {
-  const scripts = []
+  const scripts = [], viewports = []
   class BrowserWindow {
+    constructor(config) { this.config = config }
+    setContentSize(width, height) { viewports.push({ width, height, allowOversize: this.config.enableLargerThanScreen }) }
     webContents = {
       setWindowOpenHandler() {},
       on() {},
@@ -54,8 +56,13 @@ function fixture(options = {}) {
   new Function('require', 'exports', 'module', `${code}\nmodule.exports.createPage = createPage; module.exports.saveExported = saveExported; module.exports.checkExportedPptx = checkExportedPptx`)(
     id => id in dependencies ? dependencies[id] : options.core && id.startsWith('file:') ? options.core : require(id), module.exports, module,
   )
-  return { page: module.exports.createPage([], true), scripts, exportSlideDeck: module.exports.exportSlideDeck, saveExported: module.exports.saveExported, checkExportedPptx: module.exports.checkExportedPptx }
+  return { page: module.exports.createPage([], true), viewports, scripts, exportSlideDeck: module.exports.exportSlideDeck, saveExported: module.exports.saveExported, checkExportedPptx: module.exports.checkExportedPptx }
 }
+
+test('窗口管理器缩小初始尺寸时，仍为校验设置完整的幻灯片视口', () => {
+  const { viewports } = fixture()
+  assert.deepEqual(viewports, [{ width: 1920, height: 1080, allowOversize: true }])
+})
 
 test('PPTX page evaluates callbacks as a script, not a function body', async () => {
   const { page, scripts } = fixture()

@@ -5,7 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
-import { DEFAULT_UI_SCALE, isCustomBackground, isUiScale, type CustomBackground, type UiScale } from '@monkeyai/host-bridge'
+import { DEFAULT_UI_SCALE, isCustomBackground, isDesktopLocale, isUiScale, type CustomBackground, type DesktopLocale, type UiScale } from '@monkeyai/host-bridge'
 import { host } from '@/services/host'
 
 // UI 偏好在这里定义，宿主负责存取和原生界面主题同步。
@@ -14,7 +14,7 @@ export type Theme = 'system' | 'light' | 'dark' | 'century-blue' | 'textured-gra
 /** 设置里可选的主题色，顺序就是色块顺序。色值在 @monkeyai/ui 的 theme.css，按 data-accent 取，两边的标识要一致。 */
 export const ACCENTS = ['ink', 'clay', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink'] as const
 export type Accent = (typeof ACCENTS)[number] | 'custom'
-export type Locale = 'zh-CN' | 'en-US'
+export type Locale = DesktopLocale
 export type WorkspaceChatSide = 'left' | 'right' | 'top' | 'bottom'
 export type DesignChatSide = WorkspaceChatSide
 
@@ -99,6 +99,7 @@ function sanitize(raw: Record<string, unknown>): Partial<Prefs> {
   if (workspaceChatHeight !== undefined) out.workspaceChatHeight = workspaceChatHeight
   for (const key of KEYS) {
     const value = raw[key]
+    if (key === 'locale' && !isDesktopLocale(value)) continue
     if (key === 'customBackground') {
       if (isCustomBackground(value)) out.customBackground = value
       continue
@@ -128,12 +129,15 @@ interface PrefsState extends Prefs {
   backgroundPreview: CustomBackground | null | undefined
   previewBackground(value: CustomBackground | null | undefined): void
   saveBackground(value: CustomBackground | null): Promise<void>
+  saveLocale(locale: Locale): Promise<void>
   hydrated: boolean
   hydrate(): Promise<void>
   update(patch: Partial<Prefs>): void
 }
 
 let observingHost = false
+let hostRevision = 0
+let localeWrite = 0
 export const usePrefs = create<PrefsState>((set) => ({
   ...DEFAULT_PREFS,
   backgroundPreview: undefined,
@@ -144,14 +148,25 @@ export const usePrefs = create<PrefsState>((set) => ({
     await host.setPrefs({ customBackground: value })
     set({ customBackground: value, backgroundPreview: undefined })
   },
+  saveLocale: async locale => {
+    const revision = hostRevision
+    const request = ++localeWrite
+    await host.setPrefs({ locale })
+    if (request === localeWrite && revision === hostRevision) set({ locale })
+  },
   hydrated: false,
   hydrate: async () => {
     if (!observingHost && host.onPrefsChanged) {
       observingHost = true
-      host.onPrefsChanged(value => set(sanitize(value)))
+      host.onPrefsChanged(value => {
+        hostRevision++
+        set(sanitize(value))
+      })
     }
+    const revision = hostRevision
     const saved = await host.getPrefs()
-    set({ ...DEFAULT_PREFS, ...sanitize(saved), hydrated: true })
+    if (revision === hostRevision) set({ ...DEFAULT_PREFS, ...sanitize(saved), hydrated: true })
+    else set({ hydrated: true })
   },
   update: (patch) => {
     set(patch)

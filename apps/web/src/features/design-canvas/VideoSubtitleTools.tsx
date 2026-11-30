@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 读取视频、字幕草稿、画布倍率与桌面语言。
+ * [OUTPUT]: 提供字幕画面叠加层、拖动编辑和属性面板。
+ * [POS]: 控件翻译随界面切换，输入与位置持续写入同一份草稿。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { useTranslation } from 'react-i18next'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import type { VideoCanvasNode, VideoSubtitle } from '@monkeyai/protocol'
@@ -17,6 +24,7 @@ export interface VideoSubtitleEditor {
 }
 
 export function VideoSubtitleOverlay({ subtitles, editor, viewScale = 1 }: { subtitles: VideoSubtitle[]; editor?: VideoSubtitleEditor; viewScale?: number }) {
+  const { t } = useTranslation()
   const root = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null)
   const [frame, setFrame] = useState({ left: 0, top: 0, width: 0, height: 0 })
   const [boxes, setBoxes] = useState<SubtitleBox[]>([])
@@ -89,19 +97,19 @@ export function VideoSubtitleOverlay({ subtitles, editor, viewScale = 1 }: { sub
     state.editor.onPreview?.(false)
     state.editor.onChange(state.subtitles.map(item => item.id === id ? { ...item, ...patch } : item))
   }
-  return <div ref={root} className="video-subtitle-overlay" aria-label="视频字幕">
+  return <div ref={root} className="video-subtitle-overlay" aria-label={t('subtitleEditor.overlay')}>
     <div className="video-subtitle-frame" style={frame}>
       <canvas ref={canvas} aria-hidden="true" />
       {editor && boxes.map(box => {
         const subtitle = subtitles.find(item => item.id === box.id)
         if (!subtitle) return null
         const style: CSSProperties = { left: box.x, top: box.y, width: box.width, height: box.height }
-        return editingId === box.id ? <textarea key={box.id} ref={inlineInput} className="video-subtitle-inline" aria-label="画面字幕内容" maxLength={500} value={subtitle.text}
+        return editingId === box.id ? <textarea key={box.id} ref={inlineInput} className="video-subtitle-inline" aria-label={t('subtitleEditor.inline')} dir="auto" maxLength={500} value={subtitle.text}
           style={{ ...style, fontFamily: subtitle.fontFamily, fontWeight: subtitle.fontWeight, fontSize: box.fontSize, lineHeight: `${box.lineHeight}px`, padding: box.padding, color: subtitle.color, background: subtitle.backgroundColor || '#18181b' }}
           disabled={editor.disabled} onChange={event => change(box.id, { text: event.target.value })} onBlur={() => setEditingId(undefined)}
           onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape') setEditingId(undefined) }} />
           : <button key={box.id} type="button" className={'video-subtitle-hit' + (editor.selectedId === box.id ? ' is-selected' : '')} style={style}
-            aria-label={`编辑字幕：${subtitle.text}`} disabled={editor.disabled} title="拖动调整位置，双击编辑文字"
+            aria-label={t('subtitleEditor.edit', { text: subtitle.text })} disabled={editor.disabled} title={t('subtitleEditor.moveHint')}
             onClick={() => editor.onSelect(box.id)} onDoubleClick={event => { event.stopPropagation(); editor.onSelect(box.id); setEditingId(box.id) }}
             onKeyDown={event => {
               event.stopPropagation()
@@ -161,6 +169,7 @@ function SubtitleSelect({ label, value, options, disabled, onChange }: {
 export function VideoSubtitlePanel({ node, editor, style, onClose }: {
   node: VideoCanvasNode; editor: VideoSubtitleEditor; style?: CSSProperties; onClose(): void
 }) {
+  const { t } = useTranslation()
   const selected = editor.subtitles.find(item => item.id === editor.selectedId)
   const start = node.trimStartMs ?? 0, end = node.trimEndMs ?? node.durationMs
   const update = (patch: Partial<VideoSubtitle>) => editor.onChange(editor.subtitles.map(item => item.id === selected?.id ? { ...item, ...patch } : item))
@@ -169,30 +178,30 @@ export function VideoSubtitlePanel({ node, editor, style, onClose }: {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [onClose, editor.disabled])
-  return <section className="video-subtitle-panel" style={style} role="dialog" aria-modal="false" aria-label="字幕设置" onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
-    <header><div><h2>字幕参数</h2><p>{selected ? `第 ${editor.subtitles.indexOf(selected) + 1} 段字幕 · 编辑内容与样式` : '请在下方时间轴选择字幕'}</p></div><button type="button" aria-label="关闭字幕设置" disabled={editor.disabled} onClick={onClose}>×</button></header>
+  return <section className="video-subtitle-panel" style={style} role="dialog" aria-modal="false" aria-label={t('subtitleEditor.settings')} onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
+    <header><div><h2>{t('subtitleEditor.parameters')}</h2><p>{selected ? t('subtitleEditor.selected', { index: editor.subtitles.indexOf(selected) + 1 }) : t('subtitleEditor.select')}</p></div><button type="button" aria-label={t('subtitleEditor.close')} disabled={editor.disabled} onClick={onClose}>×</button></header>
     <div className="video-subtitle-panel-body"><fieldset disabled={editor.disabled}>
       {selected && <>
-        <label className="is-wide">字幕内容<textarea aria-label="字幕内容" maxLength={500} rows={3} value={selected.text} onChange={event => update({ text: event.target.value })} /></label>
-        <label>字体<SubtitleSelect label="字幕字体" value={selected.fontFamily} disabled={editor.disabled} options={[...new Set([...SUBTITLE_FONTS, selected.fontFamily])].map(font => ({ value: font, label: font }))} onChange={fontFamily => update({ fontFamily })} /></label>
-        <label>字号<SubtitleNumberInput key={selected.id} label="字幕字号" min={12} max={160} value={selected.fontSize} onValueChange={fontSize => update({ fontSize })} /></label>
-        <div className="video-subtitle-color"><span>文字颜色</span><ColorField label="字幕颜色" value={selected.color} disabled={editor.disabled} onChange={color => update({ color })} /></div>
-        <label>字重<SubtitleSelect label="字幕字重" value={String(selected.fontWeight)} disabled={editor.disabled} options={[...new Set([400, 600, 700, selected.fontWeight])].map(weight => ({ value: String(weight), label: weight === 400 ? '常规' : weight === 600 ? '半粗' : weight === 700 ? '加粗' : String(weight) }))} onChange={value => update({ fontWeight: Number(value) })} /></label>
-        <label className="video-subtitle-check is-wide"><input aria-label="字幕底色" type="checkbox" checked={Boolean(selected.backgroundColor)} onChange={event => update({ backgroundColor: event.target.checked ? '#000000' : undefined })} />黑色底色</label>
-        <label className="video-subtitle-check is-wide"><input aria-label="全片显示字幕" type="checkbox" checked={selected.startMs === 0 && selected.endMs === undefined} disabled={end === undefined} onChange={event => update(event.target.checked ? { startMs: 0, endMs: undefined } : { startMs: start, endMs: end })} />全片显示</label>
+        <label className="is-wide">{t('subtitleEditor.content')}<textarea aria-label={t('subtitleEditor.content')} dir="auto" maxLength={500} rows={3} value={selected.text} onChange={event => update({ text: event.target.value })} /></label>
+        <label>{t('subtitleEditor.font')}<SubtitleSelect label={t('subtitleEditor.fontAria')} value={selected.fontFamily} disabled={editor.disabled} options={[...new Set([...SUBTITLE_FONTS, selected.fontFamily])].map(font => ({ value: font, label: font }))} onChange={fontFamily => update({ fontFamily })} /></label>
+        <label>{t('subtitleEditor.size')}<SubtitleNumberInput key={selected.id} label={t('subtitleEditor.sizeAria')} min={12} max={160} value={selected.fontSize} onValueChange={fontSize => update({ fontSize })} /></label>
+        <div className="video-subtitle-color"><span>{t('subtitleEditor.color')}</span><ColorField label={t('subtitleEditor.colorAria')} value={selected.color} disabled={editor.disabled} onChange={color => update({ color })} /></div>
+        <label>{t('subtitleEditor.weight')}<SubtitleSelect label={t('subtitleEditor.weightAria')} value={String(selected.fontWeight)} disabled={editor.disabled} options={[...new Set([400, 600, 700, selected.fontWeight])].map(weight => ({ value: String(weight), label: weight === 400 ? t('subtitleEditor.regular') : weight === 600 ? t('subtitleEditor.semibold') : weight === 700 ? t('subtitleEditor.bold') : String(weight) }))} onChange={value => update({ fontWeight: Number(value) })} /></label>
+        <label className="video-subtitle-check is-wide"><input aria-label={t('subtitleEditor.background')} type="checkbox" checked={Boolean(selected.backgroundColor)} onChange={event => update({ backgroundColor: event.target.checked ? '#000000' : undefined })} />{t('subtitleEditor.black')}</label>
+        <label className="video-subtitle-check is-wide"><input aria-label={t('subtitleEditor.wholeAria')} type="checkbox" checked={selected.startMs === 0 && selected.endMs === undefined} disabled={end === undefined} onChange={event => update(event.target.checked ? { startMs: 0, endMs: undefined } : { startMs: start, endMs: end })} />{t('subtitleEditor.whole')}</label>
         <>
-          <label>开始（秒）<SubtitleNumberInput key={selected.id} label="字幕开始时间" min={0} max={end === undefined ? undefined : (end - start) / 1000} step={0.001} value={Math.max(0, selected.startMs - start) / 1000} onValueChange={seconds => update({ startMs: start + Math.round(seconds * 1000) })} /></label>
-          <label>结束（秒）<SubtitleNumberInput key={selected.id} label="字幕结束时间" min={0} max={end === undefined ? undefined : (end - start) / 1000} step={0.001} placeholder="视频结尾" value={selected.endMs === undefined ? (end === undefined ? undefined : (end - start) / 1000) : Math.max(0, selected.endMs - start) / 1000} onValueChange={seconds => update({ endMs: start + Math.round(seconds * 1000) })} onClear={() => update({ endMs: undefined })} /></label>
+          <label>{t('subtitleEditor.start')}<SubtitleNumberInput key={selected.id} label={t('subtitleEditor.startAria')} min={0} max={end === undefined ? undefined : (end - start) / 1000} step={0.001} value={Math.max(0, selected.startMs - start) / 1000} onValueChange={seconds => update({ startMs: start + Math.round(seconds * 1000) })} /></label>
+          <label>{t('subtitleEditor.end')}<SubtitleNumberInput key={selected.id} label={t('subtitleEditor.endAria')} min={0} max={end === undefined ? undefined : (end - start) / 1000} step={0.001} placeholder={t('subtitleEditor.clipEnd')} value={selected.endMs === undefined ? (end === undefined ? undefined : (end - start) / 1000) : Math.max(0, selected.endMs - start) / 1000} onValueChange={seconds => update({ endMs: start + Math.round(seconds * 1000) })} onClear={() => update({ endMs: undefined })} /></label>
         </>
       </>}
-      {selected ? <p className="is-wide video-subtitle-hint">拖动画面文字定位，双击可直接编辑。</p> : <p className="is-wide video-subtitle-empty">{editor.subtitles.length ? '在下方时间轴选中一段字幕，即可调整参数。' : '点击下方时间轴「＋ 字幕」开始添加。'}</p>}
+      {selected ? <p className="is-wide video-subtitle-hint">{t('subtitleEditor.positionHint')}</p> : <p className="is-wide video-subtitle-empty">{editor.subtitles.length ? t('subtitleEditor.selectHint') : t('subtitleEditor.addHint')}</p>}
     </fieldset></div>
     <div className="video-subtitle-clear">
       <button type="button" disabled={editor.disabled || !editor.subtitles.length} onClick={() => {
         if (editor.disabled || !editor.subtitles.length) return
         editor.onChange([]); editor.onSelect(undefined)
-      }}>一键去除字幕</button>
-      <p className="video-subtitle-hint">仅移除添加的字幕，不处理原视频自带字幕。点击「应用」后保存。</p>
+      }}>{t('subtitleEditor.clear')}</button>
+      <p className="video-subtitle-hint">{t('subtitleEditor.clearHint')}</p>
     </div>
   </section>
 }

@@ -4,14 +4,16 @@
  * [POS]: 媒体功能回归；纯计算用例不读取真实宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import test from 'node:test'
+import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import * as React from 'react'
 import type { MediaProjectTrack, MediaProjectMediaClip } from '@monkeyai/protocol'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 const waveformWindows: Array<{ sourceStartMs?: number; durationMs?: number }> = []
 const loader = createSourceLoader({ '@/services/host': { windowTarget: () => null, host: {} },
@@ -92,7 +94,7 @@ test('拖转场到两个片段接缝时高亮并应用，支持撤销与重做',
   await React.act(async () => root.render(React.createElement(MediaProjectEditor, { sessionId: 's', designPath: 'd', node, nodes: [], onClose() {}, onConfirm(value: MediaProjectTrack[]) { saved = value } })))
   const button = (name: string) => container.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!
   await React.act(async () => button('转场').click())
-  const card = button('应用转场 擦除')
+  const card = button('转场 擦除')
   assert.equal(card.draggable, true)
   const values = new Map<string, string>()
   const transfer = { types: ['application/x-monkeyai-media-transition'], setData: (type: string, value: string) => values.set(type, value), getData: (type: string) => values.get(type) ?? '', effectAllowed: '', dropEffect: '' }
@@ -142,7 +144,7 @@ for (const offset of [.5, 20, -20]) test(`第二个视频边界差 ${offset}ms �
   const lane = container.querySelector<HTMLElement>('[data-track-id="v"]')!
   Object.defineProperty(lane, 'getBoundingClientRect', { value: () => ({ left: 0, width: 1000 }) })
   for (const [label, kind] of [['交叉淡化', 'cross-dissolve'], ['淡入黑场', 'fade-black'], ['淡入白场', 'fade-white'], ['擦除', 'wipe'], ['滑动', 'slide'], ['推动', 'push'], ['缩放', 'zoom']]) {
-    const card = button(`应用转场 ${label}`)
+    const card = button(`转场 ${label}`)
     await React.act(async () => card.click())
     const transfer = { types: ['application/x-monkeyai-media-transition'], getData: () => kind }
     const drop = new window.MouseEvent('drop', { bubbles: true, cancelable: true, clientX: 275 })
@@ -453,7 +455,7 @@ test('adjust panel edits selected media clip volume with type-specific tabs', as
   await React.act(async () => volume.dispatchEvent(new window.Event('input', { bubbles: true })))
   await React.act(async () => [...container.querySelectorAll<HTMLButtonElement>('.media-project-adjust-tabs button')].find(item => item.textContent === '效果')!.click())
   await React.act(async () => container.querySelector<HTMLButtonElement>('[data-section-id="video-effects"] > button')!.click())
-  assert.match(container.querySelector('.media-project-adjust-panel')!.textContent ?? '', /No effects applied/)
+  assert.match(container.querySelector('.media-project-adjust-panel')!.textContent ?? '', /尚未应用效果/)
   assert.ok(container.querySelector('[data-section-id="pip"]'))
   await React.act(async () => [...container.querySelectorAll('button')].find(item => item.textContent === '保存')!.click())
   const video = saved[0]!.clips[0]!
@@ -570,14 +572,14 @@ test('右键向前合并空隙后转场可用，支持一步撤销和重做', as
   assert.equal(button('选择片段 第二个视频').style.left, `${4_400 / 21_000 * 100}%`)
   assert.equal(container.querySelector('[aria-label="时间轴播放头"]')!.getAttribute('aria-valuenow'), '4400')
   await React.act(async () => button('转场').click())
-  assert.equal(button('应用转场 擦除').getAttribute('aria-disabled'), 'false')
+  assert.equal(button('转场 擦除').getAttribute('aria-disabled'), 'false')
   await openMenu()
   assert.equal(button('向前合并空隙').disabled, true, '已贴合时不能重复合并')
   await React.act(async () => button('撤销').click())
   assert.equal(button('选择片段 第二个视频').style.left, `${5_000 / 21_000 * 100}%`)
   assert.equal(button('撤销').disabled, true, '合并只记录一条历史')
   await React.act(async () => button('转场').click())
-  assert.equal(button('应用转场 擦除').draggable, true, '素材卡片不因选中片段缺少相邻接缝而禁用')
+  assert.equal(button('转场 擦除').draggable, true, '素材卡片不因选中片段缺少相邻接缝而禁用')
   assert.match(container.querySelector('.media-project-transition-panel')!.textContent ?? '', /添加相邻片段预览/)
   await React.act(async () => button('重做').click())
   await React.act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '保存')!.click())
@@ -653,7 +655,7 @@ test('locked projects disable editing while retaining selection and playback', a
   const node = { id: 'p', projectKind: 'video', locked: true, width: 640, height: 360, tracks: tracks() }
   await React.act(async () => root.render(React.createElement(MediaProjectEditor, { sessionId: 's', designPath: 'd', node, nodes: [], onClose() {}, onConfirm() { saves++ }, onDirtyChange(value: boolean) { dirty = value } })))
   const button = (name: string) => container.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!
-  for (const name of ['添加轨道', '工程分辨率', '视频隐藏', '视频静音', '视频锁定', '删除视频', '添加 视频 到时间线']) {
+  for (const name of ['添加轨道', '工程分辨率', '隐藏视频', '将视频静音', '锁定视频', '删除视频', '添加 视频 到时间线']) {
     assert.equal(button(name).disabled, true, `${name} 必须禁用`)
     await React.act(async () => button(name).click())
   }
@@ -779,7 +781,7 @@ test('text panel separates text tracks from imported subtitle tracks', async t =
     editingOverlay.blur()
   })
   assert.equal(container.querySelector<HTMLElement>('.media-project-player-subtitle[data-clip-id]')!.textContent, '窗口内编辑的文本')
-  assert.ok(container.querySelector('[aria-label="缩小文本左上角"]'), '选中文本显示缩放控制点')
+  assert.ok(container.querySelector('[aria-label="拖动左上角调整文字大小"]'), '选中文本显示缩放控制点')
   assert.ok(container.querySelector('[aria-label="旋转文本"]'), '选中文本显示旋转手柄')
   await React.act(async () => container.querySelector('.media-project-player-stage')!.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true })))
   assert.equal(container.querySelector('.media-project-text-selection-box'), null, '点击预览舞台其他区域后取消文本选中状态')
@@ -1016,7 +1018,7 @@ test('toolbar keeps timeline zoom and exposes track, layer and subtitle menus wi
   await React.act(async () => button('轨道图层')!.click())
   assert.deepEqual([...container.querySelectorAll('.media-project-layer-popover [role="menuitem"]')].map(item => item.textContent), ['视频', '音频', '字幕'])
   await React.act(async () => button('字幕工具')!.click())
-  assert.deepEqual([...container.querySelectorAll('.media-project-subtitle-popover [role="menuitem"]')].map(item => item.textContent), ['导入字幕文件...', '导出为 SRT'])
+  assert.deepEqual([...container.querySelectorAll('.media-project-subtitle-popover [role="menuitem"]')].map(item => item.textContent), ['导入字幕文件…', '导出为 SRT'])
   assert.equal(button('字幕工具')!.getAttribute('aria-expanded'), 'true')
   await React.act(async () => button('添加轨道')!.click())
   assert.ok(container.querySelector('.media-project-track-menu'))

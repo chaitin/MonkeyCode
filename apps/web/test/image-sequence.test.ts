@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 使用画布命中、帧时长与序列画幅算法。
+ * [OUTPUT]: 验证拖放拒绝原因、帧排序、裁剪坐标和循环播放。
+ * [POS]: 图片序列纯逻辑回归。界面负责按语言解释原因。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { sequenceCanvasRatio, sequenceCanvasSize, sequencePanCrop, sequenceClips, sequenceFrameDuration, sequencePlaybackPosition, imageSequenceDropTarget, imageSequenceTargetReason, sortSequenceImages } from '../src/features/design-canvas/image-sequence.ts'
@@ -19,8 +25,11 @@ test('sequence drops hit the frontmost video in the same scope, excluding dragge
   assert.equal(hit([{ ...target, groupId: 'g' }, image]), undefined)
   assert.equal(hit([{ ...target, groupId: 'g' }, { ...image, groupId: 'g' }], ['image'], 'g'), 'target')
   assert.equal(hit([{ ...target, locked: true }, image]), 'target', '返回拒绝目标以显示原因，而非穿透它')
-  assert.match(imageSequenceTargetReason({ ...target, source: 'assets/videos/a.mp4' }, false)!, /视频工程/)
-  assert.match(imageSequenceTargetReason(target, true)!, /锁定/)
+  assert.equal(imageSequenceTargetReason({ ...target, source: 'assets/videos/a.mp4' }, false), 'hasVideo')
+  assert.equal(imageSequenceTargetReason(target, true), 'locked')
+  const frame = { id: 'f', source: image.source, startMs: 0, durationMs: 100 }
+  assert.equal(imageSequenceTargetReason({ ...target, clips: Array(120).fill(frame) }, false), 'full')
+  assert.equal(imageSequenceTargetReason(target, false), undefined)
 })
 
 test('canvas images use spatial order, and edits close gaps without changing inputs', () => {

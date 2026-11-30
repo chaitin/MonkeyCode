@@ -91,7 +91,7 @@ test('conversation video loads on visibility with custom controls and no autopla
   assert.equal(download.textContent, '', '底栏下载入口只显示图标')
   assert.ok(download.querySelector('svg'))
   assert.equal(download.title, 'video.save')
-  assert.ok(f.container.querySelector('[aria-label="视频播放控制"]'))
+  assert.ok(f.container.querySelector('[aria-label="video.controls.group"]'))
   assert.equal(video.playsInline, true)
   assert.equal(video.autoplay, false)
   assert.equal(video.preload, 'metadata')

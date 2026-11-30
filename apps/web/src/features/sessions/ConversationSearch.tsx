@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖独立历史及工具全文读取、正文、工具与小结内容变更订阅、显示中的消息、排版偏好、贴底上下文与搜索缓存。
- * [OUTPUT]: 提供工具菜单与 Ctrl+F/⌘F 共用的当前对话搜索、进度、固定大小结果窗口、摘要、输入框回车选择和按需跳转；换词清除旧高亮，按钮保留原生键盘激活；工具字段及截断输出在后台索引，选中才展开定位；文件显示名在后台验证，补读恢复只清理对应错误。
+ * [OUTPUT]: 搜索中的语言变更保留分页读取与用户选择。 提供工具菜单与 Ctrl+F/⌘F 共用的当前对话搜索、进度、固定大小结果窗口、摘要、输入框回车选择和按需跳转；换词清除旧高亮，按钮保留原生键盘激活；工具字段及截断输出在后台索引，选中才展开定位；文件显示名在后台验证，补读恢复只清理对应错误。
  * [POS]: 消息流上方的非模态搜索面板；后台读取不修改显示消息或滚动位置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -40,6 +40,13 @@ export function ConversationSearch({ sessionId, files, streamingId }: { sessionI
   const historyRevision = useSessions(state => state.views[sessionId]?.historySeq ?? 0)
   const userMarkdown = usePrefs(state => state.renderUserMarkdown)
   const cache = useRef(new ConversationSearchHistory())
+  // 查找只用验证作用域和候选路径。阅读区换页可能重建打开文件的回调，查找无需重新读历史。
+  const fileAdapter = useRef(files)
+  fileAdapter.current = files
+  const fileContext = files?.contextKey ?? files
+  const fileRoot = files?.root
+  const paths = files?.paths
+  const filePaths = useMemo(() => JSON.stringify(paths), [paths])
   const input = useRef<HTMLInputElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const previousFocus = useRef<HTMLElement | null>(null)
@@ -54,7 +61,6 @@ export function ConversationSearch({ sessionId, files, streamingId }: { sessionI
   const [selected, setSelected] = useState<string>()
   const [resultPage, setResultPage] = useState(0)
   const enabled = open && Boolean(query)
-  const workspace = t('files.reference.workspace')
 
   const close = () => {
     setOpen(false)
@@ -121,7 +127,7 @@ export function ConversationSearch({ sessionId, files, streamingId }: { sessionI
     let refreshing = false
     let changedSeq = 0
     let timer: ReturnType<typeof setTimeout> | undefined
-    const history = new ConversationSearchHistory(files, workspace, () => { if (active) setRevision(version => version + 1) }, id => fetchToolOutput(sessionId, id), call => {
+    const history = new ConversationSearchHistory(fileAdapter.current, () => translate.current('files.reference.workspace'), () => { if (active) setRevision(version => version + 1) }, id => fetchToolOutput(sessionId, id), call => {
       const continued = continuedAgentId(call)
       const tasks = useSessions.getState().views[sessionId]?.tasks
       const task = tasks?.find(item => item.toolCallId === call.id || item.lastToolCallId === call.id) ?? (continued ? tasks?.find(item => item.type === 'agent' && item.agentId === continued) : undefined)
@@ -197,7 +203,7 @@ export function ConversationSearch({ sessionId, files, streamingId }: { sessionI
       }
     })()
     return () => { active = false; history.dispose(); clearTimeout(timer); unwatch() }
-  }, [enabled, ready, readPage, watchSearch, sessionId, retry, files, workspace])
+  }, [enabled, ready, readPage, watchSearch, sessionId, retry, fileContext, fileRoot, filePaths])
 
   const hits = useMemo(() => open ? cache.current.hits(query, messages, userMarkdown, historyRevision, streamingId, toolCalls) : [], [open, query, messages, userMarkdown, historyRevision, revision, streamingId, toolCalls, tasks, t])
   const current = hits.findIndex(hit => hit.key === selected)
@@ -227,7 +233,7 @@ export function ConversationSearch({ sessionId, files, streamingId }: { sessionI
   const searchError = error || refreshError || cache.current.tools.error
   return <div ref={panel} className="conversation-search" role="search" aria-label={t('session.search.label')}>
     <div className="conversation-search-toolbar">
-      <input ref={input} className="conversation-search-input" type="text" value={value} aria-label={t('session.search.label')} placeholder={t('session.search.placeholder')} onKeyDown={event => {
+      <input ref={input} dir="auto" className="conversation-search-input" type="text" value={value} aria-label={t('session.search.label')} placeholder={t('session.search.placeholder')} onKeyDown={event => {
         if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229) return
         if (event.key === 'Enter') {
           event.preventDefault()
@@ -265,7 +271,7 @@ export function ConversationSearch({ sessionId, files, streamingId }: { sessionI
       {results.slice(windowStart, windowStart + RESULT_BATCH).map((hit, index) => <li key={hit.key} aria-setsize={results.length} aria-posinset={windowStart + index + 1}>
         <button type="button" className="conversation-search-result" aria-current={hit.key === selected ? 'true' : undefined} onClick={() => choose(hit)}>
           <span className="conversation-search-role">{t(hit.tool ? 'session.search.tool' : hit.role === 'user' ? 'session.search.user' : 'session.search.assistant')}</span>
-          <span className="conversation-search-excerpt">{hit.before}<mark>{hit.match}</mark>{hit.after}</span>
+          <span dir="auto" className="conversation-search-excerpt">{hit.before}<mark>{hit.match}</mark>{hit.after}</span>
         </button>
       </li>)}
     </ol>

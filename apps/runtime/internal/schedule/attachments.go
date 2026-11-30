@@ -1,5 +1,5 @@
 // [INPUT]: 依赖计划附件快照、内置样例与工作区根目录。
-// [OUTPUT]: 按来源读取附件，以源计划修订验证复制请求，为目标计划保存独立快照。
+// [OUTPUT]: 提供随包入职样例的文件名清单，按来源读取附件，为目标计划保存独立快照。
 // [POS]: 保存时按来源选择文件权限，执行时只读取计划绑定的快照。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package schedule
@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,7 +37,34 @@ var onboardingSamples embed.FS
 var onboardingNames = map[string]string{
 	"zh/checklist": "入职首日清单.md", "zh/accounts": "账号开通指南.md", "zh/training": "首周培训安排.csv",
 	"en/checklist": "First-day checklist.md", "en/accounts": "Account setup guide.md", "en/training": "First-week training.csv",
+	"zh-TW/checklist":  "到職首日檢查清單.md",
+	"zh-TW/accounts":   "帳號啟用指南.md",
+	"zh-TW/training":   "第一週培訓安排.csv",
+	"ja-JP/checklist":  "入社初日のチェックリスト.md",
+	"ja-JP/accounts":   "アカウント設定ガイド.md",
+	"ja-JP/training":   "入社初週の研修予定.csv",
+	"ko-KR/checklist":  "입사 첫날 체크리스트.md",
+	"ko-KR/accounts":   "계정 설정 안내.md",
+	"ko-KR/training":   "첫 주 교육 일정.csv",
+	"es-419/checklist": "Lista para el primer día.md",
+	"es-419/accounts":  "Guía de configuración de cuentas.md",
+	"es-419/training":  "Capacitación de la primera semana.csv",
+	"fr-FR/checklist":  "Liste de vérification du premier jour.md",
+	"fr-FR/accounts":   "Guide de configuration des comptes.md",
+	"fr-FR/training":   "Programme de formation de la première semaine.csv",
+	"de-DE/checklist":  "Checkliste für den ersten Arbeitstag.md",
+	"de-DE/accounts":   "Anleitung zur Kontoeinrichtung.md",
+	"de-DE/training":   "Schulungsplan für die erste Woche.csv",
+	"ru-RU/checklist":  "Памятка на первый рабочий день.md",
+	"ru-RU/accounts":   "Настройка рабочих учётных записей.md",
+	"ru-RU/training":   "План обучения на первую неделю.csv",
+	"ar/checklist":     "قائمة مهام اليوم الأول.md",
+	"ar/accounts":      "دليل إعداد الحسابات.md",
+	"ar/training":      "جدول التدريب للأسبوع الأول.csv",
 }
+
+// OnboardingSampleNames 供桌面在握手后展示执行设备实际能保存的样例。
+func OnboardingSampleNames() map[string]string { return maps.Clone(onboardingNames) }
 
 func attachmentSource(ref Attachment, remaining int64) ([]byte, error) {
 	if strings.HasPrefix(ref.URI, "schedule-sample:") {

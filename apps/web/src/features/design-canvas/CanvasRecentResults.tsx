@@ -1,3 +1,10 @@
+/**
+ * [INPUT]: 当前层级和视口、画布结果、桌面词表与显式定位回调。
+ * [OUTPUT]: 按目的地合并视野外的新增结果，按界面语言提示数量和下一项。
+ * [POS]: 画布结果导航；用户标题按原文显示，切换语言保持队列和视口。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { useTranslation } from 'react-i18next'
 import { useEffect, useRef, useState } from 'react'
 import { isProductionRecord, type CanvasDocument, type CanvasNode } from '@monkeyai/protocol'
 import { nodeBounds, type Point } from './navigation-geometry'
@@ -28,14 +35,14 @@ function destinationKey(node: CanvasNode, activeGroupId?: string): string {
   return `node:${node.id}`
 }
 
-function destinationName(locate: CanvasNode, view: CanvasNode): string {
-  if (view.type === 'group') return view.title?.trim() || '未命名容器'
+function destinationName(locate: CanvasNode, view: CanvasNode, t: (key: string) => string): string {
+  if (view.type === 'group') return view.title?.trim() || t('canvasResults.unnamedGroup')
   if ('title' in locate && locate.title?.trim()) return locate.title.trim()
-  if (locate.type === 'text') return locate.textRole === 'storyboard' ? '分镜' : '文稿'
-  if (locate.type === 'image') return '图片'
-  if (locate.type === 'video') return '视频'
-  if (locate.type === 'media-project') return '成片'
-  return '结果'
+  if (locate.type === 'text') return locate.textRole === 'storyboard' ? t('canvasResults.storyboard') : t('canvasResults.manuscript')
+  if (locate.type === 'image') return t('canvasResults.image')
+  if (locate.type === 'video') return t('canvasResults.video')
+  if (locate.type === 'media-project') return t(locate.projectKind === 'audio' ? 'mediaExport.audioProject' : 'mediaExport.videoProject')
+  return t('canvasResults.result')
 }
 
 export function CanvasRecentResults({ document, activeGroupId, offset, scale, size, onLocate, followTextResults = false, onReveal }: {
@@ -48,6 +55,7 @@ export function CanvasRecentResults({ document, activeGroupId, offset, scale, si
   followTextResults?: boolean
   onReveal?(nodeId: string): void
 }) {
+  const { t } = useTranslation()
   const reveal = useRef(onReveal)
   reveal.current = onReveal
   const previous = useRef<{ id: string; nodes: Map<string, CanvasNode> } | undefined>(undefined)
@@ -111,14 +119,14 @@ export function CanvasRecentResults({ document, activeGroupId, offset, scale, si
   })
   const next = pending.at(-1)
   if (!next) return null
-  const name = destinationName(next.locate, next.view)
+  const name = destinationName(next.locate, next.view, t)
   const consume = (ids: string[]) => {
     for (const id of ids) consumed.current.add(id)
     setQueue(current => current.filter(id => !consumed.current.has(id)))
   }
   return <div className="design-canvas-recent-results" role="status" onPointerDown={event => event.stopPropagation()}>
-    <span>有 {pending.length} 处新增结果在当前视野外</span>
-    <button type="button" aria-label="定位新增结果" title={name} onClick={() => { consume(next.ids); onLocate(next.locate.id) }}>下一个：{name}</button>
-    <button type="button" aria-label="关闭新增结果提示" onClick={() => consume(queue)}>关闭</button>
+    <span>{t('canvasResults.offscreen', { count: pending.length })}</span>
+    <button type="button" aria-label={t('canvasResults.locate')} title={name} onClick={() => { consume(next.ids); onLocate(next.locate.id) }}>{t('canvasResults.next')}<bdi dir="auto">{name}</bdi></button>
+    <button type="button" aria-label={t('canvasResults.dismiss')} onClick={() => consume(queue)}>{t('common.close')}</button>
   </div>
 }

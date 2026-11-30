@@ -1,14 +1,15 @@
 /**
- * [INPUT]: 依赖画布快捷键目录、当前工具上下文及页面注入的设置与反馈入口。
- * [OUTPUT]: 提供 CanvasHelpMenu，展开指南、反馈和当前画布可用的快捷键。
+ * [INPUT]: 依赖画布快捷键目录、当前语言、工具上下文及页面注入的设置与反馈入口。
+ * [OUTPUT]: 帮助入口的悬停提示和读屏名称使用同一词条。提供 CanvasHelpMenu，展开指南、反馈和当前画布可用的快捷键。
  * [POS]: 画布帮助入口；跨功能的弹窗由页面回调打开，按键说明复用独立目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowRight01Icon, BulbIcon, Comment01Icon, HelpCircleIcon, InboxIcon, KeyboardIcon } from '@hugeicons/core-free-icons'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
-import { canvasShortcutGroups, type CanvasShortcutContext, type ShortcutChord, type ShortcutGroup } from './canvas-shortcuts'
+import { canvasShortcutGroups, canvasShortcutKeys, type CanvasShortcutContext, type ShortcutChord, type ShortcutGroup } from './canvas-shortcuts'
 
 type HelpPanel = 'tutorial' | 'feedback' | 'wish' | 'shortcuts'
 
@@ -19,11 +20,11 @@ export interface CanvasHelpMenuProps {
   shortcutContext?: CanvasShortcutContext
 }
 
-const items: Array<{ id: HelpPanel; label: string; icon: typeof BulbIcon }> = [
-  { id: 'tutorial', label: '教程', icon: BulbIcon },
-  { id: 'feedback', label: '反馈', icon: InboxIcon },
-  { id: 'wish', label: '功能许愿', icon: Comment01Icon },
-  { id: 'shortcuts', label: '快捷键', icon: KeyboardIcon },
+const items: Array<{ id: HelpPanel; icon: typeof BulbIcon }> = [
+  { id: 'tutorial', icon: BulbIcon },
+  { id: 'feedback', icon: InboxIcon },
+  { id: 'wish', icon: Comment01Icon },
+  { id: 'shortcuts', icon: KeyboardIcon },
 ]
 
 function chordText(chord: ShortcutChord): string {
@@ -32,16 +33,18 @@ function chordText(chord: ShortcutChord): string {
 }
 
 function ShortcutKeys({ chords }: { chords: ShortcutChord[] }) {
-  return <span className="design-help-keys">
+  const { t } = useTranslation()
+  return <span className="design-help-keys" dir="ltr">
     {chords.map((chord, chordIndex) => <span key={chordIndex} className="design-help-chord">
-      {chordIndex > 0 && <span className="design-help-key-sep">或</span>}
+      {chordIndex > 0 && <span className="design-help-key-sep">{t('canvasHelp.or')}</span>}
       {chord.keys.map((key, keyIndex) => <kbd key={`${chordIndex}-${keyIndex}`}>{key}</kbd>)}
     </span>)}
   </span>
 }
 
 function ShortcutGroups({ context }: { context?: CanvasShortcutContext }) {
-  const groups = canvasShortcutGroups(context)
+  const { t } = useTranslation()
+  const groups = canvasShortcutGroups(t, context)
   const [override, setOverride] = useState<Record<string, boolean>>({})
   const toggle = (group: ShortcutGroup) => setOverride(current => ({ ...current, [group.id]: !(current[group.id] ?? group.open) }))
   return <div className="design-help-shortcuts" onWheel={event => event.stopPropagation()}>
@@ -50,7 +53,7 @@ function ShortcutGroups({ context }: { context?: CanvasShortcutContext }) {
       return <section key={group.id} className={open ? 'is-open' : undefined}>
         <button type="button" aria-expanded={open} onClick={() => toggle(group)}>
           <span>{group.title}</span>
-          {open ? <span className="design-help-shortcut-chevron" aria-hidden="true" /> : <span className="design-help-shortcut-summary">{group.rows.slice(0, 3).map(item => `${chordText(item.chords[0]!)} ${item.label}`).join(' · ')}</span>}
+          {open ? <span className="design-help-shortcut-chevron" aria-hidden="true" /> : <span className="design-help-shortcut-summary">{group.rows.slice(0, 3).map((item, index) => <span key={item.id}>{index > 0 && ' · '}<bdi dir="ltr">{chordText(item.chords[0]!)}</bdi> {item.label}</span>)}</span>}
         </button>
         {open && <>
           <ul>
@@ -64,6 +67,7 @@ function ShortcutGroups({ context }: { context?: CanvasShortcutContext }) {
 }
 
 export function CanvasHelpMenu({ onOpenSettings: show, onOpenFeedback: showFeedback, shortcutContext }: CanvasHelpMenuProps) {
+  const { t } = useTranslation()
   const [menuOpen, setMenuOpen] = useState(false)
   const [panel, setPanel] = useState<HelpPanel | null>(null)
   const shortcutKey = [
@@ -93,42 +97,42 @@ export function CanvasHelpMenu({ onOpenSettings: show, onOpenFeedback: showFeedb
     }
   }, [panel])
 
-  return <div className="design-global-help-anchor">
+  return <div className="design-global-help-anchor" data-tooltip={t('canvasHelp.guide')}>
     <DropdownMenu open={menuOpen} onOpenChange={open => { setMenuOpen(open); if (open) setPanel(null) }}>
-      <DropdownMenuTrigger className="design-global-help" aria-label="帮助指南">
+      <DropdownMenuTrigger className="design-global-help" aria-label={t('canvasHelp.guide')}>
         <HugeiconsIcon icon={HelpCircleIcon} size={16} strokeWidth={1.5} aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" side="top" sideOffset={36} className="design-help-menu" onPointerDown={event => event.stopPropagation()}>
         {items.map(item => <DropdownMenuItem key={item.id} className="design-help-menu-item" onClick={() => { setMenuOpen(false); setPanel(item.id) }}>
           <HugeiconsIcon icon={item.icon} size={16} strokeWidth={1.6} aria-hidden="true" />
-          <span>{item.label}</span>
+          <span>{t('canvasHelp.' + item.id)}</span>
           <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.8} className="design-help-menu-chevron" aria-hidden="true" />
         </DropdownMenuItem>)}
       </DropdownMenuContent>
     </DropdownMenu>
-    {panel && <section className={'design-help-panel' + (panel === 'shortcuts' ? ' is-shortcuts' : '')} role="dialog" aria-label={items.find(item => item.id === panel)?.label}>
+    {panel && <section className={'design-help-panel' + (panel === 'shortcuts' ? ' is-shortcuts' : '')} role="dialog" aria-label={t('canvasHelp.' + panel)}>
       <header>
-        <strong>{items.find(item => item.id === panel)?.label}</strong>
-        <button type="button" aria-label="关闭帮助" onClick={() => setPanel(null)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4 12 12M12 4 4 12" /></svg></button>
+        <strong>{t('canvasHelp.' + panel)}</strong>
+        <button type="button" aria-label={t('canvasHelp.close')} onClick={() => setPanel(null)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4 12 12M12 4 4 12" /></svg></button>
       </header>
       {panel === 'tutorial' && <ol>
-        <li>用选择工具点选或框选容器，再编辑文字和图片。</li>
-        <li>移动工具或按住空格拖动画布。按住 Z 滚动滚轮缩放，松开后恢复选择和平移；Ctrl 或 ⌘ 加滚轮也可以，+ / − 以画布中心缩放。</li>
-        <li>点选上层容器即可编辑。</li>
-        <li>在画布列表里可以拖动或用箭头调整图层上下顺序，合成图片会生成新的图片容器。</li>
+        <li>{t('canvasHelp.selectGuide')}</li>
+        <li>{t('canvasHelp.panGuide', { mod: canvasShortcutKeys(shortcutContext?.mac).mod })}</li>
+        <li>{t('canvasHelp.topGuide')}</li>
+        <li>{t('canvasHelp.layersGuide')}</li>
       </ol>}
       {panel === 'feedback' && <div className="design-help-panel-body">
-        <p>遇到问题可以直接提交反馈，附上截图更容易定位；也可以导出诊断信息。</p>
-        <button type="button" onClick={() => { setPanel(null); showFeedback('bug') }}>提交反馈</button>
-        <button type="button" onClick={() => { setPanel(null); show('diagnostics') }}>打开诊断</button>
+        <p>{t('canvasHelp.reportHint')}</p>
+        <button type="button" onClick={() => { setPanel(null); showFeedback('bug') }}>{t('canvasHelp.report')}</button>
+        <button type="button" onClick={() => { setPanel(null); show('diagnostics') }}>{t('canvasHelp.diagnostics')}</button>
       </div>}
       {panel === 'wish' && <div className="design-help-panel-body">
-        <p>想要什么能力可以告诉我们，也可以在当前对话里直接说。</p>
-        <button type="button" onClick={() => { setPanel(null); showFeedback('feature') }}>提交许愿</button>
+        <p>{t('canvasHelp.wishHint')}</p>
+        <button type="button" onClick={() => { setPanel(null); showFeedback('feature') }}>{t('canvasHelp.request')}</button>
       </div>}
       {panel === 'shortcuts' && <div className="design-help-panel-body">
         <ShortcutGroups key={shortcutKey} context={shortcutContext} />
-        <button type="button" onClick={() => { setPanel(null); show('shortcuts') }}>应用快捷键</button>
+        <button type="button" onClick={() => { setPanel(null); show('shortcuts') }}>{t('canvasHelp.appKeys')}</button>
       </div>}
     </section>}
   </div>

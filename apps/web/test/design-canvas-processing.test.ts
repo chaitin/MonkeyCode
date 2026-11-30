@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 画布实体状态、受控媒体请求、图片副本及原始标题。
+ * [OUTPUT]: 验证图片任务隔离、失败恢复和消除结果的命名与落点。
+ * [POS]: 桌面媒体操作的状态回归，记录原图与副本各自的写入请求。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createSourceLoader } from './helpers/load-source.ts'
@@ -269,7 +275,7 @@ test('failed image processing can be dismissed without blocking the canvas', () 
   assert.equal(useDesignCanvas.getState().errors.session, undefined)
 })
 
-test('erase creates and processes an independent image copy', async () => {
+for (const resultTitle of [undefined, '花朵 · إزالة العناصر']) test(`erase preserves the original and the ${resultTitle ? 'localized' : 'legacy'} copy title`, async () => {
   const requests: Array<{ method: string; params: any }> = []
   let document: any = {
     id: 'canvas',
@@ -285,7 +291,7 @@ test('erase creates and processes an independent image copy', async () => {
       }
       if (params.action === 'erase') {
         const copy = document.nodes.find((node: any) => node.id === params.replaceNodeId)
-        document = { ...document, nodes: document.nodes.map((node: any) => node.id === params.replaceNodeId ? { ...copy, title: '花朵 · 智能消除', source: 'erased.png' } : node), updatedAt: 3 }
+        document = { ...document, nodes: document.nodes.map((node: any) => node.id === params.replaceNodeId ? { ...copy, title: params.resultTitle ?? '花朵 · 智能消除', source: 'erased.png' } : node), updatedAt: 3 }
         return { document, nodeIds: [params.replaceNodeId] }
       }
       return { selection: { nodeIds: params.nodeIds ?? [] } }
@@ -301,12 +307,13 @@ test('erase creates and processes an independent image copy', async () => {
   useDesignCanvas.setState({ documents: { session: document } })
   const strokes = [{ points: [{ x: 0.2, y: 0.5 }, { x: 0.8, y: 0.5 }], radius: 0.1 }, { points: [{ x: 0.5, y: 0.2 }], radius: 0.05 }]
 
-  await useDesignCanvas.getState().erase('session', 'source', strokes)
+  await useDesignCanvas.getState().erase('session', 'source', strokes, resultTitle)
 
   const create = requests.find(request => request.params.operation?.type === 'node.create')!
   const copy = create.params.operation.node
   const erase = requests.find(request => request.params.action === 'erase')!
-  assert.equal(copy.title, '花朵 · 消除副本')
+  assert.equal(copy.title, resultTitle ?? '花朵 · 消除副本')
+  assert.equal(erase.params.resultTitle, resultTitle)
   assert.equal(copy.x, 250)
   assert.notEqual(copy.id, 'source')
   assert.equal(erase.params.nodeId, copy.id)
@@ -316,6 +323,7 @@ test('erase creates and processes an independent image copy', async () => {
   assert.deepEqual(useDesignCanvas.getState().documents.session.nodes.map((node: any) => node.id), ['source', copy.id])
   assert.equal(useDesignCanvas.getState().documents.session.nodes[0].source, 'source.png')
   assert.equal(useDesignCanvas.getState().documents.session.nodes[1].source, 'erased.png')
+  assert.equal(useDesignCanvas.getState().documents.session.nodes[1].title, resultTitle ?? '花朵 · 智能消除')
   assert.deepEqual(useDesignCanvas.getState().processing.session, {})
   assert.deepEqual(useDesignCanvas.getState().splitting.session, {})
 })

@@ -1,9 +1,17 @@
-import { test } from 'node:test'
+/**
+ * [INPUT]: 真实画布帮助菜单、平台快捷键和十语离线词表。
+ * [OUTPUT]: 验证教程与反馈入口、随工具上下文变化的按键，以及打开面板时的语言切换。
+ * [POS]: 画布帮助交互的桌面回归。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { beforeEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
+
+beforeEach(async () => { await initTestI18n('zh-CN') })
 
 test('canvas help button opens the guide menu', async (t) => {
   const dom = createMarkdownDom()
@@ -85,16 +93,18 @@ test('canvas shortcuts follow the current surface instead of one flat list', asy
   const root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
 
-  const blank = canvasShortcutGroups({ mac: true })
+  const i18n = await initTestI18n('zh-CN', 'ar')
+  const translate = i18n.getFixedT('zh-CN')
+  const blank = canvasShortcutGroups(translate, { mac: true })
   assert.deepEqual(blank.map((group: { id: string }) => group.id), ['view', 'edit'])
-  const textCanvas = canvasShortcutGroups({ mac: false, nodeTypes: ['text'] })
+  const textCanvas = canvasShortcutGroups(translate, { mac: false, nodeTypes: ['text'] })
   assert.equal(textCanvas.some((group: { id: string }) => group.id === 'image'), false)
   const textGroup = textCanvas.find((group: { id: string }) => group.id === 'text')
   assert.equal(textGroup.open, true)
   assert.equal(textGroup.rows[0].label, '保存并退出')
   assert.deepEqual(textGroup.rows[0].chords[0].keys, ['Ctrl', 'S'])
   assert.equal(textGroup.rows[1].label, '退出编辑')
-  const pen = canvasShortcutGroups({ mac: true, tool: 'pen', nodeTypes: ['image', 'text'] })
+  const pen = canvasShortcutGroups(translate, { mac: true, tool: 'pen', nodeTypes: ['image', 'text'] })
   assert.equal(pen[0].id, 'pen')
   assert.equal(pen[0].open, true)
   assert.match(pen[0].note, /⌥/)
@@ -118,4 +128,10 @@ test('canvas shortcuts follow the current surface instead of one flat list', asy
   await React.act(async () => imageGroup.click())
   assert.match(panel.textContent ?? '', /确认裁剪、抠图或切图/)
   assert.doesNotMatch(panel.textContent ?? '', /Alt \/ Option/)
+  await React.act(async () => { await i18n.changeLanguage('ar') })
+  assert.equal(panel, container.querySelector('.design-help-panel'))
+  assert.equal(panel.getAttribute('aria-label'), i18n.t('canvasHelp.shortcuts'))
+  assert.ok(panel.textContent?.includes(i18n.t('canvasHelp.confirmImage')), '换语言保留展开的图片快捷键')
+  assert.equal(panel.querySelector('.design-help-keys')?.getAttribute('dir'), 'ltr')
+
 })

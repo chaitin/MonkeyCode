@@ -260,7 +260,7 @@ test('prototype style question is not rendered as a second question card', async
   assert.equal(container.querySelector('[data-interaction="question"]'), null)
   assert.equal(container.querySelector('.design-style-suggestions'), null)
   const message = container.querySelector('[data-message-id="u"]')!
-  const preferenceNotes = [...message.querySelectorAll('[aria-label^="design.preference.header"]')]
+  const preferenceNotes = [...message.querySelectorAll('.message-context-chip[role="note"]')]
   assert.deepEqual(preferenceNotes.map(note => note.getAttribute('title')), ['视觉风格「Aurora dark」：深色渐变。', '设计系统「Arc Browser」：现代产品界面。'])
   assert.equal(preferenceNotes.every(note => note.classList.contains('message-context-chip')), true)
   assert.equal(preferenceNotes[0]?.compareDocumentPosition(message.querySelector('.bg-primary')!) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING)

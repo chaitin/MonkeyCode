@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖设计会话、注入的实时输入引用读取、CanvasStore 及图片、音视频、预览三个具体协作者。
- * [OUTPUT]: 导出 DesignCanvasService，读写画布节点、导入资源、纯读快照、隔离观察选区；Agent 优先使用 runtime 已消费的引用；风格决定附带本地规范正文和准确位置。
+ * [OUTPUT]: 新建视频与工程接受创建方命名。导出 DesignCanvasService，读写画布节点、导入资源、纯读快照、隔离观察选区；Agent 优先使用 runtime 已消费的引用；风格决定附带本地规范正文和准确位置。
  * [POS]: 画布操作组合根；保留上层接口和共享状态，将素材与预览职责委托给协作者。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -173,7 +173,7 @@ export class DesignCanvasService {
     })
   }
 
-  async createMediaProject(sessionId: string, input: { groupId?: string; projectKind: 'video' | 'audio'; x: number; y: number; width?: number; height?: number }) {
+  async createMediaProject(sessionId: string, input: { groupId?: string; title?: string; initialTrackName?: string; projectKind: 'video' | 'audio'; x: number; y: number; width?: number; height?: number }) {
     const location = await this.location(sessionId)
     if ((input.projectKind !== 'video' && input.projectKind !== 'audio') || !Number.isFinite(input.x) || !Number.isFinite(input.y) || [input.width, input.height].some(value => value !== undefined && (!Number.isFinite(value) || value <= 0))) throw RequestError.invalidParams({ reason: 'invalid_canvas_media_project_position' })
     return this.wrap(() => {
@@ -181,11 +181,11 @@ export class DesignCanvasService {
       // 新建的工程只留一条同类轨道：其余音频、字幕轨道等真正用到时再由追加与文字面板按需新建，
       // 免得刚建好就摆出三条空轨道。
       const tracks: MediaProjectTrack[] = input.projectKind === 'video'
-        ? [{ id: randomUUID(), kind: 'video', name: '视频轨道 1', clips: [] }]
-        : [{ id: randomUUID(), kind: 'audio', name: '音频轨道 1', clips: [] }]
+        ? [{ id: randomUUID(), kind: 'video', name: input.initialTrackName ?? '视频轨道 1', clips: [] }]
+        : [{ id: randomUUID(), kind: 'audio', name: input.initialTrackName ?? '音频轨道 1', clips: [] }]
       const base = { width: Math.max(1, Math.round(input.width ?? (input.projectKind === 'video' ? 1440 : 560))), height: Math.max(1, Math.round(input.height ?? (input.projectKind === 'video' ? 900 : 180))) }
       const display = input.width === undefined && input.height === undefined ? preferredContainerSize(document, 'media-project', base.width, base.height) : base
-      const node: MediaProjectCanvasNode = { id: randomUUID(), type: 'media-project', ...groupMembership(input.groupId), projectKind: input.projectKind, title: input.projectKind === 'video' ? '视频工程' : '音频工程', x: input.x, y: input.y, ...display, zIndex: document.nodes.length, durationMs: 0, tracks }
+      const node: MediaProjectCanvasNode = { id: randomUUID(), type: 'media-project', ...groupMembership(input.groupId), projectKind: input.projectKind, title: input.title ?? (input.projectKind === 'video' ? '视频工程' : '音频工程'), x: input.x, y: input.y, ...display, zIndex: document.nodes.length, durationMs: 0, tracks }
       avoidContainerOverlap(this.canvases.get(location), node)
       const operation = parseCanvasOperation({ type: 'node.create', node })
       return { operation, node, document: this.canvases.apply(location, operation) }
@@ -215,14 +215,14 @@ export class DesignCanvasService {
 
   createBlankImage(...args: Parameters<CanvasImageAssets['createBlankImage']>): ReturnType<CanvasImageAssets['createBlankImage']> { return this.images.createBlankImage(...args) }
 
-  async createBlankVideo(sessionId: string, input: { groupId?: string; x: number; y: number; width?: number; height?: number }) {
+  async createBlankVideo(sessionId: string, input: { groupId?: string; title?: string; x: number; y: number; width?: number; height?: number }) {
     const location = await this.location(sessionId)
     if (!Number.isFinite(input.x) || !Number.isFinite(input.y) || [input.width, input.height].some(value => value !== undefined && (!Number.isFinite(value) || value <= 0))) throw RequestError.invalidParams({ reason: 'invalid_canvas_video_position' })
     return this.wrap(() => {
       const document = this.canvases.get(location)
       const base = { width: Math.max(1, Math.round(input.width ?? 400)), height: Math.max(1, Math.round(input.height ?? 400)) }
       const { width, height } = input.width === undefined && input.height === undefined ? preferredContainerSize(document, 'video', base.width, base.height) : base
-      const node: VideoCanvasNode = { id: randomUUID(), type: 'video', ...groupMembership(input.groupId), title: '视频容器', x: input.x, y: input.y, width, height, zIndex: document.nodes.length, empty: true, parameters: { aspectRatio: reducedAspectRatio(width, height), durationSeconds: 6 }, versions: [] }
+      const node: VideoCanvasNode = { id: randomUUID(), type: 'video', ...groupMembership(input.groupId), title: input.title ?? '视频容器', x: input.x, y: input.y, width, height, zIndex: document.nodes.length, empty: true, parameters: { aspectRatio: reducedAspectRatio(width, height), durationSeconds: 6 }, versions: [] }
       avoidContainerOverlap(this.canvases.get(location), node)
       const operation = parseCanvasOperation({ type: 'node.create', node })
       return { operation, node, document: this.canvases.apply(location, operation) }

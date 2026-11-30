@@ -1,6 +1,8 @@
 /**
  * [INPUT]: 依赖 Zustand、画布协议、设计服务与操作节点映射。
- * [OUTPUT]: 提供 useDesignCanvas，保存文档、选区、画布图片模型选择、撤销记录、媒体任务、原图恢复记录与制作问答状态。
+ * [OUTPUT]: 执行端的自定义片长副本按输入时的语言换算单位。按节点来源识别新建合成结果并在空选区中选中。创建节点时透传初始名称，展开 GIF 和追加图片时传递用户确认的界面语言。视频任务保存阶段、重试次数和原始原因，界面负责生成文案。提供 useDesignCanvas，按提交时的标题创建媒体处理副本，保存文档、选区、画布图片模型选择、撤销记录、媒体任务、原图恢复记录与制作问答状态。
+ * 撤销与重做基于观察到的画布版本。分镜冲突保留历史条目并返回稳定原因码。
+ * 制作确认返回稳定原因码。已失效的问题另带失效标记，保存结果须有已推进的制作版本。
  * [POS]: 画布实体的客户端状态；写入经设计服务，通知和重连读取按 revision 同步外部变更，编辑携带观察版本；原图后处理受阻时保留显式恢复入口，不自动重试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,12 +11,32 @@ import { type CanvasProduction, productionQuestionMatches, DESIGN_MEDIA_STAGES, 
 import { designCall, DESIGN_MEDIA_TIMEOUT_MS } from '@/services/design'
 import { errorMessage } from '@/shared/errors'
 import { canvasOperationNodeIds } from './activity'
+import { isCompositeImage } from './composite'
+import { durationForProvider } from './duration-answer'
+import i18next from 'i18next'
 
 // 画布视图：文档、选区、撤销重做与媒体处理的进行状态。读写都经设计能力（services/design）；
 // 别的窗口或 Agent 的改动经设计能力的通知进来（changed、juryChanged）；通知流断过时由 resync 补读。
 
 interface HistoryEntry { undo: CanvasOperation; redo: CanvasOperation; storyboards?: Array<{ rootId: string; before: CanvasProduction; after: CanvasProduction }> }
-interface VideoGenerationTask { request: Extract<CanvasGenerationInput, { kind: 'video' }>; status: 'running' | 'checking' | 'waiting' | 'unconfirmed' | 'failed'; error?: string; progress?: string }
+type VideoProgress = 'queued' | 'backendRunning' | 'downloading' | 'checkOriginal'
+  | { kind: 'waitOriginal'; seconds: number }
+  | { kind: 'retryProgress'; current: number; total: number; reason: string }
+  | { kind: 'raw'; message: string }
+
+const VIDEO_STATUS_POLL_MS = 30_000
+
+// 旧版执行设备通过进度消息传递重试次数。保留供应商原始原因，界面在显示时选择语言。
+function videoProgress(message?: string): VideoProgress | undefined {
+  if (message === 'pending') return 'queued'
+  if (message === 'running') return 'backendRunning'
+  if (message === 'succeeded') return 'downloading'
+  if (!message?.startsWith('正在重试')) return
+  const retry = /^正在重试\s+(\d+)\/(\d+)[：:]\s*([\s\S]*)$/.exec(message)
+  return retry ? { kind: 'retryProgress', current: Number(retry[1]), total: Number(retry[2]), reason: retry[3]! } : { kind: 'raw', message }
+}
+
+interface VideoGenerationTask { request: Extract<CanvasGenerationInput, { kind: 'video' }>; status: 'running' | 'checking' | 'waiting' | 'unconfirmed' | 'failed'; error?: string; progress?: VideoProgress }
 type ProcessingNodes = Record<string, true>
 function videoFailureStatus(reason: string, accepted = false): 'unconfirmed' | 'failed' {
   if (/^media_video_generation_(?:timeout|unknown)(?::|$)/.test(reason)) return 'unconfirmed'
@@ -33,8 +55,8 @@ let generationEpoch = 0
 type ProductionQuestions = Array<{ header: string; question: string; multiSelect?: boolean; options: Array<{ label: string; description?: string }> }>
 type ProductionAnswers = Array<{ header: string; question: string; selected: string[]; custom?: boolean }>
 interface ProductionQuestionBinding { rootId: string; confirmationId: string }
-interface PreparedProductionQuestion { questions: Array<ProductionQuestions[number] & { multiSelect: boolean }>; saveAnswer(answers: ProductionAnswers): Promise<void> }
-const changedProductionQuestion = (message = '制作确认已变化，本次回答尚未保存，请取消并重新核对最新内容') => Object.assign(new Error(message), { code: 'production_confirmation_changed' })
+interface PreparedProductionQuestion { questions: Array<ProductionQuestions[number] & { multiSelect: boolean }>; saveAnswer(answers: ProductionAnswers, inputLanguages?: readonly string[]): Promise<void> }
+const changedProductionQuestion = (message = 'production_confirmation_changed') => Object.assign(new Error(message), { code: 'production_confirmation_changed' })
 // 分镜问答只绑定完整原题，不恢复已退役的媒体生成确认。
 const sameProductionQuestionIdentity = (expected: ProductionQuestions[number], actual: ProductionQuestions[number]) => expected.header === actual.header && expected.question === actual.question && Boolean(expected.multiSelect) === Boolean(actual.multiSelect) && expected.options.length === actual.options.length && expected.options.every(option => actual.options.filter(candidate => candidate.label === option.label).length === 1)
 
@@ -61,8 +83,8 @@ interface CanvasViewState {
   videoGenerationTasks: Record<string, Record<string, VideoGenerationTask | undefined> | undefined>
   retryVideoGeneration(sessionId: string, nodeId: string): Promise<void>
   splitting: Record<string, Record<string, ImageTask> | undefined>
-  split(sessionId: string, nodeId: string, retry?: boolean, action?: 'extract_layers' | 'remove_background' | 'upscale' | 'repair', prompt?: string): Promise<void>
-  erase(sessionId: string, nodeId: string, strokes: Array<{ points: Array<{ x: number; y: number }>; radius: number }>): Promise<void>
+  split(sessionId: string, nodeId: string, retry?: boolean, action?: 'extract_layers' | 'remove_background' | 'upscale' | 'repair', prompt?: string, titles?: Pick<CanvasMediaRequest, 'resultTitle' | 'bestEffortTitle'>): Promise<void>
+  erase(sessionId: string, nodeId: string, strokes: Array<{ points: Array<{ x: number; y: number }>; radius: number }>, resultTitle?: string): Promise<void>
   errors: Record<string, string | undefined>
   selected: Record<string, CanvasSelection | undefined>
   imageGenerationModels: Record<string, string | undefined>
@@ -76,16 +98,16 @@ interface CanvasViewState {
   importExtractedMedia(sessionId: string, input: CanvasExtractedMediaImport): Promise<void>
   appendMediaProject(sessionId: string, input: { nodeId: string; kind: 'video' | 'audio'; name: string; durationMs: number } & CanvasMediaImportSource): Promise<void>
   appendVideoImage(sessionId: string, input: { nodeId: string; name: string; dataUrl: string; durationMs?: number }): Promise<void>
-  appendVideoImages(sessionId: string, input: { nodeId: string; images: Array<{ imageNodeId?: string; name?: string; dataUrl?: string; expandGif?: boolean }>; durationMs?: number }): Promise<void>
-  expandGifTimeline(sessionId: string, input: { nodeId: string; startMs?: number }): Promise<{ frameCount: number; originalFrameCount: number; durationMs: number; sampled: boolean }>
-  createImage(sessionId: string, input: { groupId?: string; x: number; y: number; width: number; height: number }): Promise<string | undefined>
-  createVideo(sessionId: string, input: { groupId?: string; x: number; y: number; width: number; height: number }): Promise<string | undefined>
-  createMediaProject(sessionId: string, input: { groupId?: string; projectKind: MediaProjectKind; x: number; y: number; width: number; height: number }): Promise<string | undefined>
-  createText(sessionId: string, input: { groupId?: string; x: number; y: number; width: number; height: number; fontSize?: number }): Promise<string | undefined>
-  createHtml(sessionId: string, input: { groupId?: string; x: number; y: number; width: number; height: number }): Promise<string | undefined>
+  appendVideoImages(sessionId: string, input: { nodeId: string; images: Array<{ imageNodeId?: string; name?: string; dataUrl?: string; expandGif?: boolean }>; durationMs?: number; language?: string }): Promise<void>
+  expandGifTimeline(sessionId: string, input: { nodeId: string; startMs?: number; language?: string }): Promise<{ frameCount: number; originalFrameCount: number; durationMs: number; sampled: boolean }>
+  createImage(sessionId: string, input: { groupId?: string; title?: string; x: number; y: number; width: number; height: number }): Promise<string | undefined>
+  createVideo(sessionId: string, input: { groupId?: string; title?: string; x: number; y: number; width: number; height: number }): Promise<string | undefined>
+  createMediaProject(sessionId: string, input: { groupId?: string; title?: string; initialTrackName?: string; projectKind: MediaProjectKind; x: number; y: number; width: number; height: number }): Promise<string | undefined>
+  createText(sessionId: string, input: { groupId?: string; title?: string; x: number; y: number; width: number; height: number; fontSize?: number }): Promise<string | undefined>
+  createHtml(sessionId: string, input: { groupId?: string; title?: string; language?: string; x: number; y: number; width: number; height: number }): Promise<string | undefined>
   production(sessionId: string, request: { root_id: string; action: 'create_storyboards' | 'prepare_video_plan' | 'create_project' | 'set_duration' | 'prepare_confirmation' | 'answer_confirmation'; group_id?: string; confirmation_kind?: 'duration' | 'script_review'; job_id?: string; confirmation_id?: string; answers?: ProductionAnswers; target_duration_ms?: number; operation_id?: string; project_id?: string; node_ids?: string[]; title?: string; expected_source_content?: string; expected_revision?: number }): Promise<CanvasDocument>
   prepareProductionQuestion(sessionId: string, questions: ProductionQuestions): Promise<PreparedProductionQuestion>
-  answerProductionQuestion(sessionId: string, questions: ProductionQuestions, answers: ProductionAnswers, binding?: ProductionQuestionBinding): Promise<void>
+  answerProductionQuestion(sessionId: string, questions: ProductionQuestions, answers: ProductionAnswers, binding?: ProductionQuestionBinding, inputLanguages?: readonly string[]): Promise<void>
   load(sessionId: string): Promise<void>
   /**
    * 通知流断开又接上后补读：读过的画布换成设计能力手里的最新版（读的同时到了更新的就不动），
@@ -216,14 +238,16 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     const captured = structuredClone(questions)
     const bind = (document?: CanvasDocument) => {
       const roots = document?.nodes.filter(node => node.type === 'text' && node.production?.kind === 'storyboard' && ['duration', 'script_review'].includes(node.production.confirmation?.kind ?? '') && node.production.confirmation?.questions.length === captured.length && node.production.confirmation.questions.every(expected => captured.some(actual => sameProductionQuestionIdentity(expected, actual)))) ?? []
-      if (roots.length > 1) throw new Error('制作确认来源不唯一，请取消并让 Agent 重新读取制作记录')
+      if (roots.length > 1) return 'ambiguous' as const
       const root = roots[0]
       return root?.type === 'text' ? { rootId: root.id, confirmationId: root.production!.confirmation!.id, questions: captured.map(actual => structuredClone(root.production!.confirmation!.questions.find(expected => sameProductionQuestionIdentity(expected, actual))!)) } : undefined
     }
-    const displayed = bind(get().documents[sessionId])
+    const cached = bind(get().documents[sessionId])
+    const displayed = cached === 'ambiguous' ? undefined : cached
     const { document } = await designCall<CanvasGetResponse>('canvas_get', { sessionId })
-    if (epoch !== generationEpoch) throw new Error('制作操作已失效，请重新打开会话')
+    if (epoch !== generationEpoch) throw new Error('production_session_expired')
     const latest = bind(document)
+    if (latest === 'ambiguous') throw new Error('production_confirmation_ambiguous')
     if (displayed && (!latest || latest.rootId !== displayed.rootId || latest.confirmationId !== displayed.confirmationId) || !latest && document.nodes.some(node => node.type === 'text' && node.production?.confirmation?.questions.some(expected => captured.some(actual => expected.header === actual.header)))) throw changedProductionQuestion()
     const current = get().documents[sessionId]
     const newer = current && ((current.revision !== undefined && document.revision !== undefined ? current.revision > document.revision : current.updatedAt > document.updatedAt) || current.nodes.some(node => node.type === 'text' && node.production && document.nodes.some(incoming => incoming.id === node.id && incoming.type === 'text' && (incoming.production?.revision ?? -1) < node.production!.revision)))
@@ -232,46 +256,49 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     const canonical = (latest?.questions ?? captured).map(question => ({ ...question, multiSelect: Boolean(question.multiSelect) }))
     return {
       questions: canonical,
-      saveAnswer: async answers => {
-        if (epoch !== generationEpoch) throw new Error('制作操作已失效，请重新打开会话')
-        await get().answerProductionQuestion(sessionId, canonical, answers, latest)
+      saveAnswer: async (answers, inputLanguages) => {
+        if (epoch !== generationEpoch) throw new Error('production_session_expired')
+        await get().answerProductionQuestion(sessionId, canonical, answers, latest, inputLanguages)
       },
     }
   },
-  answerProductionQuestion: async (sessionId, questions, answers, binding) => {
+  answerProductionQuestion: async (sessionId, questions, answers, binding, inputLanguages) => {
+    const language = i18next.language
     const epoch = generationEpoch
     const { document } = await designCall<CanvasGetResponse>('canvas_get', { sessionId })
-    if (epoch !== generationEpoch) throw new Error('制作操作已失效，请重新打开会话')
+    if (epoch !== generationEpoch) throw new Error('production_session_expired')
     const matches = document.nodes.filter(node => node.type === 'text' && node.production?.confirmation?.questions.every(expected => questions.some(actual => productionQuestionMatches(expected, actual))))
     if (!matches.length) {
       if (binding || document.nodes.some(node => node.type === 'text' && node.production?.confirmation?.questions.some(expected => questions.some(actual => expected.header === actual.header)))) throw changedProductionQuestion()
       return
     }
-    if (matches.length !== 1) throw new Error('制作确认来源不唯一，请取消并让 Agent 重新读取制作记录')
+    if (matches.length !== 1) throw new Error('production_confirmation_ambiguous')
     const root = matches[0]!
     if (root.type !== 'text') return
     const confirmation = root.production!.confirmation!
     if (binding && (root.id !== binding.rootId || confirmation.id !== binding.confirmationId)) throw changedProductionQuestion()
-    if (root.production!.kind !== 'storyboard' || !['duration', 'script_review'].includes(confirmation.kind)) throw changedProductionQuestion('旧媒体编排确认已停用，请取消；原任务只能查询，不会重新生成')
+    if (root.production!.kind !== 'storyboard' || !['duration', 'script_review'].includes(confirmation.kind)) throw changedProductionQuestion('production_confirmation_retired')
+    const providerAnswers = confirmation.kind === 'duration' ? answers.map((answer, index) =>
+      answer.custom && answer.selected.length === 1
+        ? { ...answer, selected: [durationForProvider(answer.selected[0]!, inputLanguages?.[index] ?? language)] }
+        : answer,
+    ) : answers
+    let saved: CanvasDocument
     try {
-      const saved = await get().production(sessionId, { root_id: root.id, action: 'answer_confirmation', confirmation_id: confirmation.id, expected_revision: confirmation.revision, answers })
-      const savedRoot = saved.nodes.find(node => node.id === root.id)
-      if (savedRoot?.type !== 'text' || !savedRoot.production || savedRoot.production.revision <= confirmation.revision || savedRoot.production.confirmation?.id === confirmation.id) throw new Error('制作服务未返回已保存的确认状态，请保留当前问题并重试')
+      saved = await get().production(sessionId, { root_id: root.id, action: 'answer_confirmation', confirmation_id: confirmation.id, expected_revision: confirmation.revision, answers: providerAnswers })
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      const hints: Array<[string, string]> = [
-        ['production_revision_conflict', '制作版本已变化，本次确认尚未保存。请取消，让 Agent 重新读取后确认。'],
-        ['production_confirmation_changed', '文稿或素材已变化，本次确认尚未保存。请取消并重新核对最新内容。'],
-      ]
-      const hint = hints.find(([code]) => message.includes(code))
-      if (hint && ['production_revision_conflict', 'production_confirmation_changed'].includes(hint[0])) throw changedProductionQuestion(hint[1])
-      throw new Error(hint?.[1] ?? `确认未保存：${message}`, { cause: error })
+      const reason = errorMessage(error)
+      if (reason.includes('production_revision_conflict') || reason.includes('production_confirmation_changed')) throw changedProductionQuestion()
+      if (reason === 'production_session_expired' || reason === 'invalid_production_answer') throw error
+      throw new Error('production_answer_save_failed', { cause: error })
     }
+    const savedRoot = saved.nodes.find(node => node.id === root.id)
+    if (savedRoot?.type !== 'text' || !savedRoot.production || savedRoot.production.revision <= confirmation.revision || savedRoot.production.confirmation?.id === confirmation.id) throw new Error('production_answer_unverified')
   },
   production: async (sessionId, request) => {
     const epoch = generationEpoch
     const result = await designCall<CanvasApplyResponse>('canvas_production', { sessionId, ...request })
-    if (epoch !== generationEpoch) throw new Error('制作操作已失效，请重新打开会话')
+    if (epoch !== generationEpoch) throw new Error('production_session_expired')
     set(state => {
       const current = state.documents[sessionId]
       const oldRoot = current?.nodes.find(node => node.id === request.root_id)
@@ -531,7 +558,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     get().select(sessionId, focused ? [focused] : [], focused)
     return focused
   },
-  split: async (sessionId, nodeId, retry = false, action = 'extract_layers', prompt?: string) => {
+  split: async (sessionId, nodeId, retry = false, action = 'extract_layers', prompt, titles) => {
     if (get().isNodeBusy(sessionId, nodeId)) return
     const document = get().documents[sessionId]
     const source = document?.nodes.find(node => node.id === nodeId)
@@ -540,8 +567,8 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     const subject = prompt?.trim().slice(0, 2_000)
     const actionTitle = action === 'remove_background' ? '消除背景' : action === 'upscale' ? '高清' : action === 'repair' ? '修复' : '分层'
     const copy: ImageCanvasNode = retry && source.type === 'image' ? source : source.type === 'image'
-      ? { ...source, layerGroupId: undefined, layerKind: undefined, id: crypto.randomUUID(), title: `${source.title ?? '图片'} · ${actionTitle}副本`, x: source.x + source.width + 40, zIndex: Math.max(0, ...document!.nodes.map(node => node.zIndex)) + 1 }
-      : { id: crypto.randomUUID(), type: 'image', source: source.preview!, title: `${source.title ?? '海报'} · 分层副本`, x: source.x + source.width + 40, y: source.y, width: source.width, height: source.height, zIndex: Math.max(0, ...document!.nodes.map(node => node.zIndex)) + 1 }
+      ? { ...source, layerGroupId: undefined, layerKind: undefined, id: crypto.randomUUID(), title: titles?.resultTitle ?? `${source.title ?? '图片'} · ${actionTitle}副本`, x: source.x + source.width + 40, zIndex: Math.max(0, ...document!.nodes.map(node => node.zIndex)) + 1 }
+      : { id: crypto.randomUUID(), type: 'image', source: source.preview!, title: titles?.resultTitle ?? `${source.title ?? '海报'} · 分层副本`, x: source.x + source.width + 40, y: source.y, width: source.width, height: source.height, zIndex: Math.max(0, ...document!.nodes.map(node => node.zIndex)) + 1 }
     const task: ImageTask = { nodeId: copy.id, action, status: 'running', ...(subject ? { prompt: subject } : {}), ...(action === 'extract_layers' ? { progress: { sessionId, nodeId: copy.id, stage: 'identifying' as const } } : {}) }
     set(state => ({
       processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [copy.id], true) },
@@ -550,7 +577,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     try {
       if (!retry) await get().apply(sessionId, { type: 'node.create', node: copy })
       get().select(sessionId, [copy.id], copy.id)
-      await get().media(sessionId, { nodeId: copy.id, action, replaceNodeId: copy.id, ...(subject ? { prompt: subject } : {}) })
+      await get().media(sessionId, { nodeId: copy.id, action, replaceNodeId: copy.id, ...titles, ...(subject ? { prompt: subject } : {}) })
       set(state => ({
         processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [copy.id], false) },
         splitting: { ...state.splitting, [sessionId]: imageTasks(state.splitting[sessionId], copy.id) },
@@ -564,12 +591,12 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
       throw error
     }
   },
-  erase: async (sessionId, nodeId, strokes) => {
+  erase: async (sessionId, nodeId, strokes, resultTitle) => {
     if (get().isNodeBusy(sessionId, nodeId)) return
     const document = get().documents[sessionId]
     const source = document?.nodes.find(node => node.id === nodeId)
     if (!source || source.type !== 'image' || source.locked) return
-    const copy = { ...source, layerGroupId: undefined, layerKind: undefined, id: crypto.randomUUID(), title: `${source.title ?? '图片'} · 消除副本`, x: source.x + source.width + 40, zIndex: Math.max(0, ...document!.nodes.map(node => node.zIndex)) + 1 }
+    const copy = { ...source, layerGroupId: undefined, layerKind: undefined, id: crypto.randomUUID(), title: resultTitle ?? `${source.title ?? '图片'} · 消除副本`, x: source.x + source.width + 40, zIndex: Math.max(0, ...document!.nodes.map(node => node.zIndex)) + 1 }
     set(state => ({
       processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [copy.id], true) },
       splitting: { ...state.splitting, [sessionId]: imageTasks(state.splitting[sessionId], copy.id, { nodeId: copy.id, action: 'erase', status: 'running' }) },
@@ -577,7 +604,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
     try {
       await get().apply(sessionId, { type: 'node.create', node: copy })
       get().select(sessionId, [copy.id], copy.id)
-      await get().media(sessionId, { nodeId: copy.id, action: 'erase', strokes, replaceNodeId: copy.id })
+      await get().media(sessionId, { nodeId: copy.id, action: 'erase', strokes, replaceNodeId: copy.id, ...(resultTitle && { resultTitle }) })
       set(state => ({
         processing: { ...state.processing, [sessionId]: processingNodes(state.processing[sessionId], [copy.id], false) },
         splitting: { ...state.splitting, [sessionId]: imageTasks(state.splitting[sessionId], copy.id) },
@@ -652,10 +679,9 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
               if (epoch !== generationEpoch) return
               const task = get().videoGenerationTasks[sessionId]?.[nodeId]
               if (!task || task.status === 'failed' || task.status === 'waiting') return
-              const labels: Record<string, string> = { pending: '后端任务排队中', running: '后端任务处理中', succeeded: '正在下载视频结果' }
-              const message = progress.message
-              if (message && message in labels) accepted = true
-              set(state => ({ videoGenerationTasks: { ...state.videoGenerationTasks, [sessionId]: { ...state.videoGenerationTasks[sessionId], [nodeId]: { ...task, progress: message ? labels[message] ?? (message.startsWith('正在重试') ? message : undefined) : undefined } } } }))
+              const stage = videoProgress(progress.message)
+              if (typeof stage === 'string') accepted = true
+              set(state => ({ videoGenerationTasks: { ...state.videoGenerationTasks, [sessionId]: { ...state.videoGenerationTasks[sessionId], [nodeId]: { ...task, progress: stage } } } }))
             } } : {}),
           })
           break
@@ -671,14 +697,14 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
           accepted = true
           const task = get().videoGenerationTasks[sessionId]?.[nodeId]
           if (!task) return
-          set(state => ({ videoGenerationTasks: { ...state.videoGenerationTasks, [sessionId]: { ...state.videoGenerationTasks[sessionId], [nodeId]: { ...task, status: 'waiting', progress: '尚未确认生成结果，30 秒后继续查询原任务' } } } }))
-          await new Promise(resolve => setTimeout(resolve, 30_000))
+          set(state => ({ videoGenerationTasks: { ...state.videoGenerationTasks, [sessionId]: { ...state.videoGenerationTasks[sessionId], [nodeId]: { ...task, status: 'waiting', progress: { kind: 'waitOriginal' as const, seconds: VIDEO_STATUS_POLL_MS / 1000 } } } } }))
+          await new Promise(resolve => setTimeout(resolve, VIDEO_STATUS_POLL_MS))
           if (epoch !== generationEpoch) return
           const node = get().documents[sessionId]?.nodes.find(node => node.id === nodeId)
           if (!node || node.type !== 'video' || node.source !== (original && 'source' in original ? original.source : undefined)) throw new Error('canvas_generation_target_changed')
           if (node.locked) throw new Error('canvas_generation_target_locked')
           resume = true
-          set(state => ({ videoGenerationTasks: { ...state.videoGenerationTasks, [sessionId]: { ...state.videoGenerationTasks[sessionId], [nodeId]: { ...task, status: 'checking', progress: '正在查询原视频任务，不会重新提交生成' } } } }))
+          set(state => ({ videoGenerationTasks: { ...state.videoGenerationTasks, [sessionId]: { ...state.videoGenerationTasks[sessionId], [nodeId]: { ...task, status: 'checking', progress: 'checkOriginal' as const } } } }))
         }
       }
       if (epoch !== generationEpoch) return
@@ -715,35 +741,8 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
       throw error
     }
   },
-  undo: async (sessionId) => {
-    if (applyQueues.has(sessionId)) return
-    const entry = get().past[sessionId]?.at(-1)
-    if (!entry) return
-    const document = get().documents[sessionId]
-    const operation = document ? storyboardHistoryOperation(document, entry, preserveGroupMembers(document, entry.undo), 'undo') : entry.undo
-    if (operationBlocked(get(), sessionId, operation)) return
-    const task = Promise.resolve().then(async () => {
-      if (operationBlocked(get(), sessionId, operation)) return
-      const result = await designCall<{ document: CanvasDocument }>('canvas_apply', { sessionId, operation })
-      set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, past: { ...state.past, [sessionId]: (state.past[sessionId] ?? []).filter(item => item !== entry) }, future: { ...state.future, [sessionId]: [...(state.future[sessionId] ?? []), entry] } }))
-    })
-    applyQueues.set(sessionId, task)
-    try { await task } finally { if (applyQueues.get(sessionId) === task) applyQueues.delete(sessionId) }
-  },
-  redo: async (sessionId) => {
-    if (applyQueues.has(sessionId)) return
-    const entry = get().future[sessionId]?.at(-1)
-    if (!entry || operationBlocked(get(), sessionId, entry.redo)) return
-    const task = Promise.resolve().then(async () => {
-      if (operationBlocked(get(), sessionId, entry.redo)) return
-      const document = get().documents[sessionId]
-      const operation = document ? storyboardHistoryOperation(document, entry, entry.redo, 'redo') : entry.redo
-      const result = await designCall<{ document: CanvasDocument }>('canvas_apply', { sessionId, operation })
-      set(state => ({ documents: { ...state.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, state.documents[sessionId], result)) }, future: { ...state.future, [sessionId]: (state.future[sessionId] ?? []).filter(item => item !== entry) }, past: { ...state.past, [sessionId]: [...(state.past[sessionId] ?? []), entry] } }))
-    })
-    applyQueues.set(sessionId, task)
-    try { await task } finally { if (applyQueues.get(sessionId) === task) applyQueues.delete(sessionId) }
-  },
+  undo: sessionId => moveHistory(sessionId, 'undo'),
+  redo: sessionId => moveHistory(sessionId, 'redo'),
   select: (sessionId, nodeIds = [], focusedNodeId) => {
     const selection = { nodeIds: [...new Set(nodeIds)], ...(focusedNodeId && nodeIds.includes(focusedNodeId) ? { focusedNodeId } : {}) }
     if (!sameSelection(get().selected[sessionId], selection)) selectionRevisions.set(sessionId, (selectionRevisions.get(sessionId) ?? 0) + 1)
@@ -760,7 +759,7 @@ export const useDesignCanvas = create<CanvasViewState>((set, get) => ({
   },
   changed: ({ sessionId, document, operation }) => {
     const operations = operation.type === 'node.batch' ? operation.operations : [operation]
-    const composite = operations.find(item => item.type === 'node.create' && item.node.type === 'image' && item.node.title === '合成海报')
+    const composite = operations.find(item => item.type === 'node.create' && item.node.type === 'image' && !item.node.compositeError && isCompositeImage(item.node))
     const nodeId = composite?.type === 'node.create' && !get().selected[sessionId]?.nodeIds.length ? composite.node.id : undefined
     recordNodeRevisions(sessionId, affectedNodeIds(get().documents[sessionId], operation), document.updatedAt)
     const nextDocument = applyPending(sessionId, mergeMediaDocument(sessionId, get().documents[sessionId], { document }))
@@ -805,6 +804,39 @@ function applyLocally(document: CanvasDocument, operation: CanvasOperation): Can
   return simulate(document, operation)
 }
 
+async function moveHistory(sessionId: string, direction: 'undo' | 'redo'): Promise<void> {
+  if (applyQueues.has(sessionId)) return
+  const epoch = generationEpoch
+  const from = direction === 'undo' ? 'past' : 'future'
+  const to = direction === 'undo' ? 'future' : 'past'
+  const state = useDesignCanvas.getState()
+  const entry = state[from][sessionId]?.at(-1)
+  const document = state.documents[sessionId]
+  if (!entry || !document || operationBlocked(state, sessionId, entry[direction])) return
+
+  const original = direction === 'undo' ? preserveGroupMembers(document, entry.undo) : entry.redo
+  const operation = storyboardHistoryOperation(document, entry, original, direction)
+  const task = Promise.resolve().then(async () => {
+    if (epoch !== generationEpoch || operationBlocked(useDesignCanvas.getState(), sessionId, operation)) return
+    const result = await designCall<CanvasApplyResponse>('canvas_apply', { sessionId, operation, expectedRevision: document.revision ?? 0 })
+    if (epoch !== generationEpoch) return
+    useDesignCanvas.setState(current => ({
+      documents: { ...current.documents, [sessionId]: applyPending(sessionId, mergeMediaDocument(sessionId, current.documents[sessionId], result)) },
+      [from]: { ...current[from], [sessionId]: (current[from][sessionId] ?? []).filter(item => item !== entry) },
+      [to]: { ...current[to], [sessionId]: [...(current[to][sessionId] ?? []), entry] },
+    }))
+  })
+  applyQueues.set(sessionId, task)
+  try {
+    await task
+  } catch (error) {
+    if (epoch === generationEpoch && errorMessage(error) === 'canvas_revision_conflict') await useDesignCanvas.getState().resync(sessionId).catch(() => {})
+    throw error
+  } finally {
+    if (applyQueues.get(sessionId) === task) applyQueues.delete(sessionId)
+  }
+}
+
 function storyboardHistory(before: CanvasDocument | undefined, after: CanvasDocument): HistoryEntry['storyboards'] {
   return before?.nodes.flatMap(node => {
     if (node.type !== 'text' || node.production?.kind !== 'storyboard') return []
@@ -820,7 +852,7 @@ function storyboardHistoryOperation(document: CanvasDocument, entry: HistoryEntr
   for (const snapshot of entry.storyboards ?? []) {
     const root = document.nodes.find(node => node.id === snapshot.rootId)
     const expected = direction === 'undo' ? snapshot.after : snapshot.before
-    if (root?.type !== 'text' || !root.production || comparable(root.production) !== comparable(expected)) throw new Error('分镜已被其他操作修改，不能覆盖当前分镜清单，请重新核对')
+    if (root?.type !== 'text' || !root.production || comparable(root.production) !== comparable(expected)) throw new Error('canvas_storyboard_history_conflict')
     const production = structuredClone(direction === 'undo' ? snapshot.before : snapshot.after)
     production.revision = root.production.revision + 1
     delete production.confirmation

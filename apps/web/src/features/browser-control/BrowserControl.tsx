@@ -56,7 +56,7 @@ function useBrowserConnection() {
   return { status, loading, refresh }
 }
 function useBrowserAction() {
-  const { t } = useTranslation()
+  const { i18n, t } = useTranslation()
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null)
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
@@ -65,17 +65,17 @@ function useBrowserAction() {
     setBusy(true); setError(null)
     try {
       await action()
-      if (feedback && mounted.current) toast.success(feedback.success)
+      if (feedback && mounted.current) toast.success(i18n.t(feedback.success))
     } catch (error) {
       if (mounted.current) {
         const message = String(error), match = message.match(/\b(?:native_host_unavailable|native_host_registration_failed|native_host_registration_changed|browser_extension_missing|extension_directory_not_empty|extension_directory_root|extension_directory_huawei|extension_directory_app_data|extension_directory_unwritable|extension_not_exported|tab_in_use|browser_tools_disabled|browser_disconnected|session_not_registered|origin_not_granted|stale_ref|outcome_unknown|browser_mcp_name_conflict|model_vision_unavailable|version_mismatch|unsupported_capability|upload_file_limit|upload_file_changed|upload_not_granted|invalid_browser_url|download_permission_required|upload_cleanup_failed)\b/)
-        const detail = match ? t(browserCopy('browserControl.errors.' + match[0])) : t('browserControl.failure')
-        if (feedback) toast.error(feedback.failure, { description: detail, closeButton: true, duration: 8000 })
+        const detail = match ? browserCopy('browserControl.errors.' + match[0]) : 'browserControl.failure'
+        if (feedback) toast.error(i18n.t(feedback.failure), { description: i18n.t(detail), closeButton: true, duration: 8000 })
         else setError(detail)
       }
     } finally { if (mounted.current) setBusy(false) }
   }
-  return { busy, error, run }
+  return { busy, error: error ? t(error) : null, run }
 }
 
 type Action = ReturnType<typeof useBrowserAction>
@@ -191,7 +191,7 @@ function BrowserSetup({ status, action, refresh }: { status: BrowserHostStatus; 
     {installing && <Button className="browser-setup-start" size="sm" variant="outline" disabled={action.busy} onClick={check}>{t(action.busy ? 'browserControl.checking' : 'browserControl.refresh')}</Button>}
     <details className="browser-connection-help">
       <summary role="button">{t('browserControl.troubleshoot.title')}</summary>
-      <p className="browser-control-hint">{t(browserCopy('browserControl.troubleshoot.hint'))}</p>
+      <p className="browser-control-hint">{t(browserCopy('browserControl.troubleshoot.hint'), { check: t('browserControl.refresh'), repair: t('browserControl.repair') })}</p>
       <div className="browser-control-actions">
         <Button size="sm" variant="outline" disabled={action.busy} onClick={check}>{t('browserControl.refresh')}</Button>
         <Button size="sm" variant="ghost" disabled={action.busy} onClick={() => action.run(async () => { await host.browserControl.registerNativeHost(); await refresh(); setChecked(true) })}>{t('browserControl.repair')}</Button>
@@ -229,7 +229,7 @@ export function BrowserConnectionSettings() {
     </details>}
     <div className="browser-connection-help">
       <p className="browser-control-hint">{t(browserCopy('browserControl.sitePermissionsHint'))}</p>
-      <Button variant="outline" size="sm" disabled={action.busy || !accountId} onClick={() => accountId && action.run(() => host.browserControl.resetSitePermissions(accountId), { success: t('browserControl.sitePermissionsReset'), failure: t('browserControl.sitePermissionsResetFailed') })}>{t('browserControl.resetSitePermissions')}</Button>
+      <Button variant="outline" size="sm" disabled={action.busy || !accountId} onClick={() => accountId && action.run(() => host.browserControl.resetSitePermissions(accountId), { success: 'browserControl.sitePermissionsReset', failure: 'browserControl.sitePermissionsResetFailed' })}>{t('browserControl.resetSitePermissions')}</Button>
     </div>
     {status.reason && <p className="browser-control-hint">{t(browserCopy('browserControl.errors.' + status.reason), { defaultValue: t('browserControl.failure') })}</p>}
     {action.error && <p className="browser-control-error" role="alert">{action.error}</p>}
@@ -259,7 +259,7 @@ export function BrowserControlPanel({ scope, active }: { scope: BrowserScope; ac
     // The host has acknowledged the action. A failed follow-up read must not
     // tell the user to repeat an action that already succeeded.
     await refresh().catch(() => {})
-  }, { success: t(`browserControl.feedback.${command}.success`), failure: t(`browserControl.feedback.${command}.failure`) })
+  }, { success: `browserControl.feedback.${command}.success`, failure: `browserControl.feedback.${command}.failure` })
   const blocking = browserSessionBlockingStep(connection)
   return <section className="browser-control-panel" aria-label={t('browserControl.title')}>
     <div className="browser-control-heading"><h3>{t('browserControl.panelTitle')}</h3><p>{t(browserCopy('browserControl.hint'))}</p></div>

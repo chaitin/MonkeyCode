@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 读取计划、执行时刻、当前周与界面语言。
+ * [OUTPUT]: 提供按界面语言起周的月历网格、日期选择、周历、事件卡片及本地日期键转换。
+ * [POS]: 以本机日历定位任务，日期范围、日号与时间轴标签按界面语言显示。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Popover, PopoverContent, PopoverTrigger } from '@monkeyai/ui/components/popover'
@@ -10,13 +16,24 @@ import { ruleText } from '@/features/schedules/rule-text'
 
 export function localDay(d: Date, delta=0) { return new Date(d.getFullYear(),d.getMonth(),d.getDate()+delta) }
 export function weekStart(d: Date) { return localDay(d,-((d.getDay()+6)%7)) }
+// 十种桌面语言的月历周首日采用 CLDR 约定，旧版桌面也可使用。
+// 运行记录的周视图始终从星期一查询，与月历选择器独立。
+const calendarFirstDays: Readonly<Record<string, number>> = {
+  'en-US': 0, 'zh-TW': 0, 'ja-JP': 0, 'ko-KR': 0, ar: 6,
+}
+
+export function monthGridStart(month: Date, language: string) {
+  const first = new Date(month.getFullYear(), month.getMonth(), 1)
+  const firstDay = calendarFirstDays[language] ?? 1
+  return localDay(first, -((first.getDay() - firstDay + 7) % 7))
+}
+
 export function dateKey(d: Date) { return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-') }
 export function fromDateKey(key: string|null) { const d=new Date((key||'')+'T00:00:00');return Number.isFinite(+d)&&dateKey(d)===key?d:localDay(new Date()) }
 export function DateMenu({day,choose}:{day:Date;choose:(d:Date)=>void}) {
   const {t,i18n}=useTranslation(), [open,setOpen]=useState(false), [month,setMonth]=useState(day)
   const first=weekStart(day),last=localDay(first,6),lang=i18n.language
-  const format=(d:Date,opts:Intl.DateTimeFormatOptions)=>d.toLocaleDateString(lang,opts)
-  const label=lang.startsWith('zh')? (first.getMonth()+1)+'月'+first.getDate()+'日-'+(last.getMonth()!==first.getMonth()?(last.getMonth()+1)+'月':'')+last.getDate()+'日':format(first,{month:'short',day:'numeric'})+' – '+format(last,{month:'short',day:'numeric'})
+  const label = new Intl.DateTimeFormat(lang, { month: 'short', day: 'numeric' }).formatRange(first, last)
   return <div className="sw-date"><Popover open={open} onOpenChange={next=>{
     if(next)setMonth(new Date(day.getFullYear(),day.getMonth(),1))
     setOpen(next)
@@ -34,6 +51,8 @@ export function DateMenu({day,choose}:{day:Date;choose:(d:Date)=>void}) {
 function MonthGrid({day,month,setMonth,choose}:{day:Date;month:Date;setMonth:(d:Date)=>void;choose:(d:Date)=>void}) {
   const {t,i18n}=useTranslation()
   const format=(d:Date,opts:Intl.DateTimeFormatOptions)=>d.toLocaleDateString(i18n.language,opts)
+  const numbers = new Intl.NumberFormat(i18n.language)
+  const grid = monthGridStart(month, i18n.language)
   return <>
     <div className="sw-month-head">
       <button aria-label={t('schedule.prevMonth')} onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()-1,1))}>‹</button>
@@ -41,10 +60,10 @@ function MonthGrid({day,month,setMonth,choose}:{day:Date;month:Date;setMonth:(d:
       <button aria-label={t('schedule.nextMonth')} onClick={()=>setMonth(new Date(month.getFullYear(),month.getMonth()+1,1))}>›</button>
     </div>
     <div className="sw-month-grid">
-      {Array.from({length:7},(_,i)=><small key={i}>{format(new Date(2024,0,7+i),{weekday:'narrow'})}</small>)}
+      {Array.from({length:7},(_,i)=><small key={i}>{format(localDay(grid,i),{weekday:'narrow'})}</small>)}
       {Array.from({length:42},(_,i)=>{
-        const d=localDay(month,i-month.getDay())
-        return <button key={+d} data-other={d.getMonth()!==month.getMonth()||undefined} aria-label={format(d,{dateStyle:'full'})} aria-pressed={+d===+day} onClick={()=>choose(d)}>{d.getDate()}</button>
+        const d=localDay(grid,i)
+        return <button key={+d} data-other={d.getMonth()!==month.getMonth()||undefined} aria-label={format(d,{dateStyle:'full'})} aria-pressed={+d===+day} onClick={()=>choose(d)}>{numbers.format(d.getDate())}</button>
       })}
     </div>
   </>
@@ -165,6 +184,8 @@ export function WeekBoard({day,choose,plans,events,query,open,openPlan,menu,focu
   const {t,i18n}=useTranslation(),scroller=useRef<HTMLDivElement>(null),start=weekStart(day),today=+localDay(now), map=new Map(plans.map(p=>[p.id,p])),filter=query.trim().toLocaleLowerCase()
   const positioned=useRef(''), lastFocused=useRef('')
   const dates=Array.from({length:7},(_,i)=>localDay(start,i)), clock=(d:Date)=>d.toLocaleTimeString(i18n.language,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+  const numbers = new Intl.NumberFormat(i18n.language)
+  const hours = new Intl.DateTimeFormat(i18n.language, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' })
   const days=new Map<number,Occurrence[]>()
   for(const e of events){
     const p=map.get(e.plan)
@@ -197,10 +218,10 @@ export function WeekBoard({day,choose,plans,events,query,open,openPlan,menu,focu
     const top=newFocus && focusTop!=null ? focusTop : singleDay && selectedTop!=null ? selectedTop : earliestTop
     root.scrollTop=Math.max(0,top-Math.min(64,root.clientHeight/4))
   },[viewKey,earliestTop,selectedTop,focusKey,focusTop])
-  return <div ref={scroller} className="sw-scroll" tabIndex={0} aria-label={t('schedule.weekView')}><div className="sw-head"><span/>{dates.map(d=><button key={+d} aria-pressed={+day===+d} data-today={+d===today||undefined} onClick={()=>choose(d)}>{d.toLocaleDateString(i18n.language,{weekday:'short'})}<b>{d.getDate()}</b></button>)}</div>
+  return <div ref={scroller} className="sw-scroll" tabIndex={0} aria-label={t('schedule.weekView')}><div className="sw-head"><span/>{dates.map(d=><button key={+d} aria-pressed={+day===+d} data-today={+d===today||undefined} onClick={()=>choose(d)}>{d.toLocaleDateString(i18n.language,{weekday:'short'})}<b>{numbers.format(d.getDate())}</b></button>)}</div>
     {!firstTaskDay&&<p role="status" className="sw-no-events">{t(filter?'schedule.noMatch':'schedule.emptyWeek')}</p>}
     <div className="sw-board">
-      <div className="sw-axis">{Array.from({length:24},(_,h)=><span key={h} style={{top:h*64}}>{String(h).padStart(2,'0')}:00</span>)}</div>
+      <div className="sw-axis">{Array.from({length:24},(_,h)=><span key={h} style={{top:h*64}}>{hours.format(Date.UTC(2024, 0, 1, h))}</span>)}</div>
       {dates.map((d,index)=>{
         const groups=weekGroups[index]!
         return <div key={+d} className="sw-day" data-selected={+d===+day||undefined}>

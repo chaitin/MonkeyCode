@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 读取本计划的执行记录、当前选中轮次、计划时区和窗口语言。
+ * [OUTPUT]: 提供 ScheduleRunPicker，展开历史并打开用户选中的运行。
+ * [POS]: 结果会话页头的运行切换入口；按原定时刻倒序，失败时可重读列表。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -44,7 +50,7 @@ export function ScheduleRunPicker({runs, selected, zone, error, onRetry, onSelec
             return <button type="button" key={run.id} className="run-picker-row" aria-current={active || undefined} onClick={() => choose(() => onSelect(run))}>
               <HugeiconsIcon className="run-picker-clock" icon={Clock01Icon} size={14} aria-hidden="true" />
               <span className="run-picker-copy">
-                <time dateTime={new Date(run.due).toISOString()}>{dateText(run.due, i18n.language, zone || undefined)}</time>
+                <time dateTime={new Date(run.due).toISOString()}>{dateText(run.due, i18n.language, zone || undefined, 'short')}</time>
                 <span className="run-picker-meta"><span data-status={status}>{t('schedule.' + status)}</span><span>{t(run.manual ? 'schedule.manual' : 'schedule.scheduled')}</span></span>
               </span>
               <span className="run-picker-action">{t('schedule.open')}</span>

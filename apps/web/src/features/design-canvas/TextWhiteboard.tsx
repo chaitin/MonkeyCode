@@ -1,11 +1,12 @@
 /**
- * [INPUT]: 依赖文本节点、Tiptap Markdown 编辑能力与共享弹窗。
+ * [INPUT]: 读取文本节点、历史快照、桌面词表与 Tiptap Markdown 编辑器。
  * [OUTPUT]: 提供文本卡片、只读预览与可保存的白板编辑器。
- * [POS]: 画布文稿的展示与编辑边界；卡片保留节点字体，预览和编辑使用应用字体，保存由调用方执行。
+ * [POS]: 画布文稿编辑边界。切换语言保留同一编辑器、选区和草稿。历史版本先载入草稿，显式保存才写回工程。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
+import { useTranslation } from 'react-i18next'
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { Markdown } from '@tiptap/markdown'
@@ -17,7 +18,6 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@monkeyai
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@monkeyai/ui/components/alert-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { canvasShortcutKeys } from './canvas-shortcuts'
-import { TEXT_ROLE_LABELS } from './text-workflow'
 import './text-whiteboard.css'
 
 function WhiteboardIcon({ name }: { name: 'document' | 'close' | 'list' | 'ordered' | 'undo' | 'redo' | 'history' | 'chevron' }) {
@@ -34,51 +34,71 @@ function WhiteboardIcon({ name }: { name: 'document' | 'close' | 'list' | 'order
 }
 
 const extensions = () => [StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: false }), Markdown, TableKit.configure({ table: { resizable: false } })]
+const DOCUMENT_LENGTH_LIMIT = 20_000
 const initialContent = (node: TextCanvasNode) => node.contentFormat === 'markdown' ? node.content : { type: 'doc', content: node.content.split('\n').map(line => ({ type: 'paragraph', ...(line ? { content: [{ type: 'text', text: line }] } : {}) })) }
 
-export function TextNodeCard({ node }: { node: TextCanvasNode }) {
-  const editor = useEditor({ extensions: extensions(), content: initialContent(node), contentType: node.contentFormat === 'markdown' ? 'markdown' : undefined, editable: false, immediatelyRender: false, editorProps: { attributes: { tabindex: '-1', 'aria-label': '文本预览' } } }, [node.id])
+/** Tiptap 只在节点切换时重建。语言变化只更新可访问名称。 */
+function useEditorLabel(editor: Editor | null, label: string) {
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || editor.view.dom.getAttribute('aria-label') === label) return
+    const props = editor.options.editorProps
+    editor.setOptions({ editorProps: { ...props, attributes: { ...props.attributes, 'aria-label': label } } })
+  }, [editor, label])
+}
+
+function useReadOnlyDocument(node: TextCanvasNode, label: string, tabIndex: string) {
+  const editor = useEditor({ extensions: extensions(), content: initialContent(node), contentType: node.contentFormat === 'markdown' ? 'markdown' : undefined, editable: false, immediatelyRender: false, editorProps: { attributes: { tabindex: tabIndex, 'aria-label': label, dir: 'auto' } } }, [node.id])
+  useEditorLabel(editor, label)
   useEffect(() => { editor?.commands.setContent(initialContent(node), { contentType: node.contentFormat === 'markdown' ? 'markdown' : undefined, emitUpdate: false }) }, [editor, node.content, node.contentFormat])
+  return editor
+}
+
+export function TextNodeCard({ node }: { node: TextCanvasNode }) {
+  const { t } = useTranslation()
+  const editor = useReadOnlyDocument(node, t('whiteboard.cardLabel'), '-1')
   const style: CSSProperties = { fontFamily: node.fontFamily, fontSize: node.fontSize, fontWeight: node.fontWeight, color: node.color === '#111111' ? 'var(--foreground)' : node.color, textAlign: node.textAlign, lineHeight: node.lineHeight, letterSpacing: node.letterSpacing, backgroundColor: node.backgroundColor, opacity: node.opacity }
   return <div className="text-whiteboard-card" style={style}>
-    <div className="text-whiteboard-card-kind"><span className="text-whiteboard-card-label"><WhiteboardIcon name="document" />{TEXT_ROLE_LABELS[node.textRole ?? 'note']}</span></div>
+    <div className="text-whiteboard-card-kind"><span className="text-whiteboard-card-label"><WhiteboardIcon name="document" />{t(`whiteboard.${node.textRole ?? 'note'}`)}</span></div>
     {node.content.trim() ? <div className="text-whiteboard-card-body"><EditorContent editor={editor} /></div> : <div className="text-whiteboard-empty">
-      <div className="text-whiteboard-empty-copy"><strong>写下你的想法</strong><p>灵感、备忘，或一个故事的开头</p></div>
+      <div className="text-whiteboard-empty-copy"><strong>{t('whiteboard.emptyTitle')}</strong><p>{t('whiteboard.emptyDescription')}</p></div>
     </div>}
   </div>
 }
 
 export function TextWhiteboardPreview({ node, onClose }: { node: TextCanvasNode; onClose(): void }) {
-  const editor = useEditor({ extensions: extensions(), content: initialContent(node), contentType: node.contentFormat === 'markdown' ? 'markdown' : undefined, editable: false, immediatelyRender: false, editorProps: { attributes: { tabindex: '0', 'aria-label': '文本预览正文' } } }, [node.id])
-  useEffect(() => { editor?.commands.setContent(initialContent(node), { contentType: node.contentFormat === 'markdown' ? 'markdown' : undefined, emitUpdate: false }) }, [editor, node.content, node.contentFormat])
+  const { t } = useTranslation()
+  const editor = useReadOnlyDocument(node, t('whiteboard.previewBody'), '0')
   return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
     <DialogContent className="text-whiteboard-dialog whiteboard-preview" showCloseButton={false} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
-      <header><div className="text-whiteboard-heading"><span className="text-whiteboard-heading-icon"><WhiteboardIcon name="document" /></span><div><span>{TEXT_ROLE_LABELS[node.textRole ?? 'note']}</span><DialogTitle>{node.title || '文本容器'}</DialogTitle></div></div></header>
-      <button type="button" className="whiteboard-preview-close" aria-label="关闭文本预览" onClick={onClose}><WhiteboardIcon name="close" /></button>
-      <DialogDescription className="sr-only">只读预览文本内容，可滚动阅读和复制，不会修改文稿。</DialogDescription>
-      <div className="text-whiteboard-page"><EditorContent editor={editor} />{!node.content.trim() && <span className="text-whiteboard-placeholder">暂无文本内容</span>}</div>
-      <footer><div className="text-whiteboard-status"><span>只读预览<span className="text-whiteboard-footer-separator">·</span>{node.content.length.toLocaleString()} 字</span></div></footer>
+      <header><div className="text-whiteboard-heading"><span className="text-whiteboard-heading-icon"><WhiteboardIcon name="document" /></span><div><span>{t(`whiteboard.${node.textRole ?? 'note'}`)}</span><DialogTitle><bdi>{node.title || t('canvasCreate.text')}</bdi></DialogTitle></div></div></header>
+      <button type="button" className="whiteboard-preview-close" aria-label={t('whiteboard.closePreview')} onClick={onClose}><WhiteboardIcon name="close" /></button>
+      <DialogDescription className="sr-only">{t('whiteboard.previewDescription')}</DialogDescription>
+      <div className="text-whiteboard-page"><EditorContent editor={editor} />{!node.content.trim() && <span className="text-whiteboard-placeholder">{t('whiteboard.emptyPreview')}</span>}</div>
+      <footer><div className="text-whiteboard-status"><span>{t('whiteboard.readOnly')}<span className="text-whiteboard-footer-separator">·</span>{t('whiteboard.characters', { count: node.content.length })}</span></div></footer>
     </DialogContent>
   </Dialog>
 }
 
 function FormatBar({ editor, disabled }: { editor: Editor; disabled: boolean }) {
+  const { t } = useTranslation()
+  const withShortcut = (action: string, shortcut: string) => t('whiteboard.shortcut', { action, shortcut })
   const keys = canvasShortcutKeys()
   const state = useEditorState({ editor, selector: ({ editor: current }) => ({ bold: current.isActive('bold'), italic: current.isActive('italic'), heading: current.isActive('heading', { level: 2 }), bullet: current.isActive('bulletList'), ordered: current.isActive('orderedList') }) })
-  return <div className="text-whiteboard-format" role="toolbar" aria-label="富文本格式" onMouseDown={event => event.preventDefault()}>
-    <button type="button" disabled={disabled} aria-label="标题" aria-pressed={state.heading} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}>标题</button>
-    <button type="button" disabled={disabled} aria-label="加粗" title={`加粗（${keys.mod}B）`} aria-pressed={state.bold} onClick={() => editor.chain().focus().toggleBold().run()}><b>B</b></button>
-    <button type="button" disabled={disabled} aria-label="斜体" title={`斜体（${keys.mod}I）`} aria-pressed={state.italic} onClick={() => editor.chain().focus().toggleItalic().run()}><i>I</i></button>
+  return <div className="text-whiteboard-format" role="toolbar" aria-label={t('whiteboard.toolbar')} onMouseDown={event => event.preventDefault()}>
+    <button type="button" disabled={disabled} aria-label={t('whiteboard.heading')} aria-pressed={state.heading} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}>{t('whiteboard.heading')}</button>
+    <button type="button" disabled={disabled} aria-label={t('whiteboard.bold')} title={withShortcut(t('whiteboard.bold'), `${keys.mod}B`)} aria-pressed={state.bold} onClick={() => editor.chain().focus().toggleBold().run()}><b>B</b></button>
+    <button type="button" disabled={disabled} aria-label={t('whiteboard.italic')} title={withShortcut(t('whiteboard.italic'), `${keys.mod}I`)} aria-pressed={state.italic} onClick={() => editor.chain().focus().toggleItalic().run()}><i>I</i></button>
     <span />
-    <button type="button" disabled={disabled} aria-label="无序列表" title="无序列表" aria-pressed={state.bullet} onClick={() => editor.chain().focus().toggleBulletList().run()}><WhiteboardIcon name="list" /></button>
-    <button type="button" disabled={disabled} aria-label="有序列表" title="有序列表" aria-pressed={state.ordered} onClick={() => editor.chain().focus().toggleOrderedList().run()}><WhiteboardIcon name="ordered" /></button>
+    <button type="button" disabled={disabled} aria-label={t('whiteboard.bullet')} title={t('whiteboard.bullet')} aria-pressed={state.bullet} onClick={() => editor.chain().focus().toggleBulletList().run()}><WhiteboardIcon name="list" /></button>
+    <button type="button" disabled={disabled} aria-label={t('whiteboard.ordered')} title={t('whiteboard.ordered')} aria-pressed={state.ordered} onClick={() => editor.chain().focus().toggleOrderedList().run()}><WhiteboardIcon name="ordered" /></button>
     <span />
-    <button type="button" disabled={disabled} aria-label="撤销" title={`撤销（${keys.mod}Z）`} onClick={() => editor.chain().focus().undo().run()}><WhiteboardIcon name="undo" /></button>
-    <button type="button" disabled={disabled} aria-label="重做" title={`重做（${keys.mod}${keys.shift}Z）`} onClick={() => editor.chain().focus().redo().run()}><WhiteboardIcon name="redo" /></button>
+    <button type="button" disabled={disabled} aria-label={t('edit.undo')} title={withShortcut(t('edit.undo'), `${keys.mod}Z`)} onClick={() => editor.chain().focus().undo().run()}><WhiteboardIcon name="undo" /></button>
+    <button type="button" disabled={disabled} aria-label={t('edit.redo')} title={withShortcut(t('edit.redo'), `${keys.mod}${keys.shift}Z`)} onClick={() => editor.chain().focus().redo().run()}><WhiteboardIcon name="redo" /></button>
   </div>
 }
 
 export function TextWhiteboardEditor({ node, disabled = false, onClose, onSave }: { node: TextCanvasNode; disabled?: boolean; onClose(): void; onSave(content: string): Promise<void> }) {
+  const { t, i18n } = useTranslation()
   const shortcutKeys = canvasShortcutKeys()
   const original = useRef({ content: node.content, format: node.contentFormat })
   const savedDocument = useRef<Editor['state']['doc'] | null>(null)
@@ -86,7 +106,7 @@ export function TextWhiteboardEditor({ node, disabled = false, onClose, onSave }
   const [dirty, setDirty] = useState(false)
   const [length, setLength] = useState(node.content.length)
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<{ detail?: string }>()
   const [discardOpen, setDiscardOpen] = useState(false)
   const updateDraft = (current: Editor) => {
     if (!savedDocument.current) return
@@ -94,11 +114,12 @@ export function TextWhiteboardEditor({ node, disabled = false, onClose, onSave }
     setLength(current.getMarkdown().length)
   }
   const editor = useEditor({ extensions: extensions(), content: initialContent(node), contentType: node.contentFormat === 'markdown' ? 'markdown' : undefined, immediatelyRender: false, autofocus: 'end', editable: !disabled,
-    editorProps: { attributes: { role: 'textbox', 'aria-label': '白板正文', 'aria-multiline': 'true' } },
-    // Compare parsed documents: Markdown normalization is not a user edit.
+    editorProps: { attributes: { role: 'textbox', 'aria-label': t('whiteboard.body'), 'aria-multiline': 'true', dir: 'auto' } },
+    // 按解析后的文档比较草稿，Markdown 的格式规范化不产生修改记录。
     onCreate: ({ editor: current }) => { savedDocument.current = current.state.doc; updateDraft(current) },
     onUpdate: ({ editor: current, transaction }) => { if (transaction.docChanged) updateDraft(current) },
   }, [node.id])
+  useEditorLabel(editor, t('whiteboard.body'))
   const panel = useRef<HTMLElement>(null)
   const backdrop = useRef<HTMLDivElement>(null)
   useEffect(() => { editor?.setEditable(!disabled && !saving, false) }, [editor, disabled, saving])
@@ -110,8 +131,8 @@ export function TextWhiteboardEditor({ node, disabled = false, onClose, onSave }
   const conflict = node.content !== original.current.content || node.contentFormat !== original.current.format
   const close = () => { if (saving) return; if (dirty) setDiscardOpen(true); else onClose() }
   const save = async () => {
-    if (!editor || disabled || savingRef.current || discardOpen || conflict || length > 20000) return
-    savingRef.current = true; setSaving(true); setError('')
+    if (!editor || disabled || savingRef.current || discardOpen || conflict || length > DOCUMENT_LENGTH_LIMIT) return
+    savingRef.current = true; setSaving(true); setError(undefined)
     try {
       if (dirty) {
         const content = editor.getMarkdown()
@@ -121,7 +142,7 @@ export function TextWhiteboardEditor({ node, disabled = false, onClose, onSave }
         savedDocument.current = submittedDocument; updateDraft(editor)
       }
       onClose()
-    } catch (cause) { setError(cause instanceof Error ? cause.message : '保存或发送失败，请重试') }
+    } catch (cause) { setError({ detail: cause instanceof Error ? cause.message : undefined }) }
     finally { savingRef.current = false; setSaving(false) }
   }
   const history = node.versions ?? []
@@ -131,7 +152,7 @@ export function TextWhiteboardEditor({ node, disabled = false, onClose, onSave }
     const role = version.textRole ?? 'note'
     const number = (counts.get(role) ?? 0) + 1
     counts.set(role, number)
-    return { ...version, label: `${role === 'note' ? '想法' : TEXT_ROLE_LABELS[role]} ${number}` }
+    return { ...version, label: t('whiteboard.version', { role: t(`whiteboard.${role === 'note' ? 'idea' : role}`), index: number }) }
   })
   return createPortal(<div ref={backdrop} className="text-whiteboard-backdrop" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onKeyDown={event => {
     event.stopPropagation()
@@ -145,28 +166,28 @@ export function TextWhiteboardEditor({ node, disabled = false, onClose, onSave }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
     }
   }}>
-    <section ref={panel} className="text-whiteboard-dialog" role="dialog" aria-modal="true" aria-label="编辑文本白板" tabIndex={-1} inert={discardOpen}>
-      <header><div className="text-whiteboard-heading"><span className="text-whiteboard-heading-icon"><WhiteboardIcon name="document" /></span><div><span>{TEXT_ROLE_LABELS[node.textRole ?? 'note']}</span><h2>{node.title || '文本容器'}</h2></div></div><div className="text-whiteboard-heading-actions"><span className="text-whiteboard-key" aria-hidden="true"><kbd>Esc</kbd></span><button type="button" aria-label="关闭白板" title="退出编辑" disabled={saving} onClick={close}><HugeiconsIcon icon={Logout01Icon} size={18} strokeWidth={1.65} aria-hidden="true" /></button></div></header>
-      {conflict && <p className="text-whiteboard-error" role="alert">文稿已在其他地方更新。请保留需要的草稿文字，关闭后重新打开，避免覆盖新内容。</p>}
+    <section ref={panel} className="text-whiteboard-dialog" role="dialog" aria-modal="true" aria-label={t('whiteboard.editor')} tabIndex={-1} inert={discardOpen}>
+      <header><div className="text-whiteboard-heading"><span className="text-whiteboard-heading-icon"><WhiteboardIcon name="document" /></span><div><span>{t(`whiteboard.${node.textRole ?? 'note'}`)}</span><h2><bdi>{node.title || t('canvasCreate.text')}</bdi></h2></div></div><div className="text-whiteboard-heading-actions"><span className="text-whiteboard-key" dir="ltr" aria-hidden="true"><kbd>Esc</kbd></span><button type="button" aria-label={t('whiteboard.closeEditor')} title={t('whiteboard.exitEditor')} disabled={saving} onClick={close}><HugeiconsIcon icon={Logout01Icon} size={18} strokeWidth={1.65} aria-hidden="true" /></button></div></header>
+      {conflict && <p className="text-whiteboard-error" role="alert">{t('whiteboard.conflict')}</p>}
       {editor && <FormatBar editor={editor} disabled={disabled || saving} />}
-      <div className="text-whiteboard-page"><EditorContent editor={editor} />{!node.content && !dirty && <span className="text-whiteboard-placeholder">写下灵感、备忘，或一个故事的开头…</span>}</div>
-      <footer><div className="text-whiteboard-status"><span>{dirty ? '未保存修改' : '文稿已保存'}<span className="text-whiteboard-footer-separator">·</span>{length.toLocaleString()} 字</span>{error && <span className="text-whiteboard-error" role="alert">{error}</span>}{length > 20000 && <span className="text-whiteboard-error" role="alert">正文超出长度限制</span>}</div>
+      <div className="text-whiteboard-page"><EditorContent editor={editor} />{!node.content && !dirty && <span className="text-whiteboard-placeholder">{t('whiteboard.placeholder')}</span>}</div>
+      <footer><div className="text-whiteboard-status"><span>{t(dirty ? 'whiteboard.dirty' : 'whiteboard.saved')}<span className="text-whiteboard-footer-separator">·</span>{t('whiteboard.characters', { count: length })}</span>{error && <span className="text-whiteboard-error" role="alert">{t('whiteboard.saveFailed')}{error.detail && <> <bdi>{error.detail}</bdi></>}</span>}{length > DOCUMENT_LENGTH_LIMIT && <span className="text-whiteboard-error" role="alert">{t('whiteboard.tooLong', { limit: DOCUMENT_LENGTH_LIMIT })}</span>}</div>
         <div className="text-whiteboard-footer-actions">{Boolean(versions.length) && <DropdownMenu>
-          <DropdownMenuTrigger render={<button type="button" className="text-whiteboard-history-trigger" aria-label="恢复历史文稿" disabled={disabled || saving} />}><WhiteboardIcon name="history" /><span>历史版本</span><WhiteboardIcon name="chevron" /></DropdownMenuTrigger>
-          <DropdownMenuContent portalContainer={backdrop} side="top" align="end" sideOffset={8} className="text-whiteboard-history-menu" aria-label="历史文稿版本" onKeyDown={event => event.stopPropagation()}>
-            <div className="text-whiteboard-history-heading"><span>历史版本</span><small>选择后恢复为草稿</small></div>
+          <DropdownMenuTrigger render={<button type="button" className="text-whiteboard-history-trigger" aria-label={t('whiteboard.historyAction')} disabled={disabled || saving} />}><WhiteboardIcon name="history" /><span>{t('whiteboard.history')}</span><WhiteboardIcon name="chevron" /></DropdownMenuTrigger>
+          <DropdownMenuContent portalContainer={backdrop} side="top" align="end" sideOffset={8} className="text-whiteboard-history-menu" aria-label={t('whiteboard.historyMenu')} onKeyDown={event => event.stopPropagation()}>
+            <div className="text-whiteboard-history-heading"><span>{t('whiteboard.history')}</span><small>{t('whiteboard.historyHint')}</small></div>
             <div className="text-whiteboard-history-list">{versions.map((version, index) => <DropdownMenuItem key={index} className="text-whiteboard-history-item" disabled={disabled || saving} onClick={() => {
               if (editor && !disabled && !saving) { editor.commands.setContent(initialContent({ ...node, content: version.content, contentFormat: version.contentFormat }), { contentType: version.contentFormat === 'markdown' ? 'markdown' : undefined }); updateDraft(editor) }
-            }}><span>{version.label}</span><time dateTime={new Date(version.createdAt).toISOString()}>{new Date(version.createdAt).toLocaleString()}</time></DropdownMenuItem>)}</div>
+            }}><span>{version.label}</span><time dateTime={new Date(version.createdAt).toISOString()}>{new Date(version.createdAt).toLocaleString(i18n.language)}</time></DropdownMenuItem>)}</div>
           </DropdownMenuContent>
         </DropdownMenu>}
-        <div className="text-whiteboard-save-group"><button type="button" disabled={disabled || saving || conflict || length > 20000} title={`${shortcutKeys.mod}S 保存并退出`} onClick={() => void save()}>{saving ? '保存中…' : '保存'}</button><span className="text-whiteboard-key" aria-hidden="true"><kbd>{shortcutKeys.mod}</kbd><kbd>S</kbd></span></div></div>
-      </footer><p className="text-whiteboard-footnote">文稿独立保存。生成分镜、生成视频均由你主动发起，不会随保存自动执行。</p>
+        <div className="text-whiteboard-save-group"><button type="button" disabled={disabled || saving || conflict || length > DOCUMENT_LENGTH_LIMIT} title={t('whiteboard.shortcut', { action: t('whiteboard.saveAndClose'), shortcut: `${shortcutKeys.mod}S` })} onClick={() => void save()}>{t(saving ? 'subtitleEditor.saving' : 'common.save')}</button><span className="text-whiteboard-key" dir="ltr" aria-hidden="true"><kbd>{shortcutKeys.mod}</kbd><kbd>S</kbd></span></div></div>
+      </footer><p className="text-whiteboard-footnote">{t('whiteboard.footnote')}</p>
     </section>
     <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>
       <AlertDialogContent portalContainer={backdrop} className="whiteboard-discard-confirm" onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onWheel={event => event.stopPropagation()} onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); setDiscardOpen(false) } }}>
-        <AlertDialogHeader><AlertDialogTitle>放弃未保存的修改？</AlertDialogTitle><AlertDialogDescription>当前文稿有未保存的修改，恢复的历史版本也需要保存。放弃后将保留上次保存的内容，历史版本不会被删除。</AlertDialogDescription></AlertDialogHeader>
-        <AlertDialogFooter><AlertDialogCancel>继续编辑</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={onClose}>放弃修改</AlertDialogAction></AlertDialogFooter>
+        <AlertDialogHeader><AlertDialogTitle>{t('desktopWorkbench.discardTitle')}</AlertDialogTitle><AlertDialogDescription>{t('whiteboard.discardBody')}</AlertDialogDescription></AlertDialogHeader>
+        <AlertDialogFooter><AlertDialogCancel>{t('desktopWorkbench.keepEditing')}</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={onClose}>{t('whiteboard.discard')}</AlertDialogAction></AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
   </div>, document.body)

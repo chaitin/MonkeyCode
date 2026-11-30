@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖浏览器装配源码、Electron 和账号替身。
- * [OUTPUT]: 验证网站权限重置 IPC 只清除仍登录的当前账号；普通桌面与鸿蒙退出时均释放已启用的浏览器服务。
+ * [OUTPUT]: 验证设备语言偏好传入浏览器服务；网站权限重置 IPC 只清除仍登录的当前账号；普通桌面与鸿蒙退出时均释放已启用的浏览器服务。
  * [POS]: 浏览器用户控制的账号边界回归；不启动原生桥接或网络服务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,11 +16,13 @@ const require = createRequire(import.meta.url), ts = require('typescript')
 
 function fixture(platform = process.platform, options = {}) {
   let account = { id: 'account-a' }, loggedIn = true
+  let preferredLocale = options.locale
+  const locales = []
   const handlers = new Map(), forgotten = [], created = [], closed = [], published = [], logs = [], lifecycle = new EventEmitter()
   class Bridge extends EventEmitter { async start() {} async stop() { closed.push('bridge') } }
   class Service extends EventEmitter {
     async start() {}
-    setLocale() {}
+    setLocale(locale) { locales.push(locale) }
     listConnections() { return [] }
     runtimeClosed() { closed.push('runtime') }
     async close() { closed.push('service') }
@@ -35,7 +37,7 @@ function fixture(platform = process.platform, options = {}) {
       text: (value, code, limit) => { if (typeof value !== 'string' || value.length > limit) throw new Error(code); return value },
     },
     '../paths': { resourcesDir: '/fixture' },
-    '../prefs': { readPrefs: () => ({}), onPrefsChanged() {} },
+    '../prefs': { readPrefs: () => ({ locale: preferredLocale }), onPrefsChanged(listener) { lifecycle.on('prefs', listener) } },
     './native-bridge': { NativeBrowserBridge: Bridge },
     './appimage-extension': {
       appImageExtensionDirectory: userData => join(userData, 'browser-extension'),
@@ -62,8 +64,15 @@ function fixture(platform = process.platform, options = {}) {
     const { parse, run } = handlers.get('browser-control:reset-site-permissions')
     return run({}, ...parse([id]))
   }
-  return { reset, forgotten, created, closed, published, logs, quit: () => lifecycle.emit('before-quit'), status: () => handlers.get('browser-control:status').run(), switchAccount: () => { account = { id: 'account-b' } }, signOut: () => { loggedIn = false } }
+  return { locales, setPreference(locale) { preferredLocale = locale; lifecycle.emit('prefs') }, reset, forgotten, created, closed, published, logs, quit: () => lifecycle.emit('before-quit'), status: () => handlers.get('browser-control:status').run(), switchAccount: () => { account = { id: 'account-b' } }, signOut: () => { loggedIn = false } }
 }
+
+test('浏览器服务启动时取得设备语言，设备偏好变更后更新服务语言', () => {
+  const f = fixture('darwin', { locale: 'ja-JP' })
+  assert.deepEqual(f.locales, ['ja-JP'])
+  f.setPreference('ar')
+  assert.deepEqual(f.locales, ['ja-JP', 'ar'])
+})
 
 test('AppImage 把扩展复制到用户数据目录并展示稳定路径', () => {
   const f = fixture('linux', { appImage: true })

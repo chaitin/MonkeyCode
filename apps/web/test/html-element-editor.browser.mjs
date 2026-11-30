@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实 HTML 层编辑器、生产样式与本机 Chromium，持久化调用使用隔离替身。
- * [OUTPUT]: 验证即时预览/保存/取消，以及双浮雕主题的整窗浮雕、平整按钮、焦点和顶层下拉定位。
+ * [OUTPUT]: 验证十语切换时的选区、物理间距与作品写回，以及预览、取消、主题和顶层下拉。
  * [POS]: node apps/web/test/html-element-editor.browser.mjs；不连接账号或修改真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,26 +15,34 @@ const { createServer } = require('vite')
 const { chromium } = require('playwright')
 const web = fileURLToPath(new URL('../', import.meta.url))
 const output = mkdtempSync(join(tmpdir(), 'monkeyai-html-editor-'))
-const source = '<!doctype html><html><body><section id="layout" style="padding:20px;background:#eee"><h1 id="title">即时预览</h1><p id="paragraph" style="color:#c44c2b;font-size:32px">让设计回归内容</p><img id="image" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22120%22 height=%2280%22%3E%3Crect width=%22120%22 height=%2280%22 fill=%22orange%22/%3E%3C/svg%3E" style="width:120px;height:80px;object-fit:cover"><div id="background" style="width:120px;height:80px;background-image:linear-gradient(red,blue);background-size:cover">背景</div></section></body></html>'
+const source = '<!doctype html><html lang="zh-CN" dir="ltr"><body><section id="layout" style="padding:20px;background:#eee"><h1 id="title">即时预览</h1><p id="paragraph" style="color:#c44c2b;font-size:32px">让设计回归内容</p><img id="image" src="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22120%22 height=%2280%22%3E%3Crect width=%22120%22 height=%2280%22 fill=%22orange%22/%3E%3C/svg%3E" style="width:120px;height:80px;object-fit:cover"><div id="background" style="width:120px;height:80px;background-image:linear-gradient(red,blue);background-size:cover">背景</div></section></body></html>'
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { HtmlElementEditor } from '/src/features/design-canvas/HtmlElementEditor.tsx';
+import { initI18n, setLocale } from '/src/shared/i18n/index.ts';
 import '/src/app/styles.css';
 import '/src/features/design-canvas/design-canvas.css';
 import '/src/app/emboss.css';
 import { ThemeProvider } from '/src/shared/theme/ThemeProvider.tsx';
 import { usePrefs } from '/src/shared/prefs/store.ts';
 usePrefs.setState({ theme: new URLSearchParams(location.search).get('theme') || 'light' });
+await initI18n('zh-CN');
+window.setEditorLocale = setLocale;
 document.body.style.background = 'var(--emboss-surface, var(--background))';
 window.requests = [];
+const storedSource = location.search === '?document' && sessionStorage.getItem('test-html-document');
+const documentSource = storedSource || ${JSON.stringify(source)};
 createRoot(document.getElementById('root')).render(React.createElement(ThemeProvider, null, React.createElement(HtmlElementEditor, {
-  sessionId: 'preview', nodeId: 'html', content: ${JSON.stringify(source)}, rawContent: ${JSON.stringify(source)},
+  sessionId: 'preview', nodeId: 'html', content: documentSource, rawContent: documentSource,
   frameStyle: {width:600,height:600,border:0}, onDone() {}
 })));`
 const mocks = `export const DESIGN_MEDIA_TIMEOUT_MS = 600000;
-export const designCall = async (name, params) => { window.requests.push({name, params}); return {}; };
+export const designCall = async (name, params) => { window.requests.push({name, params});
+  if (name === 'canvas_update_html' && location.search === '?document') sessionStorage.setItem('test-html-document', params.content);
+  return {}; };
 export const host = {kind: 'electron', listFonts: async () => []};
+export const windowTarget = () => undefined;
 export const notifyError = error => { throw error; };`
 const server = await createServer({
   root: web, configFile: join(web, 'vite.config.ts'), cacheDir: join(output, 'vite-cache'), logLevel: 'error',
@@ -170,7 +178,7 @@ try {
   await frame.locator('#layout').click({ position: { x: 5, y: 5 } })
   await choose('类型', 'Flex')
   await choose('方向', '垂直')
-  await choose('分布', '两端')
+  await choose('分布', '两端对齐')
   await choose('对齐', '拉伸')
   assert.equal(await computed('layout', 'alignItems'), 'stretch', '面板下缘以外的菜单项也应能点击')
   await choose('对齐', '居中')
@@ -249,7 +257,7 @@ try {
     await cancel.click()
     assert.equal(await computed('paragraph', 'display'), 'flex', '平整按钮仍能保存')
     await frame.locator('#image').click()
-    for (const name of ['消除背景', '修复', '高清']) {
+    for (const name of ['消除背景', '修复', '高清放大']) {
       const button = panel.getByRole('button', { name, exact: true })
       assert.equal(await button.isDisabled(), true, '内联图片的不可用操作保持禁用')
       assert.equal((await appearance(button)).shadow, 'none')
@@ -264,6 +272,39 @@ try {
     await setCss(previousCss); const before = await sample()
     await setCss(css); assert.deepEqual(await sample(), before, '基础深浅主题不受影响')
   }
+  await page.setViewportSize({ width: 440, height: 820 })
+  await page.goto(new URL('/__html_editor.html?document', server.resolvedUrls.local[0]).href)
+  await page.evaluate(() => window.setEditorLocale('ja-JP'))
+  await frame.locator('#title').click()
+  await field('内側の余白', '右').fill('27')
+  const markup = '<strong>桜 · صباح الخير</strong>'
+  const editor = panel.locator('textarea')
+  await editor.fill(markup)
+  await editor.evaluate(input => input.setSelectionRange(8, 10))
+  const original = await editor.elementHandle()
+  for (const locale of ['zh-TW', 'ko-KR', 'fr-FR', 'de-DE', 'es-419', 'ru-RU', 'en-US', 'zh-CN', 'ar']) {
+    assert.equal(await page.evaluate(locale => window.setEditorLocale(locale), locale), true)
+    assert.equal(await page.locator('html').getAttribute('lang'), locale)
+    assert.equal(await original.evaluate(input => input === document.activeElement && input.selectionStart === 8 && input.selectionEnd === 10), true)
+    assert.equal(await editor.inputValue(), markup)
+    await assertContained(panel)
+  }
+  assert.equal(await page.locator('html').getAttribute('dir'), 'rtl')
+  assert.equal(await frame.locator('html').getAttribute('dir'), 'ltr')
+  assert.equal(await field('الهوامش الداخلية', 'يمين').inputValue(), '27')
+  assert.equal(await computed('title', 'paddingLeft'), '0px')
+  assert.equal(await page.evaluate(() => window.requests.length), 0)
+  await panel.getByRole('button', { name: 'حفظ', exact: true }).click()
+  await page.waitForFunction(() => window.requests.length === 1)
+  const saved = await page.evaluate(() => window.requests[0].params)
+  assert.equal(saved.expectedContent, source)
+  assert.doesNotMatch(saved.content, /data-monkeyai-/)
+  await page.reload()
+  assert.equal(await page.evaluate(content => new DOMParser().parseFromString(content, 'text/html').getElementById('title').innerHTML, saved.content), markup)
+  assert.equal(await frame.locator('#title > strong').textContent(), '桜 · صباح الخير')
+  for (const [property, value] of [['paddingRight', '27px'], ['paddingLeft', '0px']]) assert.equal(await computed('title', property), value)
+  assert.equal(await frame.locator('html').getAttribute('lang'), 'zh-CN')
+  assert.equal(await frame.locator('html').getAttribute('dir'), 'ltr')
   assert.deepEqual(errors, [])
   console.log(`通过：即时预览/保存/取消、双主题桌面及窄窗整窗浮雕、平整按钮、禁用/焦点/主操作、原生顶层下拉与位置保持，基础主题隔离；截图目录：${output}`)
 } finally {

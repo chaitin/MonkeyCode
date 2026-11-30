@@ -1,10 +1,11 @@
 /**
  * [INPUT]: 依赖设置仓库的凭证、目录同步、授权和工具接口，以及共享工具目录、搜索框、资源头像与外部浏览器入口。
- * [OUTPUT]: 提供连接器详情、凭证配置与可检索工具目录；凭证读取后立即展示，目录版本或授权信息不一致时才同步，新增或变化的凭证同步后可启用；用途摘要直接展示，完整名称和说明按需展开，凭证错误可选择复制。
+ * [OUTPUT]: 提供连接器详情、凭证配置与可检索工具目录；凭证读取后立即展示，目录版本或授权信息不一致时才同步，新增或变化的凭证同步后可启用；用途摘要直接展示，完整名称和说明按需展开。授权轮询按请求标识运行，结果按窗口当前语言显示。
+ * 撤销确认在详情就绪后显示连接器与凭证名称，提交和回执分别提示撤销进度与结果。
  * [POS]: 连接器分区的访问配置界面；内置知识库读取目录自带工具，不访问普通连接器接口；请求头与 OAuth 共用服务端凭证目录及提交时的字段校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { KNOWLEDGE_BASE_CONNECTOR_ID } from '@monkeyai/protocol'
@@ -27,7 +28,7 @@ import { ResourceDialog } from '../ResourceEditor'
 import { ResourceForm, ResourceTextField } from '../ResourceForm'
 import { HeaderEditor, headerRows } from '../HeaderEditor'
 import { ToolCatalogItem } from '@/entities/tool-call/ToolCatalogItem'
-import { errorMessage } from '@/shared/errors'
+import { friendlyError } from '@/shared/errors'
 import './connector-access.css'
 
 /** 服务端新增的状态还没有文案时显示原文 */
@@ -74,7 +75,8 @@ export function ConnectorToolsDialog({ connector, onClose, onEnable, initialCred
   const [action, setAction] = useState<{ kind: 'edit' | 'oauth' | 'revoke'; id?: string } | null>(null)
   const [testing, setTesting] = useState(false)
   const [enabling, setEnabling] = useState(false), [enableError, setEnableError] = useState<unknown>(null)
-  const busy = useRef(false)
+  const busy = useRef(false), translate = useRef(t)
+  translate.current = t
   const fingerprint = JSON.stringify(current.credentials)
   useEffect(() => {
     if (!independent) return
@@ -100,8 +102,8 @@ export function ConnectorToolsDialog({ connector, onClose, onEnable, initialCred
   async function testSelected() {
     if (busy.current) return
     busy.current = true; setTesting(true)
-    try { const result = await test(connector.id, independent ? selected : undefined); toast.success(t('settings.tools.tested', { count: result.tool_count })); setRetry(n => n + 1) }
-    catch (error) { toast.error(errorMessage(error)) }
+    try { const result = await test(connector.id, independent ? selected : undefined); toast.success(result.tool_count ? translate.current('settings.tools.tested', { count: result.tool_count }) : translate.current('settings.tools.testedEmpty')); setRetry(n => n + 1) }
+    catch (error) { toast.error(friendlyError(error, translate.current)) }
     finally { busy.current = false; setTesting(false) }
   }
   async function enable() {
@@ -127,11 +129,11 @@ export function ConnectorToolsDialog({ connector, onClose, onEnable, initialCred
         {independent && <div className="space-y-3">
           <div className="flex items-center justify-between"><p className="text-sm font-medium">{t('settings.credentials.title')}</p><Button size="sm" variant={onEnable && !canEnable ? 'default' : 'outline'} disabled={enabling} onClick={() => setAction({ kind: current.authorization_method === 'oauth' ? 'oauth' : 'edit' })}>{t('settings.credentials.add')}</Button></div>
           {(loading || syncing) && <Spinner />}
-          {Boolean(error) && <p role="alert" className="text-sm text-destructive">{errorMessage(error)} <Button size="xs" variant="link" onClick={() => setRetry(n => n + 1)}>{t('settings.resources.reload')}</Button></p>}
+          {Boolean(error) && <p role="alert" className="text-sm text-destructive">{friendlyError(error, t)} <Button size="xs" variant="link" onClick={() => setRetry(n => n + 1)}>{t('settings.resources.reload')}</Button></p>}
           {!loading && !error && !credentials.length && <p className="text-sm text-muted-foreground">{t('settings.credentials.empty')}</p>}
           <div role="radiogroup" aria-label={t('settings.credentials.select')} className="space-y-1">
-            {credentials.map(credential => <button key={credential.id} type="button" role="radio" aria-checked={selected === credential.id} disabled={enabling} onClick={() => setSelected(credential.id)} className={'flex w-full cursor-pointer items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-sm ' + (selected === credential.id ? 'border-primary-text bg-accent' : 'border-transparent hover:bg-accent/50')}>
-              <span className="min-w-0 truncate">{credential.name}</span><span className="shrink-0 text-xs text-muted-foreground">{credentialStatus(t, credential)}</span>
+            {credentials.map(credential => <button key={credential.id} type="button" role="radio" aria-checked={selected === credential.id} disabled={enabling} onClick={() => setSelected(credential.id)} className={'flex w-full cursor-pointer items-center justify-between gap-3 rounded-md border px-3 py-2 text-start text-sm ' + (selected === credential.id ? 'border-primary-text bg-accent' : 'border-transparent hover:bg-accent/50')}>
+              <bdi className="min-w-0 truncate">{credential.name}</bdi><span className="shrink-0 text-xs text-muted-foreground">{credentialStatus(t, credential)}</span>
             </button>)}
           </div>
           {chosen && <div className="flex flex-wrap gap-2">
@@ -146,7 +148,7 @@ export function ConnectorToolsDialog({ connector, onClose, onEnable, initialCred
             label={chosen ? t('settings.credentials.toolsFor', { name: chosen.name }) : t('settings.tools.catalog.title')}
             actions={!builtinKnowledge && current.authorization_mode !== 'centralized' && <Button size="xs" variant="outline" disabled={testing || enabling || independent && chosen?.authorization_status !== 'authorized'} onClick={() => void testSelected()}>{testing && <Spinner />}{t('settings.tools.test')}</Button>} />
         </div>}
-        {Boolean(enableError) && <p role="alert" className="text-sm text-destructive">{errorMessage(enableError)}</p>}
+        {Boolean(enableError) && <p role="alert" className="text-sm text-destructive">{friendlyError(enableError, t)}</p>}
         </div>
         {onEnable && <DialogFooter className="connector-access-footer">
           <Button variant="outline" disabled={enabling} onClick={onClose}>{t('settings.common.cancel')}</Button>
@@ -189,7 +191,7 @@ function ConnectorTools({ id, credentialId, revision, catalog, label, actions }:
       {actions}
     </div>
     {loading ? <div className="connector-tools-empty" role="status"><Spinner /><span className="sr-only">{t('settings.common.loading')}</span></div>
-      : error ? <div className="connector-tools-empty" role="alert"><p>{errorMessage(error)}</p><Button size="sm" variant="outline" onClick={() => setRetry(value => value + 1)}>{t('settings.resources.reload')}</Button></div>
+      : error ? <div className="connector-tools-empty" role="alert"><p>{friendlyError(error, t)}</p><Button size="sm" variant="outline" onClick={() => setRetry(value => value + 1)}>{t('settings.resources.reload')}</Button></div>
       : !tools?.length ? <p className="connector-tools-empty">{t('settings.tools.catalog.empty')}</p>
       : !filtered?.length ? <p className="connector-tools-empty" role="status">{t('settings.tools.catalog.noMatches')}</p>
       : <div className="connector-tools-list">{filtered.map(tool => <ToolCatalogItem key={tool.name} name={tool.name} description={tool.description} preview />)}</div>}
@@ -208,7 +210,7 @@ function CredentialEditor({ connector, credentialId, onClose }: { connector: Ser
     return credentialId ? update(connector.id, credentialId, input, state.detail!.etag) : create(connector.id, { name, http_headers: input.http_headers! })
   }}>
     <FieldGroup className="gap-5">
-      <ResourceTextField label={t('settings.credentials.name')} id="credential-name" className="shadow-none" value={name} maxLength={128}
+      <ResourceTextField label={t('settings.credentials.name')} id="credential-name" dir="auto" className="shadow-none" value={name} maxLength={128}
         onChange={event => setName(event.target.value)} placeholder={t('settings.credentials.namePlaceholder')} />
       {credentialId && connector.authorization_method !== 'oauth' && <Field className="gap-2">
         <div className="flex items-center gap-2">
@@ -225,15 +227,25 @@ function CredentialEditor({ connector, credentialId, onClose }: { connector: Ser
 function CredentialRevoke({ connector, credentialId, onClose }: { connector: ServerConnector; credentialId: string; onClose(): void }) {
   const { t } = useTranslation(), state = useCredential(connector.id, credentialId)
   const revoke = useSettings(s => s.revokeCredential)
-  return <ResourceDialog title={t('settings.credentials.revoke')} description={t('settings.credentials.revokeHint', { name: state.detail?.credential.name ?? '' })} submitLabel={t('settings.credentials.revoke')} busyLabel={t('settings.common.processing')} destructive loading={state.loading} error={state.error} reload={state.reload} valid={Boolean(state.detail)} onClose={onClose} onSave={() => revoke(connector.id, credentialId, state.detail!.etag)} />
+  return <ResourceDialog
+    title={t('settings.credentials.revoke')}
+    description={state.detail ? t('settings.credentials.revokeHint', { connector: connector.name, name: state.detail.credential.name }) : undefined}
+    submitLabel={t('settings.credentials.revoke')}
+    busyLabel={t('settings.credentials.revoking')}
+    successText={t('settings.credentials.revoked')}
+    destructive loading={state.loading} error={state.error} reload={state.reload}
+    valid={Boolean(state.detail)} onClose={onClose}
+    onSave={() => revoke(connector.id, credentialId, state.detail!.etag)}
+  />
 }
 
 function CredentialOAuth({ connector, credentialId, onClose }: { connector: ServerConnector; credentialId?: string; onClose(): void }) {
   const { t } = useTranslation(), state = useCredential(connector.id, credentialId)
   const authorize = useSettings(s => s.authorizeConnector), status = useSettings(s => s.getConnectorAuthorization)
-  const [name, setName] = useState(''), [authorizationId, setAuthorizationId] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>(null)
-  const active = useRef(true), sending = useRef(false), close = useRef(onClose)
-  close.current = onClose
+  const [name, setName] = useState(''), [authorizationId, setAuthorizationId] = useState(''), [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<{ key: 'settings.tools.authorizationFailed' | 'settings.tools.authorizationExpired' } | { cause: unknown } | null>(null)
+  const active = useRef(true), sending = useRef(false)
+  const onAuthorized = useEffectEvent(() => { toast.success(t('settings.tools.authorized')); onClose() })
   useEffect(() => { active.current = true; return () => { active.current = false } }, [])
   useEffect(() => {
     if (!authorizationId) return
@@ -242,31 +254,36 @@ function CredentialOAuth({ connector, credentialId, onClose }: { connector: Serv
       try {
         const value = await status(authorizationId)
         if (!live) return
-        if (value.status === 'succeeded') { toast.success(t('settings.tools.authorized')); close.current() }
-        else if (value.status === 'failed' || value.status === 'expired') { setError(new Error(t('settings.tools.authorizationFailed'))); setAuthorizationId('') }
+        if (value.status === 'succeeded') onAuthorized()
+        else if (value.status === 'failed' || value.status === 'expired') {
+          setFailure({ key: value.status === 'expired' ? 'settings.tools.authorizationExpired' : 'settings.tools.authorizationFailed' })
+          setAuthorizationId('')
+        }
         else timer = setTimeout(() => void poll(), 1500)
-      } catch (error) { if (live) { setError(error); setAuthorizationId('') } }
+      } catch (error) { if (live) { setFailure({ cause: error }); setAuthorizationId('') } }
     }
     timer = setTimeout(() => void poll(), 1000)
     return () => { live = false; clearTimeout(timer) }
-  }, [authorizationId, status, t])
-  return <Dialog open onOpenChange={open => { if (!open) onClose() }}><DialogContent>
+  }, [authorizationId, status])
+  const message = failure && 'key' in failure ? t(failure.key)
+    : failure || state.error ? friendlyError(failure ? failure.cause : state.error, t) : ''
+  return <Dialog open onOpenChange={open => { if (!open) onClose() }}><DialogContent closeLabel={t('settings.common.close')}>
     <DialogHeader><DialogTitle>{t(credentialId ? 'settings.credentials.reauthorize' : 'settings.credentials.add')}</DialogTitle><DialogDescription>{t('settings.tools.oauthHint')}</DialogDescription></DialogHeader>
     <ResourceForm validateFields className="grid gap-4" onSubmit={event => {
       event.preventDefault()
       event.stopPropagation()
       if (sending.current || busy || authorizationId || (credentialId && !state.detail)) return
-      sending.current = true; setBusy(true); setError(null)
+      sending.current = true; setBusy(true); setFailure(null)
       void authorize(connector.id, state.detail?.credential.name ?? name, credentialId, state.detail?.etag).then(async result => {
         if (!active.current) return
         await host.openExternal(result.authorization_url)
         if (active.current) setAuthorizationId(result.id)
-      }).catch(error => { if (active.current) setError(error) }).finally(() => { sending.current = false; if (active.current) setBusy(false) })
+      }).catch(error => { if (active.current) setFailure({ cause: error }) }).finally(() => { sending.current = false; if (active.current) setBusy(false) })
     }}>
       {state.loading && <Spinner />}
-      {!credentialId && <ResourceTextField label={t('settings.credentials.name')} id="credential-name" className="shadow-none" value={name} maxLength={128}
+      {!credentialId && <ResourceTextField label={t('settings.credentials.name')} id="credential-name" dir="auto" className="shadow-none" value={name} maxLength={128}
         onChange={event => setName(event.target.value)} placeholder={t('settings.credentials.namePlaceholder')} />}
-      {Boolean(error || state.error) && <p role="alert" className="text-sm text-destructive">{errorMessage(error || state.error)}</p>}
+      {message && <p role="alert" className="text-sm text-destructive">{message}</p>}
       {authorizationId && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner />{t('settings.tools.awaitingAuthorization')}</p>}
       <Button type="submit" disabled={busy || Boolean(authorizationId) || Boolean(credentialId && !state.detail)}>{busy && <Spinner />}{t('settings.tools.authorize')}</Button>
     </ResourceForm>

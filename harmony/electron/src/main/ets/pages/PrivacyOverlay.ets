@@ -1,9 +1,8 @@
 /**
- * [INPUT]: 依赖隐私政策状态、ArkWeb 的 Web 组件、随包 rawfile/privacy.html 与窗口 API
- * [OUTPUT]: 提供 PrivacyOverlay，首次启动时展示隐私政策全文并要求用户明确同意
- * [POS]: 合规拦截界面；渲染外部网页一律走 ArkWeb（应用市场审核要求），
- *        与本应用自身的 Electron 内容区分开
- * [PROTOCOL]: 变更时更新此头部，然后检查 harmony/docs/guidelines.md
+ * [INPUT]: 读取 EntryAbility 选定的随包文档，调用 ArkWeb、窗口和隐私同意存储。
+ * [OUTPUT]: 展示离线政策，接受后进入工作台，拒绝后退出当前 Ability。
+ * [POS]: 两种鸿蒙桌面主窗口在首次启动时共用的原生页面。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -11,7 +10,6 @@ import { webview } from '@kit.ArkWeb';
 import hilog from '@ohos.hilog';
 import { window } from '@kit.ArkUI';
 import { ConfigurationConstant } from '@kit.AbilityKit';
-import { i18n } from '@kit.LocalizationKit';
 import { acceptPrivacy } from '../util/Privacy';
 
 const DOMAIN: number = 0x0A11;
@@ -27,11 +25,9 @@ export struct PrivacyOverlay {
    * 所以直接读 UIAbilityContext 的 configuration。
    */
   @State colorMode: ConfigurationConstant.ColorMode = ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT;
-  /**
-   * 隐私页在 Electron 起来之前显示，读不到应用自己保存的语言偏好，
-   * 所以按系统语言选：中文用中文版，其余用英文版。
-   */
-  @State useChinese: boolean = true;
+  // 文件名与按钮由同一套系统资源选定，首次展示不依赖 Electron 或网络。
+  @StorageProp('privacyDocument') @Watch('reloadDocument') policyFile: string = 'privacy_en.html';
+  private webReady: boolean = false;
   private controller: webview.WebviewController = new webview.WebviewController();
   private dragLeft: number = 0;
   private dragTop: number = 0;
@@ -47,15 +43,14 @@ export struct PrivacyOverlay {
   aboutToAppear(): void {
     const abilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
     this.colorMode = abilityContext.config.colorMode ?? ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT;
-    try {
-      this.useChinese = i18n.System.getSystemLanguage().toLowerCase().startsWith('zh');
-    } catch {
-      // 取不到系统语言就按中文展示：与默认的中文界面一致
-      this.useChinese = true;
-    }
-    hilog.warn(DOMAIN, 'MonkeyAI', '%{public}s', `[privacy] 语言=${this.useChinese ? 'zh' : 'en'} 主题=${this.dark ? 'dark' : 'light'}`);
     // 首次启动时把窗口居中放大一些，政策全文更好读；同意后主界面仍按 Electron 的尺寸显示
     this.resizeForReading();
+  }
+
+  private reloadDocument(): void {
+    if (this.webReady) {
+      this.controller.loadUrl($rawfile(this.policyFile));
+    }
   }
 
   private resizeForReading(): void {
@@ -69,7 +64,7 @@ export struct PrivacyOverlay {
     }).catch(() => { /* 拿不到窗口就算了，用户仍能读到政策 */ });
   }
 
-  /** 自绘标题栏在 web 侧实现，隐私页没有 web 内容，拖动得自己接 */
+  /** ArkWeb 只显示政策正文，标题栏由 ArkUI 响应拖动。 */
   private beginDrag(): void {
     window.getLastWindow(getContext(this) as common.UIAbilityContext).then((win: window.Window) => {
       const rect = win.getWindowProperties().windowRect;
@@ -139,11 +134,13 @@ export struct PrivacyOverlay {
 
       // 政策全文由 ArkWeb 渲染。用随包 rawfile 而不是在线地址：
       // 首次启动时还没有任何网络授权，也不该为了合规展示去依赖外网可达性。
-      Web({ src: $rawfile(this.useChinese ? 'privacy.html' : 'privacy_en.html'), controller: this.controller })
+      Web({ src: '', controller: this.controller })
+        .onControllerAttached(() => {
+          this.webReady = true;
+          this.reloadDocument();
+        })
         .width('100%')
         .layoutWeight(1)
-        .javaScriptAccess(true)
-        .domStorageAccess(true)
         .onErrorReceive(() => {
           hilog.warn(DOMAIN, 'MonkeyAI', '%{public}s', `${TAG} 政策页加载失败`);
         })

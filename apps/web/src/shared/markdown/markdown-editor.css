@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖共享主题、正文排版变量及 MarkdownEditor 的语义类名。
  * [OUTPUT]: 提供格式栏、编辑纸面、源码与阅读预览的统一尺寸和焦点样式。
- * [POS]: Markdown 编辑局部样式；窄屏格式栏横向滚动，正文始终占满可用宽度。
+ * [POS]: Markdown 编辑局部样式；窄屏格式栏横向滚动，正文始终占满可用宽度。列表和引用沿正文起始侧缩进。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 .markdown-editor { min-width: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--background); }
@@ -10,7 +10,7 @@
 .markdown-editor-modes { display: flex; align-items: center; gap: 4px; }
 .markdown-editor-modes button { font-size: 12px; }
 .markdown-editor-modes button[aria-pressed=true] { background: var(--muted); color: var(--foreground); }
-.markdown-editor-format { padding-right: 6px; font-size: 11px; color: var(--muted-foreground); }
+.markdown-editor-format { padding-inline-end: 6px; font-size: 11px; color: var(--muted-foreground); }
 .markdown-editor-toolbar { display: flex; align-items: center; gap: 2px; overflow-x: auto; padding: 6px 10px; border-bottom: 1px solid var(--border); }
 .markdown-editor-toolbar > button { flex-shrink: 0; box-shadow: none; }
 .markdown-editor-toolbar button[aria-pressed=true] { background: var(--muted); color: var(--primary-text); }
@@ -32,14 +32,14 @@
 .markdown-editor-body .tiptap strong { font-weight: var(--weight-strong); }
 .markdown-editor-body .tiptap em { font-style: italic; }
 .markdown-editor-body .tiptap s { text-decoration: line-through; }
-.markdown-editor-body .tiptap :is(ul,ol) { margin: .6em 0; padding-left: 1.6em; }
+.markdown-editor-body .tiptap :is(ul,ol) { margin: .6em 0; padding-inline-start: 1.6em; }
 .markdown-editor-body .tiptap ul { list-style: disc; }
 .markdown-editor-body .tiptap ol { list-style: decimal; }
 .markdown-editor-body .tiptap li p { margin: 0; }
-.markdown-editor-body .tiptap ul[data-type=taskList] { list-style: none; padding-left: 0; }
+.markdown-editor-body .tiptap ul[data-type=taskList] { list-style: none; padding-inline-start: 0; }
 .markdown-editor-body .tiptap li[data-type=taskItem] { display: flex; gap: 8px; }
 .markdown-editor-body .tiptap li[data-type=taskItem] > div { min-width: 0; flex: 1; }
-.markdown-editor-body .tiptap blockquote { margin: 1em 0; padding-left: 16px; border-left: 2px solid var(--border); color: var(--muted-foreground); }
+.markdown-editor-body .tiptap blockquote { margin: 1em 0; padding-inline-start: 16px; border-inline-start: 2px solid var(--border); color: var(--muted-foreground); }
 .markdown-editor-body .tiptap code { padding: 2px 4px; border-radius: 3px; background: var(--muted); font-family: var(--font-mono); font-size: .9em; }
 .markdown-editor-body .tiptap pre { padding: 12px 16px; margin: 1em 0; border-radius: 6px; background: var(--muted); white-space: pre-wrap; }
 .markdown-editor-body .tiptap pre code { padding: 0; }

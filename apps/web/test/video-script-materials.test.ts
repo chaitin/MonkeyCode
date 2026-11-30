@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 使用已保存的脚本标记、附件正文、素材路径及提交角色。
+ * [OUTPUT]: 验证提示词提取、时长、引用顺序及本地化所需的原因码。
+ * [POS]: 脚本解析的纯逻辑回归。用户正文和路径独立于界面语言。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { scriptGenerationDuration, scriptReferenceBindings, scriptReferenceErrors, videoPromptWithTexts, videoScriptPrompt } from '../src/features/design-canvas/video-script-materials.ts'
@@ -21,11 +27,11 @@ test('reference slots resolve by actual paths in declared order, not canvas orde
   assert.deepEqual(plan.errors, [])
   assert.deepEqual(plan.bindings.map(binding => binding.image.id), ['room', 'cat'])
   const missing = scriptReferenceErrors(plan, 'reference_image_to_video', [{ role: 'reference_image', sourcePath: image('cat').sourcePath }])
-  assert.deepEqual(missing, ['脚本参考未挂载：糖坊'])
+  assert.deepEqual(missing, [{ key: 'unattached', title: '糖坊' }])
   assert.deepEqual(scriptReferenceErrors(plan, 'reference_image_to_video', plan.bindings.map(binding => ({ role: 'reference_image', sourcePath: binding.image.sourcePath }))), [])
   const reversed = [...plan.bindings].reverse().map(binding => ({ role: 'reference_image' as const, sourcePath: binding.image.sourcePath }))
-  assert.match(scriptReferenceErrors(plan, 'reference_image_to_video', reversed)[0]!, /顺序或数量/)
-  assert.match(scriptReferenceErrors(plan, 'reference_image_to_video', [...reversed.reverse(), { role: 'reference_image', sourcePath: image('unrelated').sourcePath }])[0]!, /顺序或数量/)
+  assert.equal(scriptReferenceErrors(plan, 'reference_image_to_video', reversed)[0]?.key, 'orderMismatch')
+  assert.equal(scriptReferenceErrors(plan, 'reference_image_to_video', [...reversed.reverse(), { role: 'reference_image', sourcePath: image('unrelated').sourcePath }])[0]?.key, 'orderMismatch')
 })
 
 test('current canvas storyboard reference notation also resolves actual scene and role pictures', () => {
@@ -39,7 +45,7 @@ test('missing, ambiguous, planned and partial references never count as ready', 
     assert.ok(scriptReferenceBindings([text(content)], [image('cat')]).errors.length > 0, content)
   }
   const duplicate = { ...image('cat'), id: 'other', sourcePath: '.monkeyai/design/other/assets/images/cat.png' }
-  assert.match(scriptReferenceBindings([text(`- 输入参考图：${ref('cat')}`)], [image('cat'), duplicate]).errors[0]!, /不唯一/)
+  assert.equal(scriptReferenceBindings([text(`- 输入参考图：${ref('cat')}`)], [image('cat'), duplicate]).errors[0]?.key, 'ambiguous')
   const absolute = ref('cat').replace('assets/images/cat.png', image('cat').sourcePath)
   assert.deepEqual(scriptReferenceBindings([text(`- 输入参考图：${absolute}`)], [image('cat'), duplicate]).errors, [], '完整画布路径只匹配准确画布')
   assert.equal(scriptReferenceBindings([text('- 输入参考图：无（创作者已明确选择文生视频）')], []).declared, false)
@@ -66,16 +72,16 @@ test('explicit slot numbering controls request order and invalid numbering is re
   const plan = scriptReferenceBindings([text(`- 输入参考图：${ref('cat', '身份', 2)}；${ref('room', '地理', 1)}`)], [image('cat'), image('room')])
   assert.deepEqual(plan.errors, [])
   assert.deepEqual(plan.bindings.map(binding => binding.image.id), ['room', 'cat'])
-  for (const order of [1, 3]) assert.match(scriptReferenceBindings([text(`- 输入参考图：${ref('cat')}；${ref('room', '地理', order)}`)], [image('cat'), image('room')]).errors[0]!, /连续编号/)
+  for (const order of [1, 3]) assert.equal(scriptReferenceBindings([text(`- 输入参考图：${ref('cat')}；${ref('room', '地理', order)}`)], [image('cat'), image('room')]).errors[0]?.key, 'numbering')
 })
 
 test('only one declared task duration is accepted; independent shots are not silently summed', () => {
   assert.deepEqual(scriptGenerationDuration([text('- **时长**：10 秒')]), { duration: 10 })
   assert.deepEqual(scriptGenerationDuration([text('- 时长：6s')]), { duration: 6 })
   assert.deepEqual(scriptGenerationDuration([text('普通附件')]), {})
-  assert.match(scriptGenerationDuration([text('- 时长：待确认')]).error!, /尚未明确/)
-  assert.match(scriptGenerationDuration([text('- 时长：5 秒'), { ...text('- 时长：5 秒'), id: 'other' }]).error!, /正式多镜任务/)
+  assert.equal(scriptGenerationDuration([text('- 时长：待确认')]).error, 'durationMissing')
+  assert.equal(scriptGenerationDuration([text('- 时长：5 秒'), { ...text('- 时长：5 秒'), id: 'other' }]).error, 'multipleShots')
   const multiple = '## 任务一\n### 可复制提示词\n> 镜头一\n## 任务二\n### 可复制提示词\n> 镜头二'
   assert.equal(videoScriptPrompt(multiple), multiple, '多个执行段不能只截取第一段')
-  assert.match(scriptGenerationDuration([text(multiple)]).error!, /多个执行任务/)
+  assert.equal(scriptGenerationDuration([text(multiple)]).error, 'multipleTasks')
 })

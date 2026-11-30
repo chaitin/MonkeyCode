@@ -1,18 +1,18 @@
 /**
- * [INPUT]: 依赖 Electron 窗口、对话框与主题，位置记录、迁移文件操作和原生语言解析。
+ * [INPUT]: 依赖 Electron 窗口、对话框与主题，位置记录、迁移文件操作和设备语言匹配与迁移词表。
  * [OUTPUT]: 导出 runMigration 与 runRecovery：迁移模式显示进度并复制数据、切换位置；位置不可用时让用户重试、重新指定或改用默认位置，
- *           决定记进接下来要用的数据目录的迁移日志；relaunchApp 统一重启入口。
+ *           重试后按最新磁盘与位置记录展示恢复选项，恢复确认按平台说明可用的设置入口，决定记入实际使用的数据目录。relaunchApp 报告是否已请求重启，失败时提示手动打开。
  * [POS]: 两种特殊启动模式的装配（docs/DATA-LOCATION-PLAN.md）；不拉起运行时、托盘和主窗口，结束时重启应用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, nativeTheme } from 'electron'
 import { ErrorCode, errorCode } from '@monkeyai/protocol'
 import {
   backupLocationRecord,
   checkExistingData,
-  looksLikeData,
+  describeDataError,
   readMarker,
   reservedLocations,
   resolveStartup,
@@ -22,8 +22,10 @@ import {
   type LocationRecord,
   type Startup,
 } from './data-location'
-import { performMigration, type MigrationOutcome, type MigrationPaths, type TransferProgress } from './data-transfer'
-import { resolveLocale, type Locale } from './locale'
+import { migrationFailureCode, performMigration, type MigrationOutcome, type MigrationPaths, type TransferProgress } from './data-transfer'
+import { desktopLanguageDirection, type DesktopLocale } from '@monkeyai/host-bridge'
+import { dataStartupLocale, preferenceDirectory, showDataStartupError } from './data-startup'
+import { migrationCopy } from './migration-copy'
 import { writeLog } from './logging'
 
 type MigrateStartup = Extract<Startup, { kind: 'migrate' }>
@@ -38,163 +40,44 @@ export interface SpecialStartupPaths extends MigrationPaths {
  * 重启应用。AppImage 里的可执行文件在临时挂载点下，本进程一退出就卸载，按它重启会失败：
  * 改用原 AppImage 文件路径（与 secure-storage-dialog 的做法一致）。
  */
-export function relaunchApp(): void {
-  const appImage = process.env.APPIMAGE
-  if (app.isPackaged && appImage) app.relaunch({ execPath: appImage, args: process.argv.slice(1) })
-  else app.relaunch()
+export function relaunchApp(locale?: DesktopLocale): boolean {
+  try {
+    const appImage = process.env.APPIMAGE
+    if (app.isPackaged && appImage) app.relaunch({ execPath: appImage, args: process.argv.slice(1) })
+    else app.relaunch()
+    return true
+  } catch (error) {
+    writeLog('error', 'main', `[data-location] relaunch failed: ${describeDataError(error)}`)
+    showDataStartupError(locale ?? dataStartupLocale(app.getPath('userData')), 'restartFailed', error)
+    return false
+  }
 }
 
 // 进度页的取消按钮靠改页面标题通知主进程：页面没有 preload；window.close() 会直接销毁窗口而不触发 close 事件
 const CANCEL_TITLE_PREFIX = 'monkeyai:cancel:'
 
-function formatBytes(bytes: number): string {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+function formatBytes(bytes: number, locale: DesktopLocale): string {
+  const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte']
   let value = bytes
   let unit = 0
   while (value >= 1024 && unit < units.length - 1) {
     value /= 1024
     unit += 1
   }
-  return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`
-}
-
-const TEXT = {
-  'zh-CN': {
-    title: '正在迁移百智办公数据',
-    switchTitle: '正在切换百智办公数据位置',
-    preparing: '正在准备…',
-    waiting: '正在等待上一个百智办公完全退出…',
-    copying: '正在复制数据',
-    verifying: '正在核对复制结果',
-    adopting: '正在切换到所选位置…',
-    finishing: '正在完成…',
-    progress: (files: number, totalFiles: number, bytes: number, totalBytes: number) => `${files} / ${totalFiles} 个文件 · ${formatBytes(bytes)} / ${formatBytes(totalBytes)}`,
-    from: '原位置',
-    to: '新位置',
-    hint: '迁移期间请不要拔出存储设备或关机，完成后百智办公会自动重新打开。',
-    cancel: '取消迁移',
-    cancelMessage: '取消迁移？',
-    cancelDetail: '已经复制的内容会被删除，数据仍保留在原位置。',
-    keepGoing: '继续迁移',
-    failedMessage: '数据迁移没有完成',
-    failedDetail: (reason: string) => `${reason}\n\n数据仍在原位置，百智办公将从原位置重新打开。`,
-    recordFailed: (dir: string) => `无法更新数据位置记录：${dir}\n\n系统盘可能已满，或者没有写入权限。数据仍在原位置，百智办公将退出；腾出空间后重新打开，迁移会重新开始。`,
-    reasons: {
-      [ErrorCode.dataLocationVerifyFailed]: '复制后的文件与原文件不一致。',
-      [ErrorCode.dataLocationNotData]: '所选文件夹不是百智办公的数据文件夹。',
-      [ErrorCode.dataLocationCopyFailed]: '复制文件时出错，可能是目标磁盘空间不足或文件被占用。',
-      [ErrorCode.dataLocationInUse]: '上一个百智办公迟迟没有退出，原位置的数据仍在被使用。',
-      [ErrorCode.dataLocationNotEmpty]: '新位置里出现了其他文件（确认之后放进去的），为了不动它们，迁移没有进行。',
-      [ErrorCode.dataLocationBusy]: '新位置是一份正在删除或删到一半的旧数据。',
-      [ErrorCode.dataLocationNested]: '新位置和当前数据文件夹互相包含。',
-      [ErrorCode.dataLocationUnavailable]: '新位置在重启后找不到了。',
-    } as Record<string, string>,
-    ok: '确定',
-    unavailableTitle: '百智办公数据不可用',
-    missing: (dir: string) => `找不到数据文件夹：${dir}`,
-    mismatch: (dir: string) => `${dir} 里不是之前使用的百智办公数据。`,
-    deleting: (dir: string) => `${dir} 里的数据不完整（之前删到一半，或者没有复制完），已经不能使用。`,
-    rejected: {
-      [ErrorCode.dataLocationNotData]: '所选文件夹不是百智办公的数据文件夹。',
-      [ErrorCode.dataLocationReserved]: '这个位置不能存放数据（安装目录、系统临时目录，或百智办公自己存放位置记录的文件夹），放在这里会被清掉。',
-      [ErrorCode.dataLocationNotWritable]: '没有权限写入这个文件夹。如果它是重装系统或换电脑之前建的，需要先在文件夹属性里取得访问权限。',
-      [ErrorCode.dataLocationUnsupported]: '这个磁盘的文件系统不支持百智办公的数据（不能建立符号链接）。',
-      [ErrorCode.dataLocationNetwork]: '不支持网络位置，请选择本机磁盘上的文件夹。',
-      [ErrorCode.dataLocationBusy]: '这个文件夹里的数据之前删到一半，已经不能使用。',
-    } as Record<string, string>,
-    deletingDetail: '可以重新指定数据文件夹，或改用默认位置。',
-    deletingDefaultDetail: '要先把这份残缺的数据挪开、删掉，百智办公才能从默认位置用一份新数据启动，但现在挪不动（可能有程序正在使用其中的文件，或者系统盘已满）。请处理后重试，或者重新指定数据文件夹。',
-    invalid: '无法读取数据位置记录，暂时不能确定数据在哪里。',
-    recoveryDetail: '如果数据放在移动硬盘或其他磁盘上，请连接后重试。也可以重新指定数据文件夹，或改用默认位置。',
-    retry: '重试',
-    choose: '重新指定…',
-    useDefault: '使用默认位置',
-    quit: '退出',
-    notData: '所选文件夹不是百智办公的数据文件夹。',
-    notDataDetail: '请选择之前存放百智办公数据的文件夹。',
-    useDefaultMessage: '改用默认位置？',
-    useDefaultDetail: (dir: string) => `百智办公将从默认位置启动：${dir}\n\n这里看不到原位置的数据。原位置恢复后，可以在「设置 → 存储」里重新指回去。`,
-    back: '返回',
-  },
-  'en-US': {
-    title: 'Moving MonkeyAI data',
-    switchTitle: 'Switching the MonkeyAI data location',
-    preparing: 'Preparing…',
-    waiting: 'Waiting for the previous MonkeyAI to quit…',
-    copying: 'Copying data',
-    verifying: 'Checking the copied files',
-    adopting: 'Switching to the selected folder…',
-    finishing: 'Finishing…',
-    progress: (files: number, totalFiles: number, bytes: number, totalBytes: number) => `${files} / ${totalFiles} files · ${formatBytes(bytes)} / ${formatBytes(totalBytes)}`,
-    from: 'From',
-    to: 'To',
-    hint: 'Keep the drive connected and the computer on. MonkeyAI reopens when the move is done.',
-    cancel: 'Cancel',
-    cancelMessage: 'Cancel the move?',
-    cancelDetail: 'Files copied so far are deleted. Your data stays in the original folder.',
-    keepGoing: 'Keep Moving',
-    failedMessage: 'The data move did not finish',
-    failedDetail: (reason: string) => `${reason}\n\nYour data is still in the original folder. MonkeyAI will reopen from there.`,
-    recordFailed: (dir: string) => `The data location record could not be updated: ${dir}\n\nThe system drive may be full, or MonkeyAI cannot write there. Your data is still in the original folder. MonkeyAI will quit; free up space and open it again to restart the move.`,
-    reasons: {
-      [ErrorCode.dataLocationVerifyFailed]: 'The copied files do not match the originals.',
-      [ErrorCode.dataLocationNotData]: 'The selected folder does not contain MonkeyAI data.',
-      [ErrorCode.dataLocationCopyFailed]: 'A file could not be copied. The drive may be full or a file may be in use.',
-      [ErrorCode.dataLocationInUse]: 'The previous MonkeyAI did not quit, so the data in the original folder is still in use.',
-      [ErrorCode.dataLocationNotEmpty]: 'Other files appeared in the new location after you confirmed. To leave them untouched, the move did not start.',
-      [ErrorCode.dataLocationBusy]: 'The new location holds old data that is being deleted or was only partly deleted.',
-      [ErrorCode.dataLocationNested]: 'The new location and the current data folder contain each other.',
-      [ErrorCode.dataLocationUnavailable]: 'The new location could not be found after the restart.',
-    } as Record<string, string>,
-    ok: 'OK',
-    unavailableTitle: 'MonkeyAI data is unavailable',
-    missing: (dir: string) => `The data folder cannot be found: ${dir}`,
-    mismatch: (dir: string) => `${dir} does not contain the MonkeyAI data used before.`,
-    deleting: (dir: string) => `The data in ${dir} is incomplete (it was partly deleted or not fully copied) and can no longer be used.`,
-    rejected: {
-      [ErrorCode.dataLocationNotData]: 'The selected folder does not contain MonkeyAI data.',
-      [ErrorCode.dataLocationReserved]: 'Data cannot be kept here (the app installation folder, the system temporary folder, or the folder that holds the data location record); it would be removed.',
-      [ErrorCode.dataLocationNotWritable]: 'MonkeyAI cannot write to this folder. If it was created before reinstalling the system or on another computer, take ownership of it in the folder properties first.',
-      [ErrorCode.dataLocationUnsupported]: 'The file system on this drive cannot hold MonkeyAI data (it does not support symbolic links).',
-      [ErrorCode.dataLocationNetwork]: 'Network locations are not supported. Choose a folder on a local drive.',
-      [ErrorCode.dataLocationBusy]: 'The data in this folder was partly deleted earlier and can no longer be used.',
-    } as Record<string, string>,
-    deletingDetail: 'Choose the data folder again, or use the default location.',
-    deletingDefaultDetail: 'MonkeyAI has to move this incomplete data aside and delete it before it can start from the default location with fresh data, but it cannot be moved right now (a program may be using files in it, or the system drive may be full). Fix this and try again, or choose the data folder again.',
-    invalid: 'The data location record cannot be read, so MonkeyAI cannot tell where your data is.',
-    recoveryDetail: 'If the data is on an external or another drive, connect it and try again. You can also choose the data folder again or use the default location.',
-    retry: 'Try Again',
-    choose: 'Choose Folder…',
-    useDefault: 'Use Default Location',
-    quit: 'Quit',
-    notData: 'The selected folder does not contain MonkeyAI data.',
-    notDataDetail: 'Choose the folder where MonkeyAI data was stored.',
-    useDefaultMessage: 'Use the default location?',
-    useDefaultDetail: (dir: string) => `MonkeyAI will start from the default location: ${dir}\n\nData in the original folder will not appear. When it is available again, you can switch back in Settings → Storage.`,
-    back: 'Back',
-  },
-}
-
-/** 迁移、恢复模式的 userData 是临时目录，偏好还在数据目录里：直接读那份 prefs.json 的 locale */
-function localeFrom(dir: string | null): Locale {
-  let preferred: unknown
-  if (dir) {
-    try {
-      preferred = (JSON.parse(readFileSync(join(dir, 'prefs.json'), 'utf8')) as { locale?: unknown }).locale
-    } catch {
-      // 没有偏好时按系统语言
-    }
-  }
-  return resolveLocale(preferred, app.getLocale())
+  const precision = unit === 0 ? 0 : 1
+  return new Intl.NumberFormat(locale, {
+    style: 'unit', unit: units[unit], unitDisplay: 'short', minimumFractionDigits: precision, maximumFractionDigits: precision,
+  }).format(value)
 }
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
 
 /** 进度页是一段内联 HTML：不需要 preload，主进程用 executeJavaScript 推进度，取消按钮触发窗口的 close */
-function progressPage(text: (typeof TEXT)[Locale], heading: string, from: string, to: string): string {
+function progressPage(locale: DesktopLocale, heading: string, { from, to, mode }: MigrateStartup['pending']): string {
+  const text = migrationCopy[locale]
   const dark = nativeTheme.shouldUseDarkColors
   const [background, foreground, muted, track, accent] = dark ? ['#171717', '#fafafa', '#a3a3a3', '#262626', '#fafafa'] : ['#ffffff', '#0a0a0a', '#737373', '#e5e5e5', '#171717']
-  return `<!doctype html><html><head><meta charset="utf-8">
+  return `<!doctype html><html lang="${locale}" dir="${desktopLanguageDirection(locale)}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>${escapeHtml(heading)}</title>
 <style>
@@ -211,11 +94,11 @@ function progressPage(text: (typeof TEXT)[Locale], heading: string, from: string
   button:disabled { opacity: .4; }
 </style></head><body><main>
   <h1>${escapeHtml(heading)}</h1>
-  <div id="status">${escapeHtml(text.preparing)}</div>
+  <div id="status">${escapeHtml(mode === 'copy' ? text.preparing : text.adopting)}</div>
   <div class="track"><div class="bar" id="bar"></div></div>
   <div class="muted" id="detail">&nbsp;</div>
-  <div class="paths muted"><span>${escapeHtml(text.from)}</span><span title="${escapeHtml(from)}">${escapeHtml(from)}</span><span>${escapeHtml(text.to)}</span><span title="${escapeHtml(to)}">${escapeHtml(to)}</span></div>
-  <footer><span class="muted">${escapeHtml(text.hint)}</span><button id="cancel">${escapeHtml(text.cancel)}</button></footer>
+  <div class="paths muted"><span>${escapeHtml(text.from)}</span><span dir="auto" title="${escapeHtml(from)}">${escapeHtml(from)}</span><span>${escapeHtml(text.to)}</span><span dir="auto" title="${escapeHtml(to)}">${escapeHtml(to)}</span></div>
+  <footer><span class="muted">${escapeHtml(text.hint)}</span><button id="cancel"${mode === 'copy' ? '' : ' hidden disabled'}>${escapeHtml(text.cancel)}</button></footer>
 </main><script>
   window.render = function (state) {
     document.getElementById('status').textContent = state.status
@@ -244,14 +127,6 @@ function recordOutcome(dir: string, lines: string[]): void {
   }
 }
 
-function describe(error: unknown): string {
-  const parts: string[] = []
-  for (let current: unknown = error; current && parts.length < 4; current = (current as { cause?: unknown }).cause) {
-    parts.push(current instanceof Error ? current.message : String(current))
-  }
-  return parts.join(' <- ')
-}
-
 /** 迁移模式：复制或直接使用目标数据，写回位置记录后重启；无论成败都不在这里拉起业务 */
 export function runMigration(startup: MigrateStartup, paths: SpecialStartupPaths): void {
   if (!app.requestSingleInstanceLock()) {
@@ -260,6 +135,8 @@ export function runMigration(startup: MigrateStartup, paths: SpecialStartupPaths
     app.quit()
     return
   }
+  const { pending } = startup
+  const locale = dataStartupLocale(pending.from)
   let window: BrowserWindow | null = null
   app.on('second-instance', () => {
     if (!window || window.isDestroyed()) return
@@ -267,9 +144,10 @@ export function runMigration(startup: MigrateStartup, paths: SpecialStartupPaths
     window.focus()
   })
   void app.whenReady().then(async () => {
-    const { pending } = startup
-    const text = TEXT[localeFrom(pending.from)]
+    const number = new Intl.NumberFormat(locale)
+    const text = migrationCopy[locale]
     // 直接使用已有数据、重新开始都不复制，只是切换位置
+    const failed = pending.mode === 'copy' ? text.failedMessage : text.switchFailed
     const heading = pending.mode === 'copy' ? text.title : text.switchTitle
     const win = new BrowserWindow({
       width: 560,
@@ -289,7 +167,7 @@ export function runMigration(startup: MigrateStartup, paths: SpecialStartupPaths
     win.webContents.on('will-navigate', (event) => event.preventDefault())
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.once('ready-to-show', () => win.show())
-    void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(progressPage(text, heading, pending.from, pending.to))}`)
+    void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(progressPage(locale, heading, pending))}`)
 
     const controller = new AbortController()
     let state: ProgressState = { status: pending.mode === 'copy' ? text.preparing : text.adopting, percent: 0, detail: '', cancellable: pending.mode === 'copy' }
@@ -339,7 +217,10 @@ export function runMigration(startup: MigrateStartup, paths: SpecialStartupPaths
       state = {
         status: progress.phase === 'verify' ? text.verifying : text.copying,
         percent: Math.min(100, Math.round(ratio * 100)),
-        detail: text.progress(progress.files, progress.totalFiles, progress.phase === 'verify' ? progress.totalBytes : progress.bytes, progress.totalBytes),
+        detail: text.progress(
+          number.format(progress.files), number.format(progress.totalFiles),
+          formatBytes(progress.phase === 'verify' ? progress.totalBytes : progress.bytes, locale), formatBytes(progress.totalBytes, locale),
+        ),
         cancellable: progress.phase === 'copy',
       }
     }
@@ -355,32 +236,32 @@ export function runMigration(startup: MigrateStartup, paths: SpecialStartupPaths
     state = { ...state, status: text.finishing, percent: outcome.error ? state.percent : 100, cancellable: false }
     render()
     clearInterval(timer)
-    const code = outcome.error === undefined ? null : (errorCode(outcome.error) ?? ErrorCode.dataLocationCopyFailed)
-    const summary = code ? `migration failed (${code}): ${pending.from} -> ${pending.to}: ${describe(outcome.error)}` : `migration finished: ${pending.mode} ${pending.from} -> ${pending.to}${outcome.report ? ` (${outcome.report.files} files, ${outcome.report.bytes} bytes, ${outcome.report.skippedLinks.length} links skipped)` : ''}`
+    const code = outcome.error === undefined ? null : migrationFailureCode(pending.mode, outcome.error)
+    const summary = code ? `migration failed (${code}): ${pending.from} -> ${pending.to}: ${describeDataError(outcome.error)}` : `migration finished: ${pending.mode} ${pending.from} -> ${pending.to}${outcome.report ? ` (${outcome.report.files} files, ${outcome.report.bytes} bytes, ${outcome.report.skippedLinks.length} links skipped)` : ''}`
     writeLog(code ? 'error' : 'info', 'main', `[data-location] ${summary}`)
     if (outcome.recordError !== undefined) {
       // 位置记录写不进去：pending 还在，重启只会再进一次迁移。说明原因后退出，腾出空间再打开时迁移会重新开始
-      writeLog('error', 'main', `[data-location] could not update the location record: ${describe(outcome.recordError)}`)
-      recordOutcome(pending.from, [summary, `could not update the location record: ${describe(outcome.recordError)}`])
-      if (!win.isDestroyed()) await dialog.showMessageBox(win, { type: 'error', message: text.failedMessage, detail: text.recordFailed(paths.locationFile), buttons: [text.ok], noLink: true })
+      writeLog('error', 'main', `[data-location] could not update the location record: ${describeDataError(outcome.recordError)}`)
+      recordOutcome(pending.from, [summary, `could not update the location record: ${describeDataError(outcome.recordError)}`])
+      if (!win.isDestroyed()) await dialog.showMessageBox(win, { type: 'error', message: failed, detail: text.recordFailed(paths.locationFile), buttons: [text.ok], noLink: true })
       finished = true
       app.exit(1)
       return
     }
     // 回滚没删干净：半截副本带着未完成标识留着，不会被当成数据，下次正常启动接着删
-    const rollback = outcome.rollbackError === undefined ? [] : [`rollback incomplete, will retry on next start: ${describe(outcome.rollbackError)}`]
+    const rollback = outcome.rollbackError === undefined ? [] : [`rollback incomplete, will retry on next start: ${describeDataError(outcome.rollbackError)}`]
     if (rollback.length) writeLog('warn', 'main', `[data-location] ${rollback[0]}`)
     recordOutcome(code ? pending.from : pending.to, [summary, ...rollback, ...(outcome.report?.skippedLinks.map((link) => `skipped link: ${link}`) ?? [])])
     if (code && code !== ErrorCode.dataLocationCancelled && !win.isDestroyed()) {
-      await dialog.showMessageBox(win, { type: 'error', message: text.failedMessage, detail: text.failedDetail(text.reasons[code] ?? text.reasons[ErrorCode.dataLocationCopyFailed]), buttons: [text.ok], noLink: true })
+      const reason = text.reasons[code] ?? text.rejected[code] ?? text.checkStorage
+      await dialog.showMessageBox(win, { type: 'error', message: failed, detail: text.failedDetail(reason), buttons: [text.ok], noLink: true })
     }
     finished = true
-    relaunchApp()
-    app.exit(0)
+    app.exit(relaunchApp(locale) ? 0 : 1)
   }).catch((error) => {
     // 窗口都没建起来之类的意外：不带着半截状态停在后台，原数据没动，下次启动会重新进入迁移
-    writeLog('error', 'main', `[data-location] migration window failed: ${describe(error)}`)
-    dialog.showErrorBox('MonkeyAI', describe(error))
+    writeLog('error', 'main', `[data-location] migration window failed: ${describeDataError(error)}`)
+    showDataStartupError(locale, 'switchFailed', error)
     app.exit(1)
   })
 }
@@ -392,34 +273,43 @@ export function runRecovery(startup: RecoverStartup, paths: SpecialStartupPaths)
     return
   }
   const { defaultDir } = paths
+  let current = startup
+  let locale = dataStartupLocale(preferenceDirectory(current, defaultDir))
   void app.whenReady().then(async () => {
-    const text = TEXT[localeFrom(startup.dataDir && looksLikeData(startup.dataDir) ? startup.dataDir : defaultDir)]
     const restart = () => {
-      relaunchApp()
-      app.exit(0)
+      app.exit(relaunchApp(locale) ? 0 : 1)
     }
     // 待删的旧数据登记着“迁到哪里之后才删”：换到别处后它们不会被执行，旧数据保留
     const save = (next: LocationRecord) => {
-      if (startup.reason === 'invalid') backupLocationRecord(paths.locationFile)
+      if (current.reason === 'invalid') backupLocationRecord(paths.locationFile)
       writeLocationRecord(paths.locationFile, next)
     }
-    const base: LocationRecord = startup.record ?? { version: 1 }
-    const dir = startup.dataDir ?? ''
-    // 删到一半的正是默认位置时，“使用默认位置”就是再挪一次，和重试一样，不再单独列出
-    const defaultBroken = startup.reason === 'deleting' && samePath(dir, defaultDir)
-    const message = { invalid: text.invalid, missing: text.missing(dir), mismatch: text.mismatch(dir), deleting: text.deleting(dir) }[startup.reason]
-    const detail = startup.reason !== 'deleting' ? text.recoveryDetail : defaultBroken ? text.deletingDefaultDetail : text.deletingDetail
-    const actions = defaultBroken ? (['retry', 'choose', 'quit'] as const) : (['retry', 'choose', 'useDefault', 'quit'] as const)
-    const unavailable = `data location unavailable (${startup.reason}): ${startup.dataDir ?? '-'}`
-    writeLog('warn', 'main', `[data-location] ${unavailable}`)
-    // 恢复界面的日志在它自己的临时目录里，下次正常启动就删了：用户的决定另记到接下来要用的数据目录
-    const note = (target: string, decision: string) => recordOutcome(target, [`${unavailable}; ${decision}`])
+    let previousWarning: string | undefined
     for (;;) {
+      const text = migrationCopy[locale]
+      const base: LocationRecord = current.record ?? { version: 1 }
+      const dir = current.dataDir ?? ''
+      // 删到一半的正是默认位置时，“使用默认位置”就是再挪一次，和重试一样，不再单独列出
+      const defaultBroken = current.reason === 'deleting' && samePath(dir, defaultDir)
+      const message = { invalid: text.invalid, missing: text.missing(dir), mismatch: text.mismatch(dir), deleting: text.deleting(dir) }[current.reason]
+      const detail = current.reason !== 'deleting' ? text.recoveryDetail : defaultBroken ? text.deletingDefaultDetail : text.deletingDetail
+      const actions = defaultBroken ? (['retry', 'choose', 'quit'] as const) : (['retry', 'choose', 'useDefault', 'quit'] as const)
+      const unavailable = `data location unavailable (${current.reason}): ${current.dataDir ?? '-'}`
+      if (unavailable !== previousWarning) {
+        writeLog('warn', 'main', `[data-location] ${unavailable}`)
+        previousWarning = unavailable
+      }
+      // 恢复界面的日志在它自己的临时目录里，下次正常启动就删了：用户的决定另记到接下来要用的数据目录
+      const note = (target: string, decision: string) => recordOutcome(target, [`${unavailable}; ${decision}`])
       const { response } = await dialog.showMessageBox({ type: 'warning', title: text.unavailableTitle, message, detail, buttons: actions.map((action) => text[action]), defaultId: 0, cancelId: actions.length - 1, noLink: true })
       const action = actions[response] ?? 'quit'
       if (action === 'retry') {
         const next = resolveStartup({ defaultDir, file: paths.locationFile, recoveryDir: paths.recoveryDir })
-        if (next.kind === 'recover') continue
+        if (next.kind === 'recover') {
+          current = next
+          locale = dataStartupLocale(preferenceDirectory(current, defaultDir))
+          continue
+        }
         if (next.kind === 'normal') note(next.userData, 'available again after retrying')
         return restart()
       }
@@ -442,7 +332,12 @@ export function runRecovery(startup: RecoverStartup, paths: SpecialStartupPaths)
         return restart()
       }
       if (action === 'useDefault') {
-        const confirm = await dialog.showMessageBox({ type: 'warning', message: text.useDefaultMessage, detail: text.useDefaultDetail(defaultDir), buttons: [text.back, text.useDefault], defaultId: 0, cancelId: 0, noLink: true })
+        const detail = text.useDefaultDetail(defaultDir)
+        const confirm = await dialog.showMessageBox({
+          type: 'warning', message: text.useDefaultMessage,
+          detail: process.platform === 'win32' ? detail + '\n\n' + text.switchBackInSettings : detail,
+          buttons: [text.back, text.useDefault], defaultId: 0, cancelId: 0, noLink: true,
+        })
         if (confirm.response !== 1) continue
         const { dataDir: _dataDir, dataId: _dataId, ...rest } = base
         save(rest)
@@ -454,8 +349,8 @@ export function runRecovery(startup: RecoverStartup, paths: SpecialStartupPaths)
     }
   }).catch((error) => {
     // 写不进位置记录（系统盘满）之类：说明原因后退出，不停在没有窗口的后台
-    writeLog('error', 'main', `[data-location] recovery failed: ${describe(error)}`)
-    dialog.showErrorBox('MonkeyAI', describe(error))
+    writeLog('error', 'main', `[data-location] recovery failed: ${describeDataError(error)}`)
+    showDataStartupError(locale, 'recoveryFailed', error)
     app.exit(1)
   })
 }

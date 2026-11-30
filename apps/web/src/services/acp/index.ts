@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP SDK、宿主端点、WebSocket 流和操作恢复协调器。
- * [OUTPUT]: 分发目标能力快照与独立交付通知；会话连接、当前界面语言透传、请求预算与远程数据能力；超时经可选宿主记录方法、会话、传输类型与耗时；绑定和清理资源支持与文件引用验证，建连前核验票据与文件域名，握手失败最多再核验一次。 保留 Goal 模式的握手结果。 专家导入收到本次步骤通知后重新计时。
+ * [OUTPUT]: 分发目标能力快照、执行设备随包计划样例的文件名与独立交付通知；会话连接、当前界面语言透传、请求预算与远程数据能力；超时经可选宿主记录方法、会话、传输类型与耗时；绑定和清理资源支持与文件引用验证，建连前核验票据与文件域名，握手失败最多再核验一次。 保留 Goal 模式的握手结果。 专家导入收到本次步骤通知后重新计时。
  * [POS]: 消息引用仅在当前连接声明版本 1 时启用，多段另需 multiple=true；当前设备工作台到固定执行目标的 ACP 接缝；显示容器变化不改变连接。
  * 远程计划管理和旧会话提醒按目标端点分别协商。附件复制需执行端声明能力。会话就绪和列表归属变化通知只在当前连接分发。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -50,6 +50,7 @@ let planAttachmentsSupported = false
 let planAttachmentCopySupported = false
 export const supportsPlanAttachmentCopy = () => supportsPlanAttachments() && planAttachmentCopySupported
 let onboardingSamplesSupported = false
+export let onboardingSampleFiles: Readonly<Record<string, string>> | undefined
 export const supportsOnboardingSamples = () => supportsPlanAttachments() && onboardingSamplesSupported
 export const supportsPlanAttachments = () => supportsSchedules() && planAttachmentsSupported
 export const supportsCustomPlanColors = () => supportsPlanFields() && customPlanColorsSupported
@@ -420,6 +421,10 @@ export function connect(): Promise<acp.ClientContext> {
       planAttachmentsSupported = plans?.attachments === true
       planAttachmentCopySupported = plans?.copyAttachments === true
       onboardingSamplesSupported = plans?.onboardingSamples === true
+      const sampleFiles = plans?.onboardingSampleFiles
+      onboardingSampleFiles = sampleFiles && typeof sampleFiles === 'object' && !Array.isArray(sampleFiles)
+        ? Object.fromEntries(Object.entries(sampleFiles).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+        : undefined
       calendarSupported = plans?.calendar === true
       planFieldsSupported = plans?.planFields === true
       intervalPlansSupported = plans?.intervals === true
@@ -470,6 +475,7 @@ export function connect(): Promise<acp.ClientContext> {
 
 /** 账号切换后运行时会重启，旧通道作废 */
 export function disconnect(): void {
+  onboardingSampleFiles = undefined
   schedulesSupported = false
   browserAnnotationsSupported = false
   messageQuotesSupported = false

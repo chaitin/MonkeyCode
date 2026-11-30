@@ -7,6 +7,7 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { create } from 'zustand'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
 import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
@@ -56,13 +57,25 @@ test('retry and same-account sign-in work in place across workspace and settings
       settings.setState({ config: config('') })
     },
   }))
-  const feedback = new Map<string, { title: string; description?: unknown; action?: { label: string; onClick(event: { preventDefault(): void }): void } }>()
-  const publish = (title: string, options: { id: string }) => { feedback.set(options.id, { title, ...options }) }
   const translator = fakeTranslation().useTranslation()
+  const Translation = ({ children }: { children: (t: typeof translator.t) => React.ReactNode }) => children(translator.t)
+  type Notice = {
+    title: React.ReactNode
+    description?: React.ReactNode
+    action?: { label: React.ReactNode; onClick(event: { preventDefault(): void }): void }
+  }
+  const feedback = new Map<string, Notice>()
+  const text = (value: React.ReactNode) => React.isValidElement(value) && value.type === Translation ? renderToStaticMarkup(value) : value
+  const publish = (title: React.ReactNode, options: Omit<Notice, 'title'> & { id: string }) => {
+    feedback.set(options.id, {
+      title: text(title), description: text(options.description),
+      action: options.action && { ...options.action, label: text(options.action.label) },
+    })
+  }
   const navigate = (path: unknown) => { navigations.push(path) }
   const loader = createSourceLoader({
     sonner: { toast: { error: publish, loading: publish, dismiss: (id: string) => feedback.delete(id) } },
-    'react-i18next': { useTranslation: () => translator },
+    'react-i18next': { Translation, useTranslation: () => translator },
     'react-router': { useNavigate: () => navigate },
     '@/services/host': { host: { kind: 'electron' }, windowTarget: () => remote ? { transport: 'relay' } : null },
     '@/entities/account/store': { useAuth: auth },

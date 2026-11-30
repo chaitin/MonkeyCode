@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖配对主进程模块、IPC 与运行时替身。
- * [OUTPUT]: 验证四个通道的参数校验与 runtime 方法映射；非法参数不触达 runtime。
+ * [OUTPUT]: 验证四个通道的参数校验与 runtime 方法映射，批准失败时由宿主提取可跨 IPC 的原因码。
  * [POS]: 主进程配对入口的权限与参数边界回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -18,7 +18,7 @@ const code = ts.transpileModule(
 
 const pairingId = '00000000-0000-4000-8000-00000000000a'
 
-function fixture() {
+function fixture(approvalError) {
   const handlers = new Map()
   const calls = []
   const ipc = {
@@ -30,8 +30,10 @@ function fixture() {
     handle: (name, validate, fn) => handlers.set(name, (event, ...args) => fn(event, ...validate(args))),
   }
   const runtime = {
+    runtimeReasonError: error => new Error(error.data.reason),
     localRuntimeRequest: async (_sender, method, params) => {
       calls.push({ method, params })
+      if (method === 'approve' && approvalError) throw approvalError
       if (method === 'create') return { pairingId, secret: 's', qrPayload: 'p', expiresIn: 60 }
       return {}
     },
@@ -67,6 +69,12 @@ test('四个通道映射到对应的 runtime 方法', async () => {
   assert.deepEqual(calls.map(call => call.method), ['create', 'status', 'approve', 'cancel'])
   assert.deepEqual(calls[1].params, { pairingId })
   assert.deepEqual(calls[2].params, { pairingId, userCode: 'ABCD-EFGH' })
+})
+
+test('配对码不符时 IPC 保留可翻译的原因', async () => {
+  const { handlers, setup } = fixture({ message: 'Invalid request', data: { reason: 'invalid_user_code' } })
+  setup()
+  await assert.rejects(handlers.get('pairing:approve')({ sender: {} }, pairingId, 'ABCD-EFGH'), { message: 'invalid_user_code' })
 })
 
 test('非法配对 id 与配对码不触达 runtime', async () => {

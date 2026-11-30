@@ -4,6 +4,7 @@
 
 成员清单：
 
+- `linux-desktop-entry.json`：DEB、AppImage 与用户级桌面入口共用的十语简介和中文品牌名。英语来自 Linux 安装包描述，XDG 按桌面语言选用其余文本。
 - `icon-mac.png`：1024px macOS 图标源图；透明画布内居中放置品牌图。
 - `icon-mac.icns`：上一项的 ICNS 产物，`electron-builder.yml` 的 `mac.icon` 直接指向它。
   打包时不做现场转换，因此不下载 `icons@*` 工具集——华为云镜像缺 `icons@1.2.3` 会让 macOS 打包 404 失败。
@@ -14,7 +15,7 @@
 
 子模块：
 
-- [mac/guidelines.md](mac/guidelines.md)：macOS 简繁中文显示名资源与语言回退。
+- [mac/guidelines.md](mac/guidelines.md)：macOS 摄像头、麦克风用途与中文显示名。
 - [tray/guidelines.md](tray/guidelines.md)：托盘普通与 Retina 分辨率资源。
 
 `scripts/brand.mjs` 派生当前图标源图和托盘图。

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 使用隔离的设计服务、受控进度回调与画布实体状态。
+ * [OUTPUT]: 验证生成、失败重试、原任务续查、撤销和会话间隔离。
+ * [POS]: 画布生成回归。直接校验任务阶段、等待秒数和供应商原因。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createSourceLoader } from './helpers/load-source.ts'
@@ -106,7 +112,7 @@ test('video failure reasons and retry progress are scoped to a container and man
   f.useDesignCanvas.setState({ documents: { session: document, other: document } })
   const input = { kind: 'video', nodeId: 'video', model: 'selected', prompt: '用户原文', mode: 'text_to_video', references: [], parameters: { resolution: '720p' } }
   const generating = f.useDesignCanvas.getState().generate('session', input)
-  assert.match(f.useDesignCanvas.getState().videoGenerationTasks.session.video.progress, /正在重试 2\/2/)
+  assert.deepEqual(f.useDesignCanvas.getState().videoGenerationTasks.session.video.progress, { kind: 'retryProgress', current: 2, total: 2, reason })
   assert.equal(f.useDesignCanvas.getState().videoGenerationTasks.other, undefined)
   await assert.rejects(generating, /供应商暂时不可用/)
   assert.equal(f.useDesignCanvas.getState().videoGenerationTasks.session.video.error, reason)
@@ -226,7 +232,7 @@ test('video query timeouts automatically resume the persisted task until its com
   const generating = f.useDesignCanvas.getState().generate('session', request)
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(f.useDesignCanvas.getState().videoGenerationTasks.session.video.status, 'waiting')
-  assert.match(f.useDesignCanvas.getState().videoGenerationTasks.session.video.progress, /尚未确认生成结果/)
+  assert.deepEqual(f.useDesignCanvas.getState().videoGenerationTasks.session.video.progress, { kind: 'waitOriginal', seconds: 30 })
   assert.equal(f.useDesignCanvas.getState().generating.session.video, true)
   assert.equal(f.useDesignCanvas.getState().errors.session, undefined)
   await assert.rejects(f.useDesignCanvas.getState().generate('session', request), /canvas_generation_in_progress/)
@@ -281,7 +287,7 @@ test('accepted video query failures remain unconfirmed and manual continuation o
     calls++
     assert.equal(f.useDesignCanvas.getState().videoGenerationTasks.session.video.status, calls === 1 ? 'running' : 'checking')
     options.onprogress({ message: 'running' })
-    assert.equal(f.useDesignCanvas.getState().videoGenerationTasks.session.video.progress, '后端任务处理中')
+    assert.equal(f.useDesignCanvas.getState().videoGenerationTasks.session.video.progress, 'backendRunning')
     if (calls === 1) throw new TypeError('fetch failed')
     return { document: { ...document, nodes: [{ ...node, empty: false, source: 'completed.mp4' }], updatedAt: 2 }, nodeIds: ['video'] }
   })

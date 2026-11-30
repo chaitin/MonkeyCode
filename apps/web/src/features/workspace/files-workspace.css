@@ -1,34 +1,36 @@
 /**
  * [INPUT]: 依赖 FilesWorkspace 和 FilesPane 的结构、共享主题变量；目录分割线复用 app/styles.css 的 --workspace-divider。
- * [OUTPUT]: 固定左上目录开关、可收起和调宽的目录树；行尾复制按钮悬停或键盘聚焦可见，触屏常显；滚动条空闲时透明且保留占位，路径提示支持长路径换行；窄面板目录覆盖正文。
+ * [OUTPUT]: 随界面方向定位的目录开关、可收起和调宽的目录树；行尾复制按钮悬停或键盘聚焦可见，触屏常显；滚动条空闲时透明且保留占位，路径提示支持长路径换行；窄面板目录覆盖正文。
  * [POS]: 文件工具内部布局，不随专家类型变化；搜索外观由共享 InputGroup 与主题定义，本文件只约束其布局，不覆盖工作台外层几何。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 .files-workspace { position: relative; display: flex; flex: 1; min-height: 0; min-width: 0; height: 100%; overflow: hidden; }
-.files-tree { position: relative; display: flex; flex-direction: column; width: var(--files-tree-width); flex: 0 0 auto; min-width: var(--files-tree-min-width); max-width: min(var(--files-tree-max-width), calc(100% - var(--files-reader-min-width))); min-height: 0; background: var(--background); border-right: 1px solid var(--workspace-divider); }
-.files-tree-resize { position: absolute; inset: 0 -4px 0 auto; width: 8px; z-index: 5; cursor: col-resize; touch-action: none; outline: none; }
+.files-tree { position: relative; display: flex; flex-direction: column; width: var(--files-tree-width); flex: 0 0 auto; min-width: var(--files-tree-min-width); max-width: min(var(--files-tree-max-width), calc(100% - var(--files-reader-min-width))); min-height: 0; background: var(--background); border-inline-end: 1px solid var(--workspace-divider); }
+.files-tree-resize { position: absolute; inset-block: 0; inset-inline-end: -4px; width: 8px; z-index: 5; cursor: col-resize; touch-action: none; outline: none; }
 .files-tree-resize::after { content: ''; position: absolute; inset: 0 auto 0 3px; width: 2px; }
 .files-tree-resize:hover::after, .files-tree-resize:focus-visible::after, [data-tree-resizing] .files-tree-resize::after { background: var(--border); }
 .files-tree-resize:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .files-tree-resize-shield { position: fixed; inset: 0; z-index: 2147483646; cursor: col-resize; touch-action: none; user-select: none; }
 .files-tree[hidden] { display: none; }
-.files-tree-toggle { position: absolute; left: 10px; top: 10px; z-index: 4; width: 28px; height: 28px; }
+.files-tree-toggle { position: absolute; inset-inline-start: 10px; top: 10px; z-index: 4; width: 28px; height: 28px; }
 .files-tree-toggle svg { transform: scaleX(-1); }
-.files-tree-header { display: flex; align-items: center; gap: 2px; min-height: 48px; padding: 0 10px 0 44px; }
+[dir="rtl"] .files-tree-toggle svg { transform: none; }
+[dir="rtl"] .files-tree-row[aria-expanded="false"] > svg:first-child { transform: scaleX(-1); }
+.files-tree-header { display: flex; align-items: center; gap: 2px; min-height: 48px; padding-block: 0; padding-inline: 44px 10px; }
 .files-tree-scope { flex: 1; min-width: 0; justify-content: space-between; }
 .files-tree-scope > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .files-tree-search { flex-shrink: 0; width: auto; height: var(--control-height-compact); margin: 0 12px 10px; }
-.files-tree-scroll { flex: 1; min-height: 0; overflow: auto; margin-right: 4px; padding: 0 6px 10px; }
+.files-tree-scroll { flex: 1; min-height: 0; overflow: auto; margin-inline-end: 4px; padding: 0 6px 10px; }
 .files-tree-scroll ul { list-style: none; margin: 0; padding: 0; }
 .files-tree-entry { display: flex; align-items: center; }
 .files-tree-copy { opacity: 0; }
 .files-tree-entry:hover .files-tree-copy, .files-tree-entry:focus-within .files-tree-copy { opacity: 1; }
 @media (hover: none) { .files-tree-copy { opacity: 1; } }
-.files-tree-row { flex: 1; min-width: 0; width: 100%; height: 32px; gap: 5px; justify-content: flex-start; padding-right: 7px; border-radius: 6px; font-size: var(--text-xs); }
+.files-tree-row { flex: 1; min-width: 0; width: 100%; height: 32px; gap: 5px; justify-content: flex-start; padding-inline-end: 7px; border-radius: 6px; font-size: var(--text-xs); }
 .files-tree-row > svg { flex-shrink: 0; }
 .files-tree-row[aria-expanded="true"]:not(:hover):not(:focus-visible) { background: transparent; }
 .files-tree-row[aria-selected="true"] { background: var(--accent); color: var(--accent-foreground); }
-.files-tree-name { min-width: 0; flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-tree-name { min-width: 0; flex: 1; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .files-tree-operation { flex-shrink: 0; font-size: 10px; color: var(--muted-foreground); }
 .files-tree-operation[data-operation="created"] { color: var(--color-green-600); }
 .files-tree-operation[data-operation="deleted"] { color: var(--destructive); }
@@ -42,18 +44,18 @@
 .files-workspace[data-tree-open="false"] .files-reader .workspace-toolbar,
 .files-workspace[data-tree-open="false"] .files-reader-empty-header,
 .files-workspace[data-narrow="true"] .files-reader .workspace-toolbar,
-.files-workspace[data-narrow="true"] .files-reader-empty-header { padding-left: 46px; }
+.files-workspace[data-narrow="true"] .files-reader-empty-header { padding-inline-start: 46px; }
 .files-reader .workspace-toolbar .workspace-view-modes { border: 0; padding: 0; flex-shrink: 0; min-height: 0; gap: 2px; }
 .files-reader .workspace-toolbar-actions { flex-shrink: 0; }
 .files-reader .workspace-toolbar-actions > .workspace-toolbar-action { width: 26px; }
 .files-diff-basis { margin: 0 0 12px; color: var(--muted-foreground); font-size: var(--text-xs); }
-.files-workspace[data-narrow="true"] .files-tree { position: absolute; inset: 0 auto 0 0; z-index: 3; width: min(260px, calc(100% - 40px)); min-width: 0; max-width: none; box-shadow: 8px 0 24px #0001; }
+.files-workspace[data-narrow="true"] .files-tree { position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 3; width: min(260px, calc(100% - 40px)); min-width: 0; max-width: none; box-shadow: 8px 0 24px #0001; }
 .files-tree-scrim { position: absolute; inset: 0; z-index: 2; border: 0; background: #0002; }
 @media (prefers-reduced-motion: no-preference) { .files-tree-row { transition: background 100ms; } }
 /* -- 文件工具的视觉层级 ------------------------------------------------- */
 .files-tree-toggle[aria-expanded="true"] { background: transparent; }
 .files-tree-toggle:hover { background: var(--accent); }
-.files-tree-header { padding-right: 12px; }
+.files-tree-header { padding-inline-end: 12px; }
 .files-tree-scope { font-weight: var(--weight-medium); }
 .files-tree-row { height: 30px; border-radius: 5px; }
 .files-tree-row > svg { color: var(--muted-foreground); }
@@ -65,7 +67,7 @@
 .workspace-file-title:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 3px; }
 .workspace-file-title > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
 .workspace-file-path-tooltip { max-width: min(320px, calc(100vw - 24px)); overflow-wrap: anywhere; }
-.files-reader .workspace-toolbar .workspace-view-modes { padding: 3px; border-radius: 8px; background: color-mix(in oklab, var(--foreground) 4%, transparent); margin-right: 6px; gap: 1px; }
+.files-reader .workspace-toolbar .workspace-view-modes { padding: 3px; border-radius: 8px; background: color-mix(in oklab, var(--foreground) 4%, transparent); margin-inline-end: 6px; gap: 1px; }
 .files-reader .workspace-view-modes > button { height: 25px; padding: 2px 9px; border-radius: 5px; font-weight: var(--weight-regular); }
 .files-reader .workspace-view-modes > button[aria-pressed="true"] { background: var(--background); box-shadow: 0 1px 3px #0000000a; color: var(--foreground); }
 .files-reader .workspace-toolbar-action { opacity: .7; }

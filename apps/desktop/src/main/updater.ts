@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 Electron、窗口显隐策略、更新控制器、Windows 缓存恢复、macOS 原生交接适配与宿主的安装前置条件。
+ * [INPUT]: 依赖 Electron、设备语言、原生更新词表、窗口显隐策略、更新控制器、平台更新适配与安装前置条件。
  * [OUTPUT]: 导出 setupUpdater 与 UpdaterHandle，供主进程启动更新并接入原生入口；skipInstallOnQuit 供迁移数据位置的重启跳过退出安装；
  * sessionEnding 供 Windows 会话结束时撤掉排队的主动安装，过一阵进程还在就允许重新请求安装。
  * [POS]: 桌面更新的宿主装配层；校验更新源，通用源逐段下载差分块，连接检查与通知。两版 Windows 都走 electron-updater 的标准下载与安装；
@@ -14,6 +14,8 @@ import { autoUpdater as defaultUpdater } from 'electron-updater'
 import { load } from 'js-yaml'
 import type { UpdateStatus } from '@monkeyai/host-bridge'
 import { createUpdateController, readUpdatePreferences } from './update-controller'
+import { productName, resolveLocale } from './locale'
+import { updateCopy } from './update-copy'
 import { WindowsUpdater } from './windows-updater'
 import { MacUpdater } from './mac-updater'
 import { showAppWindow } from './window-visibility'
@@ -102,7 +104,7 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
       const url = new URL(override)
       // 更新包只有 sha512 校验，传输层必须是 HTTPS；只有本机回环地址允许 http，供打包后联调。
       const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-      if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) || url.username || url.password) throw new Error('更新地址须为 HTTPS URL，且不能包含用户名或密码；本机测试可用 http://127.0.0.1。')
+      if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) || url.username || url.password) return inactive('error', ErrorCode.invalidUpdateSource)
       // 与安装包配置一致：差分块逐段请求，兼容 OSS 默认的单段 Range 响应。
       autoUpdater.setFeedURL({ provider: 'generic', url: url.href, useMultipleRangeRequest: false })
     } else {
@@ -113,7 +115,10 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
       if (config.provider === 'generic' && (!config.url || new URL(config.url).hostname === 'updates.monkeyai.example.com')) return inactive('unconfigured')
     }
     if (!autoUpdater.isUpdaterActive()) return inactive('unsupported')
-  } catch (error) { return inactive('error', (error as Error).message) }
+  } catch (error) {
+    const cause = error as NodeJS.ErrnoException
+    return inactive('error', cause.code === 'ERR_INVALID_URL' ? ErrorCode.invalidUpdateSource : cause.message)
+  }
 
   // electron-updater 会识别 deb/rpm；系统包安装可能要提权，留给用户显式点击。
   const typeFile = join(process.resourcesPath, 'package-type')
@@ -135,15 +140,13 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
       }
     }
     // 托盘发起的检查同样带 prompt，但“正在检查”“已是最新”“出错”没有可通知的内容，只让弹窗去讲
-    if (status.prompt && ['available', 'downloaded'].includes(status.state) && status.promptId !== notified && Notification.isSupported() && !BrowserWindow.getAllWindows().some(win => win.isFocused())) {
+    if (status.prompt && status.version && ['available', 'downloaded'].includes(status.state) && status.promptId !== notified && Notification.isSupported() && !BrowserWindow.getAllWindows().some(win => win.isFocused())) {
       notified = status.promptId ?? 0
-      const chinese = String(readPrefs().locale ?? app.getLocale()).startsWith('zh')
-      const ready = status.state === 'downloaded'
-      const body = ready
-        ? chinese ? `${status.version} 已下载，打开应用即可重启安装。` : `${status.version} is ready. Open the app to restart and install.`
-        : chinese ? `${status.version} 已发布，打开应用查看更新内容。` : `${status.version} is available. Open the app to see what’s new.`
+      const locale = resolveLocale(readPrefs().locale, app.getLocale())
+      const copy = updateCopy[locale]
+      const body = status.state === 'downloaded' ? copy.downloaded(status.version) : copy.available(status.version)
       try {
-        const notification = new Notification({ title: chinese ? '百智办公更新' : 'MonkeyAI update', body })
+        const notification = new Notification({ title: copy.title(productName(locale)), body })
         notification.on('click', () => {
           const win = BrowserWindow.getAllWindows().find(window => !window.isDestroyed())
           if (win?.isMinimized()) win.restore()
@@ -216,12 +219,12 @@ export function setupUpdater(onStatus: (status: UpdateStatus) => void = () => {}
         controller.install()
       } catch (error) {
         if (!(error instanceof Error) || error.message !== ErrorCode.dataMigrationPending) return
-        const chinese = String(readPrefs().locale ?? app.getLocale()).startsWith('zh')
+        const copy = updateCopy[resolveLocale(readPrefs().locale, app.getLocale())]
         void dialog.showMessageBox({
           type: 'info',
-          message: chinese ? '数据存储位置的迁移会在下次启动时进行' : 'The data location will be moved on the next start',
-          detail: chinese ? '请在迁移完成后再安装更新。' : 'Install the update after the move finishes.',
-          buttons: [chinese ? '好' : 'OK'],
+          message: copy.locationChange,
+          detail: copy.installAfterChange,
+          buttons: [copy.ok],
           noLink: true,
         }).catch(() => {})
       }

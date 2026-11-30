@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 接收可见网页、可信工作台身份、固定截图保存器和草稿回执。
+ * [INPUT]: 接收可见网页、可信工作台身份、设备语言、固定截图保存器和草稿回执。
  * [OUTPUT]: 原始批注查找与失效编辑明确报错、文字/属性草稿退出恢复、失效目标重选、选择态真实悬入接回键盘、独立可信编号兜底、截图写入剪贴板后的原生成功提示、工具条提示空间、可信预览回滚、目标证据保真及显式发送。
  * [POS]: 宿主编排实时页面与独立可信视图；只有显式工具条发送才请求既有聊天发送。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -8,10 +8,12 @@ import { randomUUID } from 'node:crypto'
 import type { Rectangle, WebContents } from 'electron'
 import { desktopPlatform } from '../../platform'
 import type { BrowserAnnotationCapture, BrowserAnnotationCommand, BrowserAnnotationEvent, BrowserTarget } from '@monkeyai/host-bridge'
-import { BROWSER_ANNOTATION_LIMITS as LIMITS, type BrowserAnnotation } from '@monkeyai/protocol'
+import { BROWSER_ANNOTATION_LIMITS as LIMITS, ErrorCode, type BrowserAnnotation } from '@monkeyai/protocol'
 import type { WorkspaceOwner } from '../workbench-owner'
 import { annotationRuntime, type AnnotationRuntime, type AnnotationSelection } from './annotation-runtime'
-import { AnnotationSurface, type AnnotationSurfaceAction } from './annotation-surface'
+import { annotationCopy } from './annotation-copy'
+import type { Locale } from '../locale'
+import { AnnotationSurface, type AnnotationSurfaceAction, type AnnotationFeedback } from './annotation-surface'
 import { annotationCaptureAnchor, captureBrowserAnnotation } from './annotations'
 import { annotationPropertyText, type AnnotationProperties } from './annotation-properties'
 import { markBrowserAnnotations, removeBrowserAnnotationMarkers } from './annotation-markers'
@@ -42,7 +44,7 @@ export class BrowserAnnotationSession {
   private comparing = false
   private capturing = false
   private pointVisible = true
-  private toolbarError = ''
+  private toolbarError: AnnotationFeedback = ''
   private nextNumber = 1
   private generation = 0
   private pending?: { requestId: string; resolve(error?: string): void }
@@ -57,6 +59,7 @@ export class BrowserAnnotationSession {
     private prepare: (capture: BrowserAnnotationCapture) => Promise<BrowserAnnotationCapture>,
     private notify: (event: BrowserAnnotationEvent) => void,
     private marker: (id: string, itemId: string) => void,
+    private getLocale: () => Locale,
   ) {}
   async initialize() {
     this.runtime = await annotationRuntime(this.contents)
@@ -108,10 +111,10 @@ export class BrowserAnnotationSession {
       const record = this.records.get(command.id)
       if (record && command.annotation) record.annotation = command.annotation
       const item = record?.annotation.items.find(value => value.id === command.itemId)
-      if (!record || !item) throw new Error('原网页内容已变化，无法定位这条批注')
-      if (this.pending) throw new Error('批注正在保存，请稍后再修改')
+      if (!record || !item) throw new Error(ErrorCode.annotationTargetGone)
+      if (this.pending) throw new Error(ErrorCode.annotationSavingBusy)
       const anchor = annotationCaptureAnchor(this.contents, command.id, item.point)
-      if (!anchor) throw new Error('原网页内容已变化，无法定位这条批注')
+      if (!anchor) throw new Error(ErrorCode.annotationTargetGone)
       this.generation++; this.runtime.cancelPick(); this.runtime.setActive(true); this.active = true
       this.current = { capture: { ...record.capture, rect: item.rect, point: item.point, target: item.target }, anchor, text: this.propertyTexts.get(item.id) ?? item.text, itemId: item.id, number: item.number }
       this.editorOffset = { x: 0, y: 0 }
@@ -181,18 +184,18 @@ export class BrowserAnnotationSession {
   }
   private zoom() { return this.owner.webContents.getZoomFactor() }
   private count() { return [...this.records.values()].reduce((sum, record) => sum+record.annotation.items.length, 0) }
-  private async showToolbar(error?: string, notice?: string) {
+  private async showToolbar(error?: AnnotationFeedback, notice?: AnnotationFeedback) {
     if (error !== undefined) this.toolbarError = error
     if (!this.active || !this.visible || this.disposed) return
-    this.toolbar ??= new AnnotationSurface(this.owner.id, 'toolbar', event => { void this.toolbarAction(event).catch(error => this.showToolbar(this.error(error)).catch(() => this.stop())) }, this.owner.webContents)
+    this.toolbar ??= new AnnotationSurface(this.owner.id, 'toolbar', event => { void this.toolbarAction(event).catch(error => this.showToolbar(this.error(error)).catch(() => this.stop())) }, this.getLocale, this.owner.webContents)
     await this.toolbar.show(this.toolbarBounds(), { count: this.count(), hidden: this.hidden, busy: Boolean(this.pending) || this.capturing, error: this.toolbarError, ...(notice !== undefined ? { notice } : {}) }, false, this.zoom())
   }
-  private async showEditor(focus: boolean, error?: string) {
+  private async showEditor(focus: boolean, error?: AnnotationFeedback) {
     if (!this.current || !this.active || !this.visible || !this.pointVisible || this.disposed) return
-    this.editor ??= new AnnotationSurface(this.owner.id, 'editor', event => { this.editorActions = this.editorActions.then(() => this.editorAction(event)).catch(error => this.showEditor(false,this.error(error)).catch(() => this.stop())) }, this.owner.webContents)
+    this.editor ??= new AnnotationSurface(this.owner.id, 'editor', event => { this.editorActions = this.editorActions.then(() => this.editorAction(event)).catch(error => this.showEditor(false,this.error(error)).catch(() => this.stop())) }, this.getLocale, this.owner.webContents)
     const current = this.current
     // 网页样式或顶层弹窗不能盖住正在编辑的编号；截图仍只捕获原网页。
-    this.pin ??= new AnnotationSurface(this.owner.id,'marker',() => {})
+    this.pin ??= new AnnotationSurface(this.owner.id,'marker',() => {},this.getLocale)
     if (!this.hidden && !this.comparing && !this.runtime.isPaused) await this.pin.show(this.pinBounds(),{ number: current.number },false,this.zoom())
     if (this.current !== current || !this.active || !this.visible || !this.pointVisible || this.disposed) { this.pin.hide(); return }
     await this.editor.show(this.editorBounds(), { ...(focus ? { text: current.text } : {}), anchor: current.anchor, properties: current.properties, maxHeight: this.bounds.height / this.zoom(), number: current.number, editing: Boolean(current.itemId), busy: Boolean(this.pending), ...(error !== undefined ? { error } : {}) }, focus, this.zoom())
@@ -210,15 +213,15 @@ export class BrowserAnnotationSession {
   private async reselect(anchor: string) {
     const current = this.current
     if (!current || current.anchor !== anchor || !this.active || this.disposed) return
-    if (current.itemId) { await this.showEditor(true,'原目标已消失，原截图和批注已保留，可继续编辑或删除。'); return }
+    if (current.itemId) { await this.showEditor(true,{ key: 'missingOriginal' }); return }
     // 旧元素的属性只转成说明，不自动套用到用户下一次选择的新元素。
-    const text = annotationPropertyText(current.text,current.properties)
+    const text = annotationPropertyText(current.text,current.properties,this.getLocale())
     await this.runtime.propertyAction('remove',anchor)
     if (this.current !== current || !this.active || this.disposed) return
     this.draft = { ...current, text, properties: undefined, needsTarget: true }
     this.current = undefined; this.editorCurrent = undefined; this.hideEditor()
     await this.runtime.track(null)
-    await this.showToolbar('原目标已消失，文字和属性说明已保留，请重新选择目标。')
+    await this.showToolbar({ key: 'pickAgain' })
     if (this.visible && this.owner.isFocused()) this.contents.focus()
     this.choose()
   }
@@ -267,8 +270,8 @@ export class BrowserAnnotationSession {
     }
     if (event.type !== 'save' && event.type !== 'delete') return
     const current = this.current
-    const text = annotationPropertyText(typeof event.text === 'string' ? event.text : current.text,current.properties)
-    if (event.type === 'save' && (!text || Array.from(text).length > LIMITS.text)) { await this.showEditor(false,'批注和属性变更说明合计不能超过 '+LIMITS.text+' 字'); return }
+    const text = annotationPropertyText(typeof event.text === 'string' ? event.text : current.text,current.properties,this.getLocale())
+    if (event.type === 'save' && (!text || Array.from(text).length > LIMITS.text)) { await this.showEditor(false,{ key: 'textLimit', limit: LIMITS.text }); return }
     const previous = this.records.get(current.capture.id)?.annotation
     const item = { id: current.itemId ?? randomUUID(), number: current.number, text, rect: current.capture.rect, point: current.capture.point, ...(current.capture.target ? { target: current.capture.target } : {}) }
     const items = event.type === 'delete' ? previous?.items.filter(value => value.id !== current.itemId) ?? [] : current.itemId ? previous?.items.map(value => value.id === current.itemId ? item : value) ?? [item] : [...(previous?.items ?? []),item]
@@ -313,22 +316,22 @@ export class BrowserAnnotationSession {
         await this.showToolbar('', '')
         const image = await this.contents.capturePage()
         if (generation !== this.generation || this.disposed || !this.active || !this.visible) return
-        if (image.isEmpty()) throw new Error('未能截取当前画面')
+        if (image.isEmpty()) throw new Error('annotation_empty_capture')
         await desktopPlatform().writeClipboardImage(image.toPNG())
         if (generation === this.generation && !this.disposed && this.active && this.visible) {
-          await this.showToolbar('', '截图已复制到剪贴板')
+          await this.showToolbar('', { key: 'copied' })
           this.emit({ type: 'captured' })
         }
-      } catch { throw new Error('截图复制失败，请重试') }
+      } catch { throw new Error('annotation_clipboard_failed') }
       finally { this.capturing = false; await this.showToolbar() }
       return
     }
-    if (event.type === 'send' && this.draft?.needsTarget) { await this.showToolbar('请先重新选择目标并保存这条批注'); return }
+    if (event.type === 'send' && this.draft?.needsTarget) { await this.showToolbar({ key: 'saveTarget' }); return }
     const ids = [...this.records.keys()]
     if (!ids.length) return
     if (event.type === 'send' && event.addOnly) { this.stop(); this.owner.webContents.focus(); return }
     if (event.type !== 'send' && event.type !== 'confirm-discard') return
-    if (event.type === 'send' && (this.current?.text.trim() || this.current?.properties?.changes.length)) { await this.showEditor(true,'请先保存或关闭这条批注'); return }
+    if (event.type === 'send' && (this.current?.text.trim() || this.current?.properties?.changes.length)) { await this.showEditor(true,{ key: 'finishEdit' }); return }
     const generation = ++this.generation
     this.runtime.cancelPick()
     const result = this.request(event.type === 'send' ? 'send' : 'discard',ids)
@@ -352,10 +355,17 @@ export class BrowserAnnotationSession {
     this.current = undefined; this.editorCurrent = undefined; this.runtime?.cancelPick(); this.runtime?.setActive(false)
     void this.runtime?.track(null).catch(() => {})
     this.hideEditor(); this.toolbar?.hide()
-    this.pending?.resolve('批注已暂停，草稿已保留')
+    this.pending?.resolve(annotationCopy[this.getLocale()].paused)
     this.emit({ type: 'state', active: false })
   }
-  private error(error: unknown) { return error instanceof Error ? error.message.slice(0,1024) : '批注操作失败，请重试' }
+  private error(error: unknown): AnnotationFeedback {
+    if (!(error instanceof Error)) return { key: 'operationFailed' }
+    if (error.message === ErrorCode.annotationPageOperationFailed) return { key: 'pageOperationFailed' }
+    if (error.message === 'annotation_viewport_missing') return { key: 'captureFailed' }
+    if (error.message.startsWith('annotation_invalid_property:')) return { key: 'invalidProperty', field: error.message.slice('annotation_invalid_property:'.length) }
+    if (error.message === 'annotation_clipboard_failed') return { key: 'retryCapture' }
+    return error.message.slice(0,1024)
+  }
   dispose() {
     if (this.disposed) return
     this.stop(); this.disposed = true; this.editor?.dispose(); this.pin?.dispose(); this.toolbar?.dispose(); this.records.clear(); this.draft = undefined

@@ -1,0 +1,68 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "MonkeyAI 데스크톱 작업 공간"
+    },
+    {
+      "name": "StatusBarEntryAbility_desc",
+      "value": "MonkeyAI 상태 표시줄"
+    },
+    {
+      "name": "StatusBarEntryAbility_label",
+      "value": "MonkeyAI"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "MonkeyAI 데스크톱 작업 공간"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "MonkeyAI"
+    },
+    {
+      "name": "BrowserAbility_desc",
+      "value": "브라우저 창"
+    },
+    {
+      "name": "BrowserAbility_label",
+      "value": "브라우저 창"
+    },
+    {
+      "name": "StatelessAbility_desc",
+      "value": "앱 창"
+    },
+    {
+      "name": "StatelessAbility_label",
+      "value": "앱 창"
+    },
+    {
+      "name": "TaskManagerAbility_desc",
+      "value": "작업 관리자"
+    },
+    {
+      "name": "TaskManagerAbility_label",
+      "value": "작업 관리자"
+    },
+    {
+      "name": "OpenNewWindow_label",
+      "value": "새 창 열기"
+    },
+    {
+      "name": "privacy_hint",
+      "value": "계속하려면 개인정보 처리방침을 끝까지 읽어 주세요."
+    },
+    {
+      "name": "privacy_agree",
+      "value": "동의하고 계속"
+    },
+    {
+      "name": "privacy_disagree",
+      "value": "동의하지 않고 닫기"
+    },
+    {
+      "name": "privacy_document",
+      "value": "privacy_ko.html"
+    }
+  ]
+}

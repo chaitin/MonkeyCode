@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号身份打码模块与侧栏账号行源码、React DOM 与宿主、账号、登录流程替身。
- * [OUTPUT]: 验证打码规则、个人头像遮蔽后的服务器品牌回退、列表品牌归属、同名失效账号的服务器辨认、当前账号标签及偏好写入。
+ * [OUTPUT]: 验证账号打码、头像品牌回退、同名账号的服务器辨认和切换确认中的邮箱遮蔽。
  * [POS]: 身份信息遮蔽的回归；不碰真实网络与宿主。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -60,7 +60,6 @@ test('the sidebar row masks on the preference or while a capture holds it, and t
       accountLabel: (a: any) => ({ name: a.user.name, host: new URL(a.server.url).host }),
     },
     '@/entities/branding/useBranding': { useBranding: (server?: { url: string } | null) => ({ productName: '产品', workspaceName: '', logoDataUrl: server === null ? undefined : server?.url === other.server.url ? BRAND_B : BRAND_A }) },
-    '@/features/auth/AccountPicker': { AccountPicker: () => null },
     '@/features/auth/logout-dialog': { useLogoutDialog: (select: (state: unknown) => unknown) => select({ setOpen() {} }) },
     '@/features/auth/useSignIn': { useSignIn: () => ({ busy: false, error: null, switchTo: async () => 'switched', cancel() {} }) },
     '@/features/feedback/dialog-store': { useFeedbackDialog: (select: (state: unknown) => unknown) => select({ show() {} }) },
@@ -90,7 +89,8 @@ test('the sidebar row masks on the preference or while a capture holds it, and t
   const row = () => [text('.sidebar-user-name'), text('.sidebar-user-sub')]
   const avatar = () => container.querySelector('img.sidebar-user-avatar:not(.sidebar-user-avatar-sm)')?.getAttribute('src')
   // 切换账号子菜单里另一个账号的名字
-  const otherName = () => [...container.querySelectorAll('span.truncate')].map(node => node.textContent).find(value => value?.startsWith('y'))
+  const otherMenuRow = () => container.querySelectorAll('img.sidebar-user-avatar-sm')[1]!.closest('button')!
+  const otherName = () => otherMenuRow().querySelector('bdi')?.textContent
 
   assert.deepEqual(row(), ['李亚伟', 'yawei.li@chaitin.com'])
   assert.equal(container.querySelectorAll('[aria-current="true"]').length, 1)
@@ -113,8 +113,12 @@ test('the sidebar row masks on the preference or while a capture holds it, and t
   assert.equal(avatar(), BRAND_A, '个人照片隐藏后使用该账号服务器的品牌')
   assert.deepEqual([...container.querySelectorAll('img.sidebar-user-avatar-sm')].map(img => img.getAttribute('src')), [BRAND_A, BRAND_B, BRAND_A, BRAND_A], '切换列表逐行使用所属服务器，不能全部沿用当前服务器')
   assert.equal(otherName(), 'y***')
+  await React.act(async () => otherMenuRow().click())
+  const confirmationIdentity = () => [...container.querySelectorAll('.sidebar-user p bdi')].map(el => el.textContent)
+  assert.deepEqual(confirmationIdentity(), ['y***@demo.com', 'https://demo.example.com'])
   assert.equal(container.querySelector('.sidebar-user-button')?.getAttribute('title'), 'y***@chaitin.com')
   await React.act(async () => usePrefs.setState({ hideIdentity: false }))
+  assert.deepEqual(confirmationIdentity(), ['yawei.li@demo.com', 'https://demo.example.com'])
   assert.deepEqual(row(), ['李亚伟', 'yawei.li@chaitin.com'])
   assert.equal(avatar(), PICTURE, 'and comes straight back from the cache')
 

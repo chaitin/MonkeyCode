@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖 useListReorder 状态属性与 ListDropIndicator 标记。
- * [OUTPUT]: 定义拖动项透明度与前后插入指示线。
+ * [OUTPUT]: 定义拖动项透明度与前后插入指示线；标记圆点始终位于阅读起始侧。
  * [POS]: 共享排序样式；不改变列表顺序。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 [data-reorder-item] { position: relative; }
 [data-reorder-item][data-dragging] { opacity: .4; }
-.list-drop-indicator { position: absolute; z-index: 1; left: var(--list-drop-start, 4px); right: 3px; height: 2px; border-radius: 1px; background: var(--primary-text); pointer-events: none; }
+.list-drop-indicator { position: absolute; z-index: 1; inset-inline-start: var(--list-drop-start, 4px); inset-inline-end: 3px; height: 2px; border-radius: 1px; background: var(--primary-text); pointer-events: none; }
 .list-drop-indicator[data-placement='before'] { top: -1px; }
 .list-drop-indicator[data-placement='after'] { bottom: -1px; }
-.list-drop-indicator::before { content: ''; position: absolute; left: -2px; top: -2px; width: 6px; height: 6px; border-radius: 50%; background: inherit; }
+.list-drop-indicator::before { content: ''; position: absolute; inset-inline-start: -2px; top: -2px; width: 6px; height: 6px; border-radius: 50%; background: inherit; }

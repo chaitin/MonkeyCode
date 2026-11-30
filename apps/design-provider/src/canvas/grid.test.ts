@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖画布工具、存储、媒体资源、Sharp 与注入的目录预览请求。
- * [OUTPUT]: 验证画布布局、类型约束、媒体格式保留与品牌素材多层合成的位置尺寸。
+ * [OUTPUT]: 校验合成失败及重试后保存的用户标题。验证画布布局、类型约束、媒体格式保留与品牌素材多层合成的位置尺寸。
  * [POS]: 画布服务的行为回归；本地资源落盘，远程预览使用局部请求夹具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -234,6 +234,16 @@ test('a visually blank composite preview is rejected before creating an output n
   assert.equal(recovered.compositeNode?.id, failed.compositeNode.id)
   assert.equal(recovered.compositeNode?.title, '合成海报')
   assert.equal(recovered.compositeNode?.compositeError, undefined)
+  const location = { workspace, canvasId: 'test-canvas' }
+  const customTitle = 'Affiche 京都 — ملصق'
+  canvases.apply(location, { type: 'node.update', nodeId: failed.compositeNode.id, patch: { type: 'image', title: customTitle } })
+  const retry = { width: 20, height: 20, sourceNodeIds: [background.node.id, text.node.id], compositeMode: 'align' as const }
+  const failedAgain = await canvas.saveCompositeFailure('session', { ...retry, message: 'render_timeout' })
+  assert.equal(failedAgain.compositeNode.title, customTitle)
+  const restored = await canvas.savePreview('session', text.node.id, `data:image/png;base64,${visible.toString('base64')}`, retry)
+  assert.equal(restored.compositeNode?.title, customTitle)
+  assert.equal(restored.compositeNode?.id, failed.compositeNode.id)
+  assert.equal(new CanvasStore().get(location).nodes.find(node => node.id === failed.compositeNode.id)?.title, customTitle)
 })
 
 test('composite previews are thumbnails while canvas assets and outputs preserve full resolution', async t => {

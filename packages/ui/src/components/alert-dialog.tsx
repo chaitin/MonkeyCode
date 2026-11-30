@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 Base UI AlertDialog、Button 与共享关系样式。
  * [OUTPUT]: 提供确认对话框的触发器、遮罩、内容和操作。
- * [POS]: 共享确认弹窗；主题统一缩放与渐显，媒体与标题列通过 component-relations.css 协调。
+ * [POS]: 共享确认弹窗。宽窗口标题按阅读方向对齐，媒体与标题列通过 component-relations.css 协调。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import * as React from "react"
@@ -77,7 +77,7 @@ function AlertDialogHeader({
     <div
       data-slot="alert-dialog-header"
       className={cn(
-        "grid grid-rows-[auto_1fr] place-items-center gap-1.5 text-center has-data-[slot=alert-dialog-media]:grid-rows-[auto_auto_1fr] has-data-[slot=alert-dialog-media]:gap-x-6 sm:group-data-[size=default]/alert-dialog-content:place-items-start sm:group-data-[size=default]/alert-dialog-content:text-left sm:group-data-[size=default]/alert-dialog-content:has-data-[slot=alert-dialog-media]:grid-rows-[auto_1fr]",
+        "grid grid-rows-[auto_1fr] place-items-center gap-1.5 text-center has-data-[slot=alert-dialog-media]:grid-rows-[auto_auto_1fr] has-data-[slot=alert-dialog-media]:gap-x-6 sm:group-data-[size=default]/alert-dialog-content:place-items-start sm:group-data-[size=default]/alert-dialog-content:text-start sm:group-data-[size=default]/alert-dialog-content:has-data-[slot=alert-dialog-media]:grid-rows-[auto_1fr]",
         className
       )}
       {...props}

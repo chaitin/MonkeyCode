@@ -10,7 +10,7 @@ import * as React from 'react'
 import type { SessionDelivery } from '@monkeyai/protocol'
 import { deviceFileKey, ErrorCode } from '@monkeyai/protocol'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader, fakeTranslation } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { fixture } from './helpers/composer.ts'
 import { peekDraft } from '../src/features/sessions/drafts.ts'
 
@@ -23,8 +23,8 @@ test('本机产物支持系统打开，菜单操作不误触预览并保留设�
   const reveals: string[] = [], copies: string[] = [], feedback: string[] = [], opened: unknown[][] = [], added: unknown[][] = []
   const external: string[] = []
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (value: string) => { if (copyFails) throw new Error('拒绝复制'); copies.push(value) } } })
+  const language = await initTestI18n('en-US', 'ar')
   const loader = createSourceLoader({
-    'react-i18next': fakeTranslation(),
     '@/services/host': { host: { kind: 'electron', platform: 'darwin', openFileInDefaultApp: async (path: string) => { external.push(path) }, revealInFolder: async (path: string) => { reveals.push(path) } }, windowTarget: () => ({ ...fileRef, machineId: mismatch ? 'dddddddd-dddd-dddd-dddd-dddddddddddd' : fileRef.machineId, transport, name: '执行设备' }) },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
     sonner: { toast: { success: (value: string) => feedback.push(value), error: (value: string) => feedback.push(value) } },
@@ -45,7 +45,7 @@ test('本机产物支持系统打开，菜单操作不误触预览并保留设�
   assert.doesNotMatch(mount.textContent!, /不要重复显示说明|deliverables.count/)
   assert.equal(mount.querySelector('.deliverable-link')!.contains(trigger()), false, '主操作和菜单按钮不能嵌套')
   await open()
-  assert.deepEqual(items().map(item => item.textContent), ['deliverables.openDefault', 'deliverables.showInFinder', 'deliverables.addToChat', 'files.reference.copy'])
+  assert.deepEqual(items().map(item => item.textContent), ['Open in default app', 'Show in Finder', 'Add to draft', 'Copy path'])
   await choose(0)
   assert.deepEqual(external, ['/work/reports/report.pdf'])
   assert.deepEqual(reveals, [])
@@ -58,10 +58,10 @@ test('本机产物支持系统打开，菜单操作不误触预览并保留设�
   await open(); await choose(3)
   assert.deepEqual(copies, ['/work/reports/report.pdf'])
   assert.equal(added.length, 1, '重开后复制不能再次添加附件')
-  assert.equal(feedback.at(-1), 'files.pathCopied')
+  assert.equal(feedback.at(-1), language.t('files.pathCopied'))
   copyFails = true
   await open(); await choose(3)
-  assert.equal(feedback.at(-1), 'files.reference.copyFailed')
+  assert.equal(feedback.at(-1), language.t('files.reference.copyFailed'))
   await open()
   await React.act(async () => document.querySelector('[role="menu"]')!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
   await dom.settle()
@@ -77,13 +77,13 @@ test('本机产物支持系统打开，菜单操作不误触预览并保留设�
   transport = 'relay'
   await render(); await open()
   assert.equal(items()[0].getAttribute('aria-disabled'), 'true', '远程文件没有可打开的本机目录')
-  assert.ok(!items().some(item => item.textContent === 'deliverables.openDefault'))
+  assert.ok(!items().some(item => item.textContent === 'Open in default app'))
   await React.act(async () => trigger().click()); await dom.settle()
   transport = 'local'
   mismatch = true
   await render(); await open()
   assert.equal(items()[0].getAttribute('aria-disabled'), 'true', '设备不符时不能导航到本机目录')
-  assert.ok(!items().some(item => item.textContent === 'deliverables.openDefault'))
+  assert.ok(!items().some(item => item.textContent === 'Open in default app'))
   await React.act(async () => trigger().click()); await dom.settle()
   record.items = [{ id: 'url', title: '远程预览', target: 'http://localhost:3000', kind: 'url', index: 0, verifiedAt: 1, loopback: true }]
   mismatch = false
@@ -93,6 +93,13 @@ test('本机产物支持系统打开，菜单操作不误触预览并保留设�
   await open()
   assert.equal(items()[0].getAttribute('aria-disabled'), 'true', '网址没有文件夹')
   await choose(1)
+  copyFails = false
+  await React.act(async () => { await language.changeLanguage('ar') })
+  await open()
+  assert.equal(items().at(-1)?.textContent, 'نسخ الرابط')
+  await choose(items().length - 1)
+  assert.equal(copies.at(-1), 'http://localhost:3000')
+  assert.equal(feedback.at(-1), 'تم نسخ الرابط')
   assert.deepEqual(added.at(-1), ['http://localhost:3000', []], '网址作为文字添加，不伪造本机附件')
 })
 

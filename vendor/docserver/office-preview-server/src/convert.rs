@@ -1,3 +1,8 @@
+//! [INPUT]: 接收 Office 源文件、字体目录、替代字体配置与进度回调。
+//! [OUTPUT]: 生成 PDF 或只读工作簿，并为工作簿接入预览外壳的控件名称。
+//! [POS]: 本机预览服务调用 pure-o2p 的边界；桌面语言只影响界面，文档内容沿用源文件。
+//! [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
@@ -81,7 +86,7 @@ pub fn convert_bytes(
         .ok_or_else(|| format!("unsupported extension .{ext}"))?;
     let dirs = font_dirs();
     let substitution = build_substitution(&dirs);
-    let output = pure_o2p::convert(pure_o2p::Request {
+    let mut output = pure_o2p::convert(pure_o2p::Request {
         input: Box::new(Cursor::new(bytes.to_vec())),
         format,
         options: pure_o2p::Options {
@@ -93,6 +98,9 @@ pub fn convert_bytes(
         },
     })
     .map_err(|e| format!("convert failed: {e}"))?;
+    if output.content_type.starts_with("text/html") {
+        output.bytes.extend_from_slice(include_bytes!("../static/workbook-locale.html"));
+    }
     Ok(Converted {
         bytes: output.bytes,
         mime: output.content_type,

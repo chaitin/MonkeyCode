@@ -5,7 +5,7 @@
 成员清单：
 
 - `.DS_Store`：本目录的配置或资源文件。
-- `electron-builder.yml`：安装包、资源与更新源配置；Windows 接入原生升级进度和启动文件校验；各平台继承同一应用白名单，独立筛选原生依赖；声明 monkeyai 系统协议，通用源按单段 Range 下载差分块；简繁中文系统的 macOS 显示名（同一个 InfoPlist.strings 进 zh_CN / zh_TW.lproj + LSHasLocalizedDisplayName）、Linux 应用菜单名（Name[zh]）和 Windows 快捷方式与卸载条目名（nsis.shortcutName / uninstallDisplayName 引用 LangString）为「百智办公」，包名、Bundle ID、数据目录不变。
+- `electron-builder.yml`：安装包、资源与更新源配置；Windows 接入原生升级进度和启动文件校验；各平台继承同一应用白名单，独立筛选原生依赖；声明 monkeyai 系统协议，通用源按单段 Range 下载差分块；简繁中文系统的 macOS 显示名（两份本地化资源及 LSHasLocalizedDisplayName）、Linux 应用菜单名（Name[zh]）和 Windows 快捷方式与卸载条目名（nsis.shortcutName / uninstallDisplayName 引用 LangString）为「百智办公」。macOS 按系统首选语言读取权限用途；Linux 继承工作台十语简介配置。
 - `electron.vite.config.ts`：桌面壳只构建 main 与 preload。前端是 apps/web，开发时加载它的 dev server，打包时把它的产物装进 Resources/web。
 - `package.json`：模块命令与依赖版本；独立截图驱动 playwright-core 为生产依赖，使用本机 Chrome/Edge，不携带或自动下载浏览器；smoke:installer 编译隔离安装包并在 Windows 执行升级回归；smoke:remote-files 验证真实 Electron 文件网络与失败诊断；ASAR 校验使用显式构建依赖，dev 经独立启动器准备系统唤起入口。smoke:certificates 验证真实 Electron 与 runtime 的 CA 证书校验。
 - `tsconfig.json`：模块 TypeScript 配置。

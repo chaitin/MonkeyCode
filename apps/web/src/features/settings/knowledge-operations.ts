@@ -1,11 +1,11 @@
 /**
- * [INPUT]: 依赖完整目录树与用户选择的拖放位置或批量节点。
+ * [INPUT]: 依赖完整目录树、目录搜索比较键与用户选择的拖放位置或批量节点。
  * [OUTPUT]: 推导移动父节点、相邻节点、合法目标和去重后的批量根节点；筛选祖先不自动选中。
  * [POS]: 知识库操作纯数据层；筛选视图不能用于计算真实同级顺序。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { KnowledgeDocumentMove, KnowledgeDocumentStatus } from '@monkeyai/protocol'
-import { knowledgeNodePath, type KnowledgeTreeNode } from './knowledge-tree'
+import { knowledgeNodePath, knowledgeSearchText, type KnowledgeTreeNode } from './knowledge-tree'
 
 export type KnowledgeDropPosition = 'before' | 'inside' | 'after'
 
@@ -45,9 +45,9 @@ export function knowledgeDrop(tree: KnowledgeTreeNode[], id: string, targetId: s
 
 /** 筛选保留的祖先只作导航，不能因“选择结果”而递归删除无关内容。 */
 export function knowledgeSelectableIds(nodes: KnowledgeTreeNode[], query: string, status: KnowledgeDocumentStatus | ''): string[] {
-  const text = query.trim().toLocaleLowerCase()
+  const text = knowledgeSearchText(query.trim())
   return nodes.flatMap(node => {
-    const selectable = node.node_type !== 'folder' || (!status && node.title.toLocaleLowerCase().includes(text))
+    const selectable = node.node_type !== 'folder' || (!status && knowledgeSearchText(node.title).includes(text))
     return [...(selectable ? [node.id] : []), ...knowledgeSelectableIds(node.children, query, status)]
   })
 }

@@ -1,11 +1,19 @@
-import { test } from 'node:test'
+/**
+ * [INPUT]: 使用真实画布组件、十语词表与可观察的节点操作替身。
+ * [OUTPUT]: 验证物件创建、图层工具、视口和选中状态。
+ * [POS]: 渲染回归覆盖多图层交互及按创建语言保存默认名称。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
+import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import * as React from 'react'
 import { createMarkdownDom } from './helpers/markdown-dom.ts'
-import { createSourceLoader } from './helpers/load-source.ts'
+import { createSourceLoader, initTestI18n } from './helpers/load-source.ts'
 import { WORKSPACE_IMAGE_DRAG_TYPE } from '../src/shared/workspace-image-drag.ts'
+
+before(async () => { await initTestI18n('zh-CN') })
 
 test('image failure controls keep compact screen-space typography and dimensions', () => {
   const css = readFileSync(new URL('../src/features/design-canvas/design-canvas.css', import.meta.url), 'utf8')
@@ -41,7 +49,6 @@ test('image failure feedback compensates zoom and preserves retry and dismiss se
     './audio-extraction': { extractAudioFromVideo: async () => { throw new Error('not used') } },
     './CanvasHelpMenu': { CanvasHelpMenu: () => null },
     './ImageTools': { ImagePromptComposer: () => null },
-    'i18next': { t: () => '未能把主体与背景可靠分开，图片未替换。' },
     '@/services/acp': { connect: async () => ({ request: async () => ({ kind: 'image', imageUrl: 'data:image/png;base64,AA==' }) }) },
     '@/shared/notify-error': { notifyError: (error: unknown) => { throw error } },
     'sonner': { toast: { success: () => {}, error: () => {} } },
@@ -74,12 +81,12 @@ test('image failure feedback compensates zoom and preserves retry and dismiss se
     assert.equal(failure.style.getPropertyValue('--design-failure-inverse-scale'), String(1 / zoom))
     assert.equal(failure.classList.contains('is-compact'), zoom < 1)
     assert.match(failure.textContent ?? '', /主体分离未完成/)
-    assert.equal(failure.title, '未能把主体与背景可靠分开，图片未替换。')
+    assert.match(failure.title, /未能把主体与背景可靠分开，图片未替换/)
     assert.equal(failure.getAttribute('aria-label'), failure.title, '紧凑图标模式仍可查看失败原因')
     assert.equal(failure.querySelector('.design-image-failure-close')?.textContent, '')
   }
   await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="重试图片处理"]')!.click())
-  assert.deepEqual(splits, [['s', 'flower', true, 'remove_background', '只要花朵']])
+  assert.deepEqual(splits, [['s', 'flower', true, 'remove_background', '只要花朵', { resultTitle: '图片 · 去背景', bestEffortTitle: '图片（请检查去背景效果）' }]])
   await React.act(async () => container.querySelector<HTMLButtonElement>('[aria-label="关闭图片处理提示"]')!.click())
   assert.deepEqual(dismissed, [['s', 'flower']])
   assert.equal(state.documents.s.nodes.length, 1, '关闭提示不删除图片')
@@ -95,11 +102,11 @@ test('asset sidebar uses design-aware labels and hides internal workspace files'
     '@/services/acp': { connect: async () => ({ request: async () => ({ path: '', entries: [], nextOffset: null }) }) },
     '@/entities/image-preview/preview': { loadImagePreview: async () => ({ kind: 'unavailable' }) },
   })
-  const { designAssetLabels, visibleWorkspaceAssets } = loader.load(loader.source('features/design-canvas/CanvasAssetSidebar.tsx'))
-  assert.deepEqual(designAssetLabels('slide_deck'), { tab: '页面', title: '本次演示文稿', empty: '演示文稿还没有页面。', unit: '页' })
-  assert.equal(designAssetLabels('prototype').tab, '页面')
-  assert.equal(designAssetLabels('video').tab, '场景')
-  assert.equal(designAssetLabels('image').tab, '图层')
+  const { canvasAssetCollection, visibleWorkspaceAssets } = loader.load(loader.source('features/design-canvas/CanvasAssetSidebar.tsx'))
+  assert.deepEqual(canvasAssetCollection('slide_deck'), { title: 'presentation', group: 'pages' })
+  assert.equal(canvasAssetCollection('prototype').group, 'pages')
+  assert.equal(canvasAssetCollection('video').group, 'scenes')
+  assert.equal(canvasAssetCollection('image').group, 'layers')
   const entries = [
     { name: '.monkeyai', path: '.monkeyai', kind: 'directory' },
     { name: '参考素材', path: '参考素材', kind: 'directory' },
@@ -111,6 +118,7 @@ test('asset sidebar uses design-aware labels and hides internal workspace files'
 })
 
 test('overlapping layers have individual toolbars, drag, download, and delete actions', async (t) => {
+  const locale = await initTestI18n('zh-CN', 'ar')
   const dom = createMarkdownDom()
   const { createRoot } = createRequire(import.meta.url)('react-dom/client')
   const nodes = [
@@ -119,9 +127,10 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
     { id: 'other', type: 'image', title: '另一容器', source: 'assets/images/other.png', x: 700, y: 0, width: 200, height: 200, zIndex: 2, layerGroupId: 'other-group', layerKind: 'background' },
   ]
   const operations: any[] = [], downloads: any[] = [], selections: any[] = [], imports: any[] = [], images: any[] = [], htmls: any[] = [], videos: any[] = [], projects: any[] = [], texts: any[] = [], splits: any[] = [], gifExpands: any[] = []
+  const resultNames: unknown[] = []
   let navigationProps: any
   const state: any = { documents: { s: { nodes, updatedAt: 1 } }, loading: {}, processing: { s: { background: true, other: true } }, errors: {}, splitting: { s: { background: { nodeId: 'background', action: 'upscale', status: 'running' } } }, selected: { s: { nodeIds: ['flower'], focusedNodeId: 'flower' } },
-    load: async () => {}, apply: async (_id: string, op: any) => { operations.push(op) }, importImage: async (_id: string, input: any) => { imports.push(input) }, createImage: async (sessionId: string, input: any) => { images.push({ sessionId, input }) }, createHtml: async (sessionId: string, input: any) => { htmls.push({ sessionId, input }) }, createVideo: async (sessionId: string, input: any) => { videos.push({ sessionId, input }) }, createMediaProject: async (sessionId: string, input: any) => { projects.push({ sessionId, input }) }, createText: async (sessionId: string, input: any) => { texts.push({ sessionId, input }); return 'text-1' }, expandGifTimeline: async (sessionId: string, input: any) => { gifExpands.push({ sessionId, input }); return { frameCount: 96, originalFrameCount: 140, durationMs: 10000, sampled: true } }, media: async () => {}, split: async (sessionId: string, nodeId: string, retry: boolean, action: string, prompt?: string) => { splits.push({ sessionId, nodeId, retry, action, ...(prompt ? { prompt } : {}) }) }, undo: async () => {}, redo: async () => {}, select: (_id: string, nodeIds: string[] = [], focusedNodeId?: string) => { selections.push({ nodeIds, focusedNodeId }) } }
+    load: async () => {}, apply: async (_id: string, op: any) => { operations.push(op) }, importImage: async (_id: string, input: any) => { imports.push(input) }, createImage: async (sessionId: string, input: any) => { images.push({ sessionId, input }) }, createHtml: async (sessionId: string, input: any) => { htmls.push({ sessionId, input }) }, createVideo: async (sessionId: string, input: any) => { videos.push({ sessionId, input }) }, createMediaProject: async (sessionId: string, input: any) => { projects.push({ sessionId, input }) }, createText: async (sessionId: string, input: any) => { texts.push({ sessionId, input }); return 'text-1' }, expandGifTimeline: async (sessionId: string, input: any) => { gifExpands.push({ sessionId, input }); return { frameCount: 96, originalFrameCount: 140, durationMs: 10000, sampled: true } }, media: async () => {}, split: async (sessionId: string, nodeId: string, retry: boolean, action: string, prompt?: string, titles?: unknown) => { resultNames.push(titles); splits.push({ sessionId, nodeId, retry, action, ...(prompt ? { prompt } : {}) }) }, undo: async () => {}, redo: async () => {}, select: (_id: string, nodeIds: string[] = [], focusedNodeId?: string) => { selections.push({ nodeIds, focusedNodeId }) } }
   const useDesignCanvas = Object.assign((selector: (value: any) => unknown) => selector(state), { getState: () => state })
   const wrapper = ({ children }: any) => React.createElement('div', null, children)
   const button = ({ children, onClick, disabled, ...rest }: any) => React.createElement('button', { onClick, disabled, 'aria-label': rest['aria-label'] }, children)
@@ -207,6 +216,16 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
     assert.deepEqual([images.at(-1).input.width, images.at(-1).input.height], [1200, 1200], '可用的图片容器仍沿用自己的尺寸偏好')
     delete state.documents.s.containerLongEdges
     await doubleClickAt(500, 400)
+    await React.act(async () => { await locale.changeLanguage('ar') })
+    const arabicMenu = container.querySelector('.design-canvas-create-menu')!
+    assert.equal(arabicMenu.getAttribute('aria-label'), 'اختيار نوع العنصر')
+    const project = [...arabicMenu.querySelectorAll<HTMLButtonElement>('button')].find(item => item.querySelector('strong')?.textContent === locale.t('mediaExport.videoProject'))!
+    await React.act(async () => project.click())
+    assert.equal(projects.at(-1).input.title, locale.t('mediaExport.videoProject'))
+    assert.equal(projects.at(-1).input.initialTrackName, 'مسار الفيديو ' + new Intl.NumberFormat('ar').format(1))
+    await React.act(async () => { await locale.changeLanguage('zh-CN') })
+
+    await doubleClickAt(500, 400)
     await React.act(async () => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
     assert.equal(container.querySelector('[aria-label="选择容器类型"]'), null, 'Escape 应关闭菜单并继续画布交互')
   })
@@ -228,7 +247,7 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   const subject = container.querySelector('[aria-label="消除背景主体"]') as HTMLTextAreaElement
   assert.ok(subject, '点击消除背景后，容器下方才出现主体描述输入框')
   assert.equal(subject.tagName, 'TEXTAREA', '提示应换行展示，不能使用单行输入框')
-  assert.match(subject.placeholder, /不填则自动识别/)
+  assert.match(subject.placeholder, /留空即可自动识别/)
   const composer = subject.closest('form') as HTMLElement
   const position = composer.closest<HTMLElement>('.design-image-composer-position')!
   assert.equal(position.style.left, '100px', '输入框应以容器水平中心为锚点')
@@ -239,14 +258,21 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   assert.deepEqual(splits, [], '点消除背景只打开输入框，不立刻开跑')
   const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
   await React.act(async () => { setter?.call(subject, '只要耳机'); subject.dispatchEvent(new window.Event('input', { bubbles: true })) })
-  const start = container.querySelector('[aria-label="开始消除背景"]') as HTMLButtonElement
+  subject.focus()
+  await React.act(async () => { await locale.changeLanguage('ar') })
+  assert.equal(subject, document.activeElement)
+  assert.equal(subject.getAttribute('aria-label'), 'العنصر المراد الاحتفاظ به')
+  assert.equal(subject.value, '只要耳机')
+  const start = composer.querySelector('[aria-label="إزالة الخلفية"]') as HTMLButtonElement
   await React.act(async () => start.click())
   assert.deepEqual(splits, [{ sessionId: 's', nodeId: 'flower', retry: false, action: 'remove_background', prompt: '只要耳机' }])
+  assert.deepEqual(resultNames[0], { resultTitle: '花朵 · بدون خلفية', bestEffortTitle: '花朵 (راجع نتيجة إزالة الخلفية)' })
+  await React.act(async () => { await locale.changeLanguage('zh-CN') })
 
   const splitLayers = [...imageToolbar.querySelectorAll('button')].find(button => button.textContent === '图像分层') as HTMLButtonElement
   await React.act(async () => splitLayers.click())
   const layerRequirement = container.querySelector('[aria-label="图像分层要求"]') as HTMLTextAreaElement
-  assert.match(layerRequirement.placeholder, /描述希望分成几层.*如果不输入，模型将自主判断层数/)
+  assert.match(layerRequirement.placeholder, /分成 3 层.*留空则由模型决定图层数量/)
   assert.ok(layerRequirement.closest('form')?.matches('.composer-frame'))
   assert.ok(layerRequirement.closest('form')?.querySelector('.composer-send'))
   await React.act(async () => { setter?.call(layerRequirement, '分成 3 层：背景、人物、文字'); layerRequirement.dispatchEvent(new window.Event('input', { bubbles: true })) })
@@ -255,7 +281,7 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   const repair = [...imageToolbar.querySelectorAll('button')].find(button => button.textContent === '修复') as HTMLButtonElement
   await React.act(async () => repair.click())
   const repairRequirement = container.querySelector('[aria-label="重点修复区域"]') as HTMLTextAreaElement
-  assert.match(repairRequirement.placeholder, /哪个部分/)
+  assert.match(repairRequirement.placeholder, /修复人物的面部和手部/)
   assert.ok(repairRequirement.closest('form')?.matches('.composer-frame'))
   assert.ok(repairRequirement.closest('form')?.querySelector('.composer-send'))
   await React.act(async () => { setter?.call(repairRequirement, '重点修复人物面部'); repairRequirement.dispatchEvent(new window.Event('input', { bubbles: true })) })
@@ -271,7 +297,7 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   for (const label of ['橡皮擦', '消除背景', '图像分层', '修复', '高清']) {
     const action = [...gifToolbar.querySelectorAll('button')].find(button => button.textContent === label) as HTMLButtonElement
     assert.equal(action.disabled, true, `GIF 图片的${label}操作应置灰`)
-    assert.equal(action.title, '暂不支持处理 GIF 图片')
+    assert.equal(action.title, '此工具暂不支持 GIF 图片')
   }
   assert.equal((container.querySelector('[aria-label="图片生成描述"]') as HTMLTextAreaElement).disabled, true, 'GIF 图片的修改输入框应置灰')
   const editTimeline = [...gifToolbar.querySelectorAll('button')].find(button => button.textContent === '时间轴编辑') as HTMLButtonElement
@@ -282,7 +308,7 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   const rangeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
   await React.act(async () => { rangeSetter?.call(range, '2000'); range.dispatchEvent(new window.Event('input', { bubbles: true })) })
   await React.act(async () => (container.querySelector('button.is-primary') as HTMLButtonElement).click())
-  assert.deepEqual(gifExpands, [{ sessionId: 's', input: { nodeId: 'flower', startMs: 2000 } }])
+  assert.deepEqual(gifExpands, [{ sessionId: 's', input: { nodeId: 'flower', language: 'zh-CN', startMs: 2000 } }])
 
   Object.defineProperty(gifToolbar, 'scrollWidth', { configurable: true, value: 500 })
   await React.act(async () => root.render(React.createElement(DesignCanvas, { sessionId: 's', designPath: '.monkeyai/design/s', onPreview: () => {} })))
@@ -302,7 +328,7 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   assert.equal(layerPanel.style.top, '12px')
   assert.equal(container.querySelector('.design-canvas-layer-panel-list'), null, '图层列表默认收起')
   const layerTrigger = layerPanel.querySelector('button') as HTMLButtonElement
-  assert.equal(layerTrigger.textContent, '2 个图层')
+  assert.equal(layerTrigger.textContent, '图层数：2')
   const selectedNode = container.querySelector('.design-canvas-node.is-selected') as HTMLElement
   assert.equal((selectedNode.querySelector('.design-canvas-node-label') as HTMLElement).hidden, true, '单选工具栏出现时应隐藏容器角标，避免遮挡')
   assert.equal(selectedNode.style.zIndex, '1', '选中容器应保留原有图层顺序')
@@ -375,7 +401,7 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   await click('合成图片')
   await click('选择')
   assert.equal(container.querySelector('.design-canvas-compose-hint'), null)
-  await click('翻转')
+  await click('水平翻转')
   assert.deepEqual(operations.pop(), { type: 'node.update', nodeId: 'flower', patch: { type: 'image', flipX: true } })
   await click('PNG')
   assert.equal(downloads[0][0].id, 'flower')
@@ -419,7 +445,7 @@ test('overlapping layers have individual toolbars, drag, download, and delete ac
   }
   await React.act(async () => dispatchDrag('dragover'))
   assert.equal(transfer.dropEffect, 'copy')
-  assert.match(container.querySelector('.design-canvas-drop-hint')?.textContent ?? '', /松手添加图片/)
+  assert.equal(container.querySelector('.design-canvas-drop-hint')?.textContent, locale.t('videoEdit.importFrames.dropMedia'))
   await React.act(async () => dispatchDrag('drop'))
   await dom.settle()
   assert.deepEqual(imports.pop(), { name: 'poster.png', dataUrl: 'data:image/png;base64,AA==', x: 220, y: 150 }, '图片落在指针所在的画布坐标')

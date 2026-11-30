@@ -17,7 +17,8 @@ function load(name, dependencies = {}) {
   new Function('require', 'exports', 'module', code)(id => id in dependencies ? dependencies[id] : require(id), module.exports, module)
   return module.exports
 }
-const properties = load('annotation-properties')
+const copy = load('annotation-copy')
+const properties = load('annotation-properties', { './annotation-copy': copy })
 const { annotationSpaceState, AnnotationRuntime } = load('annotation-runtime', { './annotation-properties': properties, './debugger-session': { browserDebugger: () => () => {} } })
 const key = { type: 'keydown', key: ' ', code: 'Space' }
 test('独立空格启动暂停，组合键和输入法组合态不启动', () => {
@@ -49,7 +50,7 @@ test('原生按键使用同一保护，失焦或退出不残留暂停状态', as
   assert.ok(commands.some(command => command.expression?.includes('__annotation.suspend(true)')))
 })
 function surfaceFixture() {
-  const { AnnotationSurface } = load('annotation-surface', { electron: { nativeTheme: { shouldUseDarkColors: false } }, '../../platform': {}, './annotation-properties': properties })
+  const { AnnotationSurface } = load('annotation-surface', { electron: { nativeTheme: { shouldUseDarkColors: false } }, '../../platform': {}, './annotation-properties': properties, './annotation-copy': copy })
   const surface = Object.create(AnnotationSurface.prototype), calls = []
   Object.assign(surface, { ready: Promise.resolve(), disposed: false, visibilityGeneration: 0, view: {
     webContents: { setZoomFactor() {} }, setBounds: bounds => calls.push(['bounds',bounds]), setBorderRadius() {}, setVisible: value => calls.push(['visible',value]),
@@ -89,7 +90,8 @@ function fixture() {
     dispose() {}
   }
   const { BrowserAnnotationSession } = load('annotation-session', {
-    '@monkeyai/protocol': { BROWSER_ANNOTATION_LIMITS: { text: 2000 } },
+    './annotation-copy': copy,
+    '@monkeyai/protocol': { ErrorCode: require('@monkeyai/protocol').ErrorCode, BROWSER_ANNOTATION_LIMITS: { text: 2000 } },
     '../../platform': { desktopPlatform: () => assert.fail('非截图回归不应写入剪贴板') },
     './annotation-runtime': { annotationRuntime: async () => runtime },
     './annotation-properties': properties,
@@ -98,7 +100,7 @@ function fixture() {
     './annotation-markers': { markBrowserAnnotations: async () => {}, removeBrowserAnnotationMarkers: async () => {} },
   })
   const owner = { id: 1, isFocused: () => true, isDestroyed: () => false, webContents: { getZoomFactor: () => 1, focus() {} } }
-  const session = new BrowserAnnotationSession(owner, {}, { focus() { calls.push(['focus']) } }, async value => value, () => {}, () => {})
+  const session = new BrowserAnnotationSession(owner, {}, { focus() { calls.push(['focus']) } }, async value => value, () => {}, () => {}, () => 'zh-CN')
   session.active = true; session.nextNumber = 7; session.current = { capture, anchor: 'old', text: '', number: 7, properties: propertyState }
   return { session, runtime, calls, propertyState }
 }
@@ -248,6 +250,6 @@ test('已保存条目的目标消失后仍编辑固定截图，不重复创建�
   runtime.onMissing('old'); await session.editorActions
   assert.equal(session.current.capture.id, 'old-capture')
   assert.equal(session.current.itemId, 'saved-item')
-  assert.match(session.editor.state.error, /原截图和批注已保留/)
+  assert.deepEqual(session.editor.state.error, { key: 'missingOriginal' })
   assert.equal(calls.some(call => call[0] === 'pick'), false)
 })

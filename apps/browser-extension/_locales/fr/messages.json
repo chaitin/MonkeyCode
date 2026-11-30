@@ -1,0 +1,11 @@
+{
+  "extensionName": {
+    "message": "Navigateur MonkeyAI"
+  },
+  "extensionNameDevelopment": {
+    "message": "Navigateur MonkeyAI (développement)"
+  },
+  "extensionDescription": {
+    "message": "Utilisez un onglet du navigateur dans une conversation MonkeyAI. Suspendez ou arrêtez le contrôle à tout moment."
+  }
+}

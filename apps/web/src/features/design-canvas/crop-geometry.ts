@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 读取原图宽高比、归一化选区、物理手柄方向和指针位移。
+ * [OUTPUT]: 提供比例预设、选区适配与拖动计算。
+ * [POS]: 裁剪工具的几何计算；界面负责翻译比例名称并处理旋转和翻转。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import type { CanvasCrop } from '@monkeyai/protocol'
 
 export const cropRatios = {

@@ -1,0 +1,11 @@
+{
+  "extensionName": {
+    "message": "MonkeyAI 브라우저"
+  },
+  "extensionNameDevelopment": {
+    "message": "MonkeyAI 브라우저(개발용)"
+  },
+  "extensionDescription": {
+    "message": "MonkeyAI 대화에서 브라우저 탭을 사용할 수 있습니다. 언제든지 제어를 일시 중지하거나 종료할 수 있습니다."
+  }
+}

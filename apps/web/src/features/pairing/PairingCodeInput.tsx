@@ -1,10 +1,11 @@
 /**
- * [INPUT]: 依赖 React 焦点、键盘和剪贴板事件及受控配对码。
+ * [INPUT]: 依赖受控配对码、React 键盘和剪贴板事件，以及桌面统一的全角与阿拉伯数字归一。
  * [OUTPUT]: 提供居中紧凑的四格-四格输入、逐格覆盖、键盘移动、删除、全选和粘贴；输出仍为 XXXX-XXXX。
  * [POS]: 手机配对码专用输入；焦点落在非编辑节点，避免激活 IME，不使用密码字段或全局输入法设置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { normalizeDecimalDigits } from '@/shared/i18n/numeric-input'
 import { cn } from '@monkeyai/ui/lib/utils'
 
 interface Props {
@@ -17,7 +18,13 @@ interface Props {
   invalid?: boolean
 }
 
-const normalize = (value: string) => value.toUpperCase().replace(/[^A-Z2-9]/g, '').slice(0, 8)
+function normalize(value: string): string {
+  const code = normalizeDecimalDigits(value)
+    .replace(/[Ａ-Ｚａ-ｚ]/g, letter => letter.normalize('NFKC'))
+    .replace(/[\s‐‑－-]/g, '')
+  return /^[A-Za-z2-9]{1,8}$/.test(code) ? code.toUpperCase() : ''
+}
+
 const format = (value: string) => value.length > 4 ? `${value.slice(0, 4)}-${value.slice(4)}` : value
 
 export function PairingCodeInput({ id, labelledBy, describedBy, value, onChange, disabled = false, invalid = false }: Props) {
@@ -34,7 +41,8 @@ export function PairingCodeInput({ id, labelledBy, describedBy, value, onChange,
     const next = normalize(text)
     if (!next) return
     const start = selected || next.length === 8 ? 0 : active
-    const updated = (selected ? next : digits.slice(0, start) + next + digits.slice(start + next.length)).slice(0, 8)
+    if (start + next.length > 8) return
+    const updated = selected ? next : digits.slice(0, start) + next + digits.slice(start + next.length)
     onChange(format(updated))
     setActive(Math.min(start + next.length, 7))
     setSelected(false)
@@ -67,9 +75,10 @@ export function PairingCodeInput({ id, labelledBy, describedBy, value, onChange,
       return
     }
     // 非编辑节点不会开启 IME；物理键兜底兼容当前键盘仍处于中文布局的情况。
-    const character = /^[A-Z2-9]$/i.test(event.key) ? event.key
-      : /^Key[A-Z]$/.test(event.code) ? event.code.slice(3)
-        : /^(?:Digit|Numpad)[2-9]$/.test(event.code) ? event.code.at(-1)! : ''
+    const typed = event.key.length === 1 ? normalize(event.key) : ''
+    const character = typed || (
+      /^Key[A-Z]$/.test(event.code) ? event.code.slice(3)
+        : /^(?:Digit|Numpad)[2-9]$/.test(event.code) ? event.code.at(-1)! : '')
     if (character) { event.preventDefault(); insert(character) }
   }
 
@@ -77,6 +86,7 @@ export function PairingCodeInput({ id, labelledBy, describedBy, value, onChange,
     ref={root}
     id={id}
     role="textbox"
+    dir="ltr"
     tabIndex={disabled ? -1 : 0}
     aria-labelledby={labelledBy}
     aria-describedby={describedBy}

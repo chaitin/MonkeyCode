@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Node 文件系统与进程信号、data-location 的跳过规则、标识、数据目录判定、目标内容归属与路径比较。
- * [OUTPUT]: 导出数据目录的复制与核对、逐项删除、半截副本按记下的范围清理、迁移执行（经暂存目录复制再挪到位）与位置记录写回，以及旧数据删除。
+ * [OUTPUT]: 导出数据目录的复制与核对、逐项删除、半截副本按记下的范围清理、迁移执行（经暂存目录复制再挪到位）与位置记录写回，以及旧数据删除。迁移失败按实际操作生成供窗口和位置记录共用的错误码。
  * [POS]: 数据迁移的文件操作边界；不依赖 Electron，进度回调与取消信号由调用方传入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -393,6 +393,10 @@ export interface MigrationPaths {
   locationFile: string
 }
 
+export function migrationFailureCode(mode: PendingMigration['mode'], error: unknown): ErrorCode {
+  return errorCode(error) ?? (mode === 'copy' ? ErrorCode.dataLocationCopyFailed : ErrorCode.dataLocationUnavailable)
+}
+
 export interface MigrationOutcome {
   record: LocationRecord
   report?: TransferReport
@@ -455,7 +459,7 @@ export async function performMigration(pending: PendingMigration, record: Locati
       // 迁移窗口的临时目录这时还被占用，下次正常启动删一次；目录是这次建的就连目录一起收掉。
       // 回滚没删干净时半截副本带着未完成标识，下次启动按标识里记下的范围接着删
       discard: [...otherDiscards, { dir: pending.to, created: pending.mode !== 'adopt' && pending.createdTarget }],
-      lastResult: { ok: false, code: errorCode(error) ?? ErrorCode.dataLocationCopyFailed, from: pending.from, to: pending.to, finishedAt: new Date().toISOString() },
+      lastResult: { ok: false, code: migrationFailureCode(pending.mode, error), from: pending.from, to: pending.to, finishedAt: new Date().toISOString() },
     }
     try {
       writeLocationRecord(paths.locationFile, next)

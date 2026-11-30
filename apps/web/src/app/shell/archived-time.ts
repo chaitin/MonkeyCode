@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 归档时间或更新时间的 ISO 字符串，以及调用方给的当前时刻。
- * [OUTPUT]: 提供归档列表用的相对时间：一小时内写分钟前，一天内写小时前，今年写月日，跨年带年份。
- * [POS]: 侧栏归档行的时间文案；展示由 AppSidebar 负责。
+ * [INPUT]: 接收归档时间、当前时刻及窗口语言，读取「刚刚」的界面词条。
+ * [OUTPUT]: 一小时内按分钟、一天内按小时显示相对时间。今年显示月日，跨年带年份。
+ * [POS]: SessionSidebarItem 复用当前窗口的 Intl 格式，随语言切换日期顺序、数字和复数。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
@@ -33,18 +33,32 @@ export function archivedListTime(iso: string | undefined, now = Date.now()): Arc
   return { kind: 'yearDate', year, month, day }
 }
 
+function timeFormats(locale: string) {
+  return {
+    locale,
+    relative: new Intl.RelativeTimeFormat(locale, { style: 'narrow' }),
+    date: new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }),
+    yearDate: new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' }),
+  }
+}
+
+// 同一窗口的可见归档行共用格式器，语言改变时替换。
+let formats: ReturnType<typeof timeFormats> | undefined
+
 export function archivedListTimeLabel(
   iso: string | undefined,
-  t: (key: string, values?: Record<string, unknown>) => string,
+  t: (key: string) => string,
+  locale: string,
   now = Date.now(),
 ): string | null {
   const stamp = archivedListTime(iso, now)
-  if (!stamp) return null
+  if (!iso || !stamp) return null
+  if (stamp.kind === 'just') return t('nav.archivedJustNow')
+  if (formats?.locale !== locale) formats = timeFormats(locale)
   switch (stamp.kind) {
-    case 'just': return t('nav.archivedJustNow')
-    case 'minutes': return t('nav.archivedMinutes', { count: stamp.count })
-    case 'hours': return t('nav.archivedHours', { count: stamp.count })
-    case 'date': return t('nav.archivedDate', { month: stamp.month, day: stamp.day })
-    case 'yearDate': return t('nav.archivedYearDate', { year: stamp.year, month: stamp.month, day: stamp.day })
+    case 'minutes': return formats.relative.format(-stamp.count, 'minute')
+    case 'hours': return formats.relative.format(-stamp.count, 'hour')
+    case 'date':
+    case 'yearDate': return formats[stamp.kind].format(new Date(iso))
   }
 }
