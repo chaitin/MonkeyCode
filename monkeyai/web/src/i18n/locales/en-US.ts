@@ -796,6 +796,10 @@ export const enUS = {
       settings: "Settings",
     },
     actions: {
+      result: "Check import result",
+      query: "Check conversion status",
+      environment: { billing: { update: "Update cloud PC billing rules" } },
+      decision: "Review request",
       avatar: "Update avatar",
       change_password: "Change password",
       reset_password: "Reset password",
@@ -889,6 +893,8 @@ export const enUS = {
       },
     },
     targets: {
+      host: "Host",
+      approvals: "Approval request",
       "system-images": "System images",
       "engine-hosts": "Engine host",
       "engine-host-enrollments": "Host enrollment",

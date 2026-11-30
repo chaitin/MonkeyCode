@@ -761,6 +761,10 @@ export const ar = {
       "settings": "الإعدادات"
     },
     "actions": {
+      result: "التحقق من نتيجة الاستيراد",
+      query: "التحقق من حالة التحويل",
+      environment: { billing: { update: "تحديث قواعد فوترة الحاسوب السحابي" } },
+      decision: "البت في الطلب",
       "avatar": "تحديث الصورة الشخصية",
       "change_password": "تغيير كلمة المرور",
       "reset_password": "إعادة تعيين كلمة المرور",
@@ -862,6 +866,8 @@ export const ar = {
     requestId: "معرّف الطلب",
     error: "الخطأ",
     targets: {
+      host: "المضيف",
+      approvals: "طلب الموافقة",
       "system-images": "صور النظام",
       "engine-hosts": "مضيف المحرك",
       "engine-host-enrollments": "تسجيل المضيف",

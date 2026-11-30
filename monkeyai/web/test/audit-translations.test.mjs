@@ -153,6 +153,7 @@ for (const [prefix, actions] of [
   ["device.", ["approved", "denied", "cloud_approved"]],
   ["pairing.", ["approved"]],
   ["session.", ["purge"]],
+  ["environment.billing.", ["update"]],
   ["import_", ["create", "update", "retire", "restore"]],
   [
     "",
@@ -171,6 +172,7 @@ for (const [prefix, actions] of [
   for (const action of actions) businessKeys.actions.add(prefix + action)
 }
 for (const target of [
+  "host",
   "model",
   "user",
   "group",

@@ -762,6 +762,10 @@ export const es419 = {
       "settings": "Configuración"
     },
     "actions": {
+      result: "Consultar resultado de importación",
+      query: "Consultar estado de conversión",
+      environment: { billing: { update: "Actualizar reglas de cobro de la PC en la nube" } },
+      decision: "Resolver solicitud",
       "avatar": "Cambiar avatar",
       "change_password": "Cambiar contraseña",
       "reset_password": "Restablecer contraseña",
@@ -863,6 +867,8 @@ export const es419 = {
     requestId: "ID de solicitud",
     error: "Error",
     targets: {
+      host: "Host",
+      approvals: "Solicitud de aprobación",
       "system-images": "Imágenes del sistema",
       "engine-hosts": "Host del motor",
       "engine-host-enrollments": "Registro de host",

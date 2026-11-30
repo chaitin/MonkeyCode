@@ -761,6 +761,10 @@ export const koKR = {
       "settings": "설정"
     },
     "actions": {
+      result: "가져오기 결과 확인",
+      query: "변환 상태 확인",
+      environment: { billing: { update: "클라우드 PC 과금 규칙 변경" } },
+      decision: "승인 요청 처리",
       "avatar": "아바타 변경",
       "change_password": "비밀번호 변경",
       "reset_password": "비밀번호 재설정",
@@ -862,6 +866,8 @@ export const koKR = {
     requestId: "요청 ID",
     error: "오류",
     targets: {
+      host: "호스트",
+      approvals: "승인 요청",
       "system-images": "시스템 이미지",
       "engine-hosts": "엔진 호스트",
       "engine-host-enrollments": "호스트 등록",

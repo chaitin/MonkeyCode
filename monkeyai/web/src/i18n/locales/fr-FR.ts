@@ -764,6 +764,10 @@ export const frFR = {
       "settings": "Paramètres"
     },
     "actions": {
+      result: "Consulter le résultat de l’import",
+      query: "Consulter l’état de la conversion",
+      environment: { billing: { update: "Modifier les règles de facturation du PC cloud" } },
+      decision: "Traiter la demande",
       "avatar": "Modifier l’avatar",
       "change_password": "Changer le mot de passe",
       "reset_password": "Réinitialiser le mot de passe",
@@ -866,6 +870,8 @@ export const frFR = {
     requestId: "ID de la requête",
     error: "Erreur",
     targets: {
+      host: "Hôte",
+      approvals: "Demande d’approbation",
       "system-images": "Images système",
       "engine-hosts": "Hôte du moteur",
       "engine-host-enrollments": "Enregistrement d’hôte",

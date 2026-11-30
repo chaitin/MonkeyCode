@@ -763,6 +763,10 @@ export const deDE = {
       "settings": "Einstellungen"
     },
     "actions": {
+      result: "Importergebnis prüfen",
+      query: "Konvertierungsstatus prüfen",
+      environment: { billing: { update: "Abrechnung für Cloud-PCs aktualisieren" } },
+      decision: "Über Antrag entscheiden",
       "avatar": "Avatar ändern",
       "change_password": "Passwort ändern",
       "reset_password": "Passwort zurücksetzen",
@@ -864,6 +868,8 @@ export const deDE = {
     requestId: "Anfrage-ID",
     error: "Fehler",
     targets: {
+      host: "Host",
+      approvals: "Genehmigungsantrag",
       "system-images": "Systemabbilder",
       "engine-hosts": "Engine-Host",
       "engine-host-enrollments": "Hostregistrierung",

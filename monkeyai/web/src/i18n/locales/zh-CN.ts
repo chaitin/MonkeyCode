@@ -776,6 +776,10 @@ export const zhCN = {
       settings: "设置",
     },
     actions: {
+      result: "查询导入结果",
+      query: "查询转换进度",
+      environment: { billing: { update: "更新云电脑计费规则" } },
+      decision: "处理审核申请",
       avatar: "更新头像",
       change_password: "修改密码",
       reset_password: "重置密码",
@@ -869,6 +873,8 @@ export const zhCN = {
       },
     },
     targets: {
+      host: "宿主机",
+      approvals: "审核申请",
       "system-images": "系统镜像",
       "engine-hosts": "引擎宿主",
       "engine-host-enrollments": "宿主安装授权",

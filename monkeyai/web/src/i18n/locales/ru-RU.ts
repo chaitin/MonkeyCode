@@ -762,6 +762,10 @@ export const ruRU = {
       "settings": "Настройки"
     },
     "actions": {
+      result: "Проверить результат импорта",
+      query: "Проверить статус преобразования",
+      environment: { billing: { update: "Обновить правила тарификации облачного ПК" } },
+      decision: "Рассмотреть заявку",
       "avatar": "Изменить аватар",
       "change_password": "Сменить пароль",
       "reset_password": "Сбросить пароль",
@@ -863,6 +867,8 @@ export const ruRU = {
     requestId: "ID запроса",
     error: "Ошибка",
     targets: {
+      host: "Хост",
+      approvals: "Заявка на согласование",
       "system-images": "Системные образы",
       "engine-hosts": "Хост движка",
       "engine-host-enrollments": "Регистрация хоста",

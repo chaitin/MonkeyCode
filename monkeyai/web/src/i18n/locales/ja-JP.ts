@@ -762,6 +762,10 @@ export const jaJP = {
       "settings": "設定"
     },
     "actions": {
+      result: "インポート結果を確認",
+      query: "変換状況を確認",
+      environment: { billing: { update: "クラウドPCの課金ルールを更新" } },
+      decision: "申請を審査",
       "avatar": "アバター更新",
       "change_password": "パスワード変更",
       "reset_password": "パスワード再設定",
@@ -863,6 +867,8 @@ export const jaJP = {
     requestId: "リクエスト ID",
     error: "エラー",
     targets: {
+      host: "ホスト",
+      approvals: "承認申請",
       "system-images": "システムイメージ",
       "engine-hosts": "エンジンホスト",
       "engine-host-enrollments": "ホスト登録",

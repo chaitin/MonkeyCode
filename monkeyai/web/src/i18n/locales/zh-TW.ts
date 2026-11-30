@@ -759,6 +759,10 @@ export const zhTW = {
       "settings": "設定"
     },
     "actions": {
+      result: "查詢匯入結果",
+      query: "查詢轉換進度",
+      environment: { billing: { update: "更新雲端電腦計費規則" } },
+      decision: "處理審核申請",
       "avatar": "更新頭像",
       "change_password": "變更密碼",
       "reset_password": "重設密碼",
@@ -860,6 +864,8 @@ export const zhTW = {
     requestId: "請求 ID",
     error: "失敗原因",
     targets: {
+      host: "宿主機",
+      approvals: "審核申請",
       "system-images": "系統映像",
       "engine-hosts": "引擎主機",
       "engine-host-enrollments": "主機登記",
