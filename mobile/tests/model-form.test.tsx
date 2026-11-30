@@ -22,6 +22,8 @@ jest.mock('../src/store/models', () => ({
   saveModel: (...args: unknown[]) => mockSaveModel(...args),
   loadUserModel: jest.fn(),
   removeModel: jest.fn(),
+  invalidateModelCatalog: jest.fn(),
+  loadModelCatalog: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('../src/api/settings', () => ({ requestSettings: jest.fn() }));
@@ -100,6 +102,7 @@ async function fillRequired(
 
 describe('模型表单的单位与档位', () => {
   beforeEach(() => {
+    jest.mocked(requestSettings).mockReset().mockResolvedValue({ models: { local_thinking_efforts: {} } });
     mockSaveModel.mockReset();
     mockSaveModel.mockResolvedValue({});
     return AsyncStorage.clear();
@@ -199,6 +202,21 @@ describe('模型表单的单位与档位', () => {
     expect(mockSaveModel.mock.calls[0][1]).toMatchObject({
       protocol: 'openai_responses', contextWindow: 200_000, maxOutputTokens: 32_000,
     });
+  });
+
+  it('自配档位与账号模型用一次设备写入保存', async () => {
+    setActiveMachineId('machine-1');
+    const tree = await render();
+    try {
+      await fillRequired(tree);
+      await ReactTestRenderer.act(async () => { byTestID(tree, 'model-form-custom-efforts').props.onValueChange(true); });
+      await ReactTestRenderer.act(async () => { byTestID(tree, 'model-form-effort-low').props.onValueChange(true); });
+      await ReactTestRenderer.act(async () => { byTestID(tree, 'model-form-save').props.onPress(); await flush(); });
+      expect(requestSettings).toHaveBeenCalledWith('machine-1', '_monkeyai/config/models/save', expect.objectContaining({ input: expect.objectContaining({ local_thinking_efforts: ['low'] }) }), true);
+      expect(mockSaveModel).not.toHaveBeenCalled();
+    } finally {
+      await ReactTestRenderer.act(async () => { tree.unmount(); setActiveMachineId(null); });
+    }
   });
 
   it('切换接入后可立即重新测试，旧错误不会覆盖新结果', async () => {

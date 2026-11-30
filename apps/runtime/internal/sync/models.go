@@ -101,7 +101,9 @@ func validateModelInput(value any, creating bool) (map[string]any, error) {
 			return nil, errors.New("Output limit must be smaller than the context window to leave room for input")
 		}
 		caps := map[string]any{"context_window_tokens": int64(contextWindow), "max_output_tokens": int64(maxOutput), "supports_vision": supportsVision}
-		if raw, exists := advanced["thinking_efforts"]; exists {
+		if raw, exists := input["local_thinking_efforts"]; exists && raw == nil {
+			body["local_thinking_efforts"] = []string(nil)
+		} else if exists {
 			items, ok := raw.([]any)
 			if !ok || len(items) > len(models.Efforts) {
 				return nil, errors.New("Invalid thinking efforts")
@@ -114,12 +116,12 @@ func validateModelInput(value any, creating bool) (map[string]any, error) {
 				}
 				efforts = append(efforts, effort)
 			}
-			caps["thinking_efforts"] = efforts
+			body["local_thinking_efforts"] = efforts
 		}
 		body["advanced_config"] = caps
 		return body, nil
 	}
-	if input["advanced_config"] != nil {
+	if _, local := input["local_thinking_efforts"]; local || input["advanced_config"] != nil {
 		return nil, errors.New("Media models do not accept token capabilities")
 	}
 	if protocol == "image_generation" {
@@ -138,6 +140,37 @@ func validateModelInput(value any, creating bool) (map[string]any, error) {
 }
 
 func modelPath(id string) string { return "/api/v1/models/" + url.PathEscape(id) }
+
+// 账号端只接收模型定义。创建成功后用返回的资源 ID 保存本机档位，而不是按上游型号匹配。
+func (c *ConfigSync) writeModel(ctx context.Context, path, method, id string, body map[string]any) (map[string]any, error) {
+	levels, change := body["local_thinking_efforts"].([]string)
+	delete(body, "local_thinking_efforts")
+	if change && c.o.Local == nil {
+		return nil, errors.New("Local model configuration unavailable")
+	}
+	var item map[string]any
+	if err := c.o.API.Request(ctx, path, method, body, &item); err != nil {
+		return nil, err
+	}
+	if change {
+		if id == "" {
+			id, _ = item["id"].(string)
+		}
+		if id == "" {
+			return item, errors.New("Model saved without an ID; local thinking levels were not saved")
+		}
+		if err := c.o.Local.SetModelEffortOverride(id, levels); err != nil {
+			return item, fmt.Errorf("Model saved; failed to save local thinking levels: %w", err)
+		}
+		c.mu.Lock()
+		c.cached = nil
+		c.mu.Unlock()
+		if c.OnChanged != nil {
+			c.OnChanged()
+		}
+	}
+	return item, nil
+}
 
 // RefreshModelsAfterMutation 等掉在途的目录刷新，再刷新一次：写入后的目录要立刻反映出来。
 func (c *ConfigSync) RefreshModelsAfterMutation(ctx context.Context) {
@@ -195,9 +228,9 @@ func (c *ConfigSync) SaveModel(ctx context.Context, id string, input any, backgr
 		}
 		path, method = modelPath(modelID), "PUT"
 	}
-	var item map[string]any
-	if err := c.o.API.Request(ctx, path, method, body, &item); err != nil {
-		return nil, err
+	item, err := c.writeModel(ctx, path, method, id, body)
+	if err != nil {
+		return item, err
 	}
 	c.refreshAfterModelWrite(ctx, background)
 	return item, nil
@@ -219,8 +252,8 @@ func (c *ConfigSync) CreateModels(ctx context.Context, inputs any, background bo
 	}
 	results := make([]map[string]any, 0, len(bodies))
 	for index, body := range bodies {
-		var item map[string]any
-		if err := c.o.API.Request(ctx, "/api/v1/models", "POST", body, &item); err != nil {
+		item, err := c.writeModel(ctx, "/api/v1/models", "POST", "", body)
+		if err != nil {
 			results = append(results, map[string]any{"index": index, "error": err.Error()})
 			continue
 		}
@@ -242,6 +275,11 @@ func (c *ConfigSync) DeleteModel(ctx context.Context, id string, background bool
 	}
 	if err := c.o.API.Request(ctx, modelPath(id), "DELETE", nil, nil); err != nil {
 		return err
+	}
+	if c.o.Local != nil {
+		if err := c.o.Local.SetModelEffortOverride(id, nil); err != nil {
+			return fmt.Errorf("Model deleted; failed to clear local thinking levels: %w", err)
+		}
 	}
 	c.mu.Lock()
 	c.directory.Forget("models", id)

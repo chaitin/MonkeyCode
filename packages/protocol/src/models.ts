@@ -145,6 +145,8 @@ export type UserModelProtocol = TextModelProtocol | 'image_generation' | 'video_
 export type UserVideoModelConfig = Pick<VideoModelConfig, 'modes' | 'defaults' | 'limits'>
 
 export interface UserModelInput {
+  /** 仅执行设备消费；null 清除，省略保留现有值。 */
+  local_thinking_efforts?: ThinkingEffort[] | null
   /** 上游型号，仅在创建和编辑时提交给服务端 */
   model_id: string
   display_name: string

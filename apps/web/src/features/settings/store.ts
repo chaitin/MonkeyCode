@@ -132,7 +132,7 @@ export interface ConfigView {
   /** 本机专家引用、但目录同步后确认已不存在的技能 */
   expertMissingSkills?: Record<string, RemovedSkill[]>
   expertSummaries: ExpertSummary[]
-  models: { default_model_id: string; default_image_model_id?: string; default_video_model_id?: string; all: ModelListing[]; thinking: Record<string, ModelThinking>; status: ConfigStatus | null }
+  models: { default_model_id: string; default_image_model_id?: string; default_video_model_id?: string; all: ModelListing[]; thinking: Record<string, ModelThinking>; local_thinking_efforts?: Record<string, NonNullable<ModelThinking['effort']>[]>; status: ConfigStatus | null }
   mcp: McpServer[]
   /** 我的规则正文 */
   rules: string

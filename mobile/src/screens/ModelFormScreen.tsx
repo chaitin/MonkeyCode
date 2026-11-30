@@ -24,6 +24,7 @@ import {
   OUTPUT_PRESETS,
   CONTEXT_TOKEN_PRESETS,
   modelDraftAddress,
+  modelWriteBody,
   resolveEndpoint,
   validateModelDraftIssue,
   type ChatProtocol,
@@ -34,7 +35,7 @@ import { SettingsPage } from '../ui/settings/SettingsPage';
 import { ApiError } from '../api/http';
 import { errorTextOf } from '../lib/error-text';
 import { formatContextWindow } from '../lib/model-text';
-import { loadUserModel, removeModel, saveModel } from '../store/models';
+import { invalidateModelCatalog, loadModelCatalog, loadUserModel, removeModel, saveModel } from '../store/models';
 import { type Theme } from '../ui/theme';
 import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { showToast } from '../ui/toast';
@@ -83,13 +84,28 @@ export function ModelFormScreen({
   const [contextWindow, setContextWindow] = useState<number>(DEFAULT_CHAT_TOKEN_LIMITS.context_window_tokens);
   const [maxOutput, setMaxOutput] = useState<number>(DEFAULT_CHAT_TOKEN_LIMITS.max_output_tokens);
   const [supportsVision, setSupportsVision] = useState(false);
-  const [thinkingEfforts, setThinkingEfforts] = useState<ThinkingEffort[]>();
   const outputSteps = OUTPUT_PRESETS.map(k => k * 1000);
 
   const [loading, setLoading] = useState(Boolean(modelId));
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const { activeMachineId } = useUI();
+  const [levelsState, setLevelsState] = useState<{ device: string; id: typeof modelId; value?: ThinkingEffort[]; edited?: boolean }>();
+  const levels = levelsState && levelsState.device === activeMachineId && levelsState.id === modelId ? levelsState : undefined;
+  const thinkingEfforts = levels?.value;
+  const setThinkingEfforts = (value?: ThinkingEffort[]) => { if (levels) setLevelsState({ ...levels, value, edited: true }); };
+  useEffect(() => {
+    let active = true;
+    setLevelsState(undefined);
+    if (activeMachineId) {
+      void requestSettings<{ models?: { local_thinking_efforts?: Record<string, ThinkingEffort[]> } }>(activeMachineId, '_monkeyai/config/get')
+        .then(config => {
+          const overrides = config.models?.local_thinking_efforts;
+          if (active && overrides) setLevelsState({ device: activeMachineId, id: modelId, value: modelId ? overrides[modelId] : undefined });
+        }).catch(() => { /* 设备不可用时仍可编辑账号接入信息，不改设备档位。 */ });
+    }
+    return () => { active = false; };
+  }, [activeMachineId, modelId]);
   const [probing, setProbing] = useState(false);
   const [probeResult, setProbeResult] = useState<string | null>(null);
   const probeRevision = useRef(0);
@@ -171,7 +187,6 @@ export function ModelFormScreen({
         setContextWindow(model.contextWindow);
         setMaxOutput(model.maxOutputTokens);
         setSupportsVision(model.supportsVision);
-        setThinkingEfforts(model.thinkingEfforts);
       })
       .catch(error => {
         if (cancelled) return;
@@ -197,7 +212,6 @@ export function ModelFormScreen({
       contextWindow,
       maxOutputTokens: maxOutput,
       supportsVision,
-      thinkingEfforts,
     }),
     [
       displayName,
@@ -208,7 +222,6 @@ export function ModelFormScreen({
       contextWindow,
       maxOutput,
       supportsVision,
-      thinkingEfforts,
     ],
   );
   const issue = validationAttempted
@@ -227,7 +240,15 @@ export function ModelFormScreen({
 
     setSaving(true);
     try {
-      await saveModel(modelId ?? null, draft);
+      if (levels?.edited) {
+        await requestSettings(levels.device, '_monkeyai/config/models/save', {
+          ...(modelId && { id: modelId }), input: { ...modelWriteBody(draft, creating), local_thinking_efforts: levels.value ?? null },
+        }, true);
+        invalidateModelCatalog();
+        void loadModelCatalog(true);
+      } else {
+        await saveModel(modelId ?? null, draft);
+      }
       showToast(creating ? t('modelForm.added') : t('modelForm.saved'));
       onDone();
     } catch (error) {
@@ -236,7 +257,7 @@ export function ModelFormScreen({
     } finally {
       setSaving(false);
     }
-  }, [creating, deleting, draft, loading, modelId, onDone, saving]);
+  }, [creating, deleting, draft, levels, loading, modelId, onDone, saving]);
 
   const confirmDelete = useCallback(() => {
     if (!modelId || saving || deleting) return;
@@ -507,7 +528,7 @@ export function ModelFormScreen({
                 style={styles.switchRow}
               />
               <SettingsControlField testID="model-form-custom-efforts" label={t('modelForm.customEfforts')}
-                description={t(thinkingEfforts ? 'modelForm.customEffortsHint' : 'modelForm.autoEffortsHint')}
+                disabled={!levels} description={t(!levels ? 'modelForm.deviceEffortsHint' : thinkingEfforts ? 'modelForm.customEffortsHint' : 'modelForm.autoEffortsHint')}
                 value={thinkingEfforts !== undefined} onValueChange={on => setThinkingEfforts(on ? [] : undefined)} />
               {thinkingEfforts && THINKING_EFFORTS.map(effort => (
                 <SettingsControlField key={effort} testID={'model-form-effort-' + effort} label={effort} description="" value={thinkingEfforts.includes(effort)}

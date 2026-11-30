@@ -690,7 +690,8 @@ export const enUS = {
     project: 'Project',
   },
   modelForm: {
-    customEfforts: 'Set supported thinking levels manually',
+    customEfforts: 'Override thinking levels on this execution device',
+    deviceEffortsHint: 'Connect an execution device that supports local thinking levels.',
     customEffortsHint: 'Select only levels your deployment accepts. Leave all unchecked to omit the effort parameter.',
     autoEffortsHint: 'Use the default levels for the model and protocol.',
     needDevice: 'Select an online device first',

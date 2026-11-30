@@ -437,7 +437,7 @@ export const settingsEn = {
     outputExceedsContext: 'Set the output limit below the context window to leave room for input.',
     supportsImages: 'Image input',
     supportedEfforts: 'Supported thinking levels',
-    customEfforts: 'Set levels manually',
+    customEfforts: 'Override levels on this execution device',
     autoEffortsHint: 'Use the default levels for the model and protocol.',
     customEffortsHint: 'Select only the values your deployment accepts. Leave all unchecked to omit the effort parameter.',
     omitEffort: 'Unspecified',

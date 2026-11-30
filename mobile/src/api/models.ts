@@ -88,7 +88,6 @@ export interface ModelCatalog {
 
 /** 新增/修改个人模型的入参（只做对话模型）。 */
 export interface ModelDraft {
-  thinkingEfforts?: ThinkingEffort[];
   modelId: string;
   displayName: string;
   protocol: ChatProtocol;
@@ -299,7 +298,7 @@ export function modelDraftAddress(value: string): { url: string; error?: never }
 }
 
 /** 提交给服务端的模型正文；创建与修改共用。 */
-function bodyOf(draft: ModelDraft, creating: boolean): Record<string, unknown> {
+export function modelWriteBody(draft: ModelDraft, creating: boolean): Record<string, unknown> {
   const validated = checkModelDraft(draft, creating);
   if ('field' in validated) throw new ApiError('invalid_model', 0, validated.message);
   return {
@@ -313,7 +312,6 @@ function bodyOf(draft: ModelDraft, creating: boolean): Record<string, unknown> {
       context_window_tokens: draft.contextWindow,
       max_output_tokens: draft.maxOutputTokens,
       supports_vision: draft.supportsVision,
-      ...(draft.thinkingEfforts && { thinking_efforts: draft.thinkingEfforts }),
     },
   };
 }
@@ -343,7 +341,7 @@ export async function createUserModel(
     {
       method: 'POST',
       token,
-      body: bodyOf(draft, true),
+      body: modelWriteBody(draft, true),
     },
     'models.create',
   );
@@ -362,7 +360,7 @@ export async function updateUserModel(
     {
       method: 'PUT',
       token,
-      body: bodyOf(draft, false),
+      body: modelWriteBody(draft, false),
     },
     'models.update',
   );

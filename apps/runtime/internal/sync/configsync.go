@@ -19,6 +19,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/identity"
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
 const pollInterval = 5 * time.Minute
@@ -50,6 +51,7 @@ type Status struct {
 
 // Options 配置同步。
 type Options struct {
+	Local      *store.LocalConfig
 	API        *controlplane.API
 	UserID     string
 	DeviceName string
@@ -120,6 +122,14 @@ func (c *ConfigSync) parsed() ([]models.AgentModel, *models.Gateway) {
 	_ = controlplaneUnmarshal(raw, &list)
 	if list == nil {
 		list = []models.AgentModel{}
+	}
+	if c.o.Local != nil {
+		overrides := c.o.Local.ModelEffortOverrides()
+		for i := range list {
+			if levels, ok := overrides[list[i].ID]; ok && list[i].IsChat() {
+				list[i].ThinkingEfforts = &levels
+			}
+		}
 	}
 	var gateway *models.Gateway
 	if rawGateway, _ := controlplaneMarshal(value["model_gateway"]); len(rawGateway) > 0 {

@@ -436,7 +436,7 @@ export const settingsZh = {
     outputExceedsContext: '最大输出必须小于上下文长度，给输入留出空间。',
     supportsImages: '图片输入',
     supportedEfforts: '支持的思考强度',
-    customEfforts: '手动指定档位',
+    customEfforts: '为当前执行设备指定档位',
     autoEffortsHint: '按型号和协议使用默认档位。',
     customEffortsHint: '只勾选部署实际接受的值；全部留空表示不发送思考强度。',
     omitEffort: '不指定',

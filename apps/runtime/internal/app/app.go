@@ -204,7 +204,7 @@ func New(opts Options) (_ *App, initErr error) {
 		a.resourceClient = controlplane.NewResourceClient(a.api, opts.UserID)
 		a.design = controlplane.NewDesignResources(a.api, opts.MachineID)
 		a.designBridge = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		a.configSync = configsync.New(configsync.Options{API: a.api, UserID: opts.UserID, DeviceName: opts.DeviceName, Keys: a.identity, Resources: a.resources, Log: log})
+		a.configSync = configsync.New(configsync.Options{API: a.api, UserID: opts.UserID, DeviceName: opts.DeviceName, Keys: a.identity, Resources: a.resources, Local: a.local, Log: log})
 		a.models = models.NewRegistry(a.local, a.configSync)
 	} else {
 		a.models = models.NewRegistry(a.local, nil)

@@ -107,7 +107,9 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
     [url, setUrl] = useState(''),
     [key, setKey] = useState('')
   const [protocol, setProtocol] = useState<ModelType>('openai_chat_completions')
-  const [efforts, setEfforts] = useState<ThinkingEffort[]>()
+  const overrides = useSettings(s => s.config?.models.local_thinking_efforts)
+  const [effortEdit, setEffortEdit] = useState<ThinkingEffort[] | null>()
+  const efforts = effortEdit === undefined ? (id ? overrides?.[id] : undefined) : effortEdit ?? undefined
   const [context, setContext] = useState(String(DEFAULT_CHAT_TOKEN_LIMITS.context_window_tokens)),
     [output, setOutput] = useState(String(DEFAULT_CHAT_TOKEN_LIMITS.max_output_tokens)),
     [vision, setVision] = useState(false)
@@ -145,7 +147,6 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
           setContext(String(value.advanced_config?.context_window_tokens ?? ''))
           setOutput(String(value.advanced_config?.max_output_tokens ?? ''))
           setVision(value.advanced_config?.supports_vision ?? false)
-          setEfforts(value.advanced_config?.thinking_efforts)
         })
         .catch((err) => {
           if (active) setError(err)
@@ -280,7 +281,8 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
         protocol,
         base_url: connection.base_url,
         ...(key.trim() ? { api_key: key.trim() } : {}),
-        advanced_config: { context_window_tokens: Number(context), max_output_tokens: Number(output), supports_vision: vision, ...(efforts && { thinking_efforts: efforts }) },
+        advanced_config: { context_window_tokens: Number(context), max_output_tokens: Number(output), supports_vision: vision },
+        ...(overrides && effortEdit !== undefined && { local_thinking_efforts: effortEdit }),
       },
       id ?? undefined,
     )
@@ -292,7 +294,8 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
         display_name: draft.name.trim(),
         model_id: item.id,
         ...connection,
-        advanced_config: { context_window_tokens: Number(draft.context), max_output_tokens: Number(draft.output), supports_vision: draft.vision, ...(draft.efforts && { thinking_efforts: draft.efforts }) },
+        advanced_config: { context_window_tokens: Number(draft.context), max_output_tokens: Number(draft.output), supports_vision: draft.vision },
+        ...(overrides && draft.efforts && { local_thinking_efforts: draft.efforts }),
       }
     })
     const results = await createMany(inputs)
@@ -441,7 +444,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
                         <div className="truncate font-mono" title={item.id}>{item.id}</div>
                         <div className="mt-1 space-y-1">
                           {testStatus(item.id)}
-                          <details><summary className="cursor-pointer">{t('settings.models.supportedEfforts')}</summary><EffortField value={draft.efforts} onChange={efforts => editDraft(item.id, { efforts })} /></details>
+                          {overrides && <details><summary className="cursor-pointer">{t('settings.models.supportedEfforts')}</summary><EffortField value={draft.efforts} onChange={efforts => editDraft(item.id, { efforts })} /></details>}
                           {draft.error && <p className="break-words text-destructive select-text">{draft.error}</p>}
                         </div>
                       </TableCell>
@@ -498,7 +501,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
             <FieldLabel htmlFor="model-vision">{t('settings.models.supportsImages')}</FieldLabel>
             <Switch id="model-vision" checked={vision} onCheckedChange={setVision} />
           </Field>
-          <EffortField value={efforts} onChange={setEfforts} />
+          {overrides && <EffortField value={efforts} onChange={levels => setEffortEdit(levels ?? null)} />}
         </>
       )}
       </>}

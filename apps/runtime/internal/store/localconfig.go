@@ -186,6 +186,45 @@ func (l *LocalConfig) RememberThinking(model string, thinking engine.Thinking) e
 	return l.patch(map[string]any{"model_thinking": all})
 }
 
+// ModelEffortOverrides 只保存执行设备上此账号手动指定的模型能力。
+func (l *LocalConfig) ModelEffortOverrides() map[string][]string {
+	prefs, _ := l.preferences()
+	out := map[string][]string{}
+	entries, _ := prefs["model_effort_overrides"].(map[string]any)
+	for id, raw := range entries {
+		data, err := json.Marshal(raw)
+		var levels []string
+		if err == nil && json.Unmarshal(data, &levels) == nil && levels != nil {
+			out[id] = levels
+		}
+	}
+	return out
+}
+
+// nil 恢复继承；非 nil 的空列表是本机显式不传强度。
+func (l *LocalConfig) SetModelEffortOverride(id string, levels []string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	prefs, err := l.preferences()
+	if err != nil {
+		return err
+	}
+	entries, _ := prefs["model_effort_overrides"].(map[string]any)
+	if entries == nil {
+		entries = map[string]any{}
+	}
+	if levels == nil {
+		if _, exists := entries[id]; !exists {
+			return nil
+		}
+		delete(entries, id)
+	} else {
+		entries[id] = levels
+	}
+	prefs["model_effort_overrides"] = entries
+	return writeJSON(l.prefsFile, prefs)
+}
+
 // AdditionalDirectories 是引擎可访问的额外目录。
 func (l *LocalConfig) AdditionalDirectories() []string {
 	prefs, _ := l.preferences()
