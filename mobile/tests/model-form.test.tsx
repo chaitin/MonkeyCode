@@ -209,10 +209,12 @@ describe('模型表单的单位与档位', () => {
     const tree = await render();
     try {
       await fillRequired(tree);
-      await ReactTestRenderer.act(async () => { byTestID(tree, 'model-form-custom-efforts').props.onValueChange(true); });
-      await ReactTestRenderer.act(async () => { byTestID(tree, 'model-form-effort-low').props.onValueChange(true); });
+      await ReactTestRenderer.act(async () => { byTestID(tree, 'model-form-upstream').props.onChangeText('kimi-k3'); });
+      expect(byTestID(tree, 'model-form-effort-low').props.value).toBe(true);
+      expect(byTestID(tree, 'model-form-effort-medium').props.value).toBe(false);
+      await ReactTestRenderer.act(async () => { byTestID(tree, 'model-form-effort-max').props.onValueChange(false); });
       await ReactTestRenderer.act(async () => { byTestID(tree, 'model-form-save').props.onPress(); await flush(); });
-      expect(requestSettings).toHaveBeenCalledWith('machine-1', '_monkeyai/config/models/save', expect.objectContaining({ input: expect.objectContaining({ thinking_efforts: ['low'] }) }), true);
+      expect(requestSettings).toHaveBeenCalledWith('machine-1', '_monkeyai/config/models/save', expect.objectContaining({ input: expect.objectContaining({ thinking_efforts: ['low', 'high'] }) }), true);
       expect(mockSaveModel).not.toHaveBeenCalled();
     } finally {
       await ReactTestRenderer.act(async () => { tree.unmount(); setActiveMachineId(null); });

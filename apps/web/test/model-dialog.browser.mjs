@@ -59,6 +59,17 @@ try {
     assert.equal(await page.locator('#model-output-error').isVisible(), true)
     assert.equal(await page.locator('[data-save-count]').textContent(), '0')
     await page.locator('#model-output').fill('1024')
+    await page.locator('#model-upstream').fill('kimi-k3')
+    const levels = page.getByRole('group', { name: '支持的思考强度', exact: true })
+    const selected = () => levels.getByRole('checkbox', { checked: true }).evaluateAll(nodes => nodes.map(node => node.closest('label')?.textContent.trim()))
+    assert.equal(await levels.getByRole('checkbox').count(), 6)
+    assert.deepEqual(await selected(), ['low', 'high', 'max'])
+    await levels.getByRole('checkbox', { name: 'high', exact: true }).click()
+    assert.deepEqual(await selected(), ['low', 'max'])
+    await levels.getByRole('button', { name: '恢复默认' }).click()
+    assert.deepEqual(await selected(), ['low', 'high', 'max'])
+    await page.locator('#model-upstream').fill('custom-chat-model')
+    assert.deepEqual(await selected(), ['minimal', 'low', 'medium', 'high', 'xhigh'])
     let expectedImageModel = 'gpt-image-2.5-sunburst'
     for (const label of ['视频', '对话', '图片', '视频', '对话', '视频', '图片', '对话']) {
       await page.locator('#model-kind').click()
@@ -92,6 +103,14 @@ try {
     await page.keyboard.press('Enter')
     assert.deepEqual(errors, [], '键盘切换出现运行时错误')
     await page.screenshot({ path: join(output, `model-dialog-${width}x${height}.png`) })
+    await page.locator('#model-kind').click()
+    await page.getByRole('option', { name: '对话', exact: true }).click()
+    if (width === 960) {
+      for (const effort of ['minimal', 'low', 'medium', 'high', 'xhigh']) await levels.getByRole('checkbox', { name: effort, exact: true }).click()
+    }
+    await save.click()
+    await page.waitForFunction(() => document.querySelector('[data-save-count]')?.textContent === '1')
+    assert.equal(await page.locator('[data-saved-efforts]').textContent(), width === 960 ? '[]' : 'inherited')
   }
   console.log(`浏览器回归通过；截图目录：${output}`)
 } finally {

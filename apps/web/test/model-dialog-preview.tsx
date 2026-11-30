@@ -9,6 +9,7 @@ import { createRoot } from 'react-dom/client'
 import { createBrowserHost } from '@monkeyai/host-bridge'
 import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import type { UserModelInput } from '@monkeyai/protocol'
+import type { ConfigView } from '../src/features/settings/store'
 import { installPreviewRuntime, PREVIEW_ENDPOINT } from './helpers/preview-runtime'
 import '../src/app/styles.css'
 
@@ -21,6 +22,7 @@ const { ModelDialog } = await import('../src/pages/settings/sections/ModelDialog
 const { Button } = await import('@monkeyai/ui/components/button')
 const writes: UserModelInput[] = []
 useSettings.setState({
+  config: { models: { model_effort_overrides: {}, all: [], status: null } } as unknown as ConfigView,
   saveModel: async input => { writes.push(input) },
   discoverModels: async () => [],
   testModel: async () => ({ ok: true }),
@@ -30,6 +32,7 @@ function Preview() {
   return <main className="min-h-svh bg-background p-6 text-foreground">
     <Button onClick={() => setOpen(true)}>新增测试模型</Button>
     <output data-save-count>{writes.length}</output>
+    <output data-saved-efforts>{JSON.stringify(writes.at(-1)?.thinking_efforts) ?? 'inherited'}</output>
     {open && <ModelDialog id={null} onClose={() => setOpen(false)} />}
   </main>
 }

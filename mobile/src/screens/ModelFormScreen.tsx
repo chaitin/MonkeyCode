@@ -9,6 +9,7 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_CHAT_TOKEN_LIMITS, THINKING_EFFORTS, type ThinkingEffort } from '@monkeyai/protocol/models';
+import { thinkingCapabilities } from '@monkeyai/protocol/thinking';
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import {
   SettingsInput,
@@ -90,18 +91,19 @@ export function ModelFormScreen({
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const { activeMachineId } = useUI();
-  const [levelsState, setLevelsState] = useState<{ device: string; id: typeof modelId; value?: ThinkingEffort[]; edited?: boolean }>();
+  const [levelsState, setLevelsState] = useState<{ device: string; id: typeof modelId; gateway?: string; declared?: ThinkingEffort[]; saved?: ThinkingEffort[]; value?: ThinkingEffort[]; edited?: boolean }>();
   const levels = levelsState && levelsState.device === activeMachineId && levelsState.id === modelId ? levelsState : undefined;
-  const thinkingEfforts = levels?.value;
-  const setThinkingEfforts = (value?: ThinkingEffort[]) => { if (levels) setLevelsState({ ...levels, value, edited: true }); };
+  const setThinkingEfforts = (value?: ThinkingEffort[]) => { if (levels) setLevelsState({ ...levels, value, edited: value !== undefined || levels.saved !== undefined }); };
   useEffect(() => {
     let active = true;
     setLevelsState(undefined);
     if (activeMachineId) {
-      void requestSettings<{ models?: { model_effort_overrides?: Record<string, ThinkingEffort[]> } }>(activeMachineId, '_monkeyai/config/get')
+      void requestSettings<{ models?: { model_effort_overrides?: Record<string, ThinkingEffort[]>; status?: { gatewayBaseUrl?: string }; all?: { id: string; thinking_efforts?: ThinkingEffort[] }[] } }>(activeMachineId, '_monkeyai/config/get')
         .then(config => {
           const overrides = config.models?.model_effort_overrides;
-          if (active && overrides) setLevelsState({ device: activeMachineId, id: modelId, value: modelId ? overrides[modelId] : undefined });
+          const saved = modelId ? overrides?.[modelId] : undefined;
+          if (active && overrides) setLevelsState({ device: activeMachineId, id: modelId, saved, value: saved,
+            gateway: config.models?.status?.gatewayBaseUrl, declared: saved === undefined ? config.models?.all?.find(row => row.id === modelId)?.thinking_efforts : undefined });
         }).catch(() => { /* 设备不可用时仍可编辑账号接入信息，不改设备档位。 */ });
     }
     return () => { active = false; };
@@ -109,7 +111,10 @@ export function ModelFormScreen({
   const [probing, setProbing] = useState(false);
   const [probeResult, setProbeResult] = useState<string | null>(null);
   const probeRevision = useRef(0);
-  const savedConnection = useRef<Pick<ModelDraft, 'protocol' | 'baseUrl' | 'modelId'> | null>(null);
+  const savedConnection = useRef<(Pick<ModelDraft, 'protocol' | 'baseUrl' | 'modelId'> & { thinkingEfforts?: ThinkingEffort[] }) | null>(null);
+  const saved = savedConnection.current;
+  const declared = saved?.modelId === upstream.trim() && saved.protocol === protocol ? saved.thinkingEfforts ?? levels?.declared : undefined;
+  const thinkingEfforts = levels?.value ?? thinkingCapabilities(protocol, upstream.trim(), levels?.gateway, declared).efforts;
   useLayoutEffect(() => {
     setProbing(false);
     setProbeResult(null);
@@ -527,13 +532,13 @@ export function ModelFormScreen({
                 onValueChange={setSupportsVision}
                 style={styles.switchRow}
               />
-              <SettingsControlField testID="model-form-custom-efforts" label={t('modelForm.customEfforts')}
-                disabled={!levels} description={t(!levels ? 'modelForm.deviceEffortsHint' : thinkingEfforts ? 'modelForm.customEffortsHint' : 'modelForm.autoEffortsHint')}
-                value={thinkingEfforts !== undefined} onValueChange={on => setThinkingEfforts(on ? [] : undefined)} />
-              {thinkingEfforts && THINKING_EFFORTS.map(effort => (
-                <SettingsControlField key={effort} testID={'model-form-effort-' + effort} label={effort} description="" value={thinkingEfforts.includes(effort)}
+              {Boolean(upstream.trim()) && <Field label={t('modelForm.supportedEfforts')} hint={t(levels ? 'modelForm.effortsHint' : 'modelForm.deviceEffortsHint')}>
+                {THINKING_EFFORTS.map(effort => (
+                <SettingsControlField key={effort} testID={'model-form-effort-' + effort} label={effort} description="" disabled={!levels} value={thinkingEfforts.includes(effort)}
                   onValueChange={on => setThinkingEfforts(THINKING_EFFORTS.filter(e => e === effort ? on : thinkingEfforts.includes(e)))} />
-              ))}
+                ))}
+                {levels?.value !== undefined && <SettingsButton variant="secondary" testID="model-form-reset-efforts" onPress={() => setThinkingEfforts(undefined)}><SettingsButton.Label>{t('modelForm.resetEfforts')}</SettingsButton.Label></SettingsButton>}
+              </Field>}
             </View>
           </SettingsSection>
         </>

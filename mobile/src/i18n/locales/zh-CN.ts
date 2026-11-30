@@ -844,10 +844,10 @@ export const zhCN = {
     project: '项目',
   },
   modelForm: {
-    customEfforts: '为当前执行设备指定思考强度',
+    supportedEfforts: '支持的思考强度',
+    resetEfforts: '恢复默认',
     deviceEffortsHint: '请连接支持本地档位设置的执行设备。',
-    customEffortsHint: '只勾选部署接受的档位；全部留空表示不发送思考强度。',
-    autoEffortsHint: '按型号和协议使用默认档位。',
+    effortsHint: '已按模型配置预选。可按实际部署调整；全部取消表示不发送思考强度。',
     needDevice: '请先选择在线执行设备',
     needUrlKey: '请填写上游地址与密钥',
     connectOk: '连接成功',

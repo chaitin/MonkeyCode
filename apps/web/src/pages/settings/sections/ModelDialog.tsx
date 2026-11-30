@@ -11,6 +11,7 @@ import { Cancel01Icon } from '@hugeicons/core-free-icons'
 import { toast } from 'sonner'
 import { MAX_MODELS_CREATE, UPSTREAM_REASONS, type CreateUserModelInput, type DiscoveredModel, type ModelCapabilities, type ModelTestResult } from '@monkeyai/protocol'
 import { DEFAULT_CHAT_TOKEN_LIMITS, parseModelBaseUrl, THINKING_EFFORTS, type ThinkingEffort } from '@monkeyai/protocol/models'
+import { thinkingCapabilities } from '@monkeyai/protocol/thinking'
 import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/field'
@@ -77,15 +78,16 @@ function discoveryErrorText(t: ReturnType<typeof useTranslation>['t'], error: un
   return reasonText(t, data?.reason, errorMessage(error), data?.status)
 }
 
-function EffortField({ value, onChange }: { value?: ThinkingEffort[]; onChange: (efforts?: ThinkingEffort[]) => void }) {
+function EffortField({ value, defaults, onChange }: { value?: ThinkingEffort[]; defaults: ThinkingEffort[]; onChange: (efforts?: ThinkingEffort[]) => void }) {
   const { t } = useTranslation()
+  const selected = value ?? defaults
   return <fieldset className="space-y-2">
     <legend className="text-sm font-medium">{t('settings.models.supportedEfforts')}</legend>
-    <label className="flex items-center gap-2 text-sm"><Checkbox checked={value !== undefined} onCheckedChange={on => onChange(on ? [] : undefined)} />{t('settings.models.customEfforts')}</label>
-    {value !== undefined && <div className="flex flex-wrap gap-x-3 gap-y-2">
-      {THINKING_EFFORTS.map(effort => <label key={effort} className="flex items-center gap-1 text-xs"><Checkbox checked={value.includes(effort)} onCheckedChange={on => onChange(THINKING_EFFORTS.filter(e => e === effort ? on : value.includes(e)))} />{effort}</label>)}
-    </div>}
-    <FieldDescription>{t(value === undefined ? 'settings.models.autoEffortsHint' : 'settings.models.customEffortsHint')}</FieldDescription>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      {THINKING_EFFORTS.map(effort => <label key={effort} className="flex items-center gap-1 text-xs"><Checkbox checked={selected.includes(effort)} onCheckedChange={on => onChange(THINKING_EFFORTS.filter(e => e === effort ? on : selected.includes(e)))} />{effort}</label>)}
+      {value !== undefined && <Button type="button" variant="ghost" size="xs" onClick={() => onChange(undefined)}>{t('settings.models.resetEfforts')}</Button>}
+    </div>
+    <FieldDescription>{t('settings.models.effortsHint')}</FieldDescription>
   </fieldset>
 }
 
@@ -107,9 +109,15 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
     [url, setUrl] = useState(''),
     [key, setKey] = useState('')
   const [protocol, setProtocol] = useState<ModelType>('openai_chat_completions')
-  const overrides = useSettings(s => s.config?.models.model_effort_overrides)
+  const catalog = useSettings(s => s.config?.models)
+  const overrides = catalog?.model_effort_overrides
+  const gateway = catalog?.status?.gatewayBaseUrl ?? undefined
   const [effortEdit, setEffortEdit] = useState<ThinkingEffort[] | null>()
   const efforts = effortEdit === undefined ? (id ? overrides?.[id] : undefined) : effortEdit ?? undefined
+  const savedOverride = id ? overrides?.[id] : undefined
+  const declared = model && model.model_id === upstream.trim() && model.protocol === protocol
+    ? model.advanced_config?.thinking_efforts ?? model.thinking_efforts ?? (savedOverride === undefined ? catalog?.all.find(entry => entry.id === id)?.thinking_efforts : undefined)
+    : undefined
   const [context, setContext] = useState(String(DEFAULT_CHAT_TOKEN_LIMITS.context_window_tokens)),
     [output, setOutput] = useState(String(DEFAULT_CHAT_TOKEN_LIMITS.max_output_tokens)),
     [vision, setVision] = useState(false)
@@ -444,7 +452,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
                         <div className="truncate font-mono" title={item.id}>{item.id}</div>
                         <div className="mt-1 space-y-1">
                           {testStatus(item.id)}
-                          {overrides && <details><summary className="cursor-pointer">{t('settings.models.supportedEfforts')}</summary><EffortField value={draft.efforts} onChange={efforts => editDraft(item.id, { efforts })} /></details>}
+                          {overrides && <details><summary className="cursor-pointer">{t('settings.models.supportedEfforts')}</summary><EffortField value={draft.efforts} defaults={thinkingCapabilities(protocol, item.id, gateway).efforts} onChange={efforts => editDraft(item.id, { efforts })} /></details>}
                           {draft.error && <p className="break-words text-destructive select-text">{draft.error}</p>}
                         </div>
                       </TableCell>
@@ -501,7 +509,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
             <FieldLabel htmlFor="model-vision">{t('settings.models.supportsImages')}</FieldLabel>
             <Switch id="model-vision" checked={vision} onCheckedChange={setVision} />
           </Field>
-          {overrides && <EffortField value={efforts} onChange={levels => setEffortEdit(levels ?? null)} />}
+          {overrides && upstream.trim() && <EffortField value={efforts} defaults={thinkingCapabilities(protocol, upstream.trim(), gateway, declared ?? undefined).efforts} onChange={levels => setEffortEdit(levels ?? (savedOverride !== undefined ? null : undefined))} />}
         </>
       )}
       </>}
