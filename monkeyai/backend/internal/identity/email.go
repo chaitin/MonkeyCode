@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/database"
+	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/emaildomain"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/web"
 	"log/slog"
 	"math/big"
@@ -32,6 +34,8 @@ type loginMethods struct {
 	PasswordEnabled                  bool `json:"password_enabled"`
 	EmailCodeEnabled                 bool `json:"email_code_enabled"`
 	EmailCodeAutoRegistrationEnabled bool `json:"email_code_auto_registration_enabled"`
+	// Kept out of the public /methods response and only decoded for new users.
+	registrationDomains json.RawMessage
 }
 
 func (s *Service) loginMethods(ctx context.Context) (loginMethods, error) {
@@ -40,8 +44,31 @@ func (s *Service) loginMethods(ctx context.Context) (loginMethods, error) {
 	if err != nil {
 		return loginMethods{}, err
 	}
-	err = json.Unmarshal(value, &methods)
+	config := struct {
+		*loginMethods
+		Domains json.RawMessage `json:"email_code_auto_registration_domains"`
+	}{loginMethods: &methods}
+	err = json.Unmarshal(value, &config)
+	methods.registrationDomains = config.Domains
 	return methods, err
+}
+
+func (m loginMethods) mayRegister(email string) (bool, error) {
+	if !m.EmailCodeEnabled || !m.EmailCodeAutoRegistrationEnabled {
+		return false, nil
+	}
+	if len(m.registrationDomains) == 0 {
+		return true, nil
+	}
+	var input []string
+	if err := json.Unmarshal(m.registrationDomains, &input); err != nil {
+		return false, err
+	}
+	domains, err := emaildomain.Normalize(input)
+	if err != nil {
+		return false, err
+	}
+	return emaildomain.Allows(domains, email), nil
 }
 
 func (s *Service) methods(w http.ResponseWriter, r *http.Request) {
@@ -139,8 +166,12 @@ func (s *Service) sendCode(w http.ResponseWriter, r *http.Request) {
 	// 对不符合用途的账号返回相同结果，避免泄露账号状态。
 	user, lookupErr := sqlc.New(s.db).GetUserByEmail(r.Context(), input.Email)
 	eligible := lookupErr == nil && user.Status == "active"
-	if input.Purpose == "login" && methods.EmailCodeAutoRegistrationEnabled && errors.Is(lookupErr, pgx.ErrNoRows) {
-		eligible = true
+	if input.Purpose == "login" && errors.Is(lookupErr, pgx.ErrNoRows) {
+		eligible, err = methods.mayRegister(input.Email)
+		if err != nil {
+			writeError(r.Context(), w, 503, "settings_unavailable", "认证配置不可用")
+			return
+		}
 	}
 	if lookupErr != nil && !errors.Is(lookupErr, pgx.ErrNoRows) {
 		logging.Event(r.Context(), slog.Default(), slog.LevelError, "identity.request.failed", "查询验证码接收用户失败", "module", "identity", "operation", "sendCode", "purpose", input.Purpose, "error", lookupErr)
@@ -319,6 +350,25 @@ func (s *Service) completeEmail(w http.ResponseWriter, r *http.Request, purpose 
 		row, lookupErr := q.GetUserByEmail(ctx, input.Email)
 		admin := strings.HasPrefix(r.URL.Path, "/admin/") || strings.Contains(r.URL.Path, "/v1/admin/")
 		if errors.Is(lookupErr, pgx.ErrNoRows) && methods.EmailCodeAutoRegistrationEnabled && !admin {
+			// Serialize account creation with concurrent changes to the registration policy.
+			if err := q.LockEmailRegistrationSettings(ctx); err != nil {
+				writeError(ctx, w, 503, "settings_unavailable", "认证配置不可用")
+				return
+			}
+			current, err := s.loginMethods(database.WithSnapshot(ctx, tx))
+			if err != nil {
+				writeError(ctx, w, 503, "settings_unavailable", "认证配置不可用")
+				return
+			}
+			ok, err := current.mayRegister(input.Email)
+			if err != nil {
+				writeError(ctx, w, 503, "settings_unavailable", "认证配置不可用")
+				return
+			}
+			if !ok {
+				writeError(ctx, w, 401, "invalid_credentials", "账号不可用于此登录入口")
+				return
+			}
 			_, createErr := s.writer.RegisterEmailUser(ctx, tx, input.Email)
 			if createErr != nil {
 				switch {

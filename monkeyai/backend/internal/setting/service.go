@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/emaildomain"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/memberpolicy"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/resource"
 )
@@ -106,6 +107,15 @@ func (s *Service) Put(ctx context.Context, key string, value json.RawMessage, sc
 		return Record{}, errors.New("value 必须是 JSON 对象")
 	}
 	if key == "authentication" {
+		// Old clients PUT the full auth form. Only the domain PATCH owns this field.
+		if _, present := object[emaildomain.Key]; present {
+			delete(object, emaildomain.Key)
+			b, err := json.Marshal(object)
+			if err != nil {
+				return Record{}, err
+			}
+			value = b
+		}
 		if raw, ok := object["oauth_connections"]; ok {
 			var connections []map[string]json.RawMessage
 			if json.Unmarshal(raw, &connections) != nil {
@@ -233,7 +243,7 @@ func (s *Service) AgentConfig(ctx context.Context) (Config, error) {
 		if record.Key == "branding" || record.Key == "proxies" || record.Key == "mcp" || record.Key == "model_network" {
 			continue
 		}
-		value, err := redact(record.Key, record.Value)
+		value, err := redact(record.Key, record.Value, true)
 		if err != nil {
 			return Config{}, fmt.Errorf("过滤 %s 配置: %w", record.Key, err)
 		}
@@ -286,13 +296,16 @@ func (s *Service) AgentConfig(ctx context.Context) (Config, error) {
 	return config, nil
 }
 
-func redact(key string, value json.RawMessage) (json.RawMessage, error) {
+func redact(key string, value json.RawMessage, forAgent bool) (json.RawMessage, error) {
 	var object map[string]any
 	if err := json.Unmarshal(value, &object); err != nil {
 		return nil, err
 	}
 	switch key {
 	case "authentication":
+		if forAgent {
+			delete(object, emaildomain.Key)
+		}
 		connections, _ := object["oauth_connections"].([]any)
 		for _, item := range connections {
 			if connection, ok := item.(map[string]any); ok {

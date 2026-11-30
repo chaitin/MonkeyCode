@@ -34,7 +34,10 @@ INSERT INTO settings (KEY, value, schema_version, updated_by_user_id)
     VALUES ($1, $2, $3, $4)
 ON CONFLICT (KEY)
     DO UPDATE SET
-        value = EXCLUDED.value,
+        -- A full authentication save must not clear or revert a concurrent domain patch.
+        value = CASE WHEN settings.key = 'authentication' AND settings.value ? 'email_code_auto_registration_domains'
+            THEN jsonb_set(EXCLUDED.value, '{email_code_auto_registration_domains}', settings.value->'email_code_auto_registration_domains')
+            ELSE EXCLUDED.value END,
         schema_version = EXCLUDED.schema_version,
         updated_by_user_id = EXCLUDED.updated_by_user_id,
         updated_at = now()
@@ -52,3 +55,7 @@ ON CONFLICT (key) DO UPDATE SET
  value=jsonb_set(settings.value, ARRAY[sqlc.arg(kind)::text,sqlc.arg(operation)::text], to_jsonb(sqlc.arg(mode)::text)),
  updated_by_user_id=EXCLUDED.updated_by_user_id, updated_at=now()
 RETURNING key,value,schema_version,updated_by_user_id,updated_at;
+
+-- name: PatchRegistrationDomains :execrows
+UPDATE settings SET value=jsonb_set(value,'{email_code_auto_registration_domains}',sqlc.arg(domains)::jsonb), updated_by_user_id=sqlc.arg(actor)::uuid, updated_at=now()
+WHERE key='authentication' AND value @> '{"email_code_auto_registration_enabled":true}'::jsonb;

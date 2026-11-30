@@ -1,4 +1,6 @@
 {
+  "invalid_registration_domain": {"zh-CN":"邮箱域名格式无效，请检查对应的域名条目。","en-US":"Invalid email domain. Check the indicated entry."},
+  "email_registration_disabled": {"zh-CN":"邮箱自动注册已关闭，请刷新页面。","en-US":"Email auto-registration is disabled. Refresh the page."},
   "import_unavailable": {"zh-CN":"文件导入签名密钥未配置。","en-US":"The file import signing key is not configured."},
   "anydoc_unavailable": {"zh-CN":"文档转换服务未配置。","en-US":"The document conversion service is not configured."},
   "api_key_name_required": {"zh-CN":"名称不能为空。","en-US":"A name is required."},

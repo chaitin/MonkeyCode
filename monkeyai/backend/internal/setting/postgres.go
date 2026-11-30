@@ -111,3 +111,20 @@ func (p *Postgres) CheckProxyRemoval(ctx context.Context, next json.RawMessage) 
 }
 
 var ErrNotFound = errors.New("设置不存在")
+
+var errRegistrationDisabled = errors.New("邮箱自动注册未开启")
+
+func (p *Postgres) PatchRegistrationDomains(ctx context.Context, domains []string, actor string) error {
+	b, err := json.Marshal(domains)
+	if err != nil {
+		return err
+	}
+	n, err := sqlc.New(p.pool).PatchRegistrationDomains(ctx, sqlc.PatchRegistrationDomainsParams{Domains: b, Actor: actor})
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return errRegistrationDisabled
+	}
+	return nil
+}

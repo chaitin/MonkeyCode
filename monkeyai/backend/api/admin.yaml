@@ -634,7 +634,7 @@ paths:
     post:
       summary: 发送邮箱验证码
       description: login 受 email_code_enabled 控制；reset 受 password_enabled 控制。每邮箱每分钟最多 1 次、每小时最多 10 次，每连接来源 IP 每小时最多 30
-        次；失败发送也计入限额。开启 email_code_auto_registration_enabled 时，新邮箱可获取 login 验证码；
+        次；失败发送也计入限额。开启邮箱自动注册且符合域名白名单的新邮箱可获取 login 验证码。未命中时同样返回成功，不发送邮件；已有账号和重置密码不受域名限制。
         未开启自动注册的未知邮箱、停用或不符合用途的账号返回相同成功响应但不发送邮件。
       security: []
       requestBody:
@@ -993,7 +993,7 @@ paths:
   /api/admin/v1/settings:
     get:
       summary: 读取管理员设置
-      description: branding 记录的 value 包含 logo_url；所有响应隐藏 logo_s3_key。
+      description: branding 记录的 value 包含 logo_url；所有响应隐藏 logo_s3_key。authentication.value.email_code_auto_registration_domains 仅管理端可读，缺失或空数组表示不限制邮箱域名。
       responses:
         "200":
           description: 设置列表
@@ -1010,6 +1010,30 @@ paths:
           description: 未登录
         "403":
           description: 非管理员
+  /api/admin/v1/settings/authentication:
+    patch:
+      summary: 替换允许自动注册的邮箱域名白名单（仅超级管理员）
+      description: 只修改域名列表。空数组表示不限制；忽略大小写并去重，国际化域名按 ASCII 形式保存。精确匹配，不自动匹配子域，不接受通配符。关闭自动注册会保留列表；通用认证设置 PUT 不会覆盖它。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: &registrationDomains
+              type: object
+              additionalProperties: false
+              required: [email_code_auto_registration_domains]
+              properties:
+                email_code_auto_registration_domains: {type: array, items: {type: string}, example: [example.com]}
+      responses:
+        '200':
+          description: 已保存的规范化列表
+          content:
+            application/json:
+              schema: *registrationDomains
+        '400': {description: 请求无效。域名格式错误时 error.references.line 为从 1 开始的条目序号，原配置不变。}
+        '401': {description: 未登录}
+        '403': {description: 非超级管理员}
+        '409': {description: 邮箱自动注册未开启，刷新后重试}
   /api/admin/v1/settings/branding:
     get:
       summary: 读取品牌设置

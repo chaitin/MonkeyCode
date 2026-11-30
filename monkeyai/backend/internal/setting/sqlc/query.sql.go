@@ -136,6 +136,24 @@ func (q *Queries) PatchMemberPolicy(ctx context.Context, arg PatchMemberPolicyPa
 	return i, err
 }
 
+const patchRegistrationDomains = `-- name: PatchRegistrationDomains :execrows
+UPDATE settings SET value=jsonb_set(value,'{email_code_auto_registration_domains}',$1::jsonb), updated_by_user_id=$2::uuid, updated_at=now()
+WHERE key='authentication' AND value @> '{"email_code_auto_registration_enabled":true}'::jsonb
+`
+
+type PatchRegistrationDomainsParams struct {
+	Domains []byte
+	Actor   string
+}
+
+func (q *Queries) PatchRegistrationDomains(ctx context.Context, arg PatchRegistrationDomainsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, patchRegistrationDomains, arg.Domains, arg.Actor)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const proxyInUse = `-- name: ProxyInUse :one
 SELECT EXISTS (
     SELECT 1 FROM models m WHERE m.proxy_id = $1 AND m.deleted_at IS NULL
@@ -156,7 +174,10 @@ INSERT INTO settings (KEY, value, schema_version, updated_by_user_id)
     VALUES ($1, $2, $3, $4)
 ON CONFLICT (KEY)
     DO UPDATE SET
-        value = EXCLUDED.value,
+        -- A full authentication save must not clear or revert a concurrent domain patch.
+        value = CASE WHEN settings.key = 'authentication' AND settings.value ? 'email_code_auto_registration_domains'
+            THEN jsonb_set(EXCLUDED.value, '{email_code_auto_registration_domains}', settings.value->'email_code_auto_registration_domains')
+            ELSE EXCLUDED.value END,
         schema_version = EXCLUDED.schema_version,
         updated_by_user_id = EXCLUDED.updated_by_user_id,
         updated_at = now()

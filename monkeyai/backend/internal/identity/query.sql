@@ -1,3 +1,6 @@
+-- name: LockEmailRegistrationSettings :exec
+SELECT key FROM settings WHERE key='authentication' FOR SHARE;
+
 -- name: LockInitialAdmin :execresult
 SELECT
     pg_advisory_xact_lock(hashtext('monkeyai:initial-admin'));

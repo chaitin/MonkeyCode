@@ -29,7 +29,7 @@ func (s *Service) adminRecord(ctx context.Context, record Record) (Record, error
 			record.Value, err = s.branding.AdminValue(ctx, record.Value)
 		}
 	} else {
-		record.Value, err = redact(record.Key, record.Value)
+		record.Value, err = redact(record.Key, record.Value, false)
 	}
 	return record, err
 }

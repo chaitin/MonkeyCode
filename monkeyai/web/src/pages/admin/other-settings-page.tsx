@@ -86,6 +86,7 @@ import { Switch } from "@/components/ui/switch"
 import { useSkillTags } from "@/hooks/use-skill-tags"
 import { api } from "@/lib/api"
 import { ProxySettings } from "@/components/proxy-settings"
+import { RegistrationDomainAllowlist } from "@/components/registration-domain-allowlist"
 import { PaidLicenseCard } from "@/components/paid-license-card"
 import { AboutCard } from "@/components/about-card"
 import {
@@ -271,6 +272,7 @@ export function OtherSettingsPage() {
     INITIAL_EMAIL_SETTINGS
   )
   const [emailConfigured, setEmailConfigured] = useState(false)
+  const [registrationDomains, setRegistrationDomains] = useState<string[]>([])
   const [emailDialogOpen, setEmailDialogOpen] = useState(false)
   const [autoRegistrationPending, setAutoRegistrationPending] =
     useState<AutoRegistrationPendingAction | null>(null)
@@ -338,6 +340,12 @@ export function OtherSettingsPage() {
             setSavedToolName(productName)
           }
           if (setting.key === "authentication") {
+            const domains = setting.value.email_code_auto_registration_domains
+            setRegistrationDomains(
+              Array.isArray(domains)
+                ? domains.filter((d): d is string => typeof d === "string")
+                : []
+            )
             setOauthConnections(readOAuthConnections(setting.value))
             setLoginMethodSettings({
               passwordEnabled:
@@ -1786,6 +1794,24 @@ export function OtherSettingsPage() {
                     />
                   </ItemActions>
                 </Item>
+                {loginMethodSettings.emailCodeAutoRegistrationEnabled && (
+                  <RegistrationDomainAllowlist
+                    domains={registrationDomains}
+                    onSave={async (domains) => {
+                      const saved = await api<{
+                        email_code_auto_registration_domains: string[]
+                      }>("/api/admin/v1/settings/authentication", {
+                        method: "PATCH",
+                        body: JSON.stringify({
+                          email_code_auto_registration_domains: domains,
+                        }),
+                      })
+                      setRegistrationDomains(
+                        saved.email_code_auto_registration_domains
+                      )
+                    }}
+                  />
+                )}
                 <Item
                   render={<form onSubmit={handleTestEmail} />}
                   variant="outline"

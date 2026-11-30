@@ -1218,6 +1218,15 @@ func (q *Queries) LockEmailDelivery(ctx context.Context) error {
 	return err
 }
 
+const lockEmailRegistrationSettings = `-- name: LockEmailRegistrationSettings :exec
+SELECT key FROM settings WHERE key='authentication' FOR SHARE
+`
+
+func (q *Queries) LockEmailRegistrationSettings(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockEmailRegistrationSettings)
+	return err
+}
+
 const lockGrant = `-- name: LockGrant :one
 SELECT g.id, g.user_id, g.client_id, g.scopes, g.audience, g.purpose, g.machine_id, g.key_id, g.revocation_version, g.expires_at, g.created_at, g.revoked_at, g.revoke_reason, g.requested_machine_id, g.requested_key_id, g.restore_approved, u.status AS user_status, u.deleted_at AS user_deleted_at
 FROM oauth_grants g JOIN users u ON u.id = g.user_id

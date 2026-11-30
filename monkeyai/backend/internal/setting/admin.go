@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/emaildomain"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/memberpolicy"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/web"
+	"io"
 	"log/slog"
 	"net/http"
 
@@ -41,7 +43,49 @@ func (s *Service) RegisterAdmin(router chi.Router) {
 	})
 	router.Put("/settings/{key}", s.putSetting)
 	router.Patch("/settings/"+memberpolicy.Key, s.patchMemberPolicy)
+	router.Patch("/settings/authentication", s.patchRegistrationDomains)
 	router.Post("/settings/email/test", s.testEmail)
+}
+
+func (s *Service) patchRegistrationDomains(w http.ResponseWriter, r *http.Request) {
+	var patch struct {
+		Domains []string `json:"email_code_auto_registration_domains"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&patch); err != nil || dec.Decode(new(any)) != io.EOF || patch.Domains == nil {
+		web.JSON(r.Context(), w, 400, map[string]any{"error": web.Body(r.Context(), "invalid_request", "")})
+		return
+	}
+	domains, err := emaildomain.Normalize(patch.Domains)
+	if err != nil {
+		body := web.Body(r.Context(), "invalid_registration_domain", "")
+		var invalid emaildomain.InvalidDomain
+		if errors.As(err, &invalid) {
+			body["references"] = map[string]int{"line": invalid.Line}
+		}
+		web.JSON(r.Context(), w, 400, map[string]any{"error": body})
+		return
+	}
+	writer, ok := s.store.(interface {
+		PatchRegistrationDomains(context.Context, []string, string) error
+	})
+	if !ok {
+		_ = web.InternalResponse(r.Context(), w)
+		return
+	}
+	u, _ := identity.UserFromContext(r.Context())
+	err = writer.PatchRegistrationDomains(r.Context(), domains, u.ID)
+	if errors.Is(err, errRegistrationDisabled) {
+		web.JSON(r.Context(), w, 409, map[string]any{"error": web.Body(r.Context(), "email_registration_disabled", "")})
+		return
+	}
+	if err != nil {
+		logging.Event(r.Context(), slog.Default(), slog.LevelError, "setting.operation.error", "更新注册域名失败", "error", err)
+		_ = web.InternalResponse(r.Context(), w)
+		return
+	}
+	settingJSON(r.Context(), w, 200, map[string]any{emaildomain.Key: domains})
 }
 
 func (s *Service) patchMemberPolicy(w http.ResponseWriter, r *http.Request) {
