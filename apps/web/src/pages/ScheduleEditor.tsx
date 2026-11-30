@@ -14,7 +14,7 @@ import {
 import { normalizeDecimalDigits } from '@/shared/i18n/numeric-input'
 import { DateRangePicker, StartTimePicker } from './ScheduleRanges'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
-import { isChatModel } from '@monkeyai/protocol'
+import { isChatModel, THINKING_EFFORTS } from '@monkeyai/protocol/models'
 import { useProjects } from '@/features/projects/store'
 import { useSettings } from '@/features/settings/store'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
@@ -123,9 +123,7 @@ export function ScheduleEditor({
   const model = models?.find(m => m.id === (draft.model || catalog?.default_model_id))
   const thinking = model && draft.effort !== 'default' ? thinkingFromValue(draft.effort as ThinkingChoice) : null
   const efforts = effortsFor(draft.model)
-  // 目标设备可能只开放计划读写。缺少所选模型资料时，已有配置由目标运行时校验。
-  const keepSavedEffort = !model && plan.revision > 0 && draft.model === plan.model && draft.effort === plan.effort
-  const validEffort = pinned || keepSavedEffort || efforts.includes(draft.effort)
+  const validEffort = pinned || draft.effort === 'default' || THINKING_EFFORTS.some(effort => effort === draft.effort)
   useEffect(() => {
     if (!useSettings.getState().config)
       void useSettings
@@ -240,7 +238,7 @@ export function ScheduleEditor({
     }
   }
   const action=t(plan.revision?'schedule.save':'schedule.create')
-  const changeModel=(model:string)=>set(s=>({...s,model,effort:effortsFor(model).includes(s.effort)?s.effort:'default'}))
+  const changeModel=(model:string)=>field('model', model)
   return <Dialog open onOpenChange={v=>{if(!v&&!busy)close()}}><DialogContent className="schedule-editor" data-composer-region closeLabel={t('schedule.cancel')} style={{width:'min(946px, calc(100vw - 24px))',maxWidth:'min(946px, calc(100vw - 24px))'}}>
     <DialogTitle>{t(plan.revision?'schedule.editPlan':'schedule.createPlan')}{plan.originSession && ' · '+t('schedule.fromChat')}</DialogTitle>
     {deviceName && <p className="text-sm text-muted-foreground break-words">{t('settings.devices.executionDevice')} · <bdi>{deviceName}</bdi></p>}

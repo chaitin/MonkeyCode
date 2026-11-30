@@ -60,7 +60,7 @@ function fixture(transport: 'relay' | 'local' = 'relay') {
   return { store: useSettings, requests, reads, results, fresh, operations, agent: agent as unknown as ClientContext, resource: (value: unknown) => { resourceResult = value }, server: () => server, setRead: (value: typeof read) => { read = value }, setRemember: (value: typeof remember) => { remember = value } }
 }
 
-test('自建模型沿用执行设备的档位，明确禁用时不显示不可保存的深度', async () => {
+test('自建模型缺少可识别的声明时沿用引擎档位，目录明示关闭时仅推荐关闭', async () => {
   const f = fixture()
   const mine = {
     id: 'mine', model: 'deepseek-flash@mine', display_name: 'deepseek-flash', protocol: 'anthropic',
@@ -81,6 +81,8 @@ test('自建模型沿用执行设备的档位，明确禁用时不显示不可�
   assert.deepEqual(thinkingChoices(await read({ ...mine, supports_reasoning: false })), ['off'])
   const configured = await read({ ...mine, supports_reasoning: true, reasoning: { supported_efforts: ['high'], default_effort: 'high' } })
   assert.deepEqual(thinkingChoices(configured), ['off', 'high'])
+  const future = await read({ ...configured, reasoning: { ...configured.reasoning!, default_effort: 'future' as never } })
+  assert.deepEqual(thinkingChoices(future), thinkingChoices(legacy))
 })
 
 test('首次读取期间的变更通知会补读，未使用配置的窗口不发请求', async () => {

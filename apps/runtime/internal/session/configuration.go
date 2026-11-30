@@ -1,6 +1,6 @@
 // [INPUT]: 依赖模型目录、会话资源与引擎配置。
 // [OUTPUT]: 先恢复未知专家提交，再串行校验观察版本和修改配置；模式与媒体选择同步到所有观察端，成功保存的媒体选择记为同账号的新会话默认值。
-// [POS]: 会话配置事务。持久化跟随模型默认或显式选档的意图。完整配置生效时同步图片输入能力。切换模型的提示与模型设置在同一次写入提交。
+// [POS]: 会话配置事务。保留显式档位，向活动引擎同步本次所需的档位表。完整配置生效时同步图片输入能力。切换模型的提示与模型设置在同一次写入提交。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
@@ -8,13 +8,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
-	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
-	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"os"
+	"reflect"
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
+	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+	"github.com/chaitin/MonkeyAI/runtime/internal/models"
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
 // ---------- 模型配置 ----------
@@ -80,7 +83,7 @@ func (m *Manager) creationConfig(model string, thinking *engine.Thinking, inheri
 	}
 	if inheritThinking && model != "" {
 		if saved, ok := m.deps.Local.ModelThinking()[model]; ok {
-			thinking = m.deps.Models.SavedThinking(model, &saved)
+			thinking = models.SavedThinking(&saved)
 		}
 	}
 	return m.sessionConfig(model, thinking)
@@ -97,7 +100,7 @@ func (m *Manager) ResolveScheduledSourceConfig(info *store.SessionInfo) (*Config
 }
 
 func (m *Manager) savedSessionConfig(id string, thinking *engine.Thinking) (*Configuration, error) {
-	return m.sessionConfig(id, m.deps.Models.SavedThinking(id, thinking))
+	return m.sessionConfig(id, models.SavedThinking(thinking))
 }
 
 // ResolveScheduledConfig 与普通新聊天共用默认值；续聊检查和新建都用同一个执行时快照。
@@ -106,15 +109,11 @@ func (m *Manager) ResolveScheduledConfig(model, effort string) (*Configuration, 
 		return m.creationConfig(model, nil, true)
 	}
 	requested := engine.Thinking{Enabled: true, Effort: effort}
-	config, err := m.creationConfig(model, &requested, false)
-	if err == nil && *config.ModelConfig.Thinking != requested {
-		return nil, jsonrpc.InvalidParams("unsupported_thinking_effort")
-	}
-	return config, err
+	return m.creationConfig(model, &requested, false)
 }
 
 func (m *Manager) stale(configuration *Configuration, thinking *engine.Thinking) bool {
-	current, _ := m.deps.Models.RuntimeConfig(configuration.Model, m.deps.Models.SavedThinking(configuration.Model, thinking))
+	current, _ := m.deps.Models.RuntimeConfig(configuration.Model, models.SavedThinking(thinking))
 	a, _ := json.Marshal(configuration.ModelConfig)
 	b, _ := json.Marshal(current)
 	return string(a) != string(b)
@@ -477,7 +476,7 @@ func (m *Manager) SetModel(ctx context.Context, id, model string, thinking *engi
 		if !provided {
 			if remembered, ok := m.deps.Local.ModelThinking()[model]; ok {
 				copied := remembered
-				selectedThinking = m.deps.Models.SavedThinking(model, &copied)
+				selectedThinking = models.SavedThinking(&copied)
 			}
 		}
 		m.mu.Lock()
@@ -579,6 +578,11 @@ func (m *Manager) SetThinking(ctx context.Context, id string, provided bool, thi
 		}
 		m.mu.Lock()
 		active, stale := isActive(s), s.modelConfigStale
+		if active && !stale {
+			// 跨出原生档位时要同步引擎的档位表，单改 thinking 不会更新它。
+			previous, _ := m.deps.Models.RuntimeConfig(configuration.Model, models.SavedThinking(s.stored.Thinking))
+			stale = previous == nil || !reflect.DeepEqual(previous.ThinkingEfforts, configuration.ModelConfig.ThinkingEfforts)
+		}
 		m.mu.Unlock()
 		if !active {
 			if _, err := m.resources.activate(ctx, s, configuration); err != nil {

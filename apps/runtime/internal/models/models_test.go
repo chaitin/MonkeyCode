@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖同步自 agent 的模型能力表。
- * [OUTPUT]: 验证服务端默认档、关闭、失效偏好与缺少声明时的引擎回退。
+ * [OUTPUT]: 验证服务端默认档、关闭、目录外显式偏好与原生协议回退。
  * [POS]: models 的思考能力契约回归测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -36,21 +36,22 @@ func TestDeploymentThinkingEfforts(t *testing.T) {
 	check(nil, engine.Thinking{Enabled: true, Effort: "high"})
 	check(&engine.Thinking{}, engine.Thinking{})
 	stale := engine.Thinking{Enabled: true, Effort: "max"}
-	check(registry().SavedThinking(id, &stale), engine.Thinking{Enabled: true, Effort: "high"})
-	if _, err := registry().RuntimeConfig(id, &stale); err == nil {
-		t.Fatal("显式请求必须拒绝未声明档位")
-	}
+	check(SavedThinking(&stale), stale)
 	model.Reasoning = &ReasoningConfig{[]string{}, "none"}
 	check(nil, engine.Thinking{})
+	check(&stale, stale)
 	model.Reasoning = nil
 	enabled := false
 	model.SupportsReasoning = &enabled
 	check(nil, engine.Thinking{})
-	if _, err := registry().RuntimeConfig(id, &stale); err == nil {
-		t.Fatal("已关闭推理的模型不应接受显式档位")
+	check(&stale, stale)
+	if cfg, err := registry().RuntimeConfig(id, &stale); err != nil || !slices.Contains(*cfg.ThinkingEfforts, stale.Effort) {
+		t.Fatal("目录未列出的合法档位应送到引擎", cfg, err)
 	}
-	enabled = true
-	check(registry().SavedThinking(id, &stale), engine.Thinking{Enabled: true, Effort: "medium"})
+	invalid := engine.Thinking{Enabled: true, Effort: "bogus"}
+	if _, err := registry().RuntimeConfig(id, &invalid); err == nil || SavedThinking(&invalid) != nil {
+		t.Fatal("协议外的值不可写入，恢复时使用默认值")
+	}
 }
 
 func TestDeclaredEffortsRespectNativeThinkingControl(t *testing.T) {
@@ -60,18 +61,15 @@ func TestDeclaredEffortsRespectNativeThinkingControl(t *testing.T) {
 		model := AgentModel{ID: "deployment", Model: tc.model, Protocol: tc.protocol, Reasoning: &ReasoningConfig{[]string{"low", "high"}, "high"}}
 		registry := NewRegistry(nil, effortCatalog{tlsCatalog{"https://example.test"}, model})
 		on, err := registry.RuntimeConfig(model.ID, nil)
-		if err != nil || !on.Thinking.Enabled || on.Thinking.Effort != "high" || !slices.Equal(*on.ThinkingEfforts, model.Reasoning.SupportedEfforts) {
+		if err != nil || !on.Thinking.Enabled || on.Thinking.Effort != "high" {
 			t.Fatalf("%s native config=%+v err=%v", tc.model, on, err)
 		}
-		if off, err := registry.RuntimeConfig(model.ID, &engine.Thinking{}); err == nil || off != nil {
-			t.Fatalf("%s accepted explicit off", tc.model)
-		}
-		if saved := registry.SavedThinking(model.ID, &engine.Thinking{}); saved != nil {
-			t.Fatalf("%s restored unavailable off", tc.model)
+		if off, err := registry.RuntimeConfig(model.ID, &engine.Thinking{}); err != nil || !off.Thinking.Enabled || off.Thinking.Effort != "high" {
+			t.Fatalf("%s 强制开启时应采用配置的默认档: %+v %v", tc.model, off, err)
 		}
 		model.Reasoning.DefaultEffort = "none"
-		if off, err := registry.RuntimeConfig(model.ID, nil); err == nil || off != nil {
-			t.Fatalf("%s accepted unavailable default", tc.model)
+		if cfg, err := registry.RuntimeConfig(model.ID, nil); err != nil || !cfg.Thinking.Enabled {
+			t.Fatalf("%s 默认关闭时应回退到原生设置: %+v %v", tc.model, cfg, err)
 		}
 	}
 }

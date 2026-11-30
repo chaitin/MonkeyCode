@@ -10,7 +10,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { Cancel01Icon } from '@hugeicons/core-free-icons'
 import { toast } from 'sonner'
 import { MAX_MODELS_CREATE, UPSTREAM_REASONS, type CreateUserModelInput, type DiscoveredModel, type ModelCapabilities, type ModelTestResult } from '@monkeyai/protocol'
-import { DEFAULT_CHAT_TOKEN_LIMITS, defaultReasoningConfig, parseModelBaseUrl, sameReasoningConfig, type ModelSaveReceipt, type ReasoningConfig } from '@monkeyai/protocol/models'
+import { DEFAULT_CHAT_TOKEN_LIMITS, defaultReasoningConfig, isReasoningConfig, parseModelBaseUrl, sameReasoningConfig, type ModelSaveReceipt, type ReasoningConfig } from '@monkeyai/protocol/models'
 import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from '@monkeyai/ui/components/field'
@@ -39,13 +39,17 @@ interface Draft extends ModelAdvancedDraft {
   error?: string
 }
 
+function declaredReasoning(config?: Partial<ModelCapabilities>) {
+  return config?.supports_reasoning === true && isReasoningConfig(config.reasoning) ? config.reasoning : undefined
+}
+
 function advancedDraft(config?: Partial<ModelCapabilities>): ModelAdvancedDraft {
   return {
     context: String(config?.context_window_tokens ?? ''),
     output: String(config?.max_output_tokens ?? ''),
     vision: config?.supports_vision ?? false,
-    supportsReasoning: config?.supports_reasoning ?? false,
-    reasoning: config?.supports_reasoning ? config.reasoning : defaultReasoningConfig(),
+    supportsReasoning: config?.supports_reasoning === true,
+    reasoning: config?.supports_reasoning === true ? declaredReasoning(config) : defaultReasoningConfig(),
   }
 }
 
@@ -266,7 +270,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
     const { context, output, vision, supportsReasoning } = advanced
     const reasoning = supportsReasoning ? advanced.reasoning : undefined
     const previous = model?.advanced_config
-    const changed = !id || supportsReasoning !== (previous?.supports_reasoning ?? false) || !sameReasoningConfig(reasoning, previous?.reasoning)
+    const changed = !id || supportsReasoning !== (previous?.supports_reasoning === true) || !sameReasoningConfig(reasoning, declaredReasoning(previous))
     const receipt = await save(
       {
         display_name: name.trim(),

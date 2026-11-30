@@ -6,7 +6,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { isChatModel } from '@monkeyai/protocol/models'
+import { isChatModel, isReasoningConfig } from '@monkeyai/protocol/models'
 import { useSettings, type ModelListing } from '@/features/settings/store'
 import { modelConnectionError } from '@/features/auth/account-recovery'
 import { windowTarget } from '@/services/host'
@@ -109,7 +109,7 @@ function ModelDetails({ model, onClose }: { model: ModelListing; onClose: () => 
     ...(isChatModel(model)
       ? [
           [t('settings.models.supportsImages'), t(model.supports_vision ? 'settings.models.supported' : 'settings.models.unsupported')],
-          ...(model.reasoning ? [
+          ...(isReasoningConfig(model.reasoning) ? [
             [t('settings.models.supportedEfforts'), model.reasoning.supported_efforts.map(e => t('session.thinkingShort.' + e)).join(' · ') || t('settings.common.none')],
             [t('settings.models.defaultEffort'), t('session.thinkingShort.' + (model.reasoning.default_effort === 'none' ? 'off' : model.reasoning.default_effort))],
           ] : []),

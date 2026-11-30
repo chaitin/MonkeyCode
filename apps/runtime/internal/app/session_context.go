@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+	"github.com/chaitin/MonkeyAI/runtime/internal/models"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"github.com/chaitin/MonkeyAI/runtime/internal/workspace"
 )
@@ -59,7 +60,7 @@ func (a *App) registerSessionContext() {
 		}
 		if stored.Model != "" {
 			result["model"] = stored.Model
-			if config, _ := a.models.RuntimeConfig(stored.Model, a.models.SavedThinking(stored.Model, stored.Thinking)); config != nil {
+			if config, _ := a.models.RuntimeConfig(stored.Model, models.SavedThinking(stored.Thinking)); config != nil {
 				result["supportsImages"] = config.SupportsImages != nil && *config.SupportsImages
 			}
 		}

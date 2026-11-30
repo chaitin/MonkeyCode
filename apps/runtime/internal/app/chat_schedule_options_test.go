@@ -179,7 +179,7 @@ func TestChatPlanEditorParametersRoundTrip(t *testing.T) {
 	if err != nil || p2.Next != p.Next || p2.Model != p.Model || p2.Effort != "high" || p2.Attachments[0].URI != p.Attachments[0].URI || p2.Color != "" {
 		t.Fatal(p2, err)
 	}
-	for _, bad := range []map[string]any{{"effort": "medium"}, {"attachments": []map[string]string{{"name": "outside", "uri": "workspace:../outside"}}}, {"runMode": "bypassPermissions"}} {
+	for _, bad := range []map[string]any{{"effort": "invalid"}, {"attachments": []map[string]string{{"name": "outside", "uri": "workspace:../outside"}}}, {"runMode": "bypassPermissions"}} {
 		bad["id"], bad["revision"] = id, 2
 		if _, err = call("CronUpdate", bad); err == nil {
 			t.Fatal("应拒绝错误设置", bad)

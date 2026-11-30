@@ -137,7 +137,7 @@ func TestReasoningWriteReceipts(t *testing.T) {
 	registry := models.NewRegistry(noDefault{}, c)
 	saved := &engine.Thinking{Enabled: true, Effort: "high"}
 	c.RefreshModels(context.Background())
-	if m := c.Models()[0]; m.SupportsReasoning != nil || registry.SavedThinking(m.ID, saved) != saved {
+	if m := c.Models()[0]; m.SupportsReasoning != nil {
 		t.Fatal("旧服务端默认回传的 false 不应删除已选的 high")
 	}
 	rows, version = []any{admin, legacy, disabled}, "v1"
@@ -147,8 +147,8 @@ func TestReasoningWriteReceipts(t *testing.T) {
 			t.Fatalf("save(%q): receipt=%v err=%v", target, got, err)
 		}
 	}
-	if registry.SavedThinking("deepseek-v4-pro", saved) != nil {
-		t.Fatal("新版目录的明确禁用应撤下旧档位")
+	if cfg, err := registry.RuntimeConfig("deepseek-v4-pro", saved); err != nil || *cfg.Thinking != *saved {
+		t.Fatal("目录默认关闭时应保留原先选择的 high", cfg, err)
 	}
 	for resource, expected := range map[string]string{"admin": "high", "legacy": "medium"} {
 		config, err := registry.RuntimeConfig(resource, nil)
@@ -162,7 +162,7 @@ func TestReasoningWriteReceipts(t *testing.T) {
 	}
 	rows, version = []any{disabled}, "all-disabled"
 	c.RefreshModels(context.Background())
-	if m := c.Models()[0]; m.SupportsReasoning == nil || *m.SupportsReasoning || registry.SavedThinking(m.ID, saved) != nil {
+	if m := c.Models()[0]; m.SupportsReasoning == nil || *m.SupportsReasoning {
 		t.Fatal("关闭最后一个模型后，不能重新开放旧档位")
 	}
 }

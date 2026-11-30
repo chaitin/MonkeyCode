@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖内嵌引擎能力表、服务端模型目录、本机偏好与 serverhttp 已验证的产品 CA 源。
  * [OUTPUT]: 提供随包引擎版本、模型目录及执行凭据就绪状态、按用途校验显式与默认媒体选择、网关模型身份、直连配置与思考设置校验；产品 CA 源自动携带引擎 insecure。
- * [POS]: runtime 的模型边界。服务端声明可选强度，引擎的原生协议决定能否关闭思考。
+ * [POS]: runtime 的模型边界。目录推荐档位和默认值，显式选择可使用协议定义的任一强度。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 // Package models 是模型目录的运行时视图：目录项、默认选择、给引擎的内联配置，以及思考设置的校验。
@@ -12,7 +12,6 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/url"
 	"regexp"
 	"sort"
@@ -251,39 +250,30 @@ func (r *Registry) find(id string) *AgentModel {
 	return nil
 }
 
-// ModelThinkingCapabilities 只读取本机目录。编辑计划不需要连接网关或读取密钥。
-func (r *Registry) ModelThinkingCapabilities(id string) (Capabilities, bool) {
+// HasChatModel 只检查目录身份。保存偏好和计划不需要网关凭据。
+func (r *Registry) HasChatModel(id string) bool {
 	m := r.find(id)
-	if m == nil || !m.IsChat() {
-		return Capabilities{}, false
-	}
-	baseURL := ""
-	if gateway := r.catalog.Gateway(); gateway != nil {
-		baseURL = gateway.BaseURL
-	}
-	return m.thinkingCapabilities(baseURL), true
+	return m != nil && m.IsChat()
 }
 
 func (m *AgentModel) thinkingCapabilities(baseURL string) Capabilities {
 	caps := ThinkingCapabilities(m.Protocol, UpstreamModel(m.ID, m.Model), baseURL)
 	if m.SupportsReasoning != nil && !*m.SupportsReasoning {
-		caps.Efforts, caps.DefaultEffort = []string{}, "none"
+		caps.DefaultEffort = "none"
 	} else if m.Reasoning != nil {
-		caps.Efforts, caps.DefaultEffort = m.Reasoning.SupportedEfforts, m.Reasoning.DefaultEffort
+		caps.DefaultEffort = m.Reasoning.DefaultEffort
 	}
 	return caps
 }
 
-// SavedThinking 允许恢复早于目录变更的选择；失效时重新跟随默认。
-func (r *Registry) SavedThinking(id string, saved *engine.Thinking) *engine.Thinking {
-	if saved == nil {
-		return nil
-	}
-	caps, ok := r.ModelThinkingCapabilities(id)
-	if ok && saved.Enabled && (caps.DefaultEffort != "" || saved.Effort != "") && !contains(caps.Efforts, saved.Effort) {
-		return nil
-	}
-	if ok && !saved.Enabled && caps.DefaultEffort != "" && !caps.CanDisable {
+// ValidThinking 检查协议枚举；nil 表示跟随默认。
+func ValidThinking(value *engine.Thinking) bool {
+	return value == nil || value.Effort == "" || contains(Efforts, value.Effort)
+}
+
+// SavedThinking 保留历史选择。无法解析的旧值才回到默认。
+func SavedThinking(saved *engine.Thinking) *engine.Thinking {
+	if !ValidThinking(saved) {
 		return nil
 	}
 	return saved
@@ -300,13 +290,18 @@ func (r *Registry) RuntimeConfig(id string, thinking *engine.Thinking) (*engine.
 		return nil, nil
 	}
 	caps := m.thinkingCapabilities(gateway.BaseURL)
-	preference, err := ValidateThinking(thinking, caps)
-	if err != nil {
-		return nil, err
+	if !ValidThinking(thinking) {
+		return nil, errors.New("Invalid thinking effort")
 	}
+	preference := ThinkingPreference(thinking, caps)
 	supports := m.SupportsVision
 	config := &engine.ModelConfig{Name: m.ID, Model: GatewayModel(m.ID, m.Model), Type: engineProtocol[m.Protocol], BaseURL: gateway.BaseURL, TLSInsecureSkipVerify: serverhttp.UsesProductCA(gateway.BaseURL), APIKey: key.APIKey, ContextWindow: m.ContextWindowTokens, MaxOutput: m.MaxOutputTokens, SupportsImages: &supports, Thinking: &preference}
-	if caps.DefaultEffort != "" {
+	// 引擎保留原生编码。自定义部署可使用原生表以外的标准档位。
+	extended := preference.Effort != "" && !contains(caps.Efforts, preference.Effort)
+	if extended {
+		caps.Efforts = append(caps.Efforts, preference.Effort)
+	}
+	if caps.DefaultEffort != "" || extended {
 		config.ThinkingEfforts = &caps.Efforts
 	}
 	return config, nil
@@ -420,7 +415,7 @@ func (r ReasoningConfig) Valid() bool {
 	return true
 }
 
-// Capabilities 是某模型的思考能力：能否关闭、可选深度。
+// Capabilities 保留原生开关和强度；DefaultEffort 单独记录目录建议。
 type Capabilities struct {
 	DefaultEffort string
 	CanDisable    bool
@@ -460,56 +455,35 @@ func contains(list []string, value string) bool {
 	return false
 }
 
-// ThinkingPreference：默认与记住的选择都必须对这个模型有效。
+// ThinkingPreference 优先采用显式选择。原生协议要求开启时，为关闭请求选取可执行的默认档。
 func ThinkingPreference(value *engine.Thinking, capabilities Capabilities) engine.Thinking {
-	if capabilities.DefaultEffort != "" {
-		if value != nil && !value.Enabled {
+	if value != nil {
+		if value.Enabled && value.Effort != "" {
+			return *value
+		}
+		if !value.Enabled && capabilities.CanDisable {
 			return engine.Thinking{}
 		}
-		effort := capabilities.DefaultEffort
-		if value != nil && contains(capabilities.Efforts, value.Effort) {
-			effort = value.Effort
+	}
+	if capabilities.DefaultEffort == "none" {
+		if value != nil && value.Enabled {
+			return engine.Thinking{Enabled: true}
 		}
-		if effort == "none" {
+		if capabilities.CanDisable {
 			return engine.Thinking{}
 		}
-		return engine.Thinking{Enabled: true, Effort: effort}
+	} else if capabilities.DefaultEffort != "" {
+		return engine.Thinking{Enabled: true, Effort: capabilities.DefaultEffort}
 	}
-	if value != nil && !value.Enabled && capabilities.CanDisable {
-		return engine.Thinking{Enabled: false}
+	preferred := "medium"
+	if capabilities.DefaultEffort == "none" || (value != nil && !value.Enabled) {
+		preferred = "low"
 	}
-	if len(capabilities.Efforts) == 0 {
-		return engine.Thinking{Enabled: true}
-	}
-	if value != nil && !value.Enabled {
-		effort := capabilities.Efforts[0]
-		if contains(capabilities.Efforts, "low") {
-			effort = "low"
+	if !contains(capabilities.Efforts, preferred) {
+		preferred = ""
+		if len(capabilities.Efforts) > 0 {
+			preferred = capabilities.Efforts[0]
 		}
-		return engine.Thinking{Enabled: true, Effort: effort}
 	}
-	fallback := capabilities.Efforts[0]
-	if contains(capabilities.Efforts, "medium") {
-		fallback = "medium"
-	}
-	effort := fallback
-	if value != nil && value.Effort != "" && contains(capabilities.Efforts, value.Effort) {
-		effort = value.Effort
-	}
-	return engine.Thinking{Enabled: true, Effort: effort}
-}
-
-// ValidateThinking 校验客户端给的思考设置并归一化；nil 表示用模型默认。
-func ValidateThinking(value *engine.Thinking, capabilities Capabilities) (engine.Thinking, error) {
-	if value != nil && value.Effort != "" && !contains(Efforts, value.Effort) {
-		return engine.Thinking{}, errors.New("Invalid thinking effort")
-	}
-	if value != nil && value.Enabled && value.Effort != "" && (capabilities.DefaultEffort != "" || len(capabilities.Efforts) > 0) && !contains(capabilities.Efforts, value.Effort) {
-		return engine.Thinking{}, fmt.Errorf("thinking effort %q is not supported by this model (supported: %s)", value.Effort, strings.Join(capabilities.Efforts, ", "))
-	}
-	preference := ThinkingPreference(value, capabilities)
-	if !preference.Enabled && !capabilities.CanDisable {
-		return engine.Thinking{}, errors.New("this model cannot disable thinking with its native protocol")
-	}
-	return preference, nil
+	return engine.Thinking{Enabled: true, Effort: preferred}
 }

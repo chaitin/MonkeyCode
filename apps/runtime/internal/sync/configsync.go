@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖控制面模型目录、identity 网关密钥和资源同步接口。
  * [OUTPUT]: 标识由账号鉴权或暂时连接故障造成的同步失败，提供配置同步、模型视图、网关密钥与品牌身份。登录触发后台刷新，显式同步可等待同一任务。退出取消目录读取并撤销已保存的密钥。
- * [POS]: sync 的配置生命周期入口。从完整目录识别档位声明，再向模型注册表和客户端投影能力。
+ * [POS]: sync 的配置生命周期入口。忽略无法识别的档位提示，从完整目录识别有效声明，再向模型注册表和客户端投影能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 // Package sync 把控制面的目录同步到内存：模型目录与网关调用密钥（ConfigSync），账号资源目录（ResourceSync）。
@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	gosync "sync"
@@ -549,15 +550,19 @@ func (c *ConfigSync) validateDirectory(value controlplane.Document) (controlplan
 			if output, ok := m["max_output_tokens"].(float64); !ok || output <= 0 || output != float64(int64(output)) {
 				broken = append(broken, "max_output_tokens")
 			}
+			// 档位是可选的显示提示。服务端使用新格式时，仍保留可用的对话模型。
 			enabled, hasFlag := m["supports_reasoning"].(bool)
-			if m["supports_reasoning"] != nil && !hasFlag {
-				broken = append(broken, "supports_reasoning")
+			if flag := m["supports_reasoning"]; flag != nil && !hasFlag {
+				m = maps.Clone(m)
+				delete(m, "supports_reasoning")
 			}
-			if raw := m["reasoning"]; raw != nil {
-				if _, valid := readReasoningConfig(raw); !valid || (hasFlag && !enabled) {
-					broken = append(broken, "reasoning")
+			if hint := m["reasoning"]; hint != nil {
+				if _, valid := readReasoningConfig(hint); !valid || (hasFlag && !enabled) {
+					m = maps.Clone(m)
+					delete(m, "reasoning")
 				}
 			}
+			raw = m
 			if _, ok := m["supports_vision"].(bool); !ok {
 				broken = append(broken, "supports_vision")
 			}

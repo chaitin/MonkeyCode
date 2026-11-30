@@ -660,12 +660,8 @@ func (a *App) scheduleModelError(spec schedule.Spec) string {
 	if id == "" {
 		id = a.models.DefaultID()
 	}
-	capabilities, ok := a.models.ModelThinkingCapabilities(id)
-	if !ok {
+	if !a.models.HasChatModel(id) {
 		return "model_unavailable"
-	}
-	if spec.Effort != "default" && !slices.Contains(capabilities.Efforts, spec.Effort) {
-		return "unsupported_thinking_effort"
 	}
 	return ""
 }

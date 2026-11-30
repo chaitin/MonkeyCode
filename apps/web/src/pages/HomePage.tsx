@@ -126,7 +126,7 @@ export function HomePage() {
   const selectedThinking = selectedModel
     ? thinkingForModel(preference, selectedModel, config?.models.status?.gatewayBaseUrl ?? undefined)
     : null
-  const sessionThinking = selectedModel && followsModelDefault(preference, selectedModel, config?.models.status?.gatewayBaseUrl ?? undefined) ? null : selectedThinking
+  const sessionThinking = selectedModel && followsModelDefault(preference, selectedModel) ? null : selectedThinking
   const configError = useSettings((s) => s.error)
 
   // 专家画像和模型目录来自服务端配置。

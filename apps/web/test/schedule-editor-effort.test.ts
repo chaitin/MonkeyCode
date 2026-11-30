@@ -16,7 +16,7 @@ const increaseHour = () => act(async () => {
   document.querySelector('.schedule-time-field [role=spinbutton]')!.dispatchEvent(new window.KeyboardEvent('keydown', {key:'ArrowUp', bubbles:true}))
 })
 
-test('切换模型时过滤档位，旧计划的无效档位必须重选，默认模型不会固化', async t => {
+test('菜单列出推荐档位，旧计划可保留原档，默认模型不会固化', async t => {
   const dom = createMarkdownDom(), { createRoot } = await import('react-dom/client')
   const root = createRoot(document.body.appendChild(document.createElement('div')))
   t.after(async () => { await act(async () => root.unmount()); dom.close() })
@@ -51,10 +51,10 @@ test('切换模型时过滤档位，旧计划的无效档位必须重选，默�
   const selectModel = document.querySelector<HTMLSelectElement>('select[aria-label="schedule.model"]')!, save = document.querySelector<HTMLButtonElement>('button[type=submit]')!
   async function choose(el: HTMLSelectElement, value: string) {await act(async () => {el.value=value; el.dispatchEvent(new window.Event('change', {bubbles:true}))})}
   const clickEffort = (value:string) => act(async ()=>document.querySelector<HTMLButtonElement>(`button[aria-label="${value}"]`)!.click())
-  assert.equal(save.disabled,true)
+  assert.equal(save.disabled,false)
   await clickEffort('max'); await act(async () => { save.click() }); assert.equal(saves[0]?.spec.model,''); assert.equal(saves[0]?.spec.effort,'max')
   await choose(selectModel,'generic'); await clickEffort('medium'); await act(async()=>save.click()); assert.equal(saves[1]?.spec.effort,'medium')
-  await choose(selectModel,'kimi'); await act(async()=>save.click()); assert.equal(saves[2]?.spec.effort,'default')
+  await choose(selectModel,'kimi'); await act(async()=>save.click()); assert.equal(saves[2]?.spec.effort,'medium')
 })
 
 function loadValidityEditor(scheduleRequest: (name: string, params: Record<string, unknown>) => Promise<unknown>, overrides: Record<string, unknown> = {}) {

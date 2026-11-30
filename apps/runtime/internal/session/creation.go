@@ -19,6 +19,7 @@ import (
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+	"github.com/chaitin/MonkeyAI/runtime/internal/models"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
@@ -114,7 +115,7 @@ func (m *Manager) newOneShot(ctx context.Context, cwd string, meta map[string]an
 			copied := remembered
 			thinking = &copied
 		}
-		thinking = m.deps.Models.SavedThinking(model, thinking)
+		thinking = models.SavedThinking(thinking)
 	}
 	configuration, err := m.sessionConfig(model, thinking)
 	if err != nil {

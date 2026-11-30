@@ -40,7 +40,7 @@ export function SessionControls({
   models: ModelListing[]
   modelId?: string
   thinking: ModelThinking | null
-  /** 计划只保存允许的强度和 default，独立于会话选档偏好。 */
+  /** 计划菜单展示推荐强度和 default，并保留计划的显式选择。 */
   planEfforts?: readonly string[]
   /** 不能打开（未连接、创建中）。 */
   disabled?: boolean
@@ -95,11 +95,14 @@ export function SessionControls({
   const current = chatModels.find((model) => model.id === modelId)
   const selectedId = mediaGroup?.current.id ?? modelId
   const declared = current && modelReasoning(current)
-  const value = thinkingValue(current && declared ? thinkingForModel(thinking, current, gatewayBaseUrl) : thinking)
+  const value = thinkingValue(current && (thinking || declared) ? thinkingForModel(thinking, current, gatewayBaseUrl) : thinking)
   const modelChoices = current ? thinkingChoices(current, gatewayBaseUrl) : []
   const choices: Array<ThinkingChoice | 'default'> = planEfforts ? modelChoices.filter(choice => planEfforts.includes(choice)) : modelChoices
-  if (planEfforts || (current?.reasoning && current.supports_reasoning !== false)) choices.unshift('default')
-  const inherited = planEfforts ? thinking === null : current && followsModelDefault(thinking, current, gatewayBaseUrl)
+  const inherited = planEfforts ? thinking === null : current && followsModelDefault(thinking, current)
+  // 目录可以撤下档位；会话仍显示正在使用的显式选择，用户可以随时改选。
+  const previousChoice = current && thinking && !inherited && !choices.includes(value)
+  if (previousChoice) choices.push(value)
+  if (planEfforts || (declared && (current?.supports_reasoning !== false || previousChoice))) choices.unshift('default')
   const selectedDepth = inherited && choices.includes('default') ? 'default' : value
   const effectiveDefault = current && thinkingForModel(planEfforts ? remembered?.[current.id] : null, current, gatewayBaseUrl)
   const depth = (choice: ThinkingChoice | 'default') => choice === 'default'
@@ -147,7 +150,7 @@ export function SessionControls({
     if (mediaGroup) return selectMedia(mediaGroup.kind, model.id)
     if (isChatModel(model)) {
       const saved = remembered?.[model.id]
-      const inherit = followsModelDefault(saved, model, gatewayBaseUrl)
+      const inherit = followsModelDefault(saved, model)
       const preferred = model.id === modelId ? selectedDepth : inherit ? 'default' : thinkingValue(thinkingForModel(saved, model, gatewayBaseUrl))
       return select(model, preferred)
     }

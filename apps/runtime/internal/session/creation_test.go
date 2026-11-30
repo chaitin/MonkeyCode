@@ -88,7 +88,7 @@ func TestSessionFollowsDeclaredDefaultAcrossCatalogChanges(t *testing.T) {
 	}
 	catalog.config.SupportedEfforts = []string{"low"}
 	got, err := m.savedSessionConfig("fixture", chosen.StoredThinking())
-	if err != nil || got.StoredThinking() != nil || got.ModelConfig.Thinking.Effort != "low" {
+	if err != nil || got.StoredThinking() == nil || got.ModelConfig.Thinking.Effort != "high" {
 		t.Fatalf("恢复已删除档位: %+v, %v", got, err)
 	}
 	if err := m.deps.Local.RememberThinking("fixture", nil); err != nil || len(m.deps.Local.ModelThinking()) != 0 {
