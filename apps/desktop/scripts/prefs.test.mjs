@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实偏好模块、临时目录与 Electron 替身。
- * [OUTPUT]: 验证偏好持久化、IPC 白名单、自定义色号校验与广播、本地背景边界、六档缩放和机器标识稳定性。
+ * [OUTPUT]: 验证偏好持久化、损坏文件保护、IPC 白名单、自定义色号校验与广播、本地背景边界、六档缩放和机器标识稳定性。
  * [POS]: 宿主设备身份与界面偏好的回归测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -88,7 +88,7 @@ function fixture(t, saved, systemLanguages = ['zh-CN']) {
   new Function('require', 'exports', 'module', code)(name => name === 'electron' ? electron : name === './ipc' ? ipc.exports : name === './locale' ? require('../src/main/locale.ts') : require(name), module.exports, module)
   module.exports.setupPrefs()
   return {
-    api: module.exports, broadcasts,
+    api: module.exports, broadcasts, path,
     nativeTheme, nativeChanges,
     get: () => handlers.get('prefs:get')(),
     set: patch => handlers.get('prefs:set')({}, patch),
@@ -217,6 +217,17 @@ test('machine identity handles legacy preference files that are not objects', t 
     assert.match(id, /^[0-9a-f-]{36}$/)
     assert.equal(f.api.machineId(), id)
   }
+})
+
+test('损坏的偏好可按默认语言启动；自动记忆渲染模式、生成机器标识均保留原文件', t => {
+  const f = fixture(t, { theme: 'dark' })
+  const broken = '{"machine_id":"old","theme":'
+  writeFileSync(f.path, broken)
+  assert.equal(typeof f.get().locale, 'string')
+  assert.throws(() => f.api.writePrefsPatch({ softwareRenderingVersion: '1' }), /invalid_prefs/)
+  assert.throws(() => f.api.machineId(), /invalid_prefs/)
+  assert.equal(readFileSync(f.path, 'utf8'), broken)
+  assert.equal(f.broadcasts.length, 0)
 })
 
 test('local backgrounds persist, broadcast and reset without changing native appearance', t => {

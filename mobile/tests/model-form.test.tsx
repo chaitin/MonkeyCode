@@ -22,6 +22,8 @@ jest.mock('../src/store/models', () => ({
   saveModel: (...args: unknown[]) => mockSaveModel(...args),
   loadUserModel: jest.fn(),
   removeModel: jest.fn(),
+  invalidateModelCatalog: jest.fn(),
+  loadModelCatalog: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('../src/api/settings', () => ({ requestSettings: jest.fn() }));
@@ -100,6 +102,7 @@ async function fillRequired(
 
 describe('模型表单的单位与档位', () => {
   beforeEach(() => {
+    jest.mocked(requestSettings).mockReset();
     mockSaveModel.mockReset();
     mockSaveModel.mockResolvedValue({});
     return AsyncStorage.clear();
@@ -182,7 +185,7 @@ describe('模型表单的单位与档位', () => {
     const tree = await render();
     await fillRequired(tree);
     await ReactTestRenderer.act(async () =>
-      tree.root.findByType(Select).props.onValueChange({
+      byTestID(tree, 'model-form-protocol').findByType(Select).props.onValueChange({
         value: 'openai_responses',
         label: 'OpenAI Responses',
       }),
@@ -198,7 +201,27 @@ describe('模型表单的单位与档位', () => {
     });
     expect(mockSaveModel.mock.calls[0][1]).toMatchObject({
       protocol: 'openai_responses', contextWindow: 200_000, maxOutputTokens: 32_000,
+      supportsReasoning: true, reasoning: { supported_efforts: ['low', 'medium', 'high', 'xhigh'], default_effort: 'medium' },
     });
+  });
+
+  it('没有执行设备也可以保存账号模型的档位和默认值', async () => {
+    const tree = await render();
+    try {
+      await fillRequired(tree);
+      expect(byTestID(tree, 'model-form-reasoning').props.value).toBe(true);
+      await ReactTestRenderer.act(async () => { byTestID(tree, 'model-form-default-effort').props.onChange('high'); });
+      await ReactTestRenderer.act(async () => { byTestID(tree, 'model-form-effort-medium').props.onValueChange(false); });
+      await ReactTestRenderer.act(async () => { byTestID(tree, 'model-form-reasoning').props.onValueChange(false); });
+      await ReactTestRenderer.act(async () => { byTestID(tree, 'model-form-reasoning').props.onValueChange(true); });
+      await ReactTestRenderer.act(async () => { byTestID(tree, 'model-form-save').props.onPress(); await flush(); });
+      expect(mockSaveModel).toHaveBeenCalledWith(null, expect.objectContaining({ supportsReasoning: true, reasoning: {
+        supported_efforts: ['low', 'high', 'xhigh'], default_effort: 'high',
+      } }));
+      expect(requestSettings).not.toHaveBeenCalled();
+    } finally {
+      await ReactTestRenderer.act(async () => { tree.unmount(); });
+    }
   });
 
   it('切换接入后可立即重新测试，旧错误不会覆盖新结果', async () => {
@@ -230,8 +253,21 @@ describe('模型表单的单位与档位', () => {
     }
   });
 
+  it('详情未读到时禁止提交旧表单', async () => {
+    (loadUserModel as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+    const tree = await render('model-1');
+    try {
+      expect(byTestID(tree, 'model-form-save').props.disabled).toBe(true);
+      await ReactTestRenderer.act(async () => { byTestID(tree, 'model-form-save').props.onPress(); await flush(); });
+      expect(mockSaveModel).not.toHaveBeenCalled();
+    } finally {
+      await ReactTestRenderer.act(async () => { tree.unmount(); });
+    }
+  });
+
   it('编辑非预设值时原样保存，包含非整 K 的上下文与输出', async () => {
     (loadUserModel as jest.Mock).mockResolvedValueOnce({
+      id: 'model-1',
       displayName: '原模型',
       modelId: 'old-model',
       protocol: 'anthropic',
@@ -239,6 +275,8 @@ describe('模型表单的单位与档位', () => {
       contextWindow: 1_048_576,
       maxOutputTokens: 8192,
       supportsVision: false,
+      supportsReasoning: true,
+      reasoning: { supported_efforts: ['low', 'high'], default_effort: 'high' },
     });
     const tree = await render('model-1');
     expect(byTestID(tree, 'model-form-context').props.value).toBe(1_048_576);
@@ -248,6 +286,8 @@ describe('模型表单的单位与档位', () => {
       await flush();
     });
     expect(mockSaveModel.mock.calls[0][1]).toMatchObject({
+      supportsReasoning: undefined,
+      reasoning: undefined,
       contextWindow: 1_048_576,
       maxOutputTokens: 8192,
     });

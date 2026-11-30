@@ -178,11 +178,15 @@ func (l *LocalConfig) ModelThinking() map[string]engine.Thinking {
 }
 
 // RememberThinking 记住某模型下次的思考深度。
-func (l *LocalConfig) RememberThinking(model string, thinking engine.Thinking) error {
+func (l *LocalConfig) RememberThinking(model string, thinking *engine.Thinking) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	all := l.ModelThinking()
-	all[model] = thinking
+	if thinking == nil {
+		delete(all, model)
+	} else {
+		all[model] = *thinking
+	}
 	return l.patch(map[string]any{"model_thinking": all})
 }
 

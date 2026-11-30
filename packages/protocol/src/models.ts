@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 resources 的共享对象与归属类型，以及服务端模型接口契约。
- * [OUTPUT]: 提供模型目录、个人模型编辑、型号发现、试调用与同步状态类型。两个客户端共用接入地址解析和新建对话模型的容量默认值。
+ * [OUTPUT]: 提供模型目录、个人模型编辑、档位配置比较、型号发现、试调用与同步状态类型。两个客户端共用接入地址解析以及新建对话模型的容量和思考预设。
  * [POS]: 客户端与运行时共用的模型契约；目录 model 用于调用，编辑 model_id 表示上游型号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -59,7 +59,38 @@ export interface VideoModelPricing {
   rates: Array<{ resolution: string; credits_per_second: string }>
 }
 
-export type ThinkingEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+export const THINKING_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+export type ThinkingEffort = typeof THINKING_EFFORTS[number]
+export interface ReasoningConfig {
+  supported_efforts: ThinkingEffort[]
+  default_effort: ThinkingEffort | 'none'
+}
+
+/** 服务端允许重排档位。编辑表单和保存回执按相同的默认值与强度集合比较。 */
+export function sameReasoningConfig(a?: ReasoningConfig, b?: ReasoningConfig): boolean {
+  return a === b || (!!a && !!b && a.default_effort === b.default_effort
+    && a.supported_efforts.length === b.supported_efforts.length
+    && a.supported_efforts.every(effort => b.supported_efforts.includes(effort)))
+}
+
+export function defaultReasoningConfig(): ReasoningConfig {
+  return { supported_efforts: ['low', 'medium', 'high', 'xhigh'], default_effort: 'medium' }
+}
+
+/** 去掉默认档时回到关闭，始终保持默认值可选。 */
+export function toggleReasoningEffort(config: ReasoningConfig, effort: ThinkingEffort, enabled: boolean): ReasoningConfig {
+  const efforts = THINKING_EFFORTS.filter(item => item === effort ? enabled : config.supported_efforts.includes(item))
+  const selected = config.default_effort
+  return { supported_efforts: efforts, default_effort: selected !== 'none' && efforts.includes(selected) ? selected : 'none' }
+}
+
+export function isReasoningConfig(value: unknown): value is ReasoningConfig {
+  if (typeof value !== 'object' || value === null) return false
+  const { supported_efforts: efforts, default_effort: selected } = value as Partial<ReasoningConfig>
+  return Array.isArray(efforts) && efforts.every(effort => THINKING_EFFORTS.includes(effort))
+    && new Set(efforts).size === efforts.length && (selected === 'none' || (selected !== undefined && efforts.includes(selected)))
+}
+
 export interface ModelThinking {
   enabled: boolean
   effort?: ThinkingEffort
@@ -76,6 +107,8 @@ export interface SearchUsersResponse {
 }
 
 export interface ModelCapabilities {
+  supports_reasoning?: boolean
+  reasoning?: ReasoningConfig
   context_window_tokens: number
   max_output_tokens: number
   supports_vision: boolean
@@ -222,9 +255,14 @@ export interface ModelTestResult {
 }
 
 /** 批量新建里一条的结果：index 对应提交数组的下标，成功带服务端分配的 id，失败带原因 */
-export interface ModelCreateResult {
-  index: number
+export interface ModelSaveReceipt {
   id?: string
+  approval_id?: string
+  reasoning_saved?: boolean
+}
+
+export interface ModelCreateResult extends ModelSaveReceipt {
+  index: number
   error?: string
 }
 

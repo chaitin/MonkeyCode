@@ -275,6 +275,20 @@ async function checkThinkingCatalogRefresh(page) {
       return Math.abs(indicator.x - selected.x) <= 1 && Math.abs(indicator.width - selected.width) <= 1
     })
     assert.equal(aligned, true, '同一模型刷新可选档位后，底板重新对齐')
+    await page.evaluate(async () => {
+      const { useSettings } = await import('/src/features/settings/store.ts')
+      const config = useSettings.getState().config
+      const reasoning = { supported_efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], default_effort: 'high' }
+      useSettings.setState({ config: { ...config, models: { ...config.models, all: window.thinkingCatalog.map(model =>
+        model.id === 'grok' ? { ...model, supports_reasoning: true, reasoning } : model) } } })
+    })
+    const options = page.locator('.composer-thinking-option')
+    await options.nth(7).waitFor()
+    const follow = page.locator('.composer-thinking-option[data-default]')
+    await follow.click()
+    await page.waitForFunction(() => document.querySelector('.composer-thinking-option[data-default]')?.getAttribute('aria-checked') === 'true')
+    assert.equal(await options.evaluateAll(items => items.every(item => item.scrollWidth <= item.clientWidth + 1)), true, '八个选项都应完整可读')
+
   } finally {
     await page.evaluate(async () => {
       const { useSettings } = await import('/src/features/settings/store.ts')

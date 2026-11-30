@@ -1,5 +1,5 @@
 {
-  "revision": "99af3d57a066e9a20d946c4c4b290ad04adf5c63",
+  "revision": "8a8c93376144445fc1489ce15b234e709572d322",
   "models": {
     "profile:kimi-k3": {
       "thinking_control": "effort",
@@ -690,6 +690,20 @@
       "protocols": {
         "anthropic": {},
         "openai-responses": {}
+      }
+    },
+    "profile:vllm-deepseek-v4.1": {
+      "protocols": {
+        "openai-responses": {
+          "thinking_control": "binary",
+          "thinking_efforts": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        }
       }
     },
     "profile:deepseek": {

@@ -452,7 +452,7 @@ export const MONKEYAI_METHODS = {
   authCredentials: request<{ server: string; tokens?: Record<string, unknown>; gatewayKey?: Record<string, unknown> }>('_monkeyai/auth/credentials', '宿主能力连接向当前服务器交接登录凭据。只给 server 时重读 login 子命令已保存的凭据。校验后按本机开关恢复设备、恢复上报并在后台刷新目录。退出期间拒绝交接', shape({ server: 'string', tokens: 'object?', gatewayKey: 'object?' })),
   configGet: request<Record<string, never>>('_monkeyai/config/get', '设置页视图；mcp[] 的 headers/env 值一律为空串，maskedKeys 列出磁盘上有值的键', shape({})),
   configSync: request<{ kind?: ManagedResourceType | 'model' }>('_monkeyai/config/sync', '刷新指定类别；省略类别时刷新全部服务端目录', shape({ kind: 'string?' })),
-  preferencesModelThinkingSet: request<{ model: string; thinking: ModelThinking }>('_monkeyai/preferences/model-thinking/set', '记住某模型下次的思考深度', shape({ model: 'string', thinking: 'thinking' })),
+  preferencesModelThinkingSet: request<{ model: string; thinking: ModelThinking | null }>('_monkeyai/preferences/model-thinking/set', '记住某模型下次的思考深度', shape({ model: 'string', thinking: 'thinking|null' })),
   preferencesConnectorCredentialSet: request<{ connectorId: string; credentialId: string }>('_monkeyai/preferences/connector-credential/set', '记住明确选择的连接器凭证；改账号默认绑定并清除旧凭证的工具选择，不启用连接器或修改已有会话', shape({ connectorId: 'string', credentialId: 'string' })),
   drafts: request<Record<string, never>>('_monkeyai/drafts', '本机所有未发送的输入草稿，客户端连上后读一次', shape({})),
   draftSet: request<{ target: DraftTarget; draft: ComposerDraft | null }>('_monkeyai/draft/set', '保存或清除一个输入框的草稿；draft 为 null 表示清除', shape({ target: 'object', draft: 'object|null' })),

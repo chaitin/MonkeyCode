@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 依赖桌面十语离线词表、真实连接器表单和隔离账号夹具。
  * [OUTPUT]: 核对凭据编辑、测试、撤销与授权等待的热切换。会话菜单按当前语言显示可用凭据数量，选择时只绑定一次原始 ID。
+ * 设备定时连接器的列表、详情和开关使用窗口译名，写入使用原始服务键。
  * [POS]: 从设置目录进入实际表单，记录账号和设备偏好的写入。OAuth 使用本地返回值。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,6 +13,29 @@ import { initTestI18n } from './helpers/load-source.ts'
 import { connector, credential, fixture } from './helpers/connectors.ts'
 
 const languages = DESKTOP_LOCALES.map(item => item.value)
+
+test('设备定时连接器随窗口切换十语，保留真实服务键和用户连接名', async t => {
+  const locale = await initTestI18n(...languages)
+  const f = await fixture(t, connector(), false, 'session', locale)
+  const state = f.settings.getState()
+  const key = 'desktop_schedules'
+  await act(async () => f.settings.setState({ sessionResources: { session: {
+    ...state.sessionResources.session,
+    snapshot: { items: [{ id: 'mcp-server/' + key, kind: 'mcp_server', source: 'mcp', name: key, enabled: true, available: true }] },
+  } } }))
+  await f.openTools()
+  const row = () => document.querySelector<HTMLElement>('[data-connector-id="desktop_schedules"]')!
+  for (const language of languages) {
+    await act(async () => { await locale.changeLanguage(language) })
+    assert.equal(row().querySelector('.capability-name')?.textContent, locale.t('schedule.title'), language)
+  }
+  await f.click(row())
+  assert.equal(document.querySelector('.capability-detail-header .capability-name')?.textContent, locale.t('schedule.title'))
+  await f.click(document.querySelector<HTMLElement>('.capability-detail-header [role="switch"]')!)
+  assert.deepEqual(f.sessionWrites, [['session', 'mcp/desktop_schedules', false]])
+  await act(async () => f.settings.setState({ config: { ...state.config, mcp: [{ name: key }] } }))
+  assert.equal(document.querySelector('.capability-detail-header .capability-name')?.textContent, key)
+})
 
 test('同一会话切换十语后，选择具名凭据只启用当前会话的连接器', async t => {
   const locale = await initTestI18n(...languages)

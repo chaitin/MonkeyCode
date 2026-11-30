@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ConfigSync、分页模型目录 HTTP 替身与无默认对话/媒体模型的本机偏好替身。
- * [OUTPUT]: 验证暂时连接失败、鉴权与目录读取状态，验证非对话模型保留展示、视频能力校验，以及只有对话模型可选。
+ * [OUTPUT]: 验证暂时连接失败、鉴权与目录读取状态，验证未知档位提示保留对话模型、非对话模型保留展示、视频能力校验，以及只有对话模型可选。
  * [POS]: sync 模型目录同步的回归测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -52,6 +52,28 @@ func validVideoModelConfig() map[string]any {
 		"references":            []any{},
 		"reference_modes":       []any{},
 		"prompt_max_characters": float64(2000),
+	}
+}
+
+func TestModelDirectoryKeepsChatWithUnknownReasoningFormat(t *testing.T) {
+	model := chatModel("existing")
+	model["reasoning"] = map[string]any{"supported_efforts": []string{"future"}, "default_effort": "future"}
+	model["supports_reasoning"] = "future"
+	c := &ConfigSync{}
+	dir, err := c.validateDirectory(controlplane.Document{
+		"version": "new", "models": []any{model},
+		"model_gateway": map[string]any{"base_url": "https://gateway.test", "authentication": "api_key"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := dir["models"].([]any)
+	if len(rows) != 1 {
+		t.Fatalf("档位格式不应使对话模型消失: %+v", rows)
+	}
+	row := rows[0].(map[string]any)
+	if row["id"] != "existing" || row["reasoning"] != nil || row["supports_reasoning"] != nil || model["reasoning"] == nil {
+		t.Fatalf("只应在运行时视图中忽略未知的可选字段: %+v", row)
 	}
 }
 

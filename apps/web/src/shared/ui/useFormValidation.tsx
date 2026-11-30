@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 React 提交状态与共享 FieldError。
- * [OUTPUT]: 提供字段错误关联、提交时的首错聚焦及自定义编辑器定位。
+ * [OUTPUT]: 提供字段错误关联、提交时的首错展开与聚焦及自定义编辑器定位。
  * [POS]: 设置资源、项目、反馈和文档编辑器共用的交互。业务表单决定校验规则。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -26,6 +26,9 @@ export function useFormValidation(resetKey?: string | number) {
     // 先呈现错误及可编辑视图，再把读屏和键盘焦点移到该字段。
     flushSync(() => { setAttempted(true); reveal?.() })
     const target = control()
+    for (let section = target?.closest('details:not([open])'); section; section = section.parentElement?.closest('details:not([open])')) {
+      section.setAttribute('open', '')
+    }
     target?.focus()
     target?.closest('[data-slot="field"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }
@@ -33,7 +36,8 @@ export function useFormValidation(resetKey?: string | number) {
   function validate(form: HTMLFormElement) {
     const first = form.querySelector<HTMLElement>('[data-field-invalid]:enabled')
     if (!first) return true
-    reportInvalid(() => first)
+    // 自定义校验也通知字段所在的折叠区，在移动焦点前展开。
+    reportInvalid(() => first, () => first.dispatchEvent(new window.Event('invalid', { cancelable: true })))
     return false
   }
 

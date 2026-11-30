@@ -11,7 +11,7 @@ import { createRequire } from 'node:module'
 import type { i18n } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { DESKTOP_LOCALES } from '../../../packages/protocol/src/desktop-locale.ts'
-import type { ModelListing, ModelThinking } from '@monkeyai/protocol'
+import type { ModelListing, ModelThinking, ThinkingEffort } from '@monkeyai/protocol'
 import * as protocol from '@monkeyai/protocol'
 import * as resources from '../src/features/settings/resources.ts'
 import * as modelBrand from '../src/shared/model-brand.ts'
@@ -213,6 +213,31 @@ test('reselecting a model restores its remembered level or off choice by resourc
     assert.deepEqual(f.saved.mine, { enabled: true, effort: 'high' })
   }
   assert.deepEqual(thinking.thinkingChoices({ id: 'gpt-id', protocol: 'openai_responses', model: 'gpt@gpt-id' }), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
+})
+
+test('目录决定默认档和菜单，显式偏好在档位撤下后保留', () => {
+  const model = { id: 'vllm', protocol: 'openai_chat_completions' as const, model: 'private', reasoning: { supported_efforts: ['low', 'high'] as ThinkingEffort[], default_effort: 'high' as const } }
+  assert.deepEqual(thinking.thinkingChoices(model), ['off', 'low', 'high'])
+  assert.deepEqual(thinking.thinkingForModel({ enabled: true, effort: 'medium' }, model), { enabled: true, effort: 'medium' })
+  assert.equal(thinking.followsModelDefault(null, model), true)
+  assert.equal(thinking.followsModelDefault({ enabled: true, effort: 'medium' }, model), false)
+  assert.equal(thinking.followsModelDefault({ enabled: true, effort: 'low' }, model), false)
+  const always = { ...model, model: 'qwen3.8-2.4t-a95b' }
+  assert.deepEqual(thinking.thinkingChoices(always), ['low', 'high'])
+  assert.equal(thinking.followsModelDefault({ enabled: false }, always), false)
+  assert.deepEqual(thinking.thinkingForModel({ enabled: false }, always), { enabled: true, effort: 'high' })
+  assert.deepEqual(thinking.thinkingChoices({ ...model, reasoning: undefined, supports_reasoning: false }), ['off'])
+  assert.deepEqual(thinking.thinkingChoices({ ...model, reasoning: undefined, supports_reasoning: true }), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
+  const off = { ...model, reasoning: { supported_efforts: [], default_effort: 'none' as const } }
+  assert.deepEqual(thinking.thinkingChoices(off), ['off'])
+  assert.deepEqual(thinking.thinkingForModel({ enabled: true, effort: 'high' }, off), { enabled: true, effort: 'high' })
+  const previous = fixture('shared', { enabled: true, effort: 'medium' }, {}, { supports_reasoning: false })
+  const historicalMenu = elements(previous.tree).find(node => node.props.className === 'composer-thinking-options')
+  assert.equal(historicalMenu.props.value, 'medium')
+  assert.deepEqual(elements(historicalMenu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['default', 'off', 'medium'])
+  const onlyOff = fixture('shared', { enabled: false }, {}, { reasoning: off.reasoning })
+  const menu = elements(onlyOff.tree).find(node => node.props.className === 'composer-thinking-options')
+  assert.deepEqual(elements(menu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['default', 'off'])
 })
 
 test('failed changes and account switches cannot save a choice for the new account', async () => {

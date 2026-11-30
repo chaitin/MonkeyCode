@@ -1771,7 +1771,7 @@ test('resource editor blocks repeated submission and dismissal while saving, ret
   assert.equal(calls, 1)
   assert.equal(document.querySelector('fieldset')!.disabled, true)
   assert.equal(button('settings.common.cancel').disabled, true)
-  await click(button('Close'))
+  await click(button('settings.common.close'))
   await React.act(async () => document.activeElement!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
   assert.equal(closes, 0)
   await React.act(async () => {
@@ -1879,7 +1879,7 @@ test('duplicate model names remain editable by ID, with loading guarded and blan
     protocol: 'openai_responses',
     base_url: 'https://model.invalid/v1',
     api_key_configured: true,
-    advanced_config: { context_window_tokens: 320000, max_output_tokens: 16000, supports_vision: true },
+    advanced_config: { context_window_tokens: 320000, max_output_tokens: 16000, supports_vision: true, supports_reasoning: true, reasoning: { supported_efforts: ['low', 'high'], default_effort: 'high' } },
   }
   const reads: string[] = [],
     writes: unknown[][] = []
@@ -1914,7 +1914,7 @@ test('duplicate model names remain editable by ID, with loading guarded and blan
   await type('model-name', 'Updated name')
   await submit()
   assert.deepEqual(writes, [
-    [{ display_name: 'Updated name', model_id: detail.model_id, protocol: detail.protocol, base_url: detail.base_url, advanced_config: detail.advanced_config }, 'model-1'],
+    [{ display_name: 'Updated name', model_id: detail.model_id, protocol: detail.protocol, base_url: detail.base_url, advanced_config: { context_window_tokens: 320000, max_output_tokens: 16000, supports_vision: true } }, 'model-1'],
   ])
   assert.equal(document.querySelector('[role="dialog"]'), null)
 })
@@ -2007,7 +2007,7 @@ test('new models require credentials and submit the configured upstream model se
         protocol: 'openai_chat_completions',
         base_url: 'https://model.invalid/v1',
         api_key: 'test-only-credential',
-        advanced_config: { context_window_tokens: 200000, max_output_tokens: 32000, supports_vision: false },
+        advanced_config: { context_window_tokens: 200000, max_output_tokens: 32000, supports_reasoning: true, reasoning: { supported_efforts: ['low', 'medium', 'high', 'xhigh'], default_effort: 'medium' }, supports_vision: false },
       },
       undefined,
     ],
@@ -2134,7 +2134,7 @@ test('personal media creation supports five provider families without chat disco
     { kind: 'video', label: 'Seedance 2.5', provider: 'volcengine', model: 'doubao-seedance-2-5-260628' },
   ]) await t.test(fixture.label, async t => {
     const writes: any[][] = []
-    const view = await mount(t, ModelsSection, { saveModel: async (...args: any[]) => { writes.push(args) }, discoverModels: () => assert.fail('media is not chat discovery'), testModel: () => assert.fail('no paid test on save') })
+    const view = await mount(t, ModelsSection, { saveModel: async (...args: any[]) => { writes.push(args); return { id: 'model', approval_id: 'review-1' } }, discoverModels: () => assert.fail('media is not chat discovery'), testModel: () => assert.fail('no paid test on save') })
     await click(button('settings.resources.categories.mine'))
     await click(button('settings.models.addTitle', view))
     await chooseModelOption('model-kind', 'settings.models.media.' + fixture.kind)
@@ -2155,6 +2155,7 @@ test('personal media creation supports five provider families without chat disco
     assert.equal(writes.length, 1)
     const input = writes[0]![0]
     assert.equal(input.kind, fixture.kind)
+    assert.equal(messages.at(-1), 'settings.models.reviewPending (review-1)')
     assert.equal(input.protocol, fixture.kind + '_generation')
     assert.equal(input.provider, fixture.provider)
     assert.equal(input.model_id, fixture.model)
@@ -2319,6 +2320,7 @@ test('adding models can list the provider, prefill capabilities and create sever
   const view = await mount(t, ModelsSection, {
     discoverModels: async (input: unknown) => {
       discovered.push(input)
+      if (discovered.length === 2) throw new Error('provider temporarily unavailable')
       return [
         { id: 'gpt-4o', context_window_tokens: 128000, max_output_tokens: 16384, supports_vision: true },
         { id: 'mystery-1', display_name: 'Mystery' },
@@ -2329,7 +2331,7 @@ test('adding models can list the provider, prefill capabilities and create sever
     },
     createModels: async (inputs: any[]) => {
       created.push(inputs)
-      return inputs.map((input, index) => (created.length === 1 && input.model_id === 'mystery-1' ? { index, error: 'POST https://server.invalid/api/v1/models: HTTP 400' } : { index, id: 'created-' + index }))
+      return inputs.map((input, index) => (created.length === 1 && input.model_id === 'mystery-1' ? { index, error: 'POST https://server.invalid/api/v1/models: HTTP 400' } : { index, id: 'created-' + index, reasoning_saved: true }))
     },
     saveModel: async () => {
       throw new Error('batch additions must not use the single-model save')
@@ -2354,6 +2356,23 @@ test('adding models can list the provider, prefill capabilities and create sever
   assert.ok(document.getElementById('model-upstream'), 'manual entry stays until something is picked')
   await click(checkbox('gpt-4o')!)
   await click(checkbox('mystery-1')!)
+  const advanced = document.querySelector<HTMLElement>('[data-model-row="gpt-4o"] [data-slot="collapsible"]')!
+  const advancedTrigger = advanced.querySelector<HTMLButtonElement>('button[aria-expanded]')!
+  assert.equal(advancedTrigger.getAttribute('aria-expanded'), 'false')
+  await click(advancedTrigger)
+  assert.equal((document.getElementById('model-row-reasoning-gpt-4o') as HTMLInputElement).checked, true)
+  assert.ok(advanced.contains(document.getElementById('model-row-default-effort-gpt-4o')))
+  await click(document.getElementById('model-row-effort-high-gpt-4o')!)
+  const reasoningSwitch = document.getElementById('model-row-reasoning-gpt-4o')!
+  await click(reasoningSwitch)
+  await click(reasoningSwitch)
+  await click(fetch)
+  assert.match(dialog.textContent!, /provider temporarily unavailable/)
+  assert.equal(document.getElementById('model-row-reasoning-gpt-4o'), reasoningSwitch)
+  await click(fetch)
+  assert.equal(dialog.querySelector('[data-discovery-error]'), null)
+  assert.equal((document.getElementById('model-row-effort-high-gpt-4o') as HTMLInputElement).checked, false)
+  assert.equal(document.getElementById('model-row-default-effort-mystery-1')?.textContent, 'session.thinkingShort.medium')
   await click(checkbox('small-context')!)
   assert.equal((document.getElementById('model-row-output-small-context') as HTMLInputElement).value, '1024')
   await click(checkbox('inconsistent-limits')!)
@@ -2366,18 +2385,24 @@ test('adding models can list the provider, prefill capabilities and create sever
   assert.equal((document.getElementById('model-row-context-mystery-1') as HTMLInputElement).value, '200000', 'unknown capabilities fall back to defaults')
   assert.equal((document.getElementById('model-row-output-mystery-1') as HTMLInputElement).value, '32000', 'unknown capabilities fall back to defaults')
   assert.doesNotMatch(dialog.textContent!, /capabilitiesUnknown|capabilitiesGuessHint/, 'prefilled capabilities are not flagged')
+  const other = document.querySelector<HTMLElement>('[data-model-row="mystery-1"] [data-slot="collapsible"]')!
+  const otherTrigger = other.querySelector<HTMLButtonElement>('button[aria-expanded]')!
+  assert.equal(otherTrigger.getAttribute('aria-expanded'), 'false')
+  await click(otherTrigger)
   await type('model-row-context-mystery-1', '31999')
+  await click(otherTrigger)
   assert.equal(document.getElementById('model-row-output-mystery-1-error')?.textContent, 'settings.models.outputExceedsContext')
   await submit()
   assert.equal(created.length, 0)
+  assert.equal(otherTrigger.getAttribute('aria-expanded'), 'true')
   assert.equal(document.activeElement?.id, 'model-row-output-mystery-1')
   await type('model-row-context-mystery-1', '64000')
   assert.equal(document.getElementById('model-row-output-mystery-1-error'), null)
   await submit()
   const connection = { protocol: 'openai_chat_completions', base_url: 'https://model.invalid/v1', api_key: 'test-only-credential' }
   assert.deepEqual(created, [[
-    { display_name: 'gpt-4o', model_id: 'gpt-4o', ...connection, advanced_config: { context_window_tokens: 128000, max_output_tokens: 16384, supports_vision: true } },
-    { display_name: 'Mystery', model_id: 'mystery-1', ...connection, advanced_config: { context_window_tokens: 64000, max_output_tokens: 32000, supports_vision: false } },
+    { display_name: 'gpt-4o', model_id: 'gpt-4o', ...connection, advanced_config: { context_window_tokens: 128000, max_output_tokens: 16384, supports_reasoning: true, supports_vision: true, reasoning: { supported_efforts: ['low', 'medium', 'xhigh'], default_effort: 'medium' } } },
+    { display_name: 'Mystery', model_id: 'mystery-1', ...connection, advanced_config: { context_window_tokens: 64000, max_output_tokens: 32000, supports_reasoning: true, reasoning: { supported_efforts: ['low', 'medium', 'high', 'xhigh'], default_effort: 'medium' }, supports_vision: false } },
   ]])
   assert.ok(document.querySelector('[role="dialog"]'), 'a failed entry keeps the dialog open')
   assert.equal(document.getElementById('model-row-name-gpt-4o'), null, 'created models leave the list')
@@ -2467,7 +2492,7 @@ test('switching model types preserves discovered selections and unsaved model ro
   assert.deepEqual(created, [[{
     display_name: 'Unsaved chat draft', model_id: 'custom-chat-model', protocol: 'openai_chat_completions',
     base_url: 'https://chat.invalid/v1', api_key: 'chat-test-key',
-    advanced_config: { context_window_tokens: 64000, max_output_tokens: 8192, supports_vision: true },
+    advanced_config: { context_window_tokens: 64000, max_output_tokens: 8192, supports_reasoning: true, reasoning: { supported_efforts: ['low', 'medium', 'high', 'xhigh'], default_effort: 'medium' }, supports_vision: true },
   }]])
 })
 
@@ -2505,7 +2530,7 @@ test('a provider that cannot be listed explains why and still allows manual entr
   assert.equal(document.getElementById('model-output-error'), null)
   await submit()
   assert.deepEqual(writes, [[
-    { display_name: 'Manual', model_id: 'manual-model', protocol: 'openai_chat_completions', base_url: 'https://model.invalid/v1', api_key: 'test-only-credential', advanced_config: { context_window_tokens: 64000, max_output_tokens: 63999, supports_vision: false } },
+    { display_name: 'Manual', model_id: 'manual-model', protocol: 'openai_chat_completions', base_url: 'https://model.invalid/v1', api_key: 'test-only-credential', advanced_config: { context_window_tokens: 64000, max_output_tokens: 63999, supports_reasoning: true, reasoning: { supported_efforts: ['low', 'medium', 'high', 'xhigh'], default_effort: 'medium' }, supports_vision: false } },
     undefined,
   ]])
   assert.equal(document.querySelector('[role="dialog"]'), null)
@@ -2774,6 +2799,7 @@ test('team and shared model names open public details without requesting owner-o
     context_window_tokens: 320000,
     max_output_tokens: 16000,
     supports_vision: true,
+    reasoning: i === 0 ? { supported_efforts: ['high'], default_effort: 'high' } : { supported_efforts: [], default_effort: 'none' },
     user: { id: 'author', name: 'Author' },
     credit_multiplier: 1,
     ready: true,
@@ -2794,6 +2820,8 @@ test('team and shared model names open public details without requesting owner-o
     assert.match(dialog.textContent!, /OpenAI Responses/)
     assert.ok(dialog.textContent!.includes((320000).toLocaleString()))
     assert.match(dialog.textContent!, /Author/)
+    const levels = [...dialog.querySelectorAll('dt')].find(label => label.textContent === 'settings.models.supportedEfforts')
+    assert.equal(levels?.nextElementSibling?.textContent, i === 0 ? 'session.thinkingShort.high' : 'settings.common.none')
     assert.equal(dialog.querySelectorAll('form, input, textarea, [role="combobox"], [role="switch"]').length, 0)
     await React.act(async () => {
       document.activeElement!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))

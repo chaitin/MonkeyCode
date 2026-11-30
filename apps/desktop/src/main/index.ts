@@ -2,7 +2,7 @@
  * [INPUT]: 依赖 Electron 生命周期、窗口创建与显示策略、已安装平台、账号与运行时、隔离设备工作台、图片 worker 监督器、界面协议、服务器证书策略及原生恢复策略。
  * [OUTPUT]: 启动宿主，在同窗口切换或独立窗口承载工作台与知识库并恢复界面缩放；新设备窗口在当前窗口所在屏幕错开，装配原生接口与退出清理；
  * 原生标题栏与页面共用高度；Windows / Linux 标题栏按钮按宿主采用透明或主题实色底色，符号色跟随主题；Windows 会话结束时这次退出不安装更新（只是要求关闭应用时不算），更新安装与数据位置迁移互斥。
- * [POS]: 桌面主进程装配入口；data-startup 在 ready 前选定数据目录并开启日志，安全存储检测和恢复界面不依赖 renderer 或 runtime。
+ * [POS]: 桌面主进程装配入口；data-startup 在 ready 前选定数据目录并开启日志。标准 Windows 主实例在同阶段设置渲染模式，仅本机主工作台接入首屏恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { homedir } from 'node:os'
@@ -61,6 +61,7 @@ import { setDesignRuntime, setupDesignProvider } from './design-provider'
 import { setupImageWorker } from './image-worker'
 import { onPrefsChanged, readPrefs, setupPrefs } from './prefs'
 import { initialRecoveryState, recordRendererCrash, recoveryAction } from './renderer-recovery'
+import { prepareWindowsRendererStartup } from './windows-renderer-startup'
 import { productName, resolveLocale } from './locale'
 import { applyApplicationMenu } from './app-menu'
 import { editCommand, imagePoint } from './edit-commands'
@@ -97,6 +98,7 @@ if (!app.isPackaged && process.env.MONKEYAI_DEBUG_PORT) app.commandLine.appendSw
 
 let mainWindow: BrowserWindow | null = null
 let mainWorkbench: DeviceWorkbench | null = null
+let rendererStartup: ReturnType<typeof prepareWindowsRendererStartup> | undefined
 const workbenches = new DeviceWorkbenches({
   local: () => {
     if (!mainWindow || mainWindow.isDestroyed() || !mainWorkbench || mainWorkbench.isDestroyed()) createWindow()
@@ -240,11 +242,21 @@ function configureWorkbench(win: WorkspaceOwner, homeUrl = webDevUrl ?? WEB_URL)
  */
 function watchRenderer(win: WorkspaceOwner, homeUrl: string): void {
   let recovery = initialRecoveryState()
+  const startupRecovery = win === mainWorkbench ? rendererStartup : undefined
+  if (startupRecovery) {
+    win.webContents.ipc.on('app:first-contentful-paint', event => {
+      const frame = event.senderFrame
+      if (frame && frame === win.webContents.mainFrame && isTrustedNavigation(frame.url, webDevUrl)) startupRecovery.painted()
+    })
+  }
   win.webContents.on('render-process-gone', (_event, details) => {
     writeLog('error', 'main', `renderer process gone: ${details.reason} (exit code ${details.exitCode})`)
     if (quitting || win.isDestroyed() || win.webContents.isDestroyed()) return
-    recovery = recordRendererCrash(recovery, Date.now())
-    const action = recoveryAction(recovery)
+    const now = Date.now()
+    const startupAction = startupRecovery?.handleCrash(details.reason, details.exitCode, now)
+    if (startupAction === 'handled') return
+    recovery = recordRendererCrash(recovery, now)
+    const action = startupAction ?? recoveryAction(recovery)
     if (action === 'stop') {
       writeLog('error', 'main', `renderer crashed ${recovery.crashes} times in a row; giving up automatic recovery until the window is shown again`)
       return
@@ -252,7 +264,7 @@ function watchRenderer(win: WorkspaceOwner, homeUrl: string): void {
     // 原地重载保留当前页面；紧接着又崩就退回首页，不再恢复上次会话（那一页的内容可能就是原因）
     writeLog('info', 'main', action === 'reload' ? 'reloading renderer' : 'reloading renderer at the home page')
     if (action === 'reload') win.webContents.reload()
-    else void win.webContents.loadURL(homeUrl)
+    else void win.webContents.loadURL(homeUrl).catch(error => writeLog('warn', 'main', `renderer recovery navigation failed: ${String(error)}`))
   })
   win.webContents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
     // -3 是 ERR_ABORTED：导航被新的导航或我们自己的拦截取消，不是失败
@@ -342,6 +354,7 @@ if (startup.kind === 'migrate') {
   writeLog('info', 'main', 'another instance is already running, quitting')
   app.quit()
 } else {
+  if (platform.windowsRendererStartupRecovery) rendererStartup = prepareWindowsRendererStartup()
   app.on('second-instance', showMainWindow)
   void app.whenReady().then(onReady)
   setupAppLinks(showMainWindow, { scheme: platform.appScheme, developmentScheme: platform.developmentAppScheme })

@@ -1,14 +1,24 @@
+// [INPUT]: 依赖设备计划、来源会话、共享的资源选择校验和账号知识库网关。
+// [OUTPUT]: 声明聊天创建与修改工具的参数，将独立选库等执行设置写入计划。
+// [POS]: 聊天工具与计划表单共用资源格式，回原聊天执行时沿用会话配置。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/chaitin/MonkeyAI/runtime/internal/schedule"
-	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"slices"
+	"strings"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/schedule"
+	"github.com/chaitin/MonkeyAI/runtime/internal/session"
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
-func (a *App) applyChatOptions(p *schedule.Plan, in chatScheduleInput, info *store.SessionInfo) error {
+var chatResourceKinds = []string{"knowledge_selection", "skill_selection", "resource", "mcp_tool", "builtin_tool", "connector_credential"}
+
+func (a *App) applyChatOptions(ctx context.Context, p *schedule.Plan, in chatScheduleInput, info *store.SessionInfo) error {
 	if in.NewChat != nil && in.PageNewChat != nil {
 		return fmt.Errorf("请只传一种新聊天选项")
 	}
@@ -59,27 +69,9 @@ func (a *App) applyChatOptions(p *schedule.Plan, in chatScheduleInput, info *sto
 			return err
 		}
 		if in.Resources != nil {
-			choices := *in.Resources
-			if len(choices) > 1000 {
-				return fmt.Errorf("资源选项过多")
-			}
-			prefs := store.ResourcePreferences{}
-			for _, c := range choices {
-				if err = a.library.ValidateChange(c, expert); err != nil {
-					return err
-				}
-				prefs, err = store.ChangeResourcePreferences(prefs, c)
-				if err != nil {
-					return err
-				}
-			}
-			raw, err := json.Marshal(choices)
+			p.Resources, err = a.chatResourceChoices(ctx, *in.Resources, expert)
 			if err != nil {
 				return err
-			}
-			p.Resources = string(raw)
-			if len(choices) == 0 {
-				p.Resources = ""
 			}
 		}
 	}
@@ -87,6 +79,56 @@ func (a *App) applyChatOptions(p *schedule.Plan, in chatScheduleInput, info *sto
 		p.Attachments = *in.Attachments
 	}
 	return nil
+}
+
+func (a *App) chatResourceChoices(ctx context.Context, choices []store.PreferenceChange, expert *session.CompiledExpert) (string, error) {
+	if len(choices) == 0 {
+		return "", nil
+	}
+	if len(choices) > 1000 {
+		return "", fmt.Errorf("资源选项过多")
+	}
+	var knowledgeChoice *store.PreferenceChange
+	for i, c := range choices {
+		if !slices.Contains(chatResourceKinds, c.Kind) {
+			return "", fmt.Errorf("未知资源种类 %q。指定知识库请用 knowledge_selection 并在 ids 数组中填写库 UUID", c.Kind)
+		}
+		switch c.Kind {
+		case "knowledge_selection":
+			if knowledgeChoice != nil || c.IDs == nil || c.ID != "" || c.Enabled != nil {
+				return "", fmt.Errorf("请用一项 knowledge_selection，在 ids 数组中填写所有知识库 UUID，清空选库传 ids=[]")
+			}
+			knowledgeChoice = &choices[i]
+		case "resource":
+			group, name, _ := strings.Cut(c.ID, "/")
+			if name == "" || (group != "mcp" && group != "skill" && group != "rule") || c.ID == store.ConnectorEnabledKey(store.KnowledgeBaseConnectorID) {
+				return "", fmt.Errorf("resource 的 id 须为规则、技能或 MCP 开关键。指定知识库请用 knowledge_selection 并在 ids 数组中填写库 UUID")
+			}
+		}
+		if c.IDs != nil && c.Kind != "knowledge_selection" && c.Kind != "skill_selection" {
+			return "", fmt.Errorf("%s 不接受 ids 数组。指定知识库请用 knowledge_selection", c.Kind)
+		}
+		if err := a.library.ValidateChange(c, expert); err != nil {
+			return "", err
+		}
+	}
+	prefs, err := store.ApplyResourceChanges(store.ResourcePreferences{}, choices)
+	if err != nil {
+		return "", err
+	}
+	if knowledgeChoice != nil {
+		knowledgeChoice.IDs = append([]string{}, prefs.KnowledgeBaseIDs...)
+	}
+	if len(prefs.KnowledgeBaseIDs) > 0 {
+		if a.knowledge == nil {
+			return "", fmt.Errorf("当前运行时不支持会话知识库选择")
+		}
+		if err := a.knowledge.Validate(ctx, prefs.KnowledgeBaseIDs); err != nil {
+			return "", err
+		}
+	}
+	raw, err := json.Marshal(choices)
+	return string(raw), err
 }
 
 func withScheduleBody(t scheduleTool) scheduleTool {
@@ -103,8 +145,15 @@ func chatPlanTool(name string) scheduleTool {
 	str := func(desc string) obj { return obj{"type": "string", "description": desc} }
 	object := func(props obj) obj { return obj{"type": "object", "properties": props, "additionalProperties": false} }
 	array := func(item obj) obj { return obj{"type": "array", "items": item} }
-	choice := object(obj{"kind": str("资源选择种类"), "id": str("资源 ID"), "ids": array(str("资源 ID")), "enabled": obj{"type": "boolean"}, "server": str("服务 ID"), "name": str("工具名"), "connectorId": str("连接器 ID"), "credentialId": str("已授权凭证 ID")})
+	choice := object(obj{
+		"kind": obj{"type": "string", "enum": chatResourceKinds},
+		"ids":  array(str("knowledge_selection 填知识库 UUID，skill_selection 填技能 ID")),
+		"id":   str("resource 的开关 ID"), "enabled": obj{"type": "boolean"},
+		"server": str("服务 ID"), "name": str("工具名"), "connectorId": str("连接器 ID"), "credentialId": str("已授权凭证 ID"),
+	})
 	choice["required"] = []string{"kind"}
+	resources := array(choice)
+	resources["description"] = `新聊天需要指定知识库时传 [{"kind":"knowledge_selection","ids":["<知识库 UUID>"]}]。多个库放在同一项的 ids 数组中。可用 kb_list 按名称核对当前聊天所选库的 ID。ids=[] 清空用户选库，专家绑定的库仍生效。创建时省略选库则使用执行设备的新聊天默认库。修改资源前用 CronList 读取并保留其他资源项，整个 resources 数组会被替换。`
 	attachment := object(obj{"name": str("附件文件名"), "uri": str("workspace:相对路径，或此任务查询回执中的已保存附件 URI")})
 	attachment["required"] = []string{"name", "uri"}
 	props := obj{
@@ -115,7 +164,7 @@ func chatPlanTool(name string) scheduleTool {
 		"startDate": str("有效期开始日期 YYYY-MM-DD，新任务默认今天；固定间隔和单次任务请明确填写"), "endDate": str("有效期结束日期 YYYY-MM-DD（含当天）；新任务省略为长期，修改时用空串改为长期"),
 		"new_chat": obj{"type": "boolean", "description": "自动执行时：true 每次新开一段聊天，false 始终使用同一段聊天。默认 true"}, "newChat": obj{"type": "boolean", "description": "与 new_chat 同义，不可同时填写"},
 		"color":   str("颜色标签：blue、mint、apricot、purple、pink、sage 或 #RRGGBB，空串不选色；创建时省略随机分配，修改时省略保留"),
-		"project": str("已登记且允许的项目 ID，空串为默认工作区"), "model": str("可选聊天模型 ID，空串跟随默认"), "effort": str("所选模型支持的思考档位，default 跟随模型"), "expert": str("专家 ID，空串为通用助理"), "mediaModels": object(obj{"image": str("图像模型 ID"), "video": str("视频模型 ID")}), "resources": array(choice), "attachments": array(attachment),
+		"project": str("已登记且允许的项目 ID，空串为默认工作区"), "model": str("可选聊天模型 ID，空串跟随默认"), "effort": str("所选模型支持的思考档位，default 跟随模型"), "expert": str("专家 ID，空串为通用助理"), "mediaModels": object(obj{"image": str("图像模型 ID"), "video": str("视频模型 ID")}), "resources": resources, "attachments": array(attachment),
 	}
 	schema := object(props)
 	desc := "创建任务前先确认自动执行的聊天去向。默认每次新开一段聊天。用户已明确指定去向或说按默认时直接采用；否则问「到点后，默认每次新开一段聊天，也可以始终用这段聊天。你想用哪种？」先列新聊天选项，等用户回答，不重复问。一次性任务只问这一次的去向。可和时间等澄清问题一起问。先读取当前时间，按页面的重复菜单和开始时间设置执行计划。提供指令或附件；正文只写要做什么，不复述触发时间或频率。"

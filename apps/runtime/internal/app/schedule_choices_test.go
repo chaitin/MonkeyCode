@@ -1,3 +1,7 @@
+// [INPUT]: 依赖真实计划存储、模型目录和 ACP 保存入口。
+// [OUTPUT]: 验证计划保留显式强度、跟随设备默认模型和校验媒体模型。
+// [POS]: 调度配置写入与执行解析的回归。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
 
 import (
@@ -61,7 +65,8 @@ func TestScheduleSaveValidatesEffort(t *testing.T) {
 		}
 	}
 	id := uuid.NewString()
-	save(id, 0, true, "unsupported_thinking_effort")
+	save(id, 0, true, "")
+	id = uuid.NewString()
 	spec.Effort = "high"
 	save(id, 0, true, "")
 	spec.Effort = "max"
@@ -77,7 +82,8 @@ func TestScheduleSaveValidatesEffort(t *testing.T) {
 	spec.Model = ""
 	spec.Effort = "medium"
 	check(a.local.SetDefaultModel("kimi"))
-	save(id, 0, false, "unsupported_thinking_effort")
+	save(id, 0, false, "")
+	id = uuid.NewString()
 	check(a.local.SetDefaultModel("fixture"))
 	save(id, 0, true, "")
 	p, err = db.Plan(id)
@@ -86,13 +92,16 @@ func TestScheduleSaveValidatesEffort(t *testing.T) {
 		t.Fatal("保存时固化了默认模型")
 	}
 	check(a.local.SetDefaultModel("kimi"))
-	spec.Prompt = "夹带编辑"
-	save(id, 1, false, "unsupported_thinking_effort")
-	spec.Prompt = p.Prompt
+	spec.Prompt = "换默认模型后继续编辑"
 	save(id, 1, false, "")
-	save(id, 2, true, "unsupported_thinking_effort")
-	spec.Effort = "default"
 	save(id, 2, true, "")
+	cfg, err = a.sessions.ResolveScheduledConfig("", "medium")
+	check(err)
+	if cfg.ModelConfig.Thinking.Effort != "medium" {
+		t.Fatal("调整默认模型后，仍应按原计划执行 medium")
+	}
+	spec.Effort = "default"
+	save(id, 3, true, "")
 	cfg, err = a.sessions.ResolveScheduledConfig(spec.Model, spec.Effort)
 	check(err)
 	if cfg.Model != "kimi" {

@@ -57,11 +57,20 @@ type Prepared struct {
 	Resolution    string
 }
 
+// StoredThinking 对服务端声明档位的模型保留继承意图。
+func (c *Configuration) StoredThinking() *engine.Thinking {
+	if c.followModelDefault {
+		return nil
+	}
+	return c.ModelConfig.Thinking
+}
+
 // Configuration 是会话的模型配置。
 type Configuration struct {
-	Model             string
-	ModelConfig       *engine.ModelConfig
-	sourcePreferences *store.ResourcePreferences
+	followModelDefault bool
+	Model              string
+	ModelConfig        *engine.ModelConfig
+	sourcePreferences  *store.ResourcePreferences
 }
 
 // resourcesDeps 是协调器从管理器拿的依赖。

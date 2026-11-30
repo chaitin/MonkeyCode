@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖同步自 agent 的模型能力表。
- * [OUTPUT]: 验证显式思考档位优先、缺省能力回退客户端五档。
+ * [OUTPUT]: 验证服务端默认档、关闭、目录外显式偏好与原生协议回退。
  * [POS]: models 的思考能力契约回归测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -9,7 +9,70 @@ package models
 import (
 	"slices"
 	"testing"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 )
+
+type effortCatalog struct {
+	tlsCatalog
+	model AgentModel
+}
+
+func (c effortCatalog) Models() []AgentModel { return []AgentModel{c.model} }
+
+func TestDeploymentThinkingEfforts(t *testing.T) {
+	const id = "deployment"
+	model := AgentModel{ID: id, Model: "private-vllm@deployment", Protocol: "openai_chat_completions"}
+	registry := func() *Registry { return NewRegistry(nil, effortCatalog{tlsCatalog{"https://example.test"}, model}) }
+	check := func(value *engine.Thinking, want engine.Thinking) {
+		t.Helper()
+		cfg, err := registry().RuntimeConfig(id, value)
+		if err != nil || cfg == nil || *cfg.Thinking != want {
+			t.Fatalf("config=%+v error=%v want=%+v", cfg, err, want)
+		}
+	}
+	check(nil, engine.Thinking{Enabled: true, Effort: "medium"})
+	model.Reasoning = &ReasoningConfig{[]string{"low", "high"}, "high"}
+	check(nil, engine.Thinking{Enabled: true, Effort: "high"})
+	check(&engine.Thinking{}, engine.Thinking{})
+	stale := engine.Thinking{Enabled: true, Effort: "max"}
+	check(SavedThinking(&stale), stale)
+	model.Reasoning = &ReasoningConfig{[]string{}, "none"}
+	check(nil, engine.Thinking{})
+	check(&stale, stale)
+	model.Reasoning = nil
+	enabled := false
+	model.SupportsReasoning = &enabled
+	check(nil, engine.Thinking{})
+	check(&stale, stale)
+	if cfg, err := registry().RuntimeConfig(id, &stale); err != nil || !slices.Contains(*cfg.ThinkingEfforts, stale.Effort) {
+		t.Fatal("目录未列出的合法档位应送到引擎", cfg, err)
+	}
+	invalid := engine.Thinking{Enabled: true, Effort: "bogus"}
+	if _, err := registry().RuntimeConfig(id, &invalid); err == nil || SavedThinking(&invalid) != nil {
+		t.Fatal("协议外的值不可写入，恢复时使用默认值")
+	}
+}
+
+func TestDeclaredEffortsRespectNativeThinkingControl(t *testing.T) {
+	for _, tc := range []struct{ model, protocol string }{
+		{"kimi-k3", "anthropic"}, {"qwen3.8-2.4t-a95b", "openai_chat_completions"},
+	} {
+		model := AgentModel{ID: "deployment", Model: tc.model, Protocol: tc.protocol, Reasoning: &ReasoningConfig{[]string{"low", "high"}, "high"}}
+		registry := NewRegistry(nil, effortCatalog{tlsCatalog{"https://example.test"}, model})
+		on, err := registry.RuntimeConfig(model.ID, nil)
+		if err != nil || !on.Thinking.Enabled || on.Thinking.Effort != "high" {
+			t.Fatalf("%s native config=%+v err=%v", tc.model, on, err)
+		}
+		if off, err := registry.RuntimeConfig(model.ID, &engine.Thinking{}); err != nil || !off.Thinking.Enabled || off.Thinking.Effort != "high" {
+			t.Fatalf("%s 强制开启时应采用配置的默认档: %+v %v", tc.model, off, err)
+		}
+		model.Reasoning.DefaultEffort = "none"
+		if cfg, err := registry.RuntimeConfig(model.ID, nil); err != nil || !cfg.Thinking.Enabled {
+			t.Fatalf("%s 默认关闭时应回退到原生设置: %+v %v", tc.model, cfg, err)
+		}
+	}
+}
 
 func TestThinkingCapabilitiesPreferAgentDeclaration(t *testing.T) {
 	five := []string{"minimal", "low", "medium", "high", "xhigh"}

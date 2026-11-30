@@ -19,6 +19,7 @@ import (
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+	"github.com/chaitin/MonkeyAI/runtime/internal/models"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
@@ -114,6 +115,7 @@ func (m *Manager) newOneShot(ctx context.Context, cwd string, meta map[string]an
 			copied := remembered
 			thinking = &copied
 		}
+		thinking = models.SavedThinking(thinking)
 	}
 	configuration, err := m.sessionConfig(model, thinking)
 	if err != nil {
@@ -298,7 +300,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 		}
 	}
 	modelID := configuration.Model
-	selectedThinking := *configuration.ModelConfig.Thinking
+	selectedThinking := configuration.StoredThinking()
 	var skipped []string
 	if err := m.deps.EnsureEngine(ctx); err != nil {
 		return nil, err
@@ -446,7 +448,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	preferences := prepared.Preferences
 	one := int64(1)
 	two := int64(2)
-	info := &store.SessionInfo{Goal: created.Goal, GoalModeAvailable: created.GoalModeAvailable, ID: created.SessionID, ProjectID: projectID, Cwd: cwd, Model: modelID, ExpertID: created.ExpertID, ResourceRevision: &revision, ResourceIDs: &ids, ResourcePreferences: &preferences, ResourcePreferencesRevision: &one, SkillSelectionVersion: &two, Thinking: &selectedThinking, Mode: mode, Status: "created", CreatedAt: now, UpdatedAt: now, Files: []store.FileChange{}}
+	info := &store.SessionInfo{Goal: created.Goal, GoalModeAvailable: created.GoalModeAvailable, ID: created.SessionID, ProjectID: projectID, Cwd: cwd, Model: modelID, ExpertID: created.ExpertID, ResourceRevision: &revision, ResourceIDs: &ids, ResourcePreferences: &preferences, ResourcePreferencesRevision: &one, SkillSelectionVersion: &two, Thinking: selectedThinking, Mode: mode, Status: "created", CreatedAt: now, UpdatedAt: now, Files: []store.FileChange{}}
 	if isDefaultWorkspace {
 		flag := true
 		info.IsDefaultWorkspace = &flag
@@ -483,7 +485,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	m.mu.Lock()
 	live := newLiveSession(stored, PhaseReady)
 	live.capabilitySupportsImages = boolPtr(supportsImages)
-	live.modelConfigStale = m.stale(configuration, &selectedThinking)
+	live.modelConfigStale = m.stale(configuration, selectedThinking)
 	m.sessions[stored.ID] = live
 	m.deps.Clients.Watch(stored.ID, client)
 	m.resources.adopt(live, prepared, resourceConfig, created.Resources)

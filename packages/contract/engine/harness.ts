@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实引擎二进制、runtime 启动器和本地 HTTP 替身。
- * [OUTPUT]: 提供 128K 上下文的实引擎场景、跨网络分块保持 UTF-8 原文的模型接收探针、默认代码模式的真实 ToolSearch 剧本与工具目录探针、失败分类与两段式文本后的原始结果解析，以及停机后的凭据落盘断言。
+ * [OUTPUT]: 提供 128K 上下文的实引擎场景、读取思考强度且跨网络分块保持 UTF-8 原文的模型接收探针、默认代码模式的真实 ToolSearch 剧本与工具目录探针、失败分类与两段式文本后的原始结果解析，以及停机后的凭据落盘断言。
  * [POS]: 引擎契约测试的组合入口；设备标识由测试显式提供。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -42,6 +42,7 @@ export interface ModelMessage {
 
 export interface ModelRequest {
   model: string
+  reasoning_effort?: string
   stream?: boolean
   tools?: { function: { name: string; description?: string } }[]
   messages: ModelMessage[]

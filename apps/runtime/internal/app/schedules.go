@@ -1,5 +1,5 @@
 // [INPUT]: 依赖设备计划库、会话管理器、账号身份和远程连接租约。
-// [OUTPUT]: 注册计划查询、修订写入和手动运行，并在目标设备领取和执行到期任务。
+// [OUTPUT]: 注册计划查询、修订写入和手动运行；投递前复核用户选库、实际知识库范围和其他资源设置。
 // [POS]: 工作台和聊天共用的设备调度边界。远程列表与历史通过只读数据通道返回。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -31,22 +32,52 @@ func sameResources(saved *store.ResourcePreferences, raw string) bool {
 	if json.Unmarshal([]byte(raw), &changes) != nil || saved == nil {
 		return false
 	}
-	next := *saved
+	var knowledge []string
+	hasSelection := false
+	other := changes[:0]
 	for _, change := range changes {
-		switch change.Kind {
-		case "resource":
-			if change.Enabled == nil || next.Enabled[change.ID] != *change.Enabled {
+		if change.Kind == "knowledge_selection" {
+			ids, err := store.ValidateKnowledgeSelection(change.IDs)
+			if err != nil {
 				return false
 			}
-		case "knowledge_selection":
-			if !slices.Equal(next.KnowledgeBaseIDs, change.IDs) {
-				return false
-			}
-		default:
-			return false
+			knowledge, hasSelection = ids, true
+		} else {
+			other = append(other, change)
 		}
 	}
-	return true
+	if hasSelection && !sameScheduledKnowledge(saved, knowledge) {
+		return false
+	}
+	if len(other) == 0 {
+		return true
+	}
+	current, err := store.ValidateResourcePreferences(saved.Clone())
+	if err != nil {
+		return false
+	}
+	next, err := store.ApplyResourceChanges(current, other)
+	return err == nil && reflect.DeepEqual(current, next)
+}
+
+func sameScheduledKnowledge(saved *store.ResourcePreferences, requested []string) bool {
+	idSet := func(ids []string) map[string]bool {
+		set := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			set[id] = true
+		}
+		return set
+	}
+	want := idSet(requested)
+	if len(saved.RequiredKnowledgeIDs) > 0 {
+		if !maps.Equal(want, idSet(saved.UserKnowledgeIDs)) {
+			return false
+		}
+		for _, id := range saved.RequiredKnowledgeIDs {
+			want[id] = true
+		}
+	}
+	return maps.Equal(want, idSet(saved.KnowledgeBaseIDs))
 }
 
 // 计划详情包括附件预览，计划创建可在连接关闭后启动会话。
@@ -272,7 +303,7 @@ func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64
 		return info != nil && info.Mode == mode && info.PendingExpertSwitch == nil && info.ExpertID == expert && info.ArchivedAt == "" &&
 			info.ProjectID == r.Spec.Project && (cwd == "" || cwd == info.Cwd) && info.Model == config.Model &&
 			(media.Image == "" || media.Image == info.MediaImageModelID) && (media.Video == "" || media.Video == info.MediaVideoModelID) &&
-			info.Thinking != nil && *info.Thinking == *config.ModelConfig.Thinking && sameResources(info.ResourcePreferences, resources)
+			reflect.DeepEqual(info.Thinking, config.StoredThinking()) && sameResources(info.ResourcePreferences, resources)
 	}
 	sid := ""
 	if sourceChat {
@@ -629,12 +660,8 @@ func (a *App) scheduleModelError(spec schedule.Spec) string {
 	if id == "" {
 		id = a.models.DefaultID()
 	}
-	capabilities, ok := a.models.ModelThinkingCapabilities(id)
-	if !ok {
+	if !a.models.HasChatModel(id) {
 		return "model_unavailable"
-	}
-	if spec.Effort != "default" && !slices.Contains(capabilities.Efforts, spec.Effort) {
-		return "unsupported_thinking_effort"
 	}
 	return ""
 }

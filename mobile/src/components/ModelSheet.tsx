@@ -2,10 +2,11 @@
  * [INPUT]: 依赖可选模型列表、分组规则、ModelIcon 与主题 token。
  * [OUTPUT]: 模型选择弹层的内容（头部 + 分组卡片 + 右侧打勾）。
  * [POS]: 原生栈里的 `sheet` 路由内容之一（T27）；由 App 按 store/sheets 的请求渲染。
- * [PROTOCOL]:
+ * 选择器展示当前目录声明的模型默认档。
  *   - 不再自带 Modal/动画：进出场由 native-stack 的 formSheet 负责。
  *   - 关闭走 `onClose`（App 会 pop 路由），因此点选后先 onSelect 再 onClose，
  *     不能直接清空请求——那样退场动画里会变成空白。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
 import React from 'react';
@@ -14,7 +15,7 @@ import { HapticPressable } from '../ui/HapticPressable';
 
 import { groupModelsBySource } from '../api/models';
 import { formatContextWindow } from '../lib/model-text';
-import type { ModelOption } from '../session/models';
+import { defaultEffortLabel, type ModelOption } from '../session/models';
 import { type Theme } from '../ui/theme';
 import { SheetContent } from './SheetContent';
 import { SheetSelectionIndicator } from './SheetControls';
@@ -87,7 +88,8 @@ export function ModelSheet({
                 t('c3.modelContext', {
                   window: formatContextWindow(model.contextWindow),
                 }) +
-                (model.supportsVision ? t('c3.visionSupported') : '');
+                (model.supportsVision ? t('c3.visionSupported') : '') +
+                (model.reasoning ? ' · ' + defaultEffortLabel(model.reasoning) : '');
               return (
                 <HapticPressable
                   key={model.id}

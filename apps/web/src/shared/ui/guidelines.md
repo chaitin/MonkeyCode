@@ -36,7 +36,7 @@
 - `pointAnchor.ts`：将视口坐标转换为菜单使用的零尺寸虚拟锚点。
 - `prompt-keys.ts`：统一多行提示框的回车提交与平台换行规则。
 - `task-progress.css`：定义计划标题、完成计数、步骤标记与折叠样式。
-- `useFormValidation.tsx`：关联字段错误，提交时聚焦首个无效控件。自定义编辑器可先显示可编辑视图，再定位输入。
+- `useFormValidation.tsx`：关联字段错误，对首个无效控件派发 invalid 事件，使折叠区在聚焦前展开。自定义编辑器可先显示可编辑视图，再定位输入。
 - `useListReorder.ts`：统一原生拖放、键盘排序和落点；持久化交给 onMove。
 - `video-playback.css`：定义画布、对话和文件共用的播放控制条。
 - `zoom-viewer.css`：定义查看器尺寸、工具栏、拖动视口与内容裁切；图片保留鼠标命中，右键菜单可复制图片，拖动事件仍交给视口。

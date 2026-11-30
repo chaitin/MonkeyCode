@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实资源库、知识库连接器目录夹具和资源偏好。
-// [OUTPUT]: 验证选库与默认继承、动态工具目录及工作目录进入会话代理，图片只在执行端读取并上传。
+// [OUTPUT]: 验证普通与定时新会话的显式选库及权限、默认继承、动态工具目录和工作区图片上传。
 // [POS]: 知识库执行接入回归；runtime 根据服务端工具声明检查会话范围，服务端执行权限与业务规则。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -149,8 +149,8 @@ func TestKnowledgeUsesExistingConnectorExecution(t *testing.T) {
 	}
 }
 
-func TestKnowledgeCreationAndSelectionUseSessionScope(t *testing.T) {
-	const kbID = "10000000-0000-4000-8000-000000000001"
+func managerWithKnowledgeAccess(t *testing.T, kbID string) *Manager {
+	t.Helper()
 	source := &connectorSource{ready: true, connectors: []map[string]any{knowledgeConnectorFixture()}}
 	m, _ := resourcesManager(t, source)
 	g := knowledge.New(func(_ context.Context, id string) (map[string]any, error) {
@@ -161,6 +161,39 @@ func TestKnowledgeCreationAndSelectionUseSessionScope(t *testing.T) {
 	}, "me")
 	g.Attach("http://127.0.0.1:12345")
 	m.deps.Knowledge, m.resources.deps.knowledge = g, g
+	return m
+}
+
+func TestScheduledKnowledgeSelection(t *testing.T) {
+	const kbID = "10000000-0000-4000-8000-000000000001"
+	m := managerWithKnowledgeAccess(t, kbID)
+	cfg, err := m.ResolveScheduledConfig("fixture", "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	startScheduled := func(kb string) (map[string]any, error) {
+		raw, err := json.Marshal([]store.PreferenceChange{{Kind: "knowledge_selection", IDs: []string{kb}}})
+		if err != nil {
+			return nil, err
+		}
+		return m.NewScheduledSession(t.Context(), t.TempDir(), "", "", string(raw), "", "", cfg, func(string) error { return nil })
+	}
+	scheduled, err := startScheduled(kbID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := m.deps.Store.Get(scheduled["sessionId"].(string))
+	if err != nil || info.ResourcePreferences == nil || !reflect.DeepEqual(info.ResourcePreferences.KnowledgeBaseIDs, []string{kbID}) {
+		t.Fatal(info, err)
+	}
+	if _, err := startScheduled("10000000-0000-4000-8000-000000000002"); err == nil {
+		t.Fatal("定时会话接受了无权访问的知识库")
+	}
+}
+
+func TestKnowledgeCreationAndSelectionUseSessionScope(t *testing.T) {
+	const kbID = "10000000-0000-4000-8000-000000000001"
+	m := managerWithKnowledgeAccess(t, kbID)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	created, err := m.NewSession(ctx, t.TempDir(), map[string]any{"model": "fixture", "resourceChanges": []any{map[string]any{"kind": "knowledge_selection", "ids": []string{kbID}}}}, nil)

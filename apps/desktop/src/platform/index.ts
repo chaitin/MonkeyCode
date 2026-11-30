@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 类型、宿主能力契约与 Web 请求类型。
- * [OUTPUT]: 定义宿主身份、原生新页接入能力、视图创建参数、标题栏背景策略、传输、截图作用域、图片剪贴板与工作台接口；圆角可指定保留顶部直角。
+ * [OUTPUT]: 定义宿主身份、Windows 首屏恢复能力、原生新页接入能力、视图创建参数、标题栏背景策略、传输、截图作用域、图片剪贴板与工作台接口；圆角可指定保留顶部直角。
  * [POS]: 桌面版本差异边界；业务只能读取已安装实现，平台不依赖主进程业务。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -42,6 +42,8 @@ export type ProtocolHandler = (request: Request) => Response | Promise<Response>
 export type TitleBarOverlayBackground = 'transparent' | 'opaque'
 
 export interface DesktopPlatform {
+  /** 标准 Windows 宿主在首屏断点崩溃后可重启并关闭硬件加速。 */
+  readonly windowsRendererStartupRecovery?: boolean
   /** 支持 setWindowOpenHandler.createWindow；旧内核保留原生弹窗及 opener。 */
   readonly supportsWindowOpenView?: boolean
   /** 默认透出页面背景；旧原生按钮图层无法透底时使用主题实色。 */

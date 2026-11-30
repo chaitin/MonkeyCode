@@ -2273,7 +2273,8 @@
             "type": "string"
           },
           "thinking": {
-            "type": "thinking"
+            "type": "thinking",
+            "nullable": true
           }
         }
       }

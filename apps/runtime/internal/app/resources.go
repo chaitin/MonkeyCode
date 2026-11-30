@@ -240,10 +240,13 @@ func (a *App) registerResources() {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := catalog.SaveModel(ctx, optionalText(p["id"]), p["input"], catalogRefreshMode(p) == "background"); err != nil {
+		receipt, err := catalog.SaveModel(ctx, optionalText(p["id"]), p["input"], catalogRefreshMode(p) == "background")
+		if err != nil {
 			return nil, err
 		}
-		return a.catalogWriteReply(ctx, conn, p), nil
+		reply := a.catalogWriteReply(ctx, conn, p)
+		reply["modelWrite"] = receipt
+		return reply, nil
 	})
 	// 新增模型前替前端向服务商拉型号列表：不依赖服务端目录，服务端同步失败时也能用
 	a.withParams("_monkeyai/config/models/discover", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {

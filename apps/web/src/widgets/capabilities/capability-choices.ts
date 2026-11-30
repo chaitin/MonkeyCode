@@ -31,8 +31,8 @@ export interface ToolConnection extends CapabilityChoice {
   tools: CapabilityChoice[]
   /** 目录只有元数据时，由菜单按需读取。同一份工具响应按最新偏好与专家范围投影。 */
   lookup?: { key: string; connectorId: string; credentialId?: string; project(tools: MCPTool[]): CapabilityChoice[] }
-  /** 已登记且未被用户连接器占名的内置服务；仅用于显示名称。 */
-  builtin?: 'browser' | 'canvas' | 'media'
+  /** 宿主能力或会话快照中的设备定时服务，仅用于菜单展示。 */
+  builtin?: 'browser' | 'canvas' | 'media' | 'schedules'
   /** 服务端连接器有图标时：目录 id 与图标路径 */
   icon?: { id: string; path: string }
   credential?: { connectorId: string; selectedId: string; name?: string; choices: { id: string; name: string }[] }
@@ -69,8 +69,9 @@ export function draftPreferences(config: ConfigView, changes: ResourcePreference
   for (const server of config.server.connectors) prefs.enabled['mcp/' + connectorServerKey(server.id)] ??= false
   for (const c of expert?.connectors ?? []) if (c.required) { const server = config.server.connectors.find(s => s.id === c.connector_id); if (server) prefs.enabled['mcp/' + connectorServerKey(server.id)] = true }
   for (const change of changes) {
-    if (change.kind === 'knowledge_selection') prefs.knowledge_base_ids = [...change.ids]
-    if (change.kind === 'skill_selection') { for (const id of Object.keys(prefs.enabled)) if (id.startsWith('skill/')) delete prefs.enabled[id]; for (const id of change.ids) prefs.enabled[id] = true }
+    // 旧聊天计划保存空选择时会省略 ids。
+    if (change.kind === 'knowledge_selection') prefs.knowledge_base_ids = [...(change.ids ?? [])]
+    if (change.kind === 'skill_selection') { for (const id of Object.keys(prefs.enabled)) if (id.startsWith('skill/')) delete prefs.enabled[id]; for (const id of change.ids ?? []) prefs.enabled[id] = true }
     if (change.kind === 'connector_credential') {
       const server = config.server.connectors.find(c => c.id === change.connectorId)
       if (server) {
@@ -193,8 +194,10 @@ export function toolChoices(config: ConfigView, prefs: ResourcePreferences, stat
       key: JSON.stringify([catalog.id, catalog.authorization_mode, credential?.id ?? catalog.credential_id, credential?.revision, credential?.config_revision, credential?.tools_version ?? catalog.tools_version]),
       connectorId: catalog.id, credentialId: credential?.id, project,
     } : undefined
-    const hostCapability = !catalog && !resolved && !local ? capabilityOf.get(key) : undefined
-    const builtin: ToolConnection['builtin'] = hostCapability === 'browser' ? 'browser'
+    const hostCapability = capabilityOf.get(key)
+    const builtin: ToolConnection['builtin'] = catalog || resolved || local ? undefined
+      : !hostCapability && key === 'desktop_schedules' && (item?.source ?? children[0]?.source) === 'mcp' ? 'schedules'
+      : hostCapability === 'browser' ? 'browser'
       : hostCapability === 'design' && key === DESIGN_CANVAS_MCP_NAME ? 'canvas'
       : hostCapability === 'design' && key === DESIGN_MEDIA_MCP_NAME ? 'media' : undefined
     return { ...sourceOf(builtin === 'browser' ? { origin: 'local', scope: 'mine' } : catalog ?? local), id: key, name: catalog?.name ?? resolved?.name ?? key, description: local ? 'localConnection' : '', search: catalog ? resourceSearchText(catalog) : undefined, selected, builtin, lookup,

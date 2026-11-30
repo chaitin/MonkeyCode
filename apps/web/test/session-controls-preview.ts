@@ -173,7 +173,13 @@ const previewConfig: NonNullable<ReturnType<typeof useSettings.getState>['config
 useSettings.setState({
   config: readDeviceConfig ? null : previewConfig,
   rememberThinking: async (id, thinking) => {
-    useSettings.setState(state => state.config ? { config: { ...state.config, models: { ...state.config.models, thinking: { ...state.config.models.thinking, [id]: thinking } } } } : {})
+    useSettings.setState(({ config }) => {
+      if (!config) return {}
+      const preferences = { ...config.models.thinking }
+      if (thinking) preferences[id] = thinking
+      else delete preferences[id]
+      return { config: { ...config, models: { ...config.models, thinking: preferences } } }
+    })
   },
 })
 
@@ -183,7 +189,7 @@ const { TooltipProvider } = await import('@monkeyai/ui/components/tooltip')
 
 function Preview() {
   const [modelId, setModelId] = useState('grok')
-  const [thinking, setThinking] = useState<ModelThinking>({ enabled: true, effort: 'medium' })
+  const [thinking, setThinking] = useState<ModelThinking | null>({ enabled: true, effort: 'medium' })
   const [mode, setMode] = useState<SessionPermissionMode>('auto')
   const [media, setMedia] = useState<{ image?: string; video?: string }>({})
   return createElement('main', { style: { width: 'min(760px, calc(100% - 32px))', margin: '0 auto', paddingTop: 'max(420px, 55vh)' } },

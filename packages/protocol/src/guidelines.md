@@ -54,7 +54,7 @@
 - `methods.ts`：图片请求可用 expectedPath 指明期望目录版本。默认资源单项写入使用 DefaultResourceChange，知识库按 ID 增减。计划支持按源修订复制附件，通知标明是否发起写入及是否需要刷新会话列表。客户端和 runtime 方法契约的唯一来源；ACP 方法表及导出描述，设备改名与移除携带完整的服务端、账号和设备身份；包含容器提示词的独立标题生成，contentOnly 可选布尔字段请求返回独立摘要标题。媒体模型设置接受配置观察版本。默认凭证经独立方法写入，仅传连接器和凭证标识。session/workspace 可返回活动轮次已消费消息的 inputSelection；空引用与无活动轮次分别用空数组和省略字段表达。 配置同步可指定模型或一种托管资源。目录写入可通过 _meta.catalogRefresh 约定回执时机。
 - `model-capabilities.ts`：实现 model-capabilities 的模块边界；入口 catalogCapabilities。
 - `model-gateway.ts`：网关调用标识。服务端目录的 model 经历过“等于资源 id”“等于上游型号”“上游型号@资源 id”三种取值。
-- `models.ts`：桌面与手机共用新建对话模型容量默认值和接入地址解析。发现、试调用与写入使用校验后的 HTTP(S) 地址。模型目录用于调用，UserModel 用于编辑；个人输入区分对话与图片/视频配置，不向媒体强加 Token 能力，model 和 model_id 的语义不同。 配置同步可选标记 connectionError 供工作台展示恢复入口。
+- `models.ts`：桌面与手机共用新建对话模型容量默认值和接入地址解析。发现、试调用与写入使用校验后的 HTTP(S) 地址。模型目录用于调用，UserModel 用于编辑；个人输入区分对话与图片/视频配置，不向媒体强加 Token 能力，model 和 model_id 的语义不同。 配置同步可选标记 connectionError 供工作台展示恢复入口。 两端共用档位校验规则。新建默认选中 low、medium、high、xhigh，默认强度为 medium。
 - `video-parameters.ts`：视频平台上限与大小写分辨率、条件匹配、模式/型号约束交集及参数类型校验，由设置、画布和媒体网关共用。
 - `projects.ts`：实现 projects 的模块边界；入口 PROJECT_SORTS、ProjectSort、DEFAULT_PROJECT_SORT、isProjectSort。
 - `reporting.ts`：前端只读统计状态；不包含报告正文或凭据；ReportingStatus 类型。
@@ -68,7 +68,7 @@
 - `runtime-resources.ts`：资源偏好、工具筛选、连接器服务键与会话快照；配置版本随观察到的资源选择返回。
 - `sessions.ts`：会话、消息、队列和工作区契约；`session/update` 的 `_meta.fileChanges` 仅携带本次成功工具操作的文件条目，客户端按路径及 messageId 合并，历史与状态仍提供完整文件清单；可选 taskSubjects 保存全会话任务 ID 与真实名称映射，历史与状态同步且不随消息分页裁剪，超大映射支持状态详情补读；history_notice 为独立的非阻塞历史兼容提醒，保存原文且不作为模型正文或错误；ErrorPart.rawError 可选，独立保留原始报错供详情和复制，兼容旧运行时；压缩记录携带可选展示状态（含跳过），缺省仍表示成功；成功记录保留用量、触发阈值、目标及达标结果；聊天文件引用按批次返回状态、规范路径、类型与远程设备引用。队列与历史修订通知不携带正文，准备步骤只出现在不落盘的队列快照里，远程文件携带完整设备引用。媒体选择随会话配置版本进入历史和状态通知。助手消息带起止时间，状态通知在轮次收尾时按 id 补发用时；SessionTask.userStops 保存已确认的手动停止时间，客户端据此展示分隔提示，不从 stopped 状态猜测操作者。状态通知通过可选 goalSummary 向未订阅正文的窗口同步目标状态，null 表示没有目标。
 - `text.ts`：跨实现一致的字符串规则（docs/RUNTIME-ARCHITECTURE.md 11.1 的移植约定）。TS 与 Go 内核都按这里的定义做。
-- `thinking.ts`：实现 thinking 的模块边界；入口 ThinkingCapabilities、thinkingCapabilities、thinkingPreference。
+- `thinking.ts`：从原生协议确定能否关闭，解析目录推荐档与原生默认值，保留目录外的显式选择。
 - `video-sequence.ts`：视频图片序列转 GIF 的画幅与裁剪计算；节点未设 sequenceCanvas 时按长边上限 800 归一并居中，cover 先按画幅比例裁剪再缩放，避免极宽/极高素材放大出巨型中间位图。
 
 `CanvasActivityNotification` / `DESIGN_CANVAS_ACTIVITY` 提供按会话、带单调 revision 的节点任务快照，区分 generating/processing；`CanvasGetResponse.activity` 用于首次加载及重连恢复。临时运行保护不复用持久 `node.locked`，不等同于会话运行。Agent 媒体工具使用显式 `anchor_node_id` 关联目标，不从当前选区推断。

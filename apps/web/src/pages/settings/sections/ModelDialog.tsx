@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 个人模型详情、共享接入地址解析与对话容量默认值、媒体表单状态和设置接口。
- * [OUTPUT]: 对话/图片/视频共用稳定弹窗，切换只替换字段并保留各类型草稿、对话型号选择与测试结果；接入信息变化后丢弃旧测试与发现回包。对话容量预填可改，手填和批量添加均提示输出超限。
- * [POS]: 保存时显示字段错误并聚焦首错。设置模型编辑入口，统一承载保存、加载和类型选择；新建有成功项时通知列表。
+ * [INPUT]: 个人模型详情、共享接入地址解析与对话容量和思考预设、媒体表单状态和设置接口。
+ * [OUTPUT]: 对话/图片/视频共用稳定弹窗，切换只替换字段并保留各类型草稿、对话型号选择与测试结果；刷新型号列表保留仍在列表中的草稿，刷新失败保留上次结果。接入信息变化后丢弃旧测试与发现回包。服务端思考档位和默认值随模型保存。对话容量预填可改，手填和批量添加均提示输出超限。
+ * [POS]: 新建先填写接入信息，可从服务商选取或手填型号。每个型号独立配置高级设置，编辑仅提交改动的思考配置。各类型共用保存回执、首错聚焦和列表通知。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -10,17 +10,16 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { Cancel01Icon } from '@hugeicons/core-free-icons'
 import { toast } from 'sonner'
 import { MAX_MODELS_CREATE, UPSTREAM_REASONS, type CreateUserModelInput, type DiscoveredModel, type ModelCapabilities, type ModelTestResult } from '@monkeyai/protocol'
-import { DEFAULT_CHAT_TOKEN_LIMITS, parseModelBaseUrl } from '@monkeyai/protocol/models'
+import { DEFAULT_CHAT_TOKEN_LIMITS, defaultReasoningConfig, isReasoningConfig, parseModelBaseUrl, sameReasoningConfig, type ModelSaveReceipt, type ReasoningConfig } from '@monkeyai/protocol/models'
 import { Button } from '@monkeyai/ui/components/button'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
-import { Field, FieldDescription, FieldLabel } from '@monkeyai/ui/components/field'
+import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from '@monkeyai/ui/components/field'
 import { Input } from '@monkeyai/ui/components/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import { Spinner } from '@monkeyai/ui/components/spinner'
-import { Switch } from '@monkeyai/ui/components/switch'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@monkeyai/ui/components/table'
 import { useSettings, type ModelType, type UserModel } from '@/features/settings/store'
 import { errorMessage } from '@/shared/errors'
+import { ModelAdvancedSettings, type ModelAdvancedDraft } from './ModelAdvancedSettings'
 import { ModelFormField } from './ModelFormField'
 import { ResourceDialog } from '../ResourceEditor'
 import { MediaModelFields, ModelKindField, useMediaModelForm, type EditableModelKind } from './MediaModelDialog'
@@ -32,38 +31,44 @@ const NON_CHAT = /embed|whisper|\btts\b|speech|audio|transcri|dall-e|image|moder
 /** 运行时给的失败分类，列型号与试调用共用；不认识的码退回原始文案 */
 const REASONS = new Set<string>(UPSTREAM_REASONS)
 
-type Discovery = { state: 'idle' } | { state: 'loading' } | { state: 'error'; error: unknown } | { state: 'ready'; models: DiscoveredModel[] }
+type Discovery = { models?: DiscoveredModel[] } & ({ state: 'idle' | 'loading' | 'ready' } | { state: 'error'; error: unknown })
 const NO_MODELS: DiscoveredModel[] = []
-/** 一条待添加的模型在表格里的可编辑值 */
-interface Draft {
+/** 从服务商列表选取的型号分别保留名称、能力与保存错误。 */
+interface Draft extends ModelAdvancedDraft {
   name: string
-  context: string
-  output: string
-  vision: boolean
   error?: string
 }
 
-const positiveInt = (value: string) => Number.isSafeInteger(Number(value)) && Number(value) > 0
-/** 发现结果缺少可用的输出上限时，最多预留四分之一窗口给输出。 */
-function resolvedCapabilities(model: DiscoveredModel): ModelCapabilities {
-  const context = model.context_window_tokens ?? DEFAULT_CHAT_TOKEN_LIMITS.context_window_tokens
-  const output = model.max_output_tokens
-  const fallback = Math.min(DEFAULT_CHAT_TOKEN_LIMITS.max_output_tokens, Math.max(1, Math.floor(context / 4)))
+function declaredReasoning(config?: Partial<ModelCapabilities>) {
+  return config?.supports_reasoning === true && isReasoningConfig(config.reasoning) ? config.reasoning : undefined
+}
+
+function advancedDraft(config?: Partial<ModelCapabilities>): ModelAdvancedDraft {
   return {
-    context_window_tokens: context,
-    max_output_tokens: output !== undefined && output > 0 && output < context ? output : fallback,
-    supports_vision: model.supports_vision ?? false,
+    context: String(config?.context_window_tokens ?? ''),
+    output: String(config?.max_output_tokens ?? ''),
+    vision: config?.supports_vision ?? false,
+    supportsReasoning: config?.supports_reasoning === true,
+    reasoning: config?.supports_reasoning === true ? declaredReasoning(config) : defaultReasoningConfig(),
   }
 }
 
+/** 发现结果缺少可用的输出上限时，最多预留四分之一窗口给输出。 */
+function newAdvancedDraft(model: Partial<DiscoveredModel> = DEFAULT_CHAT_TOKEN_LIMITS): ModelAdvancedDraft {
+  const context = model.context_window_tokens ?? DEFAULT_CHAT_TOKEN_LIMITS.context_window_tokens
+  const output = model.max_output_tokens
+  const fallback = Math.min(DEFAULT_CHAT_TOKEN_LIMITS.max_output_tokens, Math.max(1, Math.floor(context / 4)))
+  return advancedDraft({
+    context_window_tokens: context,
+    max_output_tokens: output !== undefined && output > 0 && output < context ? output : fallback,
+    supports_vision: model.supports_vision ?? false,
+    supports_reasoning: true,
+    reasoning: defaultReasoningConfig(),
+  })
+}
+
 function draftFor(model: DiscoveredModel): Draft {
-  const capabilities = resolvedCapabilities(model)
-  return {
-    name: model.display_name ?? model.id,
-    context: String(capabilities.context_window_tokens),
-    output: String(capabilities.max_output_tokens),
-    vision: capabilities.supports_vision,
-  }
+  return { name: model.display_name ?? model.id, ...newAdvancedDraft(model) }
 }
 
 function reasonText(t: ReturnType<typeof useTranslation>['t'], reason: unknown, fallback: string, status?: unknown): string {
@@ -94,9 +99,13 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
     [url, setUrl] = useState(''),
     [key, setKey] = useState('')
   const [protocol, setProtocol] = useState<ModelType>('openai_chat_completions')
-  const [context, setContext] = useState(String(DEFAULT_CHAT_TOKEN_LIMITS.context_window_tokens)),
-    [output, setOutput] = useState(String(DEFAULT_CHAT_TOKEN_LIMITS.max_output_tokens)),
-    [vision, setVision] = useState(false)
+  const [advanced, setAdvanced] = useState(() => newAdvancedDraft())
+  const saveNotice = useRef('')
+  function receiptNotice(receipt: ModelSaveReceipt | void, requested?: ReasoningConfig) {
+    if (receipt?.approval_id) return t('settings.models.reviewPending') + ' (' + receipt.approval_id + ')'
+    if (requested && receipt?.reasoning_saved !== true) return t('settings.models.reasoningUnconfirmed')
+    return ''
+  }
   // 从服务商拉到的列表、勾选的型号及其可编辑值；接入信息变化后列表作废
   const [discovery, setDiscovery] = useState<Discovery>({ state: 'idle' })
   const [drafts, setDrafts] = useState(new Map<string, Draft>())
@@ -128,9 +137,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
           if (value.protocol === 'openai_chat_completions' || value.protocol === 'openai_responses' || value.protocol === 'anthropic') setProtocol(value.protocol)
           setUrl(value.base_url)
           setKey('')
-          setContext(String(value.advanced_config?.context_window_tokens ?? ''))
-          setOutput(String(value.advanced_config?.max_output_tokens ?? ''))
-          setVision(value.advanced_config?.supports_vision ?? false)
+          setAdvanced(advancedDraft(value.advanced_config))
         })
         .catch((err) => {
           if (active) setError(err)
@@ -146,7 +153,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
 
   const { url: baseUrl } = parseModelBaseUrl(url)
   const connection = { protocol, base_url: baseUrl ?? '', api_key: key.trim() }
-  const discovered = discovery.state === 'ready' ? discovery.models : NO_MODELS
+  const discovered = discovery.models ?? NO_MODELS
   // 勾选的按列表顺序排，不随勾选先后变
   const selected = discovered.filter((item) => drafts.has(item.id))
   const batch = selected.length > 0
@@ -245,30 +252,41 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
     const revision = connectionRevision.current
     if (!canFetch || pendingDiscovery.current === revision) return
     pendingDiscovery.current = revision
-    setDiscovery({ state: 'loading' })
-    setDrafts(new Map())
+    setDiscovery({ state: 'loading', models: discovery.models })
     try {
       const models = await discover(connection)
-      if (alive.current && revision === connectionRevision.current) setDiscovery({ state: 'ready', models })
+      if (!alive.current || revision !== connectionRevision.current) return
+      const ids = new Set(models.map(item => item.id))
+      setDrafts(previous => new Map([...previous].filter(([id]) => ids.has(id))))
+      setDiscovery({ state: 'ready', models })
     } catch (err) {
-      if (alive.current && revision === connectionRevision.current) setDiscovery({ state: 'error', error: err })
+      if (alive.current && revision === connectionRevision.current) setDiscovery({ state: 'error', models: discovery.models, error: err })
     } finally {
       if (pendingDiscovery.current === revision) pendingDiscovery.current = null
     }
   }
 
-  const submitSingle = () =>
-    save(
+  async function submitSingle() {
+    const { context, output, vision, supportsReasoning } = advanced
+    const reasoning = supportsReasoning ? advanced.reasoning : undefined
+    const previous = model?.advanced_config
+    const changed = !id || supportsReasoning !== (previous?.supports_reasoning === true) || !sameReasoningConfig(reasoning, declaredReasoning(previous))
+    const receipt = await save(
       {
         display_name: name.trim(),
         model_id: upstream.trim(),
         protocol,
         base_url: connection.base_url,
         ...(key.trim() ? { api_key: key.trim() } : {}),
-        advanced_config: { context_window_tokens: Number(context), max_output_tokens: Number(output), supports_vision: vision },
+        advanced_config: {
+          context_window_tokens: Number(context), max_output_tokens: Number(output), supports_vision: vision,
+          ...(changed && { supports_reasoning: supportsReasoning, ...(reasoning && { reasoning }) }),
+        },
       },
       id ?? undefined,
     )
+    saveNotice.current = receiptNotice(receipt, changed ? reasoning : undefined)
+  }
   /** 成功的行离开列表，失败的留下并显示原因；有失败就让对话框留着重试 */
   async function submitBatch() {
     const inputs: CreateUserModelInput[] = selected.map((item) => {
@@ -277,12 +295,21 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
         display_name: draft.name.trim(),
         model_id: item.id,
         ...connection,
-        advanced_config: { context_window_tokens: Number(draft.context), max_output_tokens: Number(draft.output), supports_vision: draft.vision },
+        advanced_config: { context_window_tokens: Number(draft.context), max_output_tokens: Number(draft.output), supports_vision: draft.vision, supports_reasoning: draft.supportsReasoning, ...(draft.supportsReasoning && draft.reasoning && { reasoning: draft.reasoning }) },
       }
     })
     const results = await createMany(inputs)
     if (!alive.current) return
+    const notices = results.flatMap(result => {
+      if (result.error) return []
+      const input = inputs[result.index]
+      const notice = receiptNotice(result, input.advanced_config?.reasoning)
+      return notice ? [input.display_name + ' · ' + notice] : []
+    })
     const failed = results.filter((result) => result.error).length
+    const confirmed = results.length - failed - notices.length
+    if (confirmed) notices.unshift(t('settings.models.addedMany', { count: confirmed }))
+    saveNotice.current = notices.join(' · ')
     setDrafts((previous) => {
       const next = new Map(previous)
       for (const result of results) {
@@ -297,7 +324,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
     if (failed) {
       if (failed < results.length) {
         onCreated?.()
-        toast.success(t('settings.models.addedMany', { count: results.length - failed }))
+        toast.success(saveNotice.current)
       }
       throw new Error(t('settings.models.partialFailure', { succeeded: results.length - failed, failed }))
     }
@@ -314,51 +341,64 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
       loading={loading}
       error={error}
       reload={id ? () => setRetry((value) => value + 1) : undefined}
-      wide={kind === 'text' && discovery.state === 'ready'}
+      wide={kind === 'text' && Boolean(discovery.models)}
       submitLabel={kind === 'text' && batch ? t('settings.models.addMany', { count: selected.length }) : undefined}
-      successText={kind === 'text' && batch ? t('settings.models.addedMany', { count: selected.length }) : undefined}
-      onSave={kind === 'text' ? () => (batch ? submitBatch() : submitSingle()) : media.submit}
+      successText={() => saveNotice.current || t('settings.resources.saved')}
+      onSave={async () => {
+        if (kind !== 'text') saveNotice.current = receiptNotice(await media.submit())
+        else if (batch) await submitBatch()
+        else await submitSingle()
+      }}
     >
-      <ModelKindField kind={kind} disabled={Boolean(id)} onChange={setKind} />
+      <FieldSet className="gap-4">
+        {kind === 'text' && <FieldLegend>{t('settings.models.connectionSettings')}</FieldLegend>}
+        <div className={kind === 'text' ? 'grid gap-4 sm:grid-cols-2' : undefined}>
+          <ModelKindField kind={kind} disabled={Boolean(id)} onChange={setKind} />
+          {kind === 'text' && (
+            <Field>
+              <FieldLabel htmlFor="model-protocol">{t('settings.models.type')}</FieldLabel>
+              <Select
+                items={CHAT_TYPES}
+                value={protocol}
+                onValueChange={(v) => {
+                  if (v) changeProtocol(v as ModelType)
+                }}
+              >
+                <SelectTrigger id="model-protocol">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(CHAT_TYPES).map(([value, label]) => (
+                    <SelectItem key={value} value={value}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          )}
+        </div>
+        {kind === 'text' && <>
+          <ModelFormField field="url" value={url} onChange={changeUrl} placeholder="https://api.example.com/v1" />
+          <ModelFormField field="key" value={key} onChange={changeKey} required={!id}
+            placeholder={t(model?.api_key_configured ? 'settings.models.apiKeyKeep' : 'settings.models.apiKeyNew')}
+            action={!id && (
+              <Button type="button" variant="outline" className="shrink-0" disabled={!canFetch} onClick={() => void fetchModels()}>
+                {discovery.state === 'loading' && <Spinner />}
+                {t(discovery.state === 'loading' ? 'settings.models.fetching' : 'settings.models.fetchModels')}
+              </Button>
+            )}>
+            {!id && !batch && <FieldDescription>{t('settings.models.fetchHint')}</FieldDescription>}
+          </ModelFormField>
+        </>}
+      </FieldSet>
       {kind !== 'text' ? <MediaModelFields form={media} /> : <>
-      <Field>
-        <FieldLabel htmlFor="model-protocol">{t('settings.models.type')}</FieldLabel>
-        <Select
-          items={CHAT_TYPES}
-          value={protocol}
-          onValueChange={(v) => {
-            if (v) changeProtocol(v as ModelType)
-          }}
-        >
-          <SelectTrigger id="model-protocol">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {Object.entries(CHAT_TYPES).map(([value, label]) => (
-              <SelectItem key={value} value={value}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
-      <ModelFormField field="url" value={url} onChange={changeUrl} placeholder="https://api.example.com/v1" />
-      <ModelFormField field="key" value={key} onChange={changeKey} required={!id}
-        placeholder={t(model?.api_key_configured ? 'settings.models.apiKeyKeep' : 'settings.models.apiKeyNew')}
-        action={!id && (
-          <Button type="button" variant="outline" className="shrink-0" disabled={!canFetch} onClick={() => void fetchModels()}>
-            {discovery.state === 'loading' && <Spinner />}
-            {t(discovery.state === 'loading' ? 'settings.models.fetching' : 'settings.models.fetchModels')}
-          </Button>
-        )}>
-        {!id && <FieldDescription>{t('settings.models.fetchHint')}</FieldDescription>}
-      </ModelFormField>
       {discovery.state === 'error' && (
         <p role="alert" data-discovery-error className="text-sm text-destructive">
           {discoveryErrorText(t, discovery.error)}
         </p>
       )}
-      {discovery.state === 'ready' && (
+      {discovery.models && (
         <div className="overflow-hidden rounded-md border">
           <div className="flex flex-wrap items-center gap-3 border-b bg-muted/30 px-3 py-2">
             <Checkbox
@@ -403,86 +443,52 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
         </div>
       )}
       {batch ? (
-        <div className="space-y-2">
-          <p className="text-sm font-medium">{t('settings.models.selectedModels')}</p>
-          <div className="rounded-md border">
-            <Table className="text-xs" aria-label={t('settings.models.selectedModels')}>
-              <TableHeader className="bg-muted/50">
-                <TableRow className="hover:bg-transparent">
-                  <TableHead scope="col" className="px-3 text-xs text-muted-foreground">{t('settings.models.model')}</TableHead>
-                  <TableHead scope="col" className="px-2 text-xs text-muted-foreground">{t('settings.models.displayName')}</TableHead>
-                  <TableHead scope="col" className="w-28 px-2 text-xs whitespace-normal text-muted-foreground">{t('settings.models.contextWindow')}</TableHead>
-                  <TableHead scope="col" className="w-28 px-2 text-xs whitespace-normal text-muted-foreground">{t('settings.models.maxOutput')}</TableHead>
-                  <TableHead scope="col" className="w-20 px-2 text-xs whitespace-normal text-muted-foreground">{t('settings.models.supportsImages')}</TableHead>
-                  <TableHead scope="col" className="w-24 px-2" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {selected.map((item) => {
-                  const draft = drafts.get(item.id)!
-                  return (
-                    <TableRow key={item.id} className="hover:bg-transparent" data-model-row={item.id}>
-                      <TableCell className="max-w-48 px-3 py-2 align-middle whitespace-normal">
-                        <div className="truncate font-mono" title={item.id}>{item.id}</div>
-                        <div className="mt-1 space-y-1">
-                          {testStatus(item.id)}
-                          {draft.error && <p className="break-words text-destructive select-text">{draft.error}</p>}
-                        </div>
-                      </TableCell>
-                      <TableCell className="px-2 py-2 align-middle">
-                        <ModelFormField compact field="name" id={'model-row-name-' + item.id} value={draft.name} onChange={value => editDraft(item.id, { name: value })} />
-                      </TableCell>
-                      <TableCell className="px-2 py-2 align-middle">
-                        <ModelFormField compact field="context" id={'model-row-context-' + item.id} value={draft.context} onChange={value => editDraft(item.id, { context: value })} />
-                      </TableCell>
-                      <TableCell className="px-2 py-2 align-middle">
-                        <ModelFormField compact field="output" id={'model-row-output-' + item.id} value={draft.output} max={positiveInt(draft.context) ? Number(draft.context) - 1 : undefined} onChange={value => editDraft(item.id, { output: value })} />
-                      </TableCell>
-                      <TableCell className="px-2 py-2 align-middle">
-                        <Switch id={'model-row-vision-' + item.id} aria-label={t('settings.models.supportsImages')} checked={draft.vision} onCheckedChange={(value) => editDraft(item.id, { vision: value })} />
-                      </TableCell>
-                      <TableCell className="px-2 py-2 align-middle">
-                        <div className="flex items-center justify-end gap-1">
-                          <Button type="button" variant="ghost" size="xs" disabled={!canTest || tests.get(item.id) === 'running'} aria-label={t('settings.models.testSelected', { name: item.id })} onClick={() => void runTest(item.id)}>
-                            {t('settings.models.testModel')}
-                          </Button>
-                          <Button type="button" variant="ghost" size="icon-sm" aria-label={t('settings.models.removeSelected', { name: item.id })} onClick={() => toggle(item, false)}>
-                            <HugeiconsIcon icon={Cancel01Icon} size={14} />
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          </div>
-        </div>
+        <FieldSet className="gap-2">
+          <FieldLegend>{t('settings.models.selectedModels')}</FieldLegend>
+          <ul aria-label={t('settings.models.selectedModels')} className="divide-y rounded-lg border">
+            {selected.map(item => {
+              const draft = drafts.get(item.id)!
+              return (
+                <li key={item.id} data-model-row={item.id} aria-label={item.id} className="space-y-3 p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate font-mono text-sm" title={item.id}>{item.id}</span>
+                    <Button type="button" variant="ghost" size="xs" disabled={!canTest || tests.get(item.id) === 'running'} aria-label={t('settings.models.testSelected', { name: item.id })} onClick={() => void runTest(item.id)}>
+                      {t('settings.models.testModel')}
+                    </Button>
+                    <Button type="button" variant="ghost" size="icon-sm" aria-label={t('settings.models.removeSelected', { name: item.id })} onClick={() => toggle(item, false)}>
+                      <HugeiconsIcon icon={Cancel01Icon} size={14} />
+                    </Button>
+                  </div>
+                  {testStatus(item.id)}
+                  {draft.error && <p className="break-words text-xs text-destructive select-text">{draft.error}</p>}
+                  <ModelFormField field="name" id={'model-row-name-' + item.id} value={draft.name} onChange={name => editDraft(item.id, { name })} />
+                  <ModelAdvancedSettings modelId={item.id} draft={draft} onChange={patch => editDraft(item.id, patch)} />
+                </li>
+              )
+            })}
+          </ul>
+        </FieldSet>
       ) : (
-        <>
-          <ModelFormField field="name" value={name} onChange={setName} placeholder={t('settings.models.namePlaceholder')} />
-          <ModelFormField field="upstream" value={upstream} onChange={setUpstream} placeholder={t('settings.models.modelPlaceholder')}
-            action={<Button
-              type="button"
-              variant="outline"
-              className="shrink-0"
-              disabled={!upstream.trim() || tests.get(upstream.trim()) === 'running' || (!canTest && !canTestSaved)}
-              onClick={() => void runTest(upstream, !key.trim())}
-            >
-              {t('settings.models.testModel')}
-            </Button>}>
-            {testStatus(upstream)}
-            {!canTest && !canTestSaved && <FieldDescription>{t('settings.models.testNeedsKey')}</FieldDescription>}
-          </ModelFormField>
-          <div className="grid grid-cols-2 gap-4">
-            <ModelFormField field="context" value={context} onChange={setContext} />
-            <ModelFormField field="output" value={output} onChange={setOutput} max={positiveInt(context) ? Number(context) - 1 : undefined} />
+        <FieldSet className="gap-4">
+          <FieldLegend>{t(id ? 'settings.models.modelIdentity' : 'settings.models.manualEntry')}</FieldLegend>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <ModelFormField field="name" value={name} onChange={setName} placeholder={t('settings.models.namePlaceholder')} />
+            <ModelFormField field="upstream" value={upstream} onChange={setUpstream} placeholder={t('settings.models.modelPlaceholder')}
+              action={<Button
+                type="button"
+                variant="outline"
+                className="shrink-0"
+                disabled={!upstream.trim() || tests.get(upstream.trim()) === 'running' || (!canTest && !canTestSaved)}
+                onClick={() => void runTest(upstream, !key.trim())}
+              >
+                {t('settings.models.testModel')}
+              </Button>}>
+              {testStatus(upstream)}
+              {upstream.trim() && !canTest && !canTestSaved && <FieldDescription>{t('settings.models.testNeedsKey')}</FieldDescription>}
+            </ModelFormField>
           </div>
-          <Field orientation="horizontal">
-            <FieldLabel htmlFor="model-vision">{t('settings.models.supportsImages')}</FieldLabel>
-            <Switch id="model-vision" checked={vision} onCheckedChange={setVision} />
-          </Field>
-        </>
+          <ModelAdvancedSettings draft={advanced} onChange={patch => setAdvanced(current => ({ ...current, ...patch }))} />
+        </FieldSet>
       )}
       </>}
     </ResourceDialog>

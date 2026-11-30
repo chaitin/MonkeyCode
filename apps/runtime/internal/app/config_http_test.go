@@ -1,5 +1,5 @@
-// [INPUT]: 依赖真实 ACP 配置入口、本机规则与 HTTP 读取。
-// [OUTPUT]: 验证大配置的小回执、设置落盘、只读白名单、独立权限与执行身份的目录编辑能力。
+// [INPUT]: 依赖真实 ACP 配置入口、模型视图、本机规则与 HTTP 读取。
+// [OUTPUT]: 验证大配置的小回执、远程偏好在目标设备的保存与回读、只读白名单、独立权限与执行身份的目录编辑能力。
 // [POS]: 配置控制与数据分离的应用回归；本机格式保持原约定。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -16,6 +16,7 @@ import (
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/access"
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
+	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/remote"
 )
@@ -133,6 +134,42 @@ func TestConfigAdvertisesAccountCatalogWritesOnlyForDesktopIdentity(t *testing.T
 		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &view) != nil || view.Result.AccountResourceWrites == nil || *view.Result.AccountResourceWrites != (mode == remote.DesktopManaged) {
 			t.Fatalf("unexpected account catalog write support for %s: %s", mode, response.Body)
 		}
+	}
+}
+
+func TestRemoteModelThinkingPreference(t *testing.T) {
+	for _, mode := range []string{remote.DesktopManaged, remote.Standalone} {
+		t.Run(mode, func(t *testing.T) {
+			a, auth := configApp(t, access.SessionRead, access.SessionControl, access.ResourcesManage)
+			a.opts.DeploymentMode = mode
+			wire := newRemoteTestTransport()
+			conn, err := a.ConnectRemote(context.Background(), wire, auth)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(conn.Close)
+			fileProjectionRPC(t, wire, "initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": map[string]any{}})
+			reply, _ := fileProjectionRPC(t, wire, "_monkeyai/preferences/model-thinking/set", map[string]any{
+				"model": "fixture", "thinking": map[string]any{"enabled": true, "effort": "medium"},
+			})
+			if reply.Error != nil {
+				t.Fatal(reply.Error)
+			}
+			w := configHTTP(t, a, auth, "_monkeyai/config/get")
+			var view struct {
+				Result struct {
+					Models struct {
+						Thinking map[string]engine.Thinking `json:"thinking"`
+					} `json:"models"`
+				} `json:"result"`
+			}
+			if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &view) != nil {
+				t.Fatalf("远程读取偏好失败，HTTP %d", w.Code)
+			}
+			if got := view.Result.Models.Thinking["fixture"]; !got.Enabled || got.Effort != "medium" {
+				t.Fatalf("执行设备返回的模型偏好为 %+v", got)
+			}
+		})
 	}
 }
 

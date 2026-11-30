@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实创建入口、引擎适配器与隔离的 Go 子进程协议替身。
- * [OUTPUT]: 验证创建预算、迟到实例回收、操作映射先落盘与连接关闭后的创建完成。
+ * [OUTPUT]: 验证创建预算、迟到实例回收、操作映射先落盘与连接关闭后的创建完成；核对默认档继承与活动会话的模型配置刷新。
  * [POS]: 创建链路的回归测试；不连接模型服务，不等待生产环境的长超时。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -47,6 +47,75 @@ func creationManager(t *testing.T) *Manager {
 		ProfileDir: profile, Local: local, Models: models.NewRegistry(local, creationCatalog{}),
 		Closing: func() bool { return false },
 	}}
+}
+
+type reasoningCatalog struct {
+	creationCatalog
+	config models.ReasoningConfig
+}
+
+func (c *reasoningCatalog) Models() []models.AgentModel {
+	list := c.creationCatalog.Models()
+	list[0].Reasoning = &c.config
+	return list
+}
+
+func TestSessionFollowsDeclaredDefaultAcrossCatalogChanges(t *testing.T) {
+	m := creationManager(t)
+	catalog := &reasoningCatalog{config: models.ReasoningConfig{SupportedEfforts: []string{"low", "high"}, DefaultEffort: "high"}}
+	m.deps.Models = models.NewRegistry(m.deps.Local, catalog)
+	inherited, err := m.creationConfig("fixture", nil, true)
+	if err != nil || inherited.StoredThinking() != nil || inherited.ModelConfig.Thinking.Effort != "high" {
+		t.Fatalf("create inherited: %+v, %v", inherited, err)
+	}
+	high := &engine.Thinking{Enabled: true, Effort: "high"}
+	if err := m.deps.Local.RememberThinking("fixture", high); err != nil {
+		t.Fatal(err)
+	}
+	chosen, err := m.creationConfig("fixture", nil, true)
+	if err != nil || chosen.StoredThinking() == nil || *chosen.StoredThinking() != *high {
+		t.Fatalf("create with preference: %+v, %v", chosen, err)
+	}
+	catalog.config.DefaultEffort = "low"
+	if !m.stale(inherited, inherited.StoredThinking()) || m.stale(chosen, chosen.StoredThinking()) {
+		t.Fatal("修改模型默认值只应刷新跟随默认的会话")
+	}
+	for _, prior := range []*Configuration{inherited, chosen} {
+		got, err := m.savedSessionConfig("fixture", prior.StoredThinking())
+		if err != nil || (prior == inherited && got.ModelConfig.Thinking.Effort != "low") || (prior == chosen && got.ModelConfig.Thinking.Effort != "high") {
+			t.Fatalf("restore: %+v, %v", got, err)
+		}
+	}
+	catalog.config.SupportedEfforts = []string{"low"}
+	got, err := m.savedSessionConfig("fixture", chosen.StoredThinking())
+	if err != nil || got.StoredThinking() == nil || got.ModelConfig.Thinking.Effort != "high" {
+		t.Fatalf("恢复已删除档位: %+v, %v", got, err)
+	}
+	if err := m.deps.Local.RememberThinking("fixture", nil); err != nil || len(m.deps.Local.ModelThinking()) != 0 {
+		t.Fatalf("清除档位偏好: %v", err)
+	}
+}
+
+func TestSetThinkingRefreshesActiveModelCapabilities(t *testing.T) {
+	m, _ := resourcesManager(t, &connectorSource{})
+	s := storedSession(t, m, nil)
+	ctx := context.Background()
+	if err := m.ensureActive(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	// 模拟目录已撤销图片输入，活动实例仍在使用先前的配置。
+	m.mu.Lock()
+	s.modelConfigStale = true
+	s.capabilitySupportsImages = boolPtr(true)
+	m.mu.Unlock()
+	if _, err := m.SetThinking(ctx, s.stored.ID, true, &engine.Thinking{Enabled: true, Effort: "low"}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s.modelConfigStale || s.capabilitySupportsImages == nil || *s.capabilitySupportsImages {
+		t.Fatal("完整配置生效后，能力服务应使用新的图片输入开关")
+	}
 }
 
 func TestNewSessionBoundsEveryCreationMode(t *testing.T) {

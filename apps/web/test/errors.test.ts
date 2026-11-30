@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖共享错误解包、中文文案和 RPC 错误信封。
  * [OUTPUT]: 设计素材拒绝签发时保留资源 ID 并翻译原因。知识库详情 403 显示设备访问指引。验证目标内部停止不误报目标变更，业务错误展示为可操作提示，保留依赖名称和具体原因且不泄漏堆栈。 验证网关嵌套错误解包不改写服务端原文。
- * 使用真实十语词表核对技能校验提示中的文件名、YAML 字段、边界符、编码和大小上限。
+ * 核对执行端返回空思考档位列表时的中文提示。使用真实十语词表核对技能校验提示中的文件名、YAML 字段、边界符、编码和大小上限。
  * [POS]: 界面错误文案的集成回归。验证专家必需连接器的两种引擎错误和目录缺失时的去向。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -185,6 +185,8 @@ test('expert dependency validation retains the skill name and translates each kn
 
 test('unsupported thinking and running-session errors explain the available action in Chinese', () => {
   assert.equal(errors.friendlyError({ message: 'Internal error', data: { details: reason } }, t), '当前模型不支持「最高」。可选档位：最低、较低、中等、较高、更高。')
+  const empty = 'thinking effort "medium" is not supported by this model (supported: )'
+  assert.equal(errors.friendlyError({ message: 'Internal error', data: { details: empty } }, t), '当前模型不支持「中等」。可选档位：无。')
   assert.equal(errors.friendlyError({ message: 'Invalid params', data: { reason: 'session_running' } }, t), '任务正在执行，请在结束后修改设置。')
   assert.equal(errors.friendlyError(new Error('Internal error'), t), '操作失败，未收到具体原因，请重试。')
 })

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 src/api/http 的 requestJson/joinUrl/ApiError、src/session/models 的 ModelOption 与共享的接入地址解析和容量默认值。
- * [OUTPUT]: 服务端模型目录读取、个人模型创建/修改/删除与表单校验。保存和端点预览使用同一地址。对话输出须给输入留出空间。
+ * [OUTPUT]: 服务端模型目录读取、个人模型创建/修改/删除与表单校验。保存和端点预览使用同一地址。对话输出须给输入留出空间。编辑其他字段时重读推理开关。写回执区分档位已保存、未确认和待审核。
  * [POS]: 账号级模型资源的唯一 HTTP 入口；不依赖设备在线。
  * 见 ../mcai-monorepo/mcai-gh/monkeyai/backend/api/agent.yaml
  *             「/api/v1/models」。目录分页 page_size 上限 100，需要翻页；
@@ -9,7 +9,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
-import { DEFAULT_CHAT_TOKEN_LIMITS, parseModelBaseUrl } from '@monkeyai/protocol/models';
+import { DEFAULT_CHAT_TOKEN_LIMITS, parseModelBaseUrl, isReasoningConfig, sameReasoningConfig, type ReasoningConfig, type ModelSaveReceipt } from '@monkeyai/protocol/models';
 import {
   MODEL_SOURCE_ORDER,
   MODEL_SOURCE_TITLE,
@@ -70,6 +70,7 @@ export interface RemoteModel {
   maxOutputTokens: number;
   supportsVision: boolean;
   supportsReasoning: boolean;
+  reasoning?: ReasoningConfig;
   ownership: 'system' | 'user';
   /** 归属者；目录里用于判断是否「我的」 */
   ownerUserId: string | null;
@@ -85,6 +86,19 @@ export interface ModelCatalog {
   gateway: { baseUrl: string; authentication: string } | null;
 }
 
+export type ModelWriteResult = (RemoteModel & Pick<ModelSaveReceipt, 'reasoning_saved'>) | { id: string; approval_id: string };
+
+function readModelWrite(payload: unknown, userId: string, requested?: ReasoningConfig): ModelWriteResult {
+  const item = record(payload);
+  if (item && typeof item.approval_id === 'string' && typeof item.resource_id === 'string') {
+    return { id: item.resource_id, approval_id: item.approval_id };
+  }
+  const model = normalizeUserModel(payload, userId);
+  if (!requested) return model;
+  const confirmed = model.supportsReasoning && sameReasoningConfig(requested, model.reasoning);
+  return { ...model, reasoning_saved: confirmed };
+}
+
 /** 新增/修改个人模型的入参（只做对话模型）。 */
 export interface ModelDraft {
   modelId: string;
@@ -96,6 +110,8 @@ export interface ModelDraft {
   contextWindow: number;
   maxOutputTokens: number;
   supportsVision: boolean;
+  supportsReasoning?: boolean;
+  reasoning?: ReasoningConfig;
 }
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -157,6 +173,7 @@ export function normalizeRemoteModel(
     contextWindow,
     maxOutputTokens: num(item.max_output_tokens),
     supportsVision: item.supports_vision === true,
+    reasoning: isReasoningConfig(item.reasoning) ? item.reasoning : undefined,
     supportsReasoning: item.supports_reasoning === true,
     ownership,
     ownerUserId,
@@ -222,6 +239,7 @@ export function normalizeUserModel(
     contextWindow: num(advanced?.context_window_tokens),
     maxOutputTokens: num(advanced?.max_output_tokens),
     supportsVision: advanced?.supports_vision === true,
+    reasoning: isReasoningConfig(advanced?.reasoning) ? advanced.reasoning : undefined,
     supportsReasoning: advanced?.supports_reasoning === true,
     ownership: 'user',
     ownerUserId,
@@ -291,7 +309,7 @@ export function modelDraftAddress(value: string): { url: string; error?: never }
 }
 
 /** 提交给服务端的模型正文；创建与修改共用。 */
-function bodyOf(draft: ModelDraft, creating: boolean): Record<string, unknown> {
+export function modelWriteBody(draft: ModelDraft, creating: boolean) {
   const validated = checkModelDraft(draft, creating);
   if ('field' in validated) throw new ApiError('invalid_model', 0, validated.message);
   return {
@@ -305,6 +323,8 @@ function bodyOf(draft: ModelDraft, creating: boolean): Record<string, unknown> {
       context_window_tokens: draft.contextWindow,
       max_output_tokens: draft.maxOutputTokens,
       supports_vision: draft.supportsVision,
+      ...(draft.supportsReasoning !== undefined && { supports_reasoning: draft.supportsReasoning }),
+      ...(draft.supportsReasoning && draft.reasoning && { reasoning: draft.reasoning }),
     },
   };
 }
@@ -314,50 +334,47 @@ export async function fetchUserModel(
   source: ModelSource,
   modelId: string,
 ): Promise<RemoteModel> {
-  const token = await source.getToken();
-  const payload = await requestJson<unknown>(
-    joinUrl(source.serverUrl, `/api/v1/models/${encodeURIComponent(modelId)}`),
-    { token },
-    'models.get',
-  );
-  return normalizeUserModel(payload, source.userId);
+  const url = joinUrl(source.serverUrl, `/api/v1/models/${encodeURIComponent(modelId)}`);
+  return readUserModel(url, await source.getToken(), source.userId);
+}
+
+async function readUserModel(url: string, token: string, userId: string): Promise<RemoteModel> {
+  return normalizeUserModel(await requestJson<unknown>(url, { token }, 'models.get'), userId);
 }
 
 /** 创建个人模型；返回归一后的详情。 */
 export async function createUserModel(
   source: ModelSource,
   draft: ModelDraft,
-): Promise<RemoteModel> {
+): Promise<ModelWriteResult> {
   const token = await source.getToken();
   const payload = await requestJson<unknown>(
     joinUrl(source.serverUrl, '/api/v1/models'),
     {
       method: 'POST',
       token,
-      body: bodyOf(draft, true),
+      body: modelWriteBody(draft, true),
     },
     'models.create',
   );
-  return normalizeUserModel(payload, source.userId);
+  return readModelWrite(payload, source.userId, draft.reasoning);
 }
 
-/** 修改自己的模型；api_key 为空时服务端保留原密钥。 */
+/** 修改模型时省略未改档位。PUT 携带最新开关，服务端据此保留当前档位。 */
 export async function updateUserModel(
   source: ModelSource,
   modelId: string,
   draft: ModelDraft,
-): Promise<RemoteModel> {
+): Promise<ModelWriteResult> {
+  const body = modelWriteBody(draft, false);
+  const url = joinUrl(source.serverUrl, `/api/v1/models/${encodeURIComponent(modelId)}`);
   const token = await source.getToken();
-  const payload = await requestJson<unknown>(
-    joinUrl(source.serverUrl, `/api/v1/models/${encodeURIComponent(modelId)}`),
-    {
-      method: 'PUT',
-      token,
-      body: bodyOf(draft, false),
-    },
-    'models.update',
-  );
-  return normalizeUserModel(payload, source.userId);
+  if (draft.supportsReasoning === undefined) {
+    const current = await readUserModel(url, token, source.userId);
+    body.advanced_config.supports_reasoning = current.supportsReasoning;
+  }
+  const payload = await requestJson<unknown>(url, { method: 'PUT', token, body }, 'models.update');
+  return readModelWrite(payload, source.userId, draft.reasoning);
 }
 
 /** 删除自己的模型；服务端软删除并清除分享。 */
@@ -382,6 +399,7 @@ export function toModelOption(model: RemoteModel): ModelOption {
     upstreamModelId: model.modelId || undefined,
     contextWindow: model.contextWindow,
     supportsVision: model.supportsVision,
+    ...(model.reasoning && { reasoning: model.reasoning }),
     ownership: model.ownership,
     mine: model.mine,
     ownerName: model.ownerName ?? undefined,

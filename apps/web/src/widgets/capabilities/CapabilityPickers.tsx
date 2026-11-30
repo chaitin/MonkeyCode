@@ -4,6 +4,7 @@
  * [POS]: composer 能力菜单的交互视图；每次打开固定排序依据，状态实时更新，重开才重排；内置专家不参与这次重排；详情返回沿用本次顺序；派生专家保留原文与多语言检索来源。内置连接器共用本地化名称，没有可用凭证时才交回协调器打开配置。
  * 配置锁定时保留各类选择和可搜索列表，禁用切换、使用技能及管理操作。专家搜索保留未过滤列表的高度，不随结果移动输入框。
  * 连接器和凭据的自定义名称按自身书写方向显示。
+ * 设备定时连接器复用任务页译名，搜索同时接受显示名和服务原名。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDesignAvailable, useDesignUnavailableKey } from '@/services/design/availability'
@@ -198,7 +199,7 @@ export function ToolsPanel({ builtin, connections, onConfigureConnection, ...pro
   const catalogs = useConnectorToolCatalogs(connections, view?.kind === 'connection' ? view.id : undefined, searching)
   const namedConnections = catalogs.rows.map(connection => {
     if (!connection.builtin) return connection
-    const name = t('capabilities.tools.builtinConnections.' + connection.builtin)
+    const name = connection.builtin === 'schedules' ? t('schedule.title') : t('capabilities.tools.builtinConnections.' + connection.builtin)
     const description = connection.builtin === 'browser' ? t(host.platform === 'ohos' ? 'browserControl.hintOhos' : 'browserControl.hint') : connection.description
     return { ...connection, name, description, search: [name, connection.name, description, connection.search].filter(Boolean).join(' ') }
   })

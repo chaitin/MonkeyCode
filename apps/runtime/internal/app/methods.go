@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖协议方法表与运行时子系统。
+ * [INPUT]: 依赖协议方法表、模型思考档位枚举与运行时子系统。
  * [OUTPUT]: 按单项保存设备资源默认值，写入回执先于变更通知分配修订；保存独立的摘要生成偏好；注册 ACP 握手并提供当前界面语言提取、会话配置和同任务专家切换路由；工作区上下文查询交给 session_context.go；切换请求核对观察版本；远程设计执行另校验策略与权限，容器提示词支持独立标题。暴露会话目标控制、Goal 模式能力与新目标默认 Token 预算设置。
  * [POS]: 对客户端暴露经过校验的运行时能力；握手实现交给 initialize.go，本机诊断交给 runtime_diagnostics.go。 指定类别的配置同步只拉取该目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -17,7 +17,6 @@ import (
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/access"
 	"github.com/chaitin/MonkeyAI/runtime/internal/capability"
-	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/httpserver"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
@@ -684,28 +683,23 @@ func (a *App) registerConfig() {
 		if err != nil {
 			return nil, err
 		}
-		thinking, _, err := p.requireThinking("thinking", false)
+		thinking, _, err := p.requireThinking("thinking", true)
 		if err != nil {
 			return nil, err
 		}
-		for _, m := range a.models.ChatModels() {
-			if m.ID != model {
-				continue
-			}
-			base := ""
-			if a.configSync != nil && a.configSync.Gateway() != nil {
-				base = a.configSync.Gateway().BaseURL
-			}
-			normalized, err := modelsValidateThinking(m.Protocol, thinking, m.Model, base)
-			if err != nil {
-				return nil, err
-			}
-			if err := a.local.RememberThinking(m.ID, normalized); err != nil {
-				return nil, err
-			}
-			return map[string]any{"model": m.ID, "thinking": normalized}, nil
+		if !a.models.HasChatModel(model) {
+			return nil, jsonrpc.ResourceNotFound(model)
 		}
-		return nil, jsonrpc.ResourceNotFound(model)
+		if !models.ValidThinking(thinking) {
+			return nil, jsonrpc.InvalidParams("invalid_thinking")
+		}
+		if thinking != nil && !thinking.Enabled {
+			thinking.Effort = ""
+		}
+		if err := a.local.RememberThinking(model, thinking); err != nil {
+			return nil, err
+		}
+		return map[string]any{"model": model, "thinking": thinking}, nil
 	})
 	a.registerDrafts()
 	a.registerReporting()
@@ -740,10 +734,6 @@ func (a *App) registerConfig() {
 	a.withParams("_monkeyai/capabilities/list", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		return a.capabilitiesSnapshot(), nil
 	})
-}
-
-func modelsValidateThinking(protocol string, thinking *engine.Thinking, model, baseURL string) (engine.Thinking, error) {
-	return models.ValidateThinking(protocol, thinking, model, baseURL)
 }
 
 // CapabilityTarget 给 /cap/<server>/mcp 找转发目标；没有注册这个服务或注册它的连接已断开时为空。

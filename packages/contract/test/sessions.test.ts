@@ -1,7 +1,14 @@
+/**
+ * [INPUT]: 依赖隔离的执行设备、账号目录替身、ACP 客户端和会话金样。
+ * [OUTPUT]: 验证会话生命周期、后台任务停止，及旧目录下思考偏好的保存与继承。
+ * [POS]: 会话公开协议的黑盒回归，跨客户端核对设备状态。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { expectGolden } from '../src/golden.ts'
 import { client, newSession, prompt, scenario, transcript } from '../src/harness.ts'
+import { jsonFile, MODEL_ID } from '../src/control-plane.ts'
 
 // 会话的一生：新建、对话、列表、历史、大纲、改名、置顶、换模式、关闭，另一个客户端载入回放并接着对话，最后删除。
 // 两个连接各自的往来都入金样：广播给其他客户端的通知也是契约。
@@ -34,6 +41,26 @@ test('a session from creation to deletion, seen from two clients', { timeout: 60
     firstWhileSecondWorks: transcript(first, n, before),
     second: transcript(second, n, from),
   })
+})
+
+test('旧目录里的自建模型可记住 medium，新会话继承显式选择', async t => {
+  const mine = {
+    id: MODEL_ID, model: 'deepseek-flash', display_name: 'deepseek-flash', protocol: 'anthropic',
+    ownership_type: 'user', user: { id: 'owner', name: 'Owner' }, credit_multiplier: 1,
+    context_window_tokens: 200000, max_output_tokens: 32000, supports_vision: true, supports_reasoning: false,
+  }
+  const catalog = { version: 'legacy', model_gateway: { base_url: 'https://gateway.invalid/v1', authentication: 'api_key' }, models: [mine] }
+  const { rt } = await scenario(t, { resources: { files: { '/api/v1/models': jsonFile(catalog) } } })
+  const wire = await client(rt)
+  const thinking = { enabled: true, effort: 'medium' }
+  const receipt = await wire.request('_monkeyai/preferences/model-thinking/set', { model: MODEL_ID, thinking })
+  assert.deepEqual(receipt, { model: MODEL_ID, thinking })
+
+  const next = await client(rt)
+  const config = await next.request<{ models: { thinking: Record<string, unknown> } }>('_monkeyai/config/get', {})
+  assert.deepEqual(config.models.thinking[MODEL_ID], thinking)
+  const created = await next.request<{ _meta: { thinking: unknown } }>('session/new', { cwd: rt.workspace, mcpServers: [], _meta: { model: MODEL_ID } })
+  assert.deepEqual(created._meta.thinking, thinking)
 })
 
 for (const type of ['process', 'agent'] as const) test(`manually stopping a background ${type} updates its state without waking the parent`, { timeout: 60_000 }, async t => {

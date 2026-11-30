@@ -1,5 +1,5 @@
 // [INPUT]: 依赖资源偏好类型、资源 UUID 校验与知识库选择上限。
-// [OUTPUT]: 提供资源选择校验、克隆和单次变更；内置工具过滤与会话选库共用此入口。
+// [OUTPUT]: 提供资源选择校验、克隆和按顺序应用的单项或批量变更；序列化时保留显式清空的 ID 数组。
 // [POS]: store 的资源偏好纯函数；LocalConfig 与会话存储负责落盘。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -97,7 +97,7 @@ func ValidateResourcePreferences(value ResourcePreferences) (ResourcePreferences
 type PreferenceChange struct {
 	Kind         string   `json:"kind"`
 	ID           string   `json:"id,omitempty"`
-	IDs          []string `json:"ids,omitempty"`
+	IDs          []string `json:"ids,omitzero"`
 	Enabled      *bool    `json:"enabled,omitempty"`
 	Server       string   `json:"server,omitempty"`
 	Name         string   `json:"name,omitempty"`
@@ -137,8 +137,32 @@ func (p ResourcePreferences) Clone() ResourcePreferences {
 
 // ChangeResourcePreferences 应用一次变化并校验结果。
 func ChangeResourcePreferences(previous ResourcePreferences, change PreferenceChange) (ResourcePreferences, error) {
+	return ApplyResourceChanges(previous, []PreferenceChange{change})
+}
+
+// ApplyResourceChanges 在同一份副本上按顺序应用变更，出错时保留原始偏好。
+func ApplyResourceChanges(previous ResourcePreferences, changes []PreferenceChange) (ResourcePreferences, error) {
+	next := previous.Clone()
+	for i, change := range changes {
+		if err := next.applyChange(change); err != nil {
+			return ResourcePreferences{}, err
+		}
+		next.BuiltinTools = migrateToolFilter(next.BuiltinTools)
+		if change.Kind == "builtin_tool" && i < len(changes)-1 {
+			// 后续开关可能删除刚写入的名字，先按单项变更的规则校验。
+			filter, err := ToolFilterInput(next.BuiltinTools)
+			if err != nil {
+				return ResourcePreferences{}, err
+			}
+			next.BuiltinTools = filter
+		}
+	}
+	return ValidateResourcePreferences(next)
+}
+
+func (next *ResourcePreferences) applyChange(change PreferenceChange) error {
 	if change.Kind != "connector_credential" && change.Kind != "skill_selection" && change.Kind != "knowledge_selection" && change.Enabled == nil {
-		return ResourcePreferences{}, errors.New("Invalid resource choice")
+		return errors.New("Invalid resource choice")
 	}
 	key := func(value string) (string, error) {
 		if value == "" || len(value) > 256 || value != strings.TrimSpace(value) {
@@ -146,17 +170,16 @@ func ChangeResourcePreferences(previous ResourcePreferences, change PreferenceCh
 		}
 		return value, nil
 	}
-	next := previous.Clone()
 	switch change.Kind {
 	case "knowledge_selection":
 		ids, err := ValidateKnowledgeSelection(change.IDs)
 		if err != nil {
-			return ResourcePreferences{}, err
+			return err
 		}
 		next.KnowledgeBaseIDs = ids
 	case "skill_selection":
 		if len(change.IDs) > 10000 {
-			return ResourcePreferences{}, errors.New("Invalid skill selection")
+			return errors.New("Invalid skill selection")
 		}
 		for id := range next.Enabled {
 			if strings.HasPrefix(id, "skill/") {
@@ -166,21 +189,21 @@ func ChangeResourcePreferences(previous ResourcePreferences, change PreferenceCh
 		for _, id := range change.IDs {
 			clean, err := key(id)
 			if err != nil {
-				return ResourcePreferences{}, err
+				return err
 			}
 			if !strings.HasPrefix(clean, "skill/") {
-				return ResourcePreferences{}, errors.New("Invalid skill identity")
+				return errors.New("Invalid skill identity")
 			}
 			next.Enabled[clean] = true
 		}
 	case "connector_credential":
 		id, err := ResourceID(change.ConnectorID)
 		if err != nil {
-			return ResourcePreferences{}, err
+			return err
 		}
 		credential, err := ResourceID(change.CredentialID)
 		if err != nil {
-			return ResourcePreferences{}, err
+			return err
 		}
 		if next.ConnectorBindings[id] != credential {
 			delete(next.ToolStates, ConnectorServerKey(id))
@@ -190,17 +213,17 @@ func ChangeResourcePreferences(previous ResourcePreferences, change PreferenceCh
 	case "resource":
 		id, err := key(change.ID)
 		if err != nil {
-			return ResourcePreferences{}, err
+			return err
 		}
 		next.Enabled[id] = *change.Enabled
 	case "mcp_tool":
 		server, err := key(change.Server)
 		if err != nil {
-			return ResourcePreferences{}, err
+			return err
 		}
 		name, err := key(change.Name)
 		if err != nil {
-			return ResourcePreferences{}, err
+			return err
 		}
 		if next.ToolStates[server] == nil {
 			next.ToolStates[server] = map[string]bool{}
@@ -209,10 +232,10 @@ func ChangeResourcePreferences(previous ResourcePreferences, change PreferenceCh
 	case "builtin_tool":
 		name, err := key(change.Name)
 		if err != nil {
-			return ResourcePreferences{}, err
+			return err
 		}
 		if infrastructureTools[name] {
-			return ResourcePreferences{}, errors.New("Invalid builtin tool name")
+			return errors.New("Invalid builtin tool name")
 		}
 		if *change.Enabled && len(next.BuiltinTools.Whitelist) > 0 {
 			next.BuiltinTools.Whitelist = append(next.BuiltinTools.Whitelist, name)
@@ -229,8 +252,7 @@ func ChangeResourcePreferences(previous ResourcePreferences, change PreferenceCh
 		}
 		next.BuiltinTools.Blacklist = blacklist
 	default:
-		return ResourcePreferences{}, errors.New("Invalid resource choice kind")
+		return errors.New("Invalid resource choice kind")
 	}
-	next.BuiltinTools = migrateToolFilter(next.BuiltinTools)
-	return ValidateResourcePreferences(next)
+	return nil
 }
