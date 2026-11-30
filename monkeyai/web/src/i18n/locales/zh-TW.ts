@@ -2865,9 +2865,9 @@ export const zhTW = {
         rules: "一般成員新增或修改規則",
       },
       additionPolicy: {
-        allow: "允許",
+        allow: "允許操作",
         approval: "需要審核",
-        deny: "禁止",
+        deny: "禁止操作",
         confirmTitle: "確認修改資源權限？",
         confirmDescription: "確定將「{{setting}}」從「{{from}}」改為「{{to}}」嗎？",
         cancel: "取消",

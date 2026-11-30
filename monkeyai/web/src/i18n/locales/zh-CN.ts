@@ -2925,9 +2925,9 @@ export const zhCN = {
         rules: "普通成员添加或修改规则",
       },
       additionPolicy: {
-        allow: "允许",
+        allow: "允许操作",
         approval: "需要审核",
-        deny: "禁止",
+        deny: "禁止操作",
         confirmTitle: "确认修改资源权限？",
         confirmDescription: "确定将“{{setting}}”从“{{from}}”改为“{{to}}”吗？",
         cancel: "取消",
