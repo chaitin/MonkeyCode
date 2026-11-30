@@ -2,7 +2,7 @@
  * [INPUT]: 依赖模型目录、账号品牌、设置状态、媒体选择 hook、思考能力规则与共享菜单、页签和 PickerSearchInput；会话页注入上下文用量、压缩动作与只看状态。
  * [OUTPUT]: 提供统一模型入口，按对话、图片、视频分类选择，切换分类时列表回到顶部。入口只显示模型名，上下文到 80% 亮警示色小点；分类页签和思考深度共用同一块选中滑板。弹窗底部依次是思考深度分段按钮（点一下生效、弹窗留着）、上下文细进度条与压缩、管理模型，媒体分类独立保存选择。执行中可打开只看，不能修改；菜单内保存期间不插入只看提示，保留可用模型与深度按钮的明度，选中底板按按钮实际位置滑动，档位与语言变化后重新对齐，保持布局和列表视觉稳定。
  * [POS]: 首页与会话页共用模型菜单；页签只包分类按钮，模型项与深度项共用菜单导航索引，避免跨列表高亮串用。各用途内按归属分组，仅共享模型展示所有者，仅团队模型展示积分倍率；思考深度与上下文用量都属于当前对话模型。
- * 模型和分享人的自定义名称按自身书写方向显示。思考档位按实际宽度使用单行分段或子菜单。聊天直接选中生效档位，只有点选深度才记入个人偏好。
+ * 模型和分享人的自定义名称按自身书写方向显示。思考档位在分段与子菜单间切换时保留键盘焦点。聊天直接选中生效档位，只有点选深度才记入个人偏好。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
@@ -34,6 +34,8 @@ import './session-controls.css'
 
 /** 上下文用量按 K / M 缩写：弹窗里一眼读完，精确值留在读屏标签和悬停提示里。 */
 const tokens = (value: number) => value >= 1_000_000 ? `${Math.round(value / 100_000) / 10}M` : value >= 1000 ? `${Math.round(value / 1000)}K` : String(Math.round(value))
+
+const depthFocusSelector = '.composer-thinking-options [aria-checked="true"]:not([data-disabled]), .composer-thinking-trigger:not([data-disabled])'
 
 export function SessionControls({
   models, modelId, thinking, planEfforts, disabled = false, viewOnly = false, media, context, onCompact, onModelChange, onThinkingChange,
@@ -160,16 +162,31 @@ export function SessionControls({
   const narrowScreen = useIsMobile()
   const [depthMeasure, setDepthMeasure] = useState<HTMLDivElement | null>(null)
   const [depthSubmenu, setDepthSubmenu] = useState(false)
+  const depthPopupRef = useRef<HTMLDivElement>(null)
+  const restoreDepthFocus = useRef(false)
   useLayoutEffect(() => {
     const available = depthMeasure?.parentElement
     if (!depthMeasure || !available) return
-    const measure = () => setDepthSubmenu(depthMeasure.offsetWidth > available.offsetWidth)
+    const measure = () => {
+      const compact = depthMeasure.offsetWidth > available.offsetWidth
+      if (compact === depthSubmenu) return
+      const focused = depthMeasure.ownerDocument.activeElement
+      restoreDepthFocus.current = Boolean(available.parentElement?.contains(focused) || depthPopupRef.current?.contains(focused))
+      // 先将焦点移回持续挂载的父菜单，避免卸载子菜单时自动回到聊天工具栏。
+      if (restoreDepthFocus.current) modelMenuRef.current?.focus({ preventScroll: true })
+      setDepthSubmenu(compact)
+    }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(available)
     observer.observe(depthMeasure)
     return () => observer.disconnect()
-  }, [depthMeasure])
+  }, [depthMeasure, depthSubmenu])
+  useLayoutEffect(() => {
+    if (!restoreDepthFocus.current) return
+    restoreDepthFocus.current = false
+    modelMenuRef.current?.querySelector<HTMLElement>(depthFocusSelector)?.focus({ preventScroll: true })
+  }, [depthSubmenu])
   const [thinkingElement, setThinkingElement] = useState<HTMLDivElement | null>(null)
   // 关掉弹窗就卸掉滑板，再次打开时直接落在当前档，不从旧位置滑过来。
   const indicator = useSlidingIndicator(open ? thinkingElement : null, '[aria-checked="true"]')
@@ -221,7 +238,7 @@ export function SessionControls({
                   // 先进模型列表；没有匹配的模型时落到当前思考深度，再没有才是管理模型。
                   const popup = event.currentTarget.closest('[role="menu"]')
                   const next = popup?.querySelector<HTMLElement>('.composer-model-list [role="menuitemradio"]:not([aria-disabled="true"])')
-                    ?? popup?.querySelector<HTMLElement>('.composer-thinking-options [aria-checked="true"]:not([aria-disabled="true"]), .composer-thinking-trigger:not([data-disabled])')
+                    ?? popup?.querySelector<HTMLElement>(depthFocusSelector)
                     ?? popup?.querySelector<HTMLElement>('.composer-model-manage')
                   next?.focus()
                 }
@@ -274,7 +291,7 @@ export function SessionControls({
               <DropdownMenuSubTrigger className="composer-thinking-trigger" openOnHover={false} disabled={locked || selecting || !current.ready}>
                 <span>{t('session.thinkingDepth')}</span><span className="ms-auto truncate text-muted-foreground">{depth(selectedDepth)}</span>
               </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent side={narrowScreen ? 'top' : 'inline-end'} sideOffset={4} className="composer-menu composer-thinking-menu" aria-label={t('session.thinkingDepth')} aria-busy={selecting}>
+              <DropdownMenuSubContent ref={depthPopupRef} side={narrowScreen ? 'top' : 'inline-end'} sideOffset={4} className="composer-menu composer-thinking-menu" aria-label={t('session.thinkingDepth')} aria-busy={selecting}>
                 {depthOptions}
               </DropdownMenuSubContent>
             </DropdownMenuSub> : <>

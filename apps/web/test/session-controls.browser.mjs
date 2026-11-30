@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 真实首页、会话页和统一模型菜单，生产 CSS 与本机 Chromium。
  * [OUTPUT]: 验证四主题与窄窗中的分类、搜索聚焦无内框、独立选择、键盘操作、弹层边界与跨分类滚动重置；命名主题不压缩菜单高度或抹掉深度选中底色；深度与模型高亮互不串用，保存深度期间列表节点、明度和弹层位置稳定且仍禁用；帧采样验证选中底板滑动和落点，同一模型刷新档位后重新对齐；真实滚轮可滚到底，矮窗中底部设置不重叠且可达。
- * [POS]: node apps/web/test/session-controls.browser.mjs。复用隔离预览，验证七档单行及窄窗、长译文下的子菜单，截图写临时目录。
+ * [POS]: node apps/web/test/session-controls.browser.mjs。复用隔离预览，验证七档单行、窄窗与长译文子菜单，以及布局切换时的键盘焦点。截图写临时目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
@@ -304,11 +304,12 @@ async function checkThinkingCatalogRefresh(page) {
     assert.equal(await menu.getByText(/默认思考强度/).count(), 0)
     await menu.screenshot({ path: join(output, 'seven-depths-inline.png') })
     const viewport = page.viewportSize()
+    await selected.focus()
     await page.setViewportSize({ ...viewport, width: 240 })
     const compact = menu.locator('.composer-thinking-trigger')
     await compact.waitFor()
     assert.match(await compact.textContent(), /思考深度.*较高/)
-    await compact.focus()
+    assert.ok(await compact.evaluate(el => el === document.activeElement), '聚焦的档位收起后，键盘留在思考深度入口')
     await page.keyboard.press('ArrowRight')
     const sub = page.locator('.composer-thinking-menu')
     await sub.waitFor()
@@ -321,12 +322,18 @@ async function checkThinkingCatalogRefresh(page) {
     await sub.waitFor({ state: 'hidden' })
     assert.equal(await menu.isVisible(), true)
     assert.match(await compact.textContent(), /思考深度.*中等/)
+    await compact.click()
+    await sub.getByRole('menuitemradio', { checked: true }).focus()
     await page.setViewportSize(viewport)
     await selected.waitFor()
     assert.equal(await selected.textContent(), '中等')
+    assert.ok(await selected.evaluate(el => el === document.activeElement), '子菜单展开为分段时，焦点回到生效档位')
     const setLocale = locale => page.evaluate(async code => (await import('/src/shared/i18n/index.ts')).setLocale(code), locale)
+    const search = menu.getByRole('textbox')
+    await search.focus()
     await setLocale('ru-RU')
     await compact.waitFor()
+    assert.ok(await search.evaluate(el => el === document.activeElement), '切换布局不会抢走搜索框焦点')
     await compact.click()
     await page.locator('.composer-thinking-menu').getByRole('menuitemradio', { checked: true }).waitFor()
     await page.keyboard.press('Escape')
