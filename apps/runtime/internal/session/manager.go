@@ -49,23 +49,24 @@ func ModeState(mode string) map[string]any {
 
 // Deps 是管理器的依赖。
 type Deps struct {
-	SkillTools     func(string) *engine.MCPServer
-	ScheduleTools  func(id string, adaptive, active bool) *engine.MCPServer
-	Knowledge      *knowledge.Gateway
-	Reporting      *reporting.Service
-	Engine         *engine.OhMyAgent
-	Store          *store.Store
-	Library        *Library
-	Models         *models.Registry
-	Local          *store.LocalConfig
-	ProfileDir     string
-	Clients        *Registry
-	APIKey         func() string
-	Log            func(line string)
-	EnsureEngine   func(ctx context.Context) error
-	Closing        func() bool
-	InteractionRPC func(Client) bool
-	Identity       func() string
+	SkillTools       func(string) *engine.MCPServer
+	ExpertCandidates func(string) []engine.ExpertCandidate
+	ScheduleTools    func(id string, adaptive, active bool) *engine.MCPServer
+	Knowledge        *knowledge.Gateway
+	Reporting        *reporting.Service
+	Engine           *engine.OhMyAgent
+	Store            *store.Store
+	Library          *Library
+	Models           *models.Registry
+	Local            *store.LocalConfig
+	ProfileDir       string
+	Clients          *Registry
+	APIKey           func() string
+	Log              func(line string)
+	EnsureEngine     func(ctx context.Context) error
+	Closing          func() bool
+	InteractionRPC   func(Client) bool
+	Identity         func() string
 	// Capabilities 把在线能力装进会话；为空时没有能力系统
 	Capabilities *Capabilities
 	// Resources 是账号资源目录（没登录时为 nil）；SyncCatalogs 立即同步一次服务端目录；ModelsCatalog 给出模型清单与目录是否就绪
@@ -107,16 +108,17 @@ func NewManager(deps Deps) *Manager {
 		Log:            deps.Log,
 	})
 	m.resources = newResources(resourcesDeps{
-		skillTools:    deps.SkillTools,
-		scheduleTools: deps.ScheduleTools,
-		knowledge:     deps.Knowledge,
-		engine:        deps.Engine,
-		library:       deps.Library,
-		local:         deps.Local,
-		profileDir:    deps.ProfileDir,
-		closing:       deps.Closing,
-		current:       func(s *LiveSession) bool { return m.sessions[s.stored.ID] == s },
-		find:          func(id string) *LiveSession { return m.sessions[id] },
+		skillTools:       deps.SkillTools,
+		expertCandidates: deps.ExpertCandidates,
+		scheduleTools:    deps.ScheduleTools,
+		knowledge:        deps.Knowledge,
+		engine:           deps.Engine,
+		library:          deps.Library,
+		local:            deps.Local,
+		profileDir:       deps.ProfileDir,
+		closing:          deps.Closing,
+		current:          func(s *LiveSession) bool { return m.sessions[s.stored.ID] == s },
+		find:             func(id string) *LiveSession { return m.sessions[id] },
 		active: func() []*LiveSession {
 			m.mu.Lock()
 			defer m.mu.Unlock()

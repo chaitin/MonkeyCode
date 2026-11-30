@@ -2,10 +2,12 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/access"
@@ -41,23 +43,16 @@ func TestChatExpertSearchBundledDesign(t *testing.T) {
 		t.Fatalf("内置包未装入测试目录：%v", err)
 	}
 	current := func() error { return nil }
-	for _, query := range []string{"设计专家", " DESIGN EXPERT ", "monkeyai-design"} {
-		raw, _ := json.Marshal(map[string]string{"query": query})
-		v, err := a.searchChatExperts(t.Context(), raw, "zh-CN", current)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rows := v.(expertResultPage).Results
-		if len(rows) != 1 || rows[0]["id"] != bundle.ID || rows[0]["name"] != "设计专家" || rows[0]["builtin"] != true || rows[0]["read_only"] != true {
-			t.Fatalf("%q: %v", query, rows)
-		}
+	rows := a.expertCandidates("zh-CN")
+	if len(rows) != 1 || rows[0].ID != bundle.ID || rows[0].Name != "设计专家" {
+		t.Fatal(rows)
 	}
 	found := false
 	for _, tool := range a.sessionManagementTools() {
-		if tool.Name == "expertSearch" {
+		if tool.Name == expertGetTool.Name {
 			found = true
 		}
-		if tool.Name == "ExpertFind" || tool.Name == expertFlowTool.Name {
+		if tool.Name == "expertSearch" || tool.Name == "ExpertFind" || tool.Name == expertFlowTool.Name {
 			t.Fatal(tool.Name)
 		}
 	}
@@ -70,7 +65,7 @@ func TestChatExpertSearchBundledDesign(t *testing.T) {
 	})
 	a.resources = configsync.NewResourceSync(configsync.ResourceOptions{API: api, ProfileDir: a.opts.ProfileDir, UserID: a.opts.UserID})
 	t.Cleanup(a.resources.Stop)
-	v, err := a.searchChatExperts(t.Context(), json.RawMessage(`{"id":"monkeyai-design"}`), "zh-CN", current)
+	v, err := a.getChatExpert(t.Context(), json.RawMessage(`{"id":"monkeyai-design"}`), "zh-CN", current)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,11 +74,59 @@ func TestChatExpertSearchBundledDesign(t *testing.T) {
 	if row["name"] != "设计专家" || row["read_only"] != true || !strings.Contains(string(b), "poster-design") {
 		t.Fatal(row)
 	}
-	if _, err := a.searchChatExperts(t.Context(), json.RawMessage(`{"id":"not-listed"}`), "zh-CN", current); err == nil {
+	if _, err := a.getChatExpert(t.Context(), json.RawMessage(`{"id":"not-listed"}`), "zh-CN", current); err == nil {
 		t.Fatal("未知编号不能绕过可见目录")
 	}
 	_, err = a.expertWorkflows(t.Context(), expertFlowTool.Name, json.RawMessage(`{"id":"monkeyai-design","revision":"1","route_id":"a","workflow":"null"}`), func(string) error { t.Fatal("内置专家不应触发编辑确认"); return nil }, current)
 	if err == nil || !strings.Contains(err.Error(), "只读") {
 		t.Fatalf("内置专家必须只读：%v", err)
+	}
+}
+
+func TestExpertDetailRevocation(t *testing.T) {
+	a, _ := configApp(t, access.SessionRead)
+	var rev atomic.Int32
+	api := expertImportRPCBackend(t, a, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/experts" {
+			t.Errorf("不应访问编辑详情：%s", r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		v := rev.Load()
+		rows := []any{}
+		for i := 0; i < 25; i++ {
+			if i == 0 && v != 0 {
+				continue
+			}
+			name := "共享专家"
+			if i == 1 && v != 0 {
+				name = "评审员"
+			}
+			rows = append(rows, map[string]any{"id": fmt.Sprintf("expert-%02d", i), "name": name, "available": true, "version": "1", "ownership_type": "team"})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"version": fmt.Sprint(v), "experts": rows})
+	})
+	a.resources = configsync.NewResourceSync(configsync.ResourceOptions{API: api, ProfileDir: a.opts.ProfileDir, UserID: a.opts.UserID})
+	t.Cleanup(a.resources.Stop)
+	refresh := func() { a.resources.RefreshAfterMutation(t.Context(), []string{"experts"}) }
+	refresh()
+	read := func(id string) error {
+		raw, _ := json.Marshal(map[string]string{"id": id})
+		_, err := a.getChatExpert(t.Context(), raw, "zh-CN", func() error { return nil })
+		return err
+	}
+	if err := read("expert-00"); err != nil {
+		t.Fatal(err)
+	}
+	rev.Add(1)
+	refresh()
+	if err := read("expert-00"); err == nil {
+		t.Fatal("撤权后仍返回详情")
+	}
+	if err := read("expert-01"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.getChatExpert(t.Context(), json.RawMessage(`{"query":"评审"}`), "zh-CN", func() error { return nil }); err == nil {
+		t.Fatal("详情接口不接受关键词")
 	}
 }

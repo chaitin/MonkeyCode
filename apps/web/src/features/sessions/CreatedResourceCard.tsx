@@ -11,7 +11,7 @@ import { FileReference, MarkdownFileContext } from '@/shared/markdown/MarkdownFi
 const expert = 'mcp__desktop_skills__ExpertCreate'
 const skill = 'mcp__desktop_skills__SkillCreate'
 const search = 'mcp__desktop_skills__expertSearch', legacyFind = 'mcp__desktop_skills__ExpertFind', update = 'mcp__desktop_skills__ExpertWorkflowUpdate'
-const isSearch = (name?: string) => name === search || name === legacyFind
+const isSearch = (name?: string) => name === 'mcp__desktop_skills__ExpertGet' || name === search || name === legacyFind
 const slug = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/
 
 export function isCreationCall(call?: ToolCallView): call is ToolCallView {

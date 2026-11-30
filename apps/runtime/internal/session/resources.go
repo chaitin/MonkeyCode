@@ -76,24 +76,25 @@ type Configuration struct {
 
 // resourcesDeps 是协调器从管理器拿的依赖。
 type resourcesDeps struct {
-	skillTools    func(string) *engine.MCPServer
-	scheduleTools func(id string, adaptive, active bool) *engine.MCPServer
-	knowledge     *knowledge.Gateway
-	engine        *engine.OhMyAgent
-	library       *Library
-	local         *store.LocalConfig
-	profileDir    string
-	closing       func() bool
-	current       func(s *LiveSession) bool
-	find          func(sessionID string) *LiveSession
-	active        func() []*LiveSession
-	writeState    func(s *LiveSession, patch store.StatePatch) error
-	reportTools   func(s *LiveSession)
-	broadcast     func(method string, params any)
-	log           func(line string)
-	apiKey        func() string
-	identity      func() string
-	language      func(string) string
+	skillTools       func(string) *engine.MCPServer
+	expertCandidates func(string) []engine.ExpertCandidate
+	scheduleTools    func(id string, adaptive, active bool) *engine.MCPServer
+	knowledge        *knowledge.Gateway
+	engine           *engine.OhMyAgent
+	library          *Library
+	local            *store.LocalConfig
+	profileDir       string
+	closing          func() bool
+	current          func(s *LiveSession) bool
+	find             func(sessionID string) *LiveSession
+	active           func() []*LiveSession
+	writeState       func(s *LiveSession, patch store.StatePatch) error
+	reportTools      func(s *LiveSession)
+	broadcast        func(method string, params any)
+	log              func(line string)
+	apiKey           func() string
+	identity         func() string
+	language         func(string) string
 	// capabilities 把在线能力装进配置；supportsImages 是会话当前模型能否看图（锁内调用）
 	capabilities   *Capabilities
 	supportsImages func(s *LiveSession) bool
@@ -226,6 +227,10 @@ func (r *Resources) decorateWithSchedule(config *engine.ResourceConfig, preferen
 	}
 	if r.deps.skillTools != nil && scope.ID != "" && !scope.NamedOnly && !scope.unattended {
 		if server := r.deps.skillTools(scope.ID); server != nil {
+			if r.deps.expertCandidates != nil && r.deps.engine != nil && r.deps.engine.Info().Has("expertCatalog") {
+				rows := r.deps.expertCandidates(language)
+				config.ExpertCatalog = &rows
+			}
 			config.MCPConfig.Servers = append(config.MCPConfig.Servers, *server)
 		}
 	}

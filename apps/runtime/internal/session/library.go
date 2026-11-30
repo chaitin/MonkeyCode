@@ -151,7 +151,6 @@ type lease struct {
 type Library struct {
 	mu                    sync.Mutex
 	Revision              int64
-	expertDirectoryEpoch  uint64
 	contentKey            string
 	Skills                []CompiledSkill
 	Rules                 []ConversationRule
@@ -189,13 +188,6 @@ func (l *Library) Snapshot() LibrarySnapshot {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return LibrarySnapshot{Rules: append([]ConversationRule{}, l.Rules...), Skills: append([]CompiledSkill{}, l.Skills...), Experts: append([]CompiledExpert{}, l.Experts...), Revision: l.Revision}
-}
-
-// ExpertDirectoryEpoch 也覆盖翻译等不改变执行版本的展示信息。
-func (l *Library) ExpertDirectoryEpoch() uint64 {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.expertDirectoryEpoch
 }
 
 // CurrentRevision 是编目版本（锁内读）。
@@ -346,7 +338,8 @@ func (l *Library) Refresh() {
 	var serverSummary []any
 	if l.source != nil {
 		for _, expert := range l.source.ServerExperts() {
-			serverSummary = append(serverSummary, []any{expert.ID, expert.Version, expert.Available, expert.Issues})
+			// 公开目录可独立于执行包改名、翻译或调整来源；活动会话也要收到这些变化。
+			serverSummary = append(serverSummary, []any{expert.ID, expert.Version, expert.Available, expert.Issues, expert.Name, expert.Description, expert.NameI18n, expert.DescriptionI18n, expert.Scope, expert.Origin})
 			definition := ExpertDefinition{ID: expert.ID, Name: expert.Name, Description: expert.Description, BuiltinTools: store.ToolFilter{}, SkillIDs: []string{}, RuleIDs: []string{}, Connectors: []ConnectorDependency{}}
 			private := map[string]string{}
 			if m := expert.Manifest; m != nil {
@@ -395,7 +388,6 @@ func (l *Library) Refresh() {
 	}
 	experts = l.compileCapabilityExperts(experts)
 	l.Experts = experts
-	l.expertDirectoryEpoch++
 	if l.source == nil || l.source.Ready("experts") {
 		for id := range l.expertVersions {
 			if !ids[id] {
@@ -461,7 +453,7 @@ func listAny(value any) []any {
 func expertSummaries(experts []CompiledExpert) []any {
 	out := []any{}
 	for _, expert := range experts {
-		out = append(out, []any{expert.ID, expert.Version, expert.Enabled, expert.Error})
+		out = append(out, []any{expert.ID, expert.Version, expert.Enabled, expert.Error, expert.Scope, expert.Origin, expert.Definition.Name, expert.Definition.Description, expert.Definition.NameI18n, expert.Definition.DescriptionI18n})
 	}
 	return out
 }

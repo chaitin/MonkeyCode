@@ -157,5 +157,7 @@
 
 `chat_expert.go` 复用本机会话管理通道。ExpertCreate 只创建个人账号专家，支持关联可见的账号技能；不生成 ZIP、不分享、不切换当前会话专家。名称、角色设定和关联技能由发起页面确认。成功后后台刷新专家目录；结果未知时只核对目录，不重发创建。真实引擎回归从空目录开始，再开一段对话核对专家角色和技能正文。
 
-`chat_expert_search.go` / `chat_expert_index.go`：expertSearch 按选择器可见目录索引名称、简介、翻译与编号，不索引角色或技能正文。按精确、短语、全部关键词排序；每页 20 项。查询、语言或目录内容变化后重新翻页；身份变化或撤权不得复用旧结果。
+`expert_candidates.go`：仅向支持 expertCatalog 的引擎下发选择器可见的专家名称、简介、译名、来源和编号。引擎 ExpertSearch 只返回候选，Runtime ExpertGet 按准确编号核对权限和最新版本。Runtime 不提供关键词搜索；只保留历史回执的读取兼容。目录不得包含角色或技能正文。
 `chat_expert_flow.go`：仅本人账号专家读取编辑详情，ExpertWorkflowUpdate 按账号版本只替换一条路线。发起页先展示前后定义；自定义答复返回调整要求，不视为同意。步骤只引用已绑定的技能。
+
+`chat_expert_mutation.go`：ExpertUpdate 只改名称、简介和角色说明；ExpertDelete 删除整个个人专家。两者都校验所有者和版本，由发起页面确认。确认删除后立即撤下目录条目，保存后后台更新活动会话。

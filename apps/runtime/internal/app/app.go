@@ -99,7 +99,6 @@ type App struct {
 	configSync           *configsync.ConfigSync
 	models               *models.Registry
 	library              *session.Library
-	expertSearchCache    chatExpertCache
 	engine               *engine.OhMyAgent
 	clients              *session.Registry
 	sessions             *session.Manager
@@ -306,12 +305,13 @@ func New(opts Options) (_ *App, initErr error) {
 		scheduleTools = a.sessionScheduleTools
 	}
 	a.sessions = session.NewManager(session.Deps{
-		ScheduleTools: scheduleTools,
-		SkillTools:    skillTools,
-		Knowledge:     a.knowledge,
-		Reporting:     a.reporting,
-		Capabilities:  a.capabilities,
-		Resources:     a.resources,
+		ScheduleTools:    scheduleTools,
+		SkillTools:       skillTools,
+		ExpertCandidates: a.expertCandidates,
+		Knowledge:        a.knowledge,
+		Reporting:        a.reporting,
+		Capabilities:     a.capabilities,
+		Resources:        a.resources,
 		// 解析被 404 拒绝后立即同步一次服务端目录，再把内存视图和账号目录刷到最新
 		SyncCatalogs: func(ctx context.Context) {
 			if a.configSync != nil {

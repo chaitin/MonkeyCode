@@ -203,22 +203,21 @@ type ResourceOptions struct {
 
 // ResourceSync 同步账号资源目录。
 type ResourceSync struct {
-	o                    ResourceOptions
-	mu                   gosync.Mutex
-	catalogs             map[string]*controlplane.Catalog
-	rules                []ServerRule
-	skills               []ServerSkill
-	experts              []ServerExpert
-	expertDirectoryEpoch uint64
-	expertSkills         []ExpertPackage
-	connections          []map[string]any
-	rulesCache           string
-	expertPackagesJSON   string
-	manifests            manifestCache
-	packages             *SkillPackages
-	skillSources         map[string]AgentSkill
-	skillOrder           []string
-	retiredSkillNames    map[string]string
+	o                  ResourceOptions
+	mu                 gosync.Mutex
+	catalogs           map[string]*controlplane.Catalog
+	rules              []ServerRule
+	skills             []ServerSkill
+	experts            []ServerExpert
+	expertSkills       []ExpertPackage
+	connections        []map[string]any
+	rulesCache         string
+	expertPackagesJSON string
+	manifests          manifestCache
+	packages           *SkillPackages
+	skillSources       map[string]AgentSkill
+	skillOrder         []string
+	retiredSkillNames  map[string]string
 	// tags 是技能、专家、连接器各自的标签目录（按 kind），只在内存里
 	tags map[string]*tagDirectory
 	// images 是专家头像与连接器图标的缓存，只在内存里；磁盘副本在 runtime/ohmyagent/images
@@ -637,11 +636,14 @@ func (r *ResourceSync) SkillContent(ctx context.Context, id string) (map[string]
 
 var skillBody = regexp.MustCompile(`(?s)^\x{FEFF}?---\r?\n.*?\r?\n(?:---|\.\.\.)(?:\r?\n|$)`)
 
-// ExpertDirectoryState 在目录发布锁内读取版本和账号是否仍活跃。
-func (r *ResourceSync) ExpertDirectoryState() (uint64, bool) {
+// ExpertPickerDirectory captures public expert and skill rows together, never after logout.
+func (r *ResourceSync) ExpertPickerDirectory() ([]ServerExpert, []ServerSkill) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.expertDirectoryEpoch, !r.stopped
+	if r.stopped {
+		return nil, nil
+	}
+	return append([]ServerExpert(nil), r.experts...), append([]ServerSkill(nil), r.skills...)
 }
 
 // ServerExperts 是服务端专家。

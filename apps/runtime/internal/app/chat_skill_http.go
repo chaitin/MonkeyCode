@@ -129,7 +129,7 @@ func (a *App) callManagementTool(parent context.Context, sid, name string, raw j
 	if owner == nil {
 		return nil, errors.New("请从本机客户端的当前对话直接发送请求")
 	}
-	if mode == "plan" && name != "SkillFind" && name != expertSearchTool.Name {
+	if mode == "plan" && name != "SkillFind" && name != expertGetTool.Name {
 		return nil, errors.New("计划模式只可查询技能或专家")
 	}
 	ctx, cancel := context.WithTimeout(parent, 4*time.Minute)
@@ -153,11 +153,18 @@ func (a *App) callManagementTool(parent context.Context, sid, name string, raw j
 	if name == expertCreateTool.Name {
 		return a.createChatExpert(ctx, raw, func(label string) error { return confirmManagement(ctx, owner, sid, "创建专家", label) }, current)
 	}
-	if name == expertSearchTool.Name {
-		return a.searchChatExperts(ctx, raw, a.clients.Language(owner), current)
+	if name == expertGetTool.Name {
+		return a.getChatExpert(ctx, raw, a.clients.Language(owner), current)
 	}
 	if name == expertFlowTool.Name {
 		return a.expertWorkflows(ctx, name, raw, func(label string) error { return confirmManagement(ctx, owner, sid, "修改专家流程", label) }, current)
+	}
+	if name == expertUpdateTool.Name || name == expertDeleteTool.Name {
+		header := "修改专家资料"
+		if name == expertDeleteTool.Name {
+			header = "删除整个专家"
+		}
+		return a.mutateChatExpert(ctx, name, raw, func(label string) error { return confirmManagement(ctx, owner, sid, header, label) }, current)
 	}
 	p, err := decodeSkillArgs(name, raw)
 	if err != nil {

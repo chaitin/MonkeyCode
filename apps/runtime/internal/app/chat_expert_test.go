@@ -135,7 +135,7 @@ func runChatExpertThroughEngine(t *testing.T, withFlow bool) {
 	var model *httptest.Server
 	if withFlow {
 		findArgs, _ := json.Marshal(map[string]string{"id": id})
-		finder := managementTestModel(t, "mcp__desktop_skills__expertSearch", findArgs, "材料不足")
+		finder := managementTestModel(t, "mcp__desktop_skills__ExpertGet", findArgs, "材料不足")
 		model = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if useExpert.Load() {
 				finder.Config.Handler.ServeHTTP(w, r)
@@ -152,6 +152,7 @@ func runChatExpertThroughEngine(t *testing.T, withFlow bool) {
 	a, _ := operationAppWithSessionDeps(t, cancelIntegrationCatalog{url: model.URL}, engine.Options{Bin: bin}, func(a *App, d *session.Deps) {
 		a.scheduleKey = newScheduleKey()
 		d.SkillTools = a.sessionSkillTools
+		d.ExpertCandidates = a.expertCandidates
 		published = chatExpertAccount(t, a, id, skillID, &writes, withFlow)
 		a.library = session.NewLibrary(a.opts.ProfileDir, a.local, a.resources, func(string) {})
 		d.Library, d.Resources = a.library, a.resources
@@ -224,7 +225,7 @@ func runChatExpertThroughEngine(t *testing.T, withFlow bool) {
 		t.Fatal(err)
 	}
 	if withFlow {
-		found := assertChatCreationReceipt(t, a, next["sessionId"].(string), "mcp__desktop_skills__expertSearch", id, name)
+		found := assertChatCreationReceipt(t, a, next["sessionId"].(string), "mcp__desktop_skills__ExpertGet", id, name)
 		var c, f struct{ Workflows, Linked json.RawMessage }
 		if json.Unmarshal([]byte(created), &c) != nil || json.Unmarshal([]byte(found), &f) != nil || !reflect.DeepEqual(c, f) {
 			t.Fatalf("两段对话展示的图不一致：%s / %s", created, found)

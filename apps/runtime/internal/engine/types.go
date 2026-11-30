@@ -128,16 +128,17 @@ type ExpertDisplay struct {
 
 // ResourceConfig 是会话的完整资源配置。
 type ResourceConfig struct {
-	SkillCatalog     []SkillCandidate `json:"skill_catalog,omitempty"`
-	Identity         string           `json:"identity,omitempty"`
-	ResponseLanguage string           `json:"response_language,omitempty"`
-	ExpertDisplay    *ExpertDisplay   `json:"expert_display,omitempty"`
-	Revision         int64            `json:"revision"`
-	Rules            []ResourceRef    `json:"rules"`
-	Skills           []ResourceRef    `json:"skills"`
-	Experts          []ResourceRef    `json:"experts"`
-	BuiltinTools     ToolFilter       `json:"builtin_tools"`
-	MCPConfig        MCPConfig        `json:"mcp_config"`
+	ExpertCatalog    *[]ExpertCandidate `json:"expert_catalog,omitempty"`
+	SkillCatalog     []SkillCandidate   `json:"skill_catalog,omitempty"`
+	Identity         string             `json:"identity,omitempty"`
+	ResponseLanguage string             `json:"response_language,omitempty"`
+	ExpertDisplay    *ExpertDisplay     `json:"expert_display,omitempty"`
+	Revision         int64              `json:"revision"`
+	Rules            []ResourceRef      `json:"rules"`
+	Skills           []ResourceRef      `json:"skills"`
+	Experts          []ResourceRef      `json:"experts"`
+	BuiltinTools     ToolFilter         `json:"builtin_tools"`
+	MCPConfig        MCPConfig          `json:"mcp_config"`
 }
 
 type MCPConfig struct {

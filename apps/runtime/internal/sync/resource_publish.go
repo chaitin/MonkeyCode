@@ -63,10 +63,6 @@ func (r *ResourceSync) publishDirectoryLocked(kind string, catalog *controlplane
 	wasReady := r.published[kind]
 	bundle := catalog.Current()
 	before := r.stateJSON()
-	// 与可见目录在同一把锁内更新，不能等异步 OnChanged 再使旧索引失效。
-	if kind == "skills" || kind == "experts" {
-		r.expertDirectoryEpoch++
-	}
 	switch kind {
 	case "rules":
 		r.rules = []ServerRule{}

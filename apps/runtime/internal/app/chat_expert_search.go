@@ -4,37 +4,27 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"sync"
-	"unicode/utf8"
+	"reflect"
+	"strings"
+
+	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/session"
 	configsync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
 )
 
-type expertDirectoryKey struct {
-	library          *session.Library
-	source           *configsync.ResourceSync
-	local, remote    uint64
-	epoch            uint64
-	user             string
-	active, writable bool
-}
-type chatExpertCache struct {
-	sync.Mutex
-	key   expertDirectoryKey
-	index *expertTextIndex
+type expertTextRow struct {
+	ID, Name, Description, Origin, Scope string
+	Names, Descriptions                  controlplane.Localized
+	Builtin, Owned                       bool
 }
 
-func (a *App) expertDirectoryKey() expertDirectoryKey {
-	k := expertDirectoryKey{library: a.library, source: a.resources, local: a.library.ExpertDirectoryEpoch(), user: a.opts.UserID, epoch: a.logoutEpoch.Load(), writable: a.canCreateChatExpert()}
-	if k.source != nil {
-		k.remote, k.active = k.source.ExpertDirectoryState()
-	}
-	return k
+func (r expertTextRow) display(lang string) map[string]any {
+	return map[string]any{"id": r.ID, "name": session.LocalizedExpertText(r.Names, lang, r.Name), "description": session.LocalizedExpertText(r.Descriptions, lang, r.Description), "origin": r.Origin, "scope": r.Scope, "builtin": r.Builtin, "read_only": !r.Owned}
 }
 
-func (k expertDirectoryKey) rows() []expertTextRow {
-	lib := k.library.Snapshot()
+func (a *App) visibleExpertRows(id string) []expertTextRow {
+	lib := a.library.Snapshot()
 	availableSkills := map[string]bool{}
 	for _, s := range lib.Skills {
 		if s.Error == "" {
@@ -42,24 +32,30 @@ func (k expertDirectoryKey) rows() []expertTextRow {
 		}
 	}
 	var server []configsync.ServerExpert
-	if k.active {
-		server = k.source.ServerExperts()
-		for _, s := range k.source.ServerSkills() {
+	if a.resources != nil {
+		var skills []configsync.ServerSkill
+		server, skills = a.resources.ExpertPickerDirectory()
+		for _, s := range skills {
 			availableSkills["skill/server/"+s.ID] = true
 		}
 	}
-	rows := make([]expertTextRow, 0, len(lib.Experts)+len(server))
+	rows := []expertTextRow{}
 	reserved := map[string]bool{}
 	for _, e := range server {
 		reserved[e.ID] = true
-		if !e.Available {
+		if id != "" && id != e.ID {
 			continue
 		}
 		user, _ := e.User.(map[string]any)
-		rows = append(rows, expertTextRow{ID: e.ID, Name: e.Name, Description: e.Description, Names: e.NameI18n, Descriptions: e.DescriptionI18n, Origin: e.Origin, Scope: e.Scope, Owned: k.writable && e.OwnershipType == "user" && user["id"] == k.user})
+		owned := a.canCreateChatExpert() && e.OwnershipType == "user" && user["id"] == a.opts.UserID
+		// 搜索只列可用专家；按准确编号管理本人专家不要求它能运行。
+		if !e.Available && (id == "" || !owned) {
+			continue
+		}
+		rows = append(rows, expertTextRow{ID: e.ID, Name: e.Name, Description: e.Description, Names: e.NameI18n, Descriptions: e.DescriptionI18n, Origin: e.Origin, Scope: e.Scope, Owned: owned})
 	}
 	for _, e := range lib.Experts {
-		if reserved[e.ID] || !visibleLocalPickerExpert(e, func(id string) bool { return availableSkills[id] }) {
+		if id != "" && id != e.ID || reserved[e.ID] || !visibleLocalPickerExpert(e, func(id string) bool { return availableSkills[id] }) {
 			continue
 		}
 		d := e.Definition
@@ -69,31 +65,6 @@ func (k expertDirectoryKey) rows() []expertTextRow {
 }
 
 var errExpertDirectoryChanged = errors.New("专家目录已变化，请重新查询")
-
-func (a *App) chatExpertIndex() (*expertTextIndex, expertDirectoryKey, error) {
-	cache := &a.expertSearchCache
-	cache.Lock()
-	defer cache.Unlock()
-	for attempt := 0; attempt < 2; attempt++ {
-		key := a.expertDirectoryKey()
-		if cache.index != nil && cache.key == key {
-			return cache.index, key, nil
-		}
-		rows := key.rows()
-		previous := cache.key
-		previous.local, previous.remote = key.local, key.remote
-		index := cache.index
-		if index == nil || previous != key || !index.unchanged(rows) {
-			index = newExpertTextIndex(rows)
-		}
-		if a.expertDirectoryKey() != key {
-			continue
-		}
-		cache.key, cache.index = key, index
-		return index, key, nil
-	}
-	return nil, expertDirectoryKey{}, errExpertDirectoryChanged
-}
 
 func (a *App) readOnlyExpertSkills(row expertTextRow) (any, error) {
 	if row.Origin == "server" {
@@ -124,40 +95,33 @@ func (a *App) readOnlyExpertSkills(row expertTextRow) (any, error) {
 	return nil, errExpertDirectoryChanged
 }
 
-func (a *App) searchChatExperts(ctx context.Context, raw json.RawMessage, language string, current func() error) (any, error) {
-	if err := validateCatalogArgs([]scheduleTool{expertSearchTool}, expertSearchTool.Name, raw); err != nil {
+func (a *App) getChatExpert(ctx context.Context, raw json.RawMessage, language string, current func() error) (any, error) {
+	if err := validateCatalogArgs([]scheduleTool{expertGetTool}, expertGetTool.Name, raw); err != nil {
 		return nil, err
 	}
-	var p struct{ ID, Query, Cursor string }
+	var p struct{ ID string }
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, err
 	}
-	if utf8.RuneCountInString(p.Query) > 1024 || len(p.Cursor) > 128 || p.ID != "" && (p.Query != "" || p.Cursor != "") {
-		return nil, errors.New("按 id 查询详情，或传 query 与可选 cursor 翻页；关键词最多 1024 字")
+	if strings.TrimSpace(p.ID) == "" {
+		return nil, errors.New("需要准确的专家编号")
 	}
 	if err := current(); err != nil {
 		return nil, err
 	}
-	x, key, err := a.chatExpertIndex()
-	if err != nil {
-		return nil, err
+	rows := a.visibleExpertRows(p.ID)
+	if len(rows) != 1 {
+		return nil, errors.New("当前专家列表中没有此专家")
 	}
+	row := rows[0]
 	var result any
-	if p.ID == "" {
-		result, err = x.page(p.Query, language, p.Cursor)
+	var err error
+	if row.Owned {
+		result, err = a.expertWorkflows(ctx, expertGetTool.Name, raw, nil, current)
 	} else {
-		n, ok := x.byID[p.ID]
-		if !ok {
-			return nil, errors.New("当前专家列表中没有此专家")
-		}
-		row := x.docs[n].expertTextRow
-		if row.Owned {
-			result, err = a.expertWorkflows(ctx, expertSearchTool.Name, raw, nil, current)
-		} else {
-			item := row.display(language)
-			item["skills"], err = a.readOnlyExpertSkills(row)
-			result = item
-		}
+		item := row.display(language)
+		item["skills"], err = a.readOnlyExpertSkills(row)
+		result = item
 	}
 	if err != nil {
 		return nil, err
@@ -165,11 +129,8 @@ func (a *App) searchChatExperts(ctx context.Context, raw json.RawMessage, langua
 	if err = current(); err != nil {
 		return nil, err
 	}
-	if a.expertDirectoryKey() != key {
-		live, _, err := a.chatExpertIndex()
-		if err != nil || live != x {
-			return nil, errExpertDirectoryChanged
-		}
+	if !reflect.DeepEqual(rows, a.visibleExpertRows(p.ID)) {
+		return nil, errExpertDirectoryChanged
 	}
 	return result, nil
 }
