@@ -69,6 +69,12 @@ func TestChatExpertHandoffThroughEngine(t *testing.T) {
 		isContinuation := false
 		if req.Stream && len(req.Tools) > 0 && len(req.Messages) > 0 {
 			last := req.Messages[len(req.Messages)-1]
+			if last.Role == "tool" && strings.Contains(string(last.Content), "pending") && (i == 0 && !delivering.Load() || i == 2 || i == 3) {
+				t.Error("交接已登记，原专家不应再请求模型回复")
+				w.Header().Set("Content-Type", "text/event-stream")
+				io.WriteString(w, "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+				return
+			}
 			isContinuation = last.Role == "user" && strings.Contains(string(last.Content), "专家交接已完成")
 			if isContinuation || i == 1 || i == 4 {
 				var system string

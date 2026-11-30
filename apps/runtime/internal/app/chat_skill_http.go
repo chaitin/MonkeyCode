@@ -113,7 +113,11 @@ func (a *App) SkillHTTP(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			message = err.Error()
 		}
-		reply["result"] = map[string]any{"isError": err != nil, "content": []any{map[string]string{"type": "text", "text": message}}}
+		body := map[string]any{"isError": err != nil, "content": []any{map[string]string{"type": "text", "text": message}}}
+		if receipt, ok := result.(expertSwitchReceipt); err == nil && ok && receipt.Status == "pending" {
+			body["_meta"] = map[string]bool{"io.monkeyai/expertHandoff": true}
+		}
+		reply["result"] = body
 	default:
 		reply["error"] = map[string]any{"code": -32601, "message": "method_not_found"}
 	}

@@ -16,6 +16,11 @@ var expertSwitchTool = scheduleTool{
 	}},
 }
 
+type expertSwitchReceipt struct {
+	Mode   string `json:"mode"`
+	Status string `json:"status"`
+}
+
 func (a *App) requestChatExpertSwitch(sid string, raw json.RawMessage, owner session.Client, done <-chan struct{}, epoch uint64) (any, error) {
 	if err := validateCatalogArgs([]scheduleTool{expertSwitchTool}, expertSwitchTool.Name, raw); err != nil {
 		return nil, err
@@ -59,5 +64,5 @@ func (a *App) requestChatExpertSwitch(sid string, raw json.RawMessage, owner ses
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"status": status, "mode": p.Mode}, nil
+	return expertSwitchReceipt{Mode: p.Mode, Status: status}, nil
 }
