@@ -517,10 +517,7 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
         )}
 
         {(hasScheduleHistory || groups.scheduled.length > 0) && <SidebarGroup className="sidebar-section sidebar-scheduled-section">
-          <SidebarGroupLabel className="flex items-center justify-between">
-            {t('schedule.title')}
-            {showSchedules && <Button type="button" variant="ghost" size="xs" aria-current={schedulesPage ? 'page' : undefined} onClick={() => navigate('/schedules')}>{t('schedule.managePlans')}</Button>}
-          </SidebarGroupLabel>
+          <SidebarGroupLabel>{t('schedule.title')}</SidebarGroupLabel>
           <SidebarGroupContent>
             {groups.scheduled.length ? <SidebarSessionList sessions={groups.scheduled} renderSession={renderSession} navigationReveal={navigationReveal} />
               : <p className="px-2 py-1 text-xs text-muted-foreground">{t('schedule.noChatsYet')}</p>}
