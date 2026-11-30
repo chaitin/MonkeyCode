@@ -38,10 +38,12 @@ const tokens = (value: number) => value >= 1_000_000 ? `${Math.round(value / 100
 const depthFocusSelector = '.composer-thinking-options [aria-checked="true"]:not([data-disabled]), .composer-thinking-trigger:not([data-disabled])'
 
 export function SessionControls({
-  models, modelId, thinking, planEfforts, disabled = false, viewOnly = false, media, context, onCompact, onModelChange, onThinkingChange,
+  models, modelId, modelPlaceholder, thinking, planEfforts, disabled = false, viewOnly = false, media, context, onCompact, onModelChange, onThinkingChange,
 }: {
   models: ModelListing[]
   modelId?: string
+  /** 首次使用账号专家时尚未解析模型，保留手动选择入口。 */
+  modelPlaceholder?: string
   thinking: ModelThinking | null
   /** 计划菜单展示推荐强度和 default，并保留计划的显式选择。 */
   planEfforts?: readonly string[]
@@ -115,7 +117,7 @@ export function SessionControls({
   const level = ratio === undefined ? undefined : ratio >= 1 ? 'full' : ratio >= 0.8 ? 'high' : undefined
   const exact = (count?: number) => count === undefined ? '—' : Math.round(count).toLocaleString(i18n.language)
   const contextLabel = used !== undefined ? t('composer.contextLabel', { used: exact(used), size: exact(size) }) + (ratio === undefined ? '' : ` (${Math.round(ratio * 100)}%)`) : ''
-  const currentLabel = current ? current.display_name : modelId ? t('session.modelUnavailable') : t('session.selectModel')
+  const currentLabel = current ? current.display_name : modelId ? t('session.modelUnavailable') : modelPlaceholder ?? t('session.selectModel')
   const currentTitle = [current ? `${description(current)} · ${t('session.thinkingDepth')}: ${depth(selectedDepth)}` : currentLabel,
     contextLabel,
     ...mediaModels.groups.map(group => `${t('settings.models.media.' + group.kind)}: ${group.current.display_name}`),

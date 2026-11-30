@@ -3,7 +3,7 @@
  * [OUTPUT]: 发送前检查已启用连接器的凭证选择，未确定时保留草稿并打开选择弹窗，确认后先保存默认绑定再更新草稿；通过后交接到创建中对话页，再创建会话与提交首条消息。页面自上而下只有标题、任务卡片和设计分类三块：分类快捷入口放在卡片下方，选择类型时切入设计专家并换成该类型的输入提示，分类按钮留在原位并高亮当前项，不在输入框里再放一枚标签；再点已选分类会清除并恢复手动选择的专家。专家选择留在输入框内，切入设计专家即显示风格和设计系统，不要求先选类型。同步提交项目身份与目录。 目标模式使用同一创建入口并交给真实引擎，创建交接保留目标输入标记以显示气泡上方标签。
  * 按发送时的语言保存设计偏好文字，资源引用保留目录身份。
  * [POS]: 创建失败保留原稿，账号错误交给工作台通知；对话与媒体模型共用分类菜单；媒体选择优先使用页面草稿，否则回显执行设备的账号默认值；创建只提交显式选择，其余由 runtime 继承。页面组合层；远程设计入口禁用，普通任务按目标目录创建。
- * 专家创建卡片带来独立草稿；目录未列出该专家时先刷新，不用通用助理代发。设计偏好随首条消息提交。创建交接按实际提交的专家生成草稿返回地址。
+ * 专家回执沿用可选目录；目录刷新失败保留原因，已准备但编译失败的账号专家阻止提交。账号专家的默认模型与思考档位由设备解析，仅显式选择覆盖。设计偏好随首条消息提交。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useDesignAvailable, useDesignCatalogAvailable, useDesignImagesOnly, useDesignUnavailableKey } from '@/services/design/availability'
@@ -98,18 +98,29 @@ export function HomePage() {
   const [designPrimary, setDesignPrimary] = useState<DesignPrimaryCategory>()
   const [designCategory, setDesignCategory] = useState<DesignCategory>()
   const activeExpert = designPrimary ? 'monkeyai-design' : expert
+  const serverExpert = config?.server.experts.find(item => item.id === activeExpert)
+  // 未准备的专家也有编译占位错误；只有依赖已准备且编译确实失败时才拦截。
+  const compileIssue = serverExpert?.prepared ? config?.expertIssues[activeExpert] : undefined
+  const expertResourceError = compileIssue === 'expert_skill_unavailable' ? t('settings.experts.detailIssues.skill_disabled')
+    : compileIssue === 'expert_rule_unavailable' ? t('settings.experts.detailIssues.rule_missing')
+    : compileIssue && compileIssue !== 'expert_unavailable' ? friendlyError(compileIssue, t) : null
   const missingReceiptExpert = Boolean(receiptDraft && requestedExpert && activeExpert === requestedExpert &&
-    (!config?.expertSummaries.some(item => item.id === activeExpert) || config.expertIssues[activeExpert] || config.server.experts.some(item => item.id === activeExpert && !item.available)))
+    !config?.expertSummaries.some(item => item.id === activeExpert))
   const syncExperts = useSettings(s => s.syncNow)
   const [syncAttempt, setSyncAttempt] = useState(0)
-  const [checkingExpert, setCheckingExpert] = useState(false)
+  const receiptCheck = JSON.stringify([accountId, requestedExpert, receiptDraft, syncAttempt])
+  const [checkedReceipt, setCheckedReceipt] = useState<{ key: string; error?: string } | null>(null)
+  const receiptResult = ready && missingReceiptExpert && checkedReceipt?.key === receiptCheck ? checkedReceipt : null
+  const receiptError = receiptResult ? receiptResult.error ?? t('session.receiptExpertUnavailable') : null
   useEffect(() => {
-    if (!ready || !missingReceiptExpert) { setCheckingExpert(false); return }
+    if (!ready || !missingReceiptExpert) { setCheckedReceipt(null); return }
     let current = true
-    setCheckingExpert(true)
-    void syncExperts('expert').catch(() => { /* 原处保留重试入口，不降级为通用助理。 */ }).finally(() => { if (current) setCheckingExpert(false) })
+    void syncExperts('expert').then(
+      () => { if (current) setCheckedReceipt({ key: receiptCheck }) },
+      err => { if (current) setCheckedReceipt({ key: receiptCheck, error: errorMessage(err) }) },
+    )
     return () => { current = false }
-  }, [ready, missingReceiptExpert, syncExperts, syncAttempt, receiptDraft, accountId])
+  }, [ready, missingReceiptExpert, syncExperts, receiptCheck])
   const { total: resourceCount, tools } = useCapabilitySelection({ expertId: activeExpert, changes: resourceChanges })
   const designMode = activeExpert === 'monkeyai-design'
   const [selectedStyle, setSelectedStyle] = useState<DesignCatalogItem | null>(null)
@@ -117,8 +128,10 @@ export function HomePage() {
   const suggestedPrompt = useRef<string | null>(null)
   const { catalog: designCatalog, loading: designCatalogLoading, retry: retryDesignCatalog } = useDesignCatalog(catalogAvailable && designPrimary && designCategory ? design?.designType : undefined, designCategory)
   useEffect(() => { setExpert(requestedExpert); setResourceChanges([]); setDesign(requestedExpert === 'monkeyai-design' ? genericDesignTask() : undefined); setDesignPrimary(undefined); setDesignCategory(undefined); setSelectedStyle(null); setSelectedSystem(null); setMediaModelChoices({}); suggestedPrompt.current = null }, [accountId, projectId, requestedExpert])
-  const [modelChoice, setModelChoice] = useState<string>()
-  const [thinkingChoice, setThinkingChoice] = useState<{ model: string; value: ModelThinking | null } | null>(null)
+  const modelDraft = JSON.stringify([accountId, projectId, receiptDraft])
+  const [pickedModel, setPickedModel] = useState<{ draft: string; id: string; thinking: ModelThinking | null }>()
+  const modelChoice = pickedModel?.draft === modelDraft ? pickedModel : undefined
+  const inheritExpertModel = Boolean(serverExpert && !modelChoice)
   const [mode, setMode] = useState<SessionPermissionMode>('auto')
   // 草稿选择覆盖账号默认；异步配置到达时无需重置用户已选的模型。
   const [mediaModelChoices, setMediaModelChoices] = useState<{ image?: string; video?: string }>({})
@@ -136,8 +149,8 @@ export function HomePage() {
   const expertModel = experts.find((item) => item.id === activeExpert)?.default_model
   const defaultModel =
     [expertModel, config?.models.default_model_id].find((id) => models.some((model) => model.id === id && model.ready)) ?? models.find((model) => model.ready)?.id
-  const selectedModel = models.find((model) => model.id === (modelChoice ?? defaultModel))
-  const preference = thinkingChoice && thinkingChoice.model === selectedModel?.id ? thinkingChoice.value : selectedModel ? config?.models.thinking?.[selectedModel.id] : null
+  const selectedModel = models.find((model) => model.id === (modelChoice?.id ?? defaultModel))
+  const preference = modelChoice ? modelChoice.thinking : selectedModel ? config?.models.thinking?.[selectedModel.id] : null
   const selectedThinking = selectedModel
     ? thinkingForModel(preference, selectedModel, config?.models.status?.gatewayBaseUrl ?? undefined)
     : null
@@ -203,7 +216,8 @@ export function HomePage() {
   }
 
   const start = async (text: string, attachments: FileAttachment[], inputOptions?: { goal?: boolean }) => {
-    if (missingReceiptExpert) throw new Error(t('session.receiptExpertUnavailable'))
+    if (expertResourceError) throw new Error(expertResourceError)
+    if (missingReceiptExpert) throw new Error(receiptError ?? t('settings.common.loading'))
     if (designMode && remote) throw new Error(t(unavailableKey))
     if (missingProject) throw new Error(projectsError || t('projects.notFound'))
     if (!selectedModel) throw new Error(t('session.selectModel'))
@@ -222,7 +236,7 @@ export function HomePage() {
     else query.delete('expert')
     const search = query.toString()
     const returnTo = location.pathname + (search ? '?' + search : '') + (location.hash || '')
-    const creationId = beginSessionCreation({ text, attachments, goal: inputOptions?.goal, returnTo, mode, modelName: selectedModel.display_name })
+    const creationId = beginSessionCreation({ text, attachments, goal: inputOptions?.goal, returnTo, mode, modelName: inheritExpertModel ? undefined : selectedModel.display_name })
     try {
       void navigate(`/sessions/creating/${creationId}`, { flushSync: true })
       const dir = cwd
@@ -231,7 +245,7 @@ export function HomePage() {
       await createSession(
         dir,
         withInitialDesignPreferences(authoring ? text+'\n\n'+authorBrief : text, designMode, t('design.preference.header'), stylePreference, systemPreference),
-        { goal: inputOptions?.goal, projectId: selectedProject?.id, profile: activeExpert || undefined, model: selectedModel.id, thinking: sessionThinking, mode, resourceChanges, design, ...(mediaModelChoices.image || mediaModelChoices.video ? { mediaModels: mediaModelChoices } : {}) },
+        { goal: inputOptions?.goal, projectId: selectedProject?.id, profile: activeExpert || undefined, ...(inheritExpertModel ? {} : { model: selectedModel.id, thinking: sessionThinking }), mode, resourceChanges, design, ...(mediaModelChoices.image || mediaModelChoices.video ? { mediaModels: mediaModelChoices } : {}) },
         attachments,
         id => {
           if (selectedStyle || selectedSystem) {
@@ -278,7 +292,7 @@ export function HomePage() {
               <DesignResourcePicker resource="style" compact context={styleContextForPrimary(designPrimary)} selected={selectedStyle} disabled={busy} onSelect={item => { setSelectedStyle(item); setDesign(current => current ? { ...current, styleRef: item?.ref ?? null } : current) }} />
               <DesignResourcePicker resource="design-system" compact selected={selectedSystem} disabled={busy} onSelect={item => { setSelectedSystem(item); setDesign(current => current ? { ...current, designSystemRef: item?.ref ?? null } : current) }} />
             </> : undefined}
-            disabled={!ready || busy || pickingFolder || missingProject || folderMissing || !selectedModel?.ready || missingReceiptExpert}
+            disabled={!ready || busy || pickingFolder || missingProject || folderMissing || !selectedModel?.ready || missingReceiptExpert || Boolean(expertResourceError)}
             controlsDisabled={!ready || busy}
             configuring={busy}
             searchFiles={cwd && !folderMissing ? (query, signal) => searchWorkspaceFiles({ cwd }, query, signal) : undefined}
@@ -308,7 +322,7 @@ export function HomePage() {
             error={
               (missingProject ? projectsError || (projectsLoaded ? t('projects.notFound') : null) : null) ??
               (folderMissing ? t('errors.codes.project_folder_missing') : null) ??
-              (missingReceiptExpert ? t(checkingExpert ? 'settings.common.loading' : 'session.receiptExpertUnavailable') : null) ??
+              expertResourceError ?? receiptError ??
               configError ??
               config?.models.status?.error ??
               (connectError ? `${t('session.connectError')}: ${friendlyError(connectError, t)}` : null)
@@ -317,20 +331,23 @@ export function HomePage() {
               <SessionControls
                 models={config?.models.all ?? []}
                 media={{ kind: composerMediaKind(design?.designType), value: mediaModels, onChange: patch => setMediaModelChoices(choices => ({ ...choices, ...patch })) }}
-                modelId={modelChoice ?? defaultModel}
-                thinking={sessionThinking}
+                modelId={inheritExpertModel ? undefined : modelChoice?.id ?? defaultModel}
+                modelPlaceholder={inheritExpertModel ? t('settings.experts.defaultModel') : undefined}
+                thinking={inheritExpertModel ? null : sessionThinking}
                 disabled={!ready || busy}
                 onModelChange={(model, choice) => {
-                  setModelChoice(model)
-                  setThinkingChoice({ model, value: choice })
+                  setPickedModel({ draft: modelDraft, id: model, thinking: choice })
                 }}
                 onThinkingChange={(choice) => {
-                  if (selectedModel) setThinkingChoice({ model: selectedModel.id, value: choice })
+                  if (selectedModel) setPickedModel({ draft: modelDraft, id: selectedModel.id, thinking: choice })
                 }}
               />
             }
           />
-          {missingReceiptExpert && !checkingExpert && ready && <Button size="sm" variant="link" onClick={() => setSyncAttempt(n => n + 1)}>{t('settings.resources.reload')}</Button>}
+          {expertResourceError && <Button size="sm" variant="link" onClick={() => settingsDialog.show('experts')}>{t('settings.experts.openSettings')}</Button>}
+          {ready && missingReceiptExpert && !expertResourceError && (receiptResult
+            ? <Button size="sm" variant="link" onClick={() => setSyncAttempt(n => n + 1)}>{t('settings.resources.reload')}</Button>
+            : <span role="status" className="text-sm text-muted-foreground">{t('settings.common.loading')}</span>)}
           {connectError && (
             <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => void init()}>
               {t('session.retry')}

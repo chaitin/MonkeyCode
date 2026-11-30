@@ -106,6 +106,8 @@ export interface ServerRule extends ServerResource {
 export type ServerSkill = SkillCatalogItem
 export interface ServerExpert extends ServerResource {
   available: boolean
+  /** 设备已准备好清单和依赖包；仍需根据编译结果判断能否运行。 */
+  prepared?: boolean
   issues: unknown[]
   prompt: string
   default_model_id: string
