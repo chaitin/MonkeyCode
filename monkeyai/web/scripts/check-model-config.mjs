@@ -27,6 +27,8 @@ const original = {
   enabled: true,
 }
 const scenarios = [
+  { name: "tab-drafts-add", drafts: true },
+  { name: "tab-drafts-edit", drafts: true, edit: true },
   { name: "add-defaults" },
   { name: "add-auto-follow", follow: true },
   { name: "add-custom-preserved", customName: true },
@@ -558,6 +560,33 @@ try {
         document.getElementById("model-advanced-trigger")
       )
       await closed(page)
+      if (scenario.drafts) {
+        const tab = (name) => page.getByRole("tab", { name, exact: true }).click()
+        await page.locator("#model-id").fill("draft-text")
+        await page.locator("#model-api-key").fill("draft-key")
+        await page.locator("#model-advanced-trigger").click()
+        await page.locator("#model-context-size").fill("513")
+        for (const name of ["生图模型", "视频模型", "向量模型"]) {
+          await tab(name)
+          assert.equal(await page.locator("#model-base-url").inputValue(), "")
+          assert.equal(await page.locator("#model-api-key").inputValue(), "")
+          await page.locator("#model-base-url").fill("https://draft.example.test/" + encodeURIComponent(name))
+        }
+        await tab("大语言模型")
+        assert.equal(await page.locator("#model-id").inputValue(), "draft-text")
+        assert.equal(await page.locator("#model-api-key").inputValue(), "draft-key")
+        assert.equal(await page.locator("#model-context-size").inputValue(), "513")
+        await tab("生图模型")
+        assert.equal(await page.locator("#model-base-url").inputValue(), "https://draft.example.test/" + encodeURIComponent("生图模型"))
+        await page.getByRole("button", { name: "取消", exact: true }).click()
+        await page.getByRole("button", { name: "添加大模型", exact: true }).click()
+        assert.equal(await page.locator("#model-api-key").inputValue(), "")
+        await tab("生图模型")
+        assert.equal(await page.locator("#model-base-url").inputValue(), "")
+        assert.equal(writes.length, 0)
+        console.log(scenario.name + " 通过")
+        continue
+      }
       const structure = await page.evaluate(
         (currentKind) => {
           const ids = [

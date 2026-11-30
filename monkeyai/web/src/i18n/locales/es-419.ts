@@ -2050,6 +2050,18 @@ export const es419 = {
       imageRecognition: "Visión",
       supportsVision: "Visión",
       supportsReasoning: "Razonamiento",
+      reasoningDepth: {
+        supported: "Niveles de razonamiento admitidos",
+        defaultLabel: "Nivel de razonamiento predeterminado",
+        none: "Sin razonamiento",
+        minimal: "Mínimo",
+        xhigh: "Muy alto",
+        max: "Máximo",
+        low: "Bajo",
+        medium: "Medio",
+        high: "Alto",
+        previewHint: "Solo es una vista previa. Al recargar se restablecen las opciones, sin afectar las solicitudes al modelo.",
+      },
       notRecommended: "No recomendado",
       supportsVisionDescription:
         "Permite enviar contenido de imagen a este modelo.",

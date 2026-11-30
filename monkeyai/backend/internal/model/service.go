@@ -194,6 +194,7 @@ func (s *Service) Update(ctx context.Context, id, actorUserID string, input Save
 	if existing.OwnershipType != "system" {
 		return Model{}, errors.New("个人模型不能由管理员修改")
 	}
+	input.AdvancedConfig.preserveReasoning(existing.AdvancedConfig)
 	item, err := systemModelFromInput(input)
 	if err != nil {
 		return Model{}, err
@@ -313,6 +314,7 @@ func (s *Service) AgentModels(ctx context.Context, userID string) ([]AgentModel,
 			MaxOutputTokens:     item.AdvancedConfig.MaxOutputTokens,
 			SupportsVision:      item.AdvancedConfig.SupportsVision,
 			SupportsReasoning:   item.AdvancedConfig.SupportsReasoning,
+			Reasoning:           item.AdvancedConfig.Reasoning,
 			CreditMultiplier:    item.CreditMultiplier,
 			Tags:                item.Tags,
 			UpdatedAt:           item.UpdatedAt,
@@ -408,6 +410,9 @@ func modelFromInput(input SaveInput) (Model, error) {
 		return Model{}, errors.New("model_id、display_name 和 base_url 不能为空")
 	}
 	if kind == KindText {
+		if err := item.AdvancedConfig.normalizeReasoning(); err != nil {
+			return Model{}, err
+		}
 		if !slices.Contains([]Protocol{ProtocolOpenAIChat, ProtocolOpenAIResponses, ProtocolAnthropic}, item.Protocol) || provider != ProviderPassthrough || item.ImageConfig != nil || item.ImagePricing != nil || item.VideoConfig != nil || item.VideoPricing != nil {
 			return Model{}, errors.New("文本模型配置无效")
 		}

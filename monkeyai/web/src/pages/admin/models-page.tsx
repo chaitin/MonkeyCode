@@ -37,6 +37,8 @@ import {
 } from "@/components/group-select"
 import { ImageGenerationTest } from "@/components/image-generation-test"
 import { ModelDiscovery } from "@/components/model-discovery"
+import { ReasoningDepthFields } from "@/components/reasoning-depth-fields"
+import { fromApiReasoning, initialReasoningDepth, toApiReasoning, type ApiReasoning, type ReasoningDepth } from "@/lib/reasoning-depth"
 import { SkillTagSelect } from "@/components/skill-tag-select"
 import { ResourceAuthorizationBadge } from "@/components/resource-authorization-badge"
 import {
@@ -229,6 +231,7 @@ type ModelBase = {
   maxOutputTokensK: number
   supportsVision: boolean
   supportsReasoning: boolean
+  reasoningDepth: ReasoningDepth
   baseUrl: string
   proxyId: string
   protocol: ModelProtocol
@@ -269,6 +272,7 @@ type ApiModel = {
     max_output_tokens: number
     supports_vision: boolean
     supports_reasoning?: boolean
+    reasoning?: ApiReasoning
   }
   credit_multiplier: number
   tags?: { id: string; name: string }[]
@@ -298,6 +302,7 @@ function fromApiModel(model: ApiModel): Model {
     maxOutputTokensK: (model.advanced_config?.max_output_tokens ?? 0) / 1000,
     supportsVision: model.advanced_config?.supports_vision ?? false,
     supportsReasoning: model.advanced_config?.supports_reasoning ?? false,
+    reasoningDepth: fromApiReasoning(model.advanced_config?.reasoning),
     baseUrl: model.base_url,
     proxyId: model.proxy_id ?? "",
     protocol: model.protocol,
@@ -431,6 +436,10 @@ export function ModelsPage() {
   const [testSending, setTestSending] = useState(false)
   const [protocol, setProtocol] = useState<ModelProtocol>("openai_responses")
   const [kind, setKind] = useState<ModelKind>("text")
+  const formRef = useRef<HTMLFormElement>(null)
+  const [fieldDefaults, setFieldDefaults] = useState<Record<string, string>>({})
+  const initialModel = formModel?.kind === kind ? formModel : null
+  const canReuseKey = editingModel?.kind === kind && editingModel.apiKeyConfigured
   const [modelId, setModelId] = useState("")
   const modelNameAnchor = useRef<HTMLDivElement>(null)
   const [displayNameOverride, setDisplayNameOverride] = useState<string | null>(
@@ -460,6 +469,7 @@ export function ModelsPage() {
   }))
   const [supportsVision, setSupportsVision] = useState(true)
   const [supportsReasoning, setSupportsReasoning] = useState(true)
+  const [reasoningDepth, setReasoningDepth] = useState(initialReasoningDepth)
   const [tagsOpen, setTagsOpen] = useState(false)
   const [tagIds, setTagIds] = useState<string[]>([])
   const [authorizationOverride, setAuthorization] =
@@ -519,7 +529,7 @@ export function ModelsPage() {
   }, [loadRevision, showToast])
 
   useEffect(() => {
-    if (!dialogOpen || kind !== "image") return
+    if (!dialogOpen || kind !== "image" || imageCapabilities) return
     let active = true
     const timer = window.setTimeout(() => {
       const providerPath = `/api/admin/v1/models/image-capabilities?provider=${encodeURIComponent(provider)}`
@@ -561,10 +571,10 @@ export function ModelsPage() {
       active = false
       window.clearTimeout(timer)
     }
-  }, [dialogOpen, formModel, kind, provider])
+  }, [dialogOpen, formModel, kind, provider, imageCapabilities])
 
   useEffect(() => {
-    if (!dialogOpen || kind !== "video") return
+    if (!dialogOpen || kind !== "video" || videoCapabilities) return
     const entry = VIDEO_MODELS.find(
       (candidate) =>
         candidate.provider === provider && candidate.model === modelId
@@ -589,7 +599,7 @@ export function ModelsPage() {
     return () => {
       active = false
     }
-  }, [dialogOpen, kind, provider, modelId, formModel])
+  }, [dialogOpen, kind, provider, modelId, formModel, videoCapabilities])
 
   const sendTextTest = async () => {
     const target = textModelToTest
@@ -956,14 +966,61 @@ export function ModelsPage() {
     setImageRates({ ...DEFAULT_IMAGE_RATES })
     setSupportsVision(true)
     setSupportsReasoning(true)
+    setReasoningDepth(initialReasoningDepth)
     setTagsOpen(false)
     setTagIds([])
     setAuthorization(null)
   }
 
+  function captureDraft(form: HTMLFormElement) {
+    const fields: Record<string, string> = {}
+    new FormData(form).forEach((value, name) => {
+      if (typeof value === "string") fields[name] = value
+    })
+    return { fields, advancedOpen, protocol, modelId, displayNameOverride, provider, supportsVision, supportsReasoning, reasoningDepth, tagIds, authorizationOverride, imageRates, videoRates, imageCapabilities, videoCapabilities, qualities, aspectRatios, defaultQuality, defaultAspectRatio, videoModes }
+  }
+  const drafts = useRef(new Map<ModelKind, ReturnType<typeof captureDraft>>())
+  function switchForm(next: ModelKind) {
+    if (next === kind || saving || !formRef.current) return
+    drafts.current.set(kind, captureDraft(formRef.current))
+    const draft = drafts.current.get(next)
+    resetModelOptions()
+    setKind(next)
+    setFieldDefaults(draft?.fields ?? {})
+    if (draft) {
+      setAdvancedOpen(draft.advancedOpen)
+      setProtocol(draft.protocol)
+      setModelId(draft.modelId)
+      setDisplayNameOverride(draft.displayNameOverride)
+      setProvider(draft.provider)
+      setSupportsVision(draft.supportsVision)
+      setSupportsReasoning(draft.supportsReasoning)
+      setReasoningDepth(draft.reasoningDepth)
+      setTagIds(draft.tagIds)
+      setAuthorization(draft.authorizationOverride)
+      setImageRates(draft.imageRates)
+      setVideoRates(draft.videoRates)
+      setImageCapabilities(draft.imageCapabilities)
+      setVideoCapabilities(draft.videoCapabilities)
+      setQualities(draft.qualities)
+      setAspectRatios(draft.aspectRatios)
+      setDefaultQuality(draft.defaultQuality)
+      setDefaultAspectRatio(draft.defaultAspectRatio)
+      setVideoModes(draft.videoModes)
+    } else if (next === "video") {
+      setProvider(VIDEO_MODELS[0].provider)
+      setModelId(VIDEO_MODELS[0].model)
+    } else if (next === "embedding") {
+      setProvider("passthrough")
+      setProtocol("openai_embeddings")
+    }
+  }
+
   const handleDialogOpenChange = (open: boolean) => {
     setDialogOpen(open)
     if (!open) {
+      drafts.current.clear()
+      setFieldDefaults({})
       resetModelOptions()
       setEditingModel(null)
       setFormModel(null)
@@ -1015,6 +1072,7 @@ export function ModelsPage() {
     })
     setSupportsVision(model.supportsVision)
     setSupportsReasoning(model.supportsReasoning)
+    setReasoningDepth(model.reasoningDepth)
     setTagIds(model.tagIds)
     setAuthorization(model.authorization)
     setDialogOpen(true)
@@ -1066,7 +1124,7 @@ export function ModelsPage() {
         ? t("pages.models.displayName")
         : !baseUrl
           ? t("pages.models.baseUrl")
-          : !apiKey && !editingModel?.apiKeyConfigured
+          : !apiKey && !canReuseKey
             ? t("pages.models.apiKey")
             : ""
     if (missingField)
@@ -1179,6 +1237,7 @@ export function ModelsPage() {
                 max_output_tokens: maxOutputTokensK * 1000,
                 supports_vision: supportsVision,
                 supports_reasoning: supportsReasoning,
+                reasoning: supportsReasoning ? toApiReasoning(reasoningDepth) : undefined,
               },
               credit_multiplier: multiplier,
             }
@@ -1402,7 +1461,8 @@ export function ModelsPage() {
                     closeLabel={t("common.close")}
                   >
                     <form
-                      key={formModel?.id ?? "new-model"}
+                      ref={formRef}
+                      key={(formModel?.id ?? "new-model") + ":" + kind}
                       className="flex min-h-0 flex-col gap-6"
                       onSubmit={handleAddModel}
                       onInvalidCapture={(event) => {
@@ -1435,23 +1495,7 @@ export function ModelsPage() {
                       <ScrollArea className="-m-1 flex min-h-0 min-w-0 flex-1 flex-col [&_[data-slot=scroll-area-scrollbar]]:translate-x-2.5 [[dir=rtl]_&_[data-slot=scroll-area-scrollbar]]:-translate-x-2.5 [&_[data-slot=scroll-area-viewport]]:flex-1 [&_[data-slot=scroll-area-viewport]]:space-y-6 [&_[data-slot=scroll-area-viewport]]:p-1">
                         <Tabs
                           value={kind}
-                          onValueChange={(value) => {
-                            const next = value as ModelKind
-                            setKind(next)
-                            setImageCapabilities(null)
-                            setImageCapabilitiesFailed(false)
-                            setVideoCapabilities(null)
-                            setVideoCapabilitiesFailed(false)
-                            if (next === "text") setProtocol("openai_responses")
-                            if (next === "video") {
-                              setProvider(VIDEO_MODELS[0].provider)
-                              changeModelId(VIDEO_MODELS[0].model)
-                            }
-                            if (next === "embedding") {
-                              setProvider("passthrough")
-                              setProtocol("openai_embeddings")
-                            }
-                          }}
+                          onValueChange={(value) => switchForm(value as ModelKind)}
                         >
                           <TabsList
                             className="w-full"
@@ -1502,7 +1546,7 @@ export function ModelsPage() {
                                     key={`${protocol}:${editingModel?.id ?? ""}`}
                                     anchor={modelNameAnchor}
                                     protocol={protocol}
-                                    modelResourceId={editingModel?.id}
+                                    modelResourceId={canReuseKey ? editingModel?.id : undefined}
                                     onSelect={changeModelId}
                                   />
                                 )}
@@ -1651,7 +1695,7 @@ export function ModelsPage() {
                               <Input
                                 id="model-base-url"
                                 name="baseUrl"
-                                defaultValue={formModel?.baseUrl}
+                                defaultValue={fieldDefaults.baseUrl ?? initialModel?.baseUrl}
                                 type="url"
                                 placeholder={t(
                                   "pages.models.baseUrlPlaceholder"
@@ -1668,12 +1712,12 @@ export function ModelsPage() {
                                 autoComplete="new-password"
                                 id="model-api-key"
                                 name="apiKey"
-                                defaultValue=""
+                                defaultValue={fieldDefaults.apiKey ?? ""}
                                 placeholder={t(
                                   "pages.models.apiKeyPlaceholder"
                                 )}
                                 type="password"
-                                required={!editingModel?.apiKeyConfigured}
+                                required={!canReuseKey}
                               />
                             </Field>
                           </FieldGroup>
@@ -1930,7 +1974,7 @@ export function ModelsPage() {
                                   </FieldLabel>
                                   <SystemProxySelect
                                     id="model-proxy"
-                                    selected={formModel?.proxyId ?? ""}
+                                    selected={fieldDefaults.proxyId?.replace(/^__direct__$/, "") ?? initialModel?.proxyId ?? ""}
                                     proxies={proxies}
                                   />
                                   {proxyError && (
@@ -1953,7 +1997,7 @@ export function ModelsPage() {
                                         min="1"
                                         name="contextSizeK"
                                         defaultValue={
-                                          formModel?.contextSizeK ?? 256
+                                          fieldDefaults.contextSizeK ?? initialModel?.contextSizeK ?? 256
                                         }
                                         placeholder="256"
                                         step="1"
@@ -1970,7 +2014,7 @@ export function ModelsPage() {
                                         min="1"
                                         name="maxOutputTokensK"
                                         defaultValue={
-                                          formModel?.maxOutputTokensK ?? 16
+                                          fieldDefaults.maxOutputTokensK ?? initialModel?.maxOutputTokensK ?? 16
                                         }
                                         placeholder="16"
                                         step="1"
@@ -1979,6 +2023,9 @@ export function ModelsPage() {
                                       />
                                     </Field>
                                   </>
+                                )}
+                                {kind === "text" && supportsReasoning && (
+                                  <ReasoningDepthFields value={reasoningDepth} onChange={setReasoningDepth} />
                                 )}
                                 {(kind === "text" || kind === "embedding") && (
                                   <Field>
@@ -1991,9 +2038,7 @@ export function ModelsPage() {
                                       step="0.01"
                                       name="multiplier"
                                       defaultValue={
-                                        formModel?.type === "system"
-                                          ? formModel.multiplier
-                                          : 1
+                                        fieldDefaults.multiplier ?? (initialModel?.type === "system" ? initialModel.multiplier : 1)
                                       }
                                       placeholder="1.0"
                                       type="number"

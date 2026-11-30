@@ -6504,6 +6504,21 @@ components:
             supports_reasoning:
               type: boolean
               default: false
+            reasoning:
+              $ref: '#/components/schemas/ModelReasoning'
+    ModelReasoning:
+      type: object
+      description: 仅启用推理的文本模型可用。新建时省略则支持六档，默认 medium；更新时省略则保留原配置。关闭始终可用，不写入支持列表。
+      required: [supported_efforts, default_effort]
+      properties:
+        supported_efforts:
+          type: array
+          uniqueItems: true
+          items: {type: string, enum: [minimal, low, medium, high, xhigh, max]}
+        default_effort:
+          type: string
+          enum: [none, minimal, low, medium, high, xhigh, max]
+          description: 必须为 none 或支持列表中的一项。
     CreateUserModelInput:
       allOf:
       - $ref: '#/components/schemas/UserModelInput'
@@ -7128,6 +7143,8 @@ components:
         supports_reasoning:
           type: boolean
           description: 模型是否支持推理能力。
+        reasoning:
+          $ref: '#/components/schemas/ModelReasoning'
         credit_multiplier:
           type: number
           exclusiveMinimum: 0

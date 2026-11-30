@@ -2054,6 +2054,18 @@ export const deDE = {
       imageRecognition: "Bilderkennung",
       supportsVision: "Bilderkennung",
       supportsReasoning: "Reasoning",
+      reasoningDepth: {
+        supported: "Unterstützte Denktiefen",
+        defaultLabel: "Standarddenktiefe",
+        none: "Aus",
+        minimal: "Minimal",
+        xhigh: "Sehr hoch",
+        max: "Maximal",
+        low: "Niedrig",
+        medium: "Mittel",
+        high: "Hoch",
+        previewHint: "Nur zur Vorschau. Beim Neuladen werden die Einstellungen zurückgesetzt. Modellanfragen bleiben unverändert.",
+      },
       notRecommended: "Nicht empfohlen",
       supportsVisionDescription:
         "Erlaubt das Senden von Bildinhalten an dieses Modell.",

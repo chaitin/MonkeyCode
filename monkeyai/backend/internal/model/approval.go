@@ -60,6 +60,7 @@ func (s *Service) submitPersonal(ctx context.Context, p *Postgres, actor, id str
 			if err != nil {
 				return m, nil, err
 			}
+			in.AdvancedConfig.preserveReasoning(existing.AdvancedConfig)
 			old, err = resource.AsObject(existing)
 			if err != nil {
 				return m, nil, err

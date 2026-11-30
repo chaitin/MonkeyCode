@@ -2053,6 +2053,18 @@ export const ruRU = {
       imageRecognition: "Распознавание изображений",
       supportsVision: "Распознавание изображений",
       supportsReasoning: "Рассуждение",
+      reasoningDepth: {
+        supported: "Доступные уровни рассуждения",
+        defaultLabel: "Уровень рассуждения по умолчанию",
+        none: "Выкл.",
+        minimal: "Минимальный",
+        xhigh: "Очень высокий",
+        max: "Максимальный",
+        low: "Низкий",
+        medium: "Средний",
+        high: "Высокий",
+        previewHint: "Только для просмотра. После обновления страницы настройки сбросятся. На запросы к модели они не влияют.",
+      },
       notRecommended: "Не рекомендуется",
       supportsVisionDescription:
         "Разрешает отправлять изображения этой модели.",

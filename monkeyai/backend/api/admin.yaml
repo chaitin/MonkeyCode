@@ -9292,6 +9292,21 @@ components:
           type: boolean
           default: false
           description: 模型是否支持推理能力；旧模型省略时视为 false。
+        reasoning:
+          $ref: '#/components/schemas/ModelReasoning'
+    ModelReasoning:
+      type: object
+      description: 仅启用推理的文本模型可用。新建时省略则支持六档，默认 medium；更新时省略则保留原配置。关闭始终可用，不写入支持列表。
+      required: [supported_efforts, default_effort]
+      properties:
+        supported_efforts:
+          type: array
+          uniqueItems: true
+          items: {type: string, enum: [minimal, low, medium, high, xhigh, max]}
+        default_effort:
+          type: string
+          enum: [none, minimal, low, medium, high, xhigh, max]
+          description: 必须为 none 或支持列表中的一项。
     Authorization:
       type: object
       description: 可使用该模型的用户和分组。全零 UUID 根分组表示全员授权（包括后续新增用户），服务端入库时转为 all_users，管理端回包统一以 group_ids 中的根 UUID 表示。兼容输入 all_users=true，此时忽略其他授权 ID。

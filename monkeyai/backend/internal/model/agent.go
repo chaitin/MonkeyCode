@@ -52,6 +52,7 @@ func (s *Service) UpdateUser(ctx context.Context, id, userID string, input UserI
 	if err != nil {
 		return Model{}, err
 	}
+	input.AdvancedConfig.preserveReasoning(existing.AdvancedConfig)
 	item, err := userModelFromInput(input)
 	if err != nil {
 		return Model{}, err

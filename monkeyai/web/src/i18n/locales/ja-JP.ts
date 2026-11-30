@@ -2040,6 +2040,18 @@ export const jaJP = {
       imageRecognition: "画像認識",
       supportsVision: "画像認識",
       supportsReasoning: "推論",
+      reasoningDepth: {
+        supported: "対応する思考の深さ",
+        defaultLabel: "既定の思考の深さ",
+        none: "オフ",
+        minimal: "極低",
+        xhigh: "極高",
+        max: "最高",
+        low: "低",
+        medium: "中",
+        high: "高",
+        previewHint: "このページでのプレビューです。再読み込みでリセットされ、モデルの呼び出しには影響しません。",
+      },
       notRecommended: "非推奨",
       supportsVisionDescription:
         "このモデルへの画像コンテンツの送信を許可します。",

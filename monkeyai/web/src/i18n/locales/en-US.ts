@@ -2100,6 +2100,18 @@ export const enUS = {
       videoProtocol: "Video protocol",
       supportsVision: "Vision",
       supportsReasoning: "Reasoning",
+      reasoningDepth: {
+        supported: "Supported reasoning depths",
+        defaultLabel: "Default reasoning depth",
+        none: "Off",
+        minimal: "Minimal",
+        xhigh: "Extra high",
+        max: "Maximum",
+        low: "Low",
+        medium: "Medium",
+        high: "High",
+        previewHint: "Page preview only. Refreshing resets these choices. Model requests are unaffected.",
+      },
       notRecommended: "Not recommended",
       supportsVisionDescription:
         "Allow image content to be sent to this model.",
