@@ -49,6 +49,7 @@ func ModeState(mode string) map[string]any {
 
 // Deps 是管理器的依赖。
 type Deps struct {
+	SkillTools     func(string) *engine.MCPServer
 	ScheduleTools  func(id string, adaptive, active bool) *engine.MCPServer
 	Knowledge      *knowledge.Gateway
 	Reporting      *reporting.Service
@@ -106,6 +107,7 @@ func NewManager(deps Deps) *Manager {
 		Log:            deps.Log,
 	})
 	m.resources = newResources(resourcesDeps{
+		skillTools:    deps.SkillTools,
 		scheduleTools: deps.ScheduleTools,
 		knowledge:     deps.Knowledge,
 		engine:        deps.Engine,

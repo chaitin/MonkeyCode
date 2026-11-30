@@ -25,7 +25,7 @@ import { useDesignAvailable } from '@/services/design/availability'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import { queueAttachments } from '@/services/acp/uploads'
 import { toast } from 'sonner'
 import { Button } from '@monkeyai/ui/components/button'
@@ -34,6 +34,8 @@ import { useSessions, type ViewMessage } from '@/features/sessions/store'
 import { sendPptxRepairBatch } from '@/features/sessions/pptx-layout-repair'
 import { useSettings, type ModelListing } from '@/features/settings/store'
 import { SessionControls } from '@/widgets/session-controls/SessionControls'
+import { SessionSkillDrafts } from '@/features/sessions/SessionSkillDrafts'
+import { SkillImportDialog } from '@/pages/settings/sections/SkillImportDialog'
 import { SessionHeader } from '@/features/sessions/SessionHeader'
 import { WorkbenchToolButtons } from '@/features/workspace/WorkbenchPanels'
 import { ConversationCapabilities } from '@/widgets/capabilities/ConversationCapabilities'
@@ -94,6 +96,8 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
   const { t, i18n } = useTranslation()
   const { id = '' } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
+  const skillMode = new URLSearchParams(location.search).get('compose')==='skill'
   useEffect(() => { finishSessionCreation(id) }, [id])
   const settingsDialog = useSettingsDialog()
   const connectors = useLocalizedConfig()?.server?.connectors
@@ -163,6 +167,19 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
   useDeliverablePresentation(id, accountId, workspace.openWorkspaceFile, workspace.openBrowser)
   const transcriptRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<ComposerHandle>(null)
+  const skillEntry = useRef('')
+  useEffect(() => {
+    if (!skillMode || !ready || !view || !composerRef.current || skillEntry.current === location.key) return
+    if (view.ask || view.question || view.pendingExpertSwitch) return
+    const scope = typeof location.state?.skillScope === 'string' ? location.state.skillScope : ''
+    const request = scope ? '创建一个报销检查技能：材料齐全生成清单，材料不齐退回补充。重点：'+scope+'。' : '把当前对话中可复用的做法整理成技能。'
+    composerRef.current.insertMessage(request+'请用技能管理工具创建工作区草稿，不上传。', [])
+    skillEntry.current = location.key
+    const q = new URLSearchParams(location.search); q.delete('compose')
+    void navigate({pathname:location.pathname,search:q.toString()},{replace:true})
+    composerRef.current.focus()
+  }, [skillMode, ready, view, location, navigate])
+  const [skillImport,setSkillImport]=useState<{scope:symbol;path:string}|null>(null)
   const quoteRecovery = useRef<QuoteRecoveryHandle>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [style, setStyle] = useState<DesignCatalogItem | null>(null)
@@ -494,6 +511,8 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
         </div></div>}
 
           <div className="chat-column shrink-0 pb-4 pt-2">
+            <SessionSkillDrafts key={generationScope} session={view.id} account={accountId??''} cwd={view.cwd} files={view.files} onPrompt={text=>{composerRef.current?.insertMessage(text,[]);composerRef.current?.focus()}} onImport={path=>setSkillImport({scope:visit,path})}/>
+            {skillImport?.scope===visit && <SkillImportDialog paths={[skillImport.path]} onCreated={()=>setSkillImport(null)} onClose={()=>setSkillImport(null)}/>}
             {isPrototype && !running && (canvasDocument?.nodes.some(node => node.type === 'html') ?? false) && <DesignNextStep
               disabled={!ready}
               onSelect={prompt => { composerRef.current?.setText(prompt); composerRef.current?.focus() }}

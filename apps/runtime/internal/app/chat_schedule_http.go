@@ -157,11 +157,14 @@ func (a *App) ScheduleHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(reply)
 }
 func validateToolArgs(adaptive bool, name string, raw json.RawMessage) error {
+	return validateCatalogArgs(chatToolCatalog(adaptive), name, raw)
+}
+func validateCatalogArgs(catalog []scheduleTool, name string, raw json.RawMessage) error {
 	var args map[string]json.RawMessage
 	if json.Unmarshal(raw, &args) != nil || args == nil {
 		return fmt.Errorf("参数必须是对象")
 	}
-	for _, t := range chatToolCatalog(adaptive) {
+	for _, t := range catalog {
 		if t.Name != name {
 			continue
 		}
@@ -182,5 +185,5 @@ func validateToolArgs(adaptive bool, name string, raw json.RawMessage) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("未知定时工具")
+	return fmt.Errorf("未知工具：%s", name)
 }

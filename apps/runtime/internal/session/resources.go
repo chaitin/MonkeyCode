@@ -76,6 +76,7 @@ type Configuration struct {
 
 // resourcesDeps 是协调器从管理器拿的依赖。
 type resourcesDeps struct {
+	skillTools    func(string) *engine.MCPServer
 	scheduleTools func(id string, adaptive, active bool) *engine.MCPServer
 	knowledge     *knowledge.Gateway
 	engine        *engine.OhMyAgent
@@ -222,6 +223,11 @@ func (r *Resources) decorateWithSchedule(config *engine.ResourceConfig, preferen
 	config.ExpertDisplay = expertDisplay(expert, language)
 	if r.deps.capabilities != nil {
 		config = r.deps.capabilities.Decorate(config, preferences, scope)
+	}
+	if r.deps.skillTools != nil && scope.ID != "" && !scope.NamedOnly && !scope.unattended {
+		if server := r.deps.skillTools(scope.ID); server != nil {
+			config.MCPConfig.Servers = append(config.MCPConfig.Servers, *server)
+		}
 	}
 	if scope.unattended {
 		applyScheduledPolicy(config, r.deps.profileDir)

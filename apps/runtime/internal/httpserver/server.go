@@ -55,6 +55,7 @@ type Options struct {
 	// Knowledge 独立核对会话范围凭据，不使用宿主总 token。
 	Knowledge http.Handler
 	Schedules http.Handler
+	Skills    http.Handler
 	Terminal  func(http.ResponseWriter, *http.Request)
 	// Origins 是放行的页面来源，如 app://monkeyai
 	Origins []string
@@ -178,6 +179,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := r.URL.Path
+	if path == "/skills/mcp" && h.opts.Skills != nil {
+		h.opts.Skills.ServeHTTP(w, r)
+		return
+	}
 	if path == "/schedules/mcp" && h.opts.Schedules != nil {
 		h.opts.Schedules.ServeHTTP(w, r)
 		return

@@ -75,6 +75,7 @@ type Options struct {
 
 // App 持有所有连接与子系统。
 type App struct {
+	skillDraftMu        sync.Mutex
 	scheduleDeviceReady <-chan struct{}
 	scheduleKey         string
 	schedules           *schedule.Store
@@ -221,8 +222,11 @@ func New(opts Options) (_ *App, initErr error) {
 	if mode == "" {
 		mode = "auto"
 	}
+	var skillTools func(string) *engine.MCPServer
 	var engineEnv map[string]string
 	if a.identity != nil && opts.MachineID != "" && opts.DeploymentMode == remote.DesktopManaged {
+		skillTools = a.sessionSkillTools
+		a.scheduleKey = newScheduleKey()
 		engineEnv = map[string]string{"OHMYAGENT_DISABLE_CRON": "1"}
 	}
 	eng, err := engine.NewOhMyAgent(engine.Options{Bin: opts.EngineBin, ProfileDir: opts.ProfileDir, PermissionMode: mode, AdditionalDirectories: a.local.AdditionalDirectories, Env: engineEnv})
@@ -294,11 +298,14 @@ func New(opts Options) (_ *App, initErr error) {
 				a.schedules.Close()
 			}
 		}()
-		a.scheduleKey = newScheduleKey()
+		if a.scheduleKey == "" {
+			a.scheduleKey = newScheduleKey()
+		}
 		scheduleTools = a.sessionScheduleTools
 	}
 	a.sessions = session.NewManager(session.Deps{
 		ScheduleTools: scheduleTools,
+		SkillTools:    skillTools,
 		Knowledge:     a.knowledge,
 		Reporting:     a.reporting,
 		Capabilities:  a.capabilities,

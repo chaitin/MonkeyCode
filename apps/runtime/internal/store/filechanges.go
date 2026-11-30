@@ -15,6 +15,7 @@ import (
 
 var errorOutput = regexp.MustCompile(`^Error(?:\b|:)`)
 var patchLine = regexp.MustCompile(`^\*\*\* (Add File|Update File|Delete File|Move to): (.+)$`)
+var skillDraftSlug = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$`)
 
 // SuccessfulFileChanges 供本机投影和统计采集共享文件改动规则。
 func SuccessfulFileChanges(tool *ToolCall, cwd string) []FileChange {
@@ -49,6 +50,28 @@ func successfulFileChanges(tool *ToolCall, cwd string, previous []string, messag
 				operation = "created"
 			}
 			changes = append(changes, &change{path: p, operation: operation})
+		}
+	case "mcp__desktop_skills__SkillCreate", "mcp__desktop_skills__SkillUpdate", "mcp__desktop_skills__SkillDelete":
+		slug := pick(input, "slug")
+		op := "created"
+		if tool.Name != "mcp__desktop_skills__SkillCreate" {
+			var ok bool
+			slug, ok = strings.CutPrefix(pick(input, "id"), "draft:")
+			if !ok {
+				return nil
+			}
+			op = "updated"
+		}
+		if !skillDraftSlug.MatchString(slug) || !filepath.IsLocal(slug) {
+			return nil
+		}
+		if tool.Name == "mcp__desktop_skills__SkillDelete" {
+			op = "deleted"
+		}
+		for _, part := range []struct{ key, file string }{{"markdown", "SKILL.md"}, {"workflow", "workflow.json"}} {
+			if _, ok := input[part.key]; ok || op == "deleted" {
+				changes = append(changes, &change{filepath.Join("skill-drafts", slug, part.file), op})
+			}
 		}
 	case "apply_patch":
 		patch, ok := input["patch"].(string)

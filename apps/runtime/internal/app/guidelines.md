@@ -17,6 +17,8 @@
 
 `schedules.go` 由执行设备保存计划、领取轮次并通知已授权的窗口。远程桌面和云电脑通过签名租约接受 ACP 变更，计划正文和历史经 HTTP 读取。登记后的执行等待模型目录与网关凭据。删除和绑定结果会话后通知工作台刷新侧栏。到期后专用会话执行一次；真实引擎回归见 `schedules_integration_test.go` 和 `schedules_unattended_test.go`。
 
+技能管理工具由 `chat_skill_http.go` 按会话注入，操作只受理本机页面直接发起的交互轮次。 `chat_skill.go` 区分草稿与账号编号，个人账号沿用设置页的条件写入。整项删除必须由原页面确认。 `chat_skill_draft.go` 限定草稿目录和文件名，不上传；删除把整包移入工作区隐藏备份。
+
 `_monkeyai/config/display/set` 独立接受 `tool_summaries` 和 `tool_use_summaries`，先完整校验；生成偏好在串行锁内先由客户端逐会话调用正式摘要接口同步运行中引擎，再持久化，写盘失败回滚引擎并报告错误，不要求重启。`summary_generation_test.go` 验证独立存储与参数校验；`tool_summaries_integration_test.go` 用真实引擎验证当前会话运行中关闭、开启及再次关闭后进度摘要请求随开关变化且执行后批次摘要请求始终为零，工具执行与输出不受影响。
 
 > L2 | 父级: [guidelines.md](../../guidelines.md)

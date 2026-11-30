@@ -136,6 +136,31 @@ func (a *App) afterLocalChange(ctx context.Context, conn *jsonrpc.Conn, p params
 	return a.configReply(ctx, conn)
 }
 
+// 聊天和设置页按同一技能 ID 与 ETag 删除，并立即撤下本机目录条目。
+func (a *App) deleteCatalogResource(ctx context.Context, kind, id, etag, mode string) error {
+	if err := a.resourceClient.Delete(ctx, kind, id, etag); err != nil {
+		return err
+	}
+	if a.resources != nil {
+		a.resources.ForgetDeleted(resourceDirectories[kind], strings.ToLower(id))
+		if kind != "rule" || mode != "background" {
+			a.library.Refresh()
+		}
+	}
+	return nil
+}
+
+func (a *App) refreshAfterResourceDelete(kind string) {
+	if a.resources == nil || kind == "rule" {
+		return
+	}
+	kinds := []string{resourceDirectories[kind]}
+	if kind != "expert" {
+		kinds = append(kinds, "experts")
+	}
+	go a.resources.RefreshAfterMutation(context.Background(), kinds)
+}
+
 func (a *App) registerResources() {
 	a.withParams("_monkeyai/preferences/connector-credential/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		if _, err := a.requireCatalog(); err != nil {
@@ -380,25 +405,13 @@ func (a *App) registerResources() {
 			return nil, err
 		}
 		id := p["id"].(string)
-		if err := a.resourceClient.Delete(ctx, kind, id, p["etag"].(string)); err != nil {
+		if err := a.deleteCatalogResource(ctx, kind, id, p["etag"].(string), catalogRefreshMode(p)); err != nil {
 			return nil, err
-		}
-		if a.resources != nil {
-			a.resources.ForgetDeleted(resourceDirectories[kind], strings.ToLower(id))
-			if kind != "rule" || catalogRefreshMode(p) != "background" {
-				a.library.Refresh()
-			}
 		}
 		reply := a.catalogWriteReply(ctx, conn, p)
 		if a.resources != nil {
 			a.broadcast("_monkeyai/config/changed", map[string]any{})
-			if kind != "rule" {
-				kinds := []string{resourceDirectories[kind]}
-				if kind != "expert" {
-					kinds = append(kinds, "experts")
-				}
-				go a.resources.RefreshAfterMutation(context.Background(), kinds)
-			}
+			a.refreshAfterResourceDelete(kind)
 		}
 		return map[string]any{"config": reply}, nil
 	})

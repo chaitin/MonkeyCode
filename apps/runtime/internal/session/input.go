@@ -246,6 +246,10 @@ func (m *Manager) startPrompt(ctx context.Context, s *LiveSession, text string, 
 		return nil, err
 	}
 	turn := newTurn()
+	turn.skillOwner = sub.skillOwner
+	if turn.skillOwner == nil && sub.id != "" {
+		turn.skillOwner = s.deliveryOwners[sub.id]
+	}
 	turn.unattended = sub.unattended
 	turn.adaptiveRun = sub.adaptiveRun
 	sub.turn = turn
@@ -496,7 +500,7 @@ func (m *Manager) prompt(ctx context.Context, id string, blocks []map[string]any
 	defer cancel(nil)
 	sub := scheduled
 	if sub == nil {
-		sub = &submission{}
+		sub = &submission{skillOwner: client}
 	}
 	sub.ctx, sub.abort = subCtx, cancel
 	s.submission = sub

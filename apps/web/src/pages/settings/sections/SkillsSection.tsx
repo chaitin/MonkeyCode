@@ -7,6 +7,8 @@
  */
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation, useNavigate } from 'react-router'
+import { readDraftLinks } from '@/features/sessions/skill-draft-links'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { BookOpen01Icon, FileZipIcon, Folder01Icon, PencilEdit02Icon, Search01Icon } from '@hugeicons/core-free-icons'
@@ -42,6 +44,21 @@ import { ErrorCode } from '@monkeyai/protocol'
 export function SkillsSection() {
   const { canWrite } = useResourcePolicy()
   const { t } = useTranslation()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const draftScope = useAuth(s => s.account?.id || '')
+  const [links, setLinks] = useState(() => readDraftLinks(draftScope))
+  useEffect(() => {
+    const refresh = () => setLinks(readDraftLinks(draftScope))
+    refresh(); window.addEventListener('skill-draft-links', refresh); window.addEventListener('storage', refresh)
+    return () => { window.removeEventListener('skill-draft-links', refresh); window.removeEventListener('storage', refresh) }
+  }, [draftScope])
+  const createInChat = (scope?: string) => {
+    if (/^\/sessions\/[^/]+$/.test(location.pathname ?? '') && !location.pathname.includes('/creating/')) {
+      const search = new URLSearchParams(location.search); search.delete('settings'); search.set('compose','skill')
+      void navigate({pathname:location.pathname,search:search.toString()},{replace:true,state:{skillScope:scope}})
+    } else void navigate('/?compose=skill', {state:{skillScope:scope}})
+  }
   const remote = windowTarget()?.transport === 'relay'
   const userId = useAuth((s) => s.account?.user.id)
   const { config, loading, error, catalogReadOnly } = useSettingsData()
@@ -138,6 +155,7 @@ export function SkillsSection() {
   const viewing = entries.find(entry => entry.server?.id === viewingId)
   return (
     <ResourcePage section="skills" actions={actions}>
+      {!catalogReadOnly && <Button size="sm" onClick={()=>createInChat()}>开始对话</Button>}
       {catalogStatus?.error && !sharedRecovery && entries.length > 0 && <div role="alert" className="flex items-center gap-3 text-sm">
         <p className="min-w-0 flex-1 text-muted-foreground">{t('settings.skills.catalogUnavailable')}</p>
         {retryCatalog}
@@ -161,6 +179,7 @@ export function SkillsSection() {
         {RESOURCE_CATEGORIES.map(category => <TabsContent key={category} value={category}>
           {category === query.source && <div className="flex min-w-0 flex-col gap-3">
             <div ref={listRef}>
+              {category==='mine' && !remote && !query.defaultOnly && links.filter(l=>l.name.toLowerCase().includes(query.text.toLowerCase())).map(l=><button key={JSON.stringify([l.session,l.dir])} className="flex w-full items-center justify-between rounded-lg border p-3" onClick={()=>void navigate('/sessions/'+encodeURIComponent(l.session))}><strong>{l.name}</strong><span className="text-xs text-muted-foreground">工作区草稿 · 返回对话 →</span></button>)}
               {catalogPending ? <div className="resource-empty"><SectionLoading /></div>
                 : catalogFailed ? <ResourceEmpty title={t('settings.skills.catalogLoadFailed')} actions={retryCatalog} />
                 : <ResourceList label={t('settings.sections.skills')} empty={!total}
