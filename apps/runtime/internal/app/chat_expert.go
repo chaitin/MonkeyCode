@@ -32,7 +32,7 @@ func (a *App) canCreateChatExpert() bool {
 }
 
 func (a *App) sessionManagementTools() []scheduleTool {
-	tools := append(slices.Clip(skillTools), expertGetTool)
+	tools := append(slices.Clip(skillTools), expertGetTool, expertSwitchTool)
 	if !a.canCreateChatExpert() {
 		return tools
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	resourcesync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
 	"github.com/google/uuid"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -74,6 +75,19 @@ func (r *Resources) change(ctx context.Context, s *LiveSession, change store.Pre
 		return nil, err
 	}
 	patch := store.StatePatch{"resourcePreferences": preferences, "resourcePreferencesRevision": preferencesRevision(s) + 1, "skillSelectionVersion": 2}
+	// 显式开启或选凭证会把这个连接器变成用户选择；其他资源修改不改变归属。
+	var chosenKey string
+	switch change.Kind {
+	case "resource":
+		chosenKey = change.ID
+	case "connector_credential":
+		chosenKey = store.ConnectorEnabledKey(change.ConnectorID)
+	}
+	if _, inherited := s.stored.TaskConnectorOverrides[chosenKey]; inherited {
+		remaining := maps.Clone(s.stored.TaskConnectorOverrides)
+		delete(remaining, chosenKey)
+		patch["taskConnectorOverrides"] = remaining
+	}
 	if change.Kind == "skill_selection" {
 		patch["skillSelectionNeedsReview"] = false
 	}

@@ -160,6 +160,8 @@
 `chat_expert_guide.go` 按起点加载 `expert_authoring/` 中的两份创建专用适配，不分发团队原包。expert-builder 负责按交付物组装；i-have-a-routine 只在资料或对话模式提炼。只读引导不访问文件、历史或账号，不加载同名团队包，不替新专家绑定这两个技能。参考 WorkBuddy 的资料分类、推断补全、保存前校验和试用问法，不采用其注册脚本、市场包或固定展示字段。模式选择走聊天的交互选项；已指定模式免重复选择。
 
 `expert_candidates.go`：仅向支持 expertCatalog 的引擎下发选择器可见的专家名称、简介、译名、来源和编号。引擎 ExpertSearch 只返回候选，Runtime ExpertGet 按准确编号核对权限和最新版本。Runtime 不提供关键词搜索；只保留历史回执的读取兼容。目录不得包含角色或技能正文。
+
+`chat_expert_switch.go`：ExpertSwitch 只接受本机页面的当前交互轮次。按准确编号登记临时调用、当前聊天的默认专家或交还操作。pending 不是切换成功。真实引擎回归验证同会话续办、已有材料、修改、交还和后续默认身份。
 `chat_expert_flow.go`：仅本人账号专家读取编辑详情，ExpertWorkflowUpdate 按账号版本只替换一条路线。发起页先展示前后定义；自定义答复返回调整要求，不视为同意。步骤只引用已绑定的技能。
 
 `chat_expert_mutation.go`：ExpertUpdate 只改名称、简介和角色说明；ExpertDelete 删除整个个人专家。两者都校验所有者和版本，由发起页面确认。确认删除后立即撤下目录条目，保存后后台更新活动会话。

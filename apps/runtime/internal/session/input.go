@@ -363,7 +363,7 @@ func (m *Manager) ScheduledPromptForRun(ctx context.Context, id, text string, fi
 	}
 	s.configuring.Lock()
 	m.mu.Lock()
-	ok := !s.scheduled && check(s.stored) && m.sessions[id] == s
+	ok := !s.scheduled && s.handoff == nil && check(s.stored) && m.sessions[id] == s
 	m.mu.Unlock()
 	if ok {
 		s.scheduled = true
@@ -457,7 +457,7 @@ func (m *Manager) prompt(ctx context.Context, id string, blocks []map[string]any
 		m.mu.Unlock()
 		return nil, err
 	}
-	if s.submission != nil || m.busy(s) || (!queue.Paused && len(queue.Messages) > 0) {
+	if s.submission != nil || s.handoff != nil || m.busy(s) || (!queue.Paused && len(queue.Messages) > 0) {
 		m.mu.Unlock()
 		if scheduled != nil {
 			return nil, errLocalPromptBusy
@@ -563,6 +563,12 @@ func (m *Manager) Cancel(ctx context.Context, id string) error {
 		return m.cancelChild(ctx, s)
 	}
 	m.pauseQueue(s, true)
+	if s.turn != nil {
+		s.turn.handoff = nil
+	}
+	if s.handoff != nil {
+		s.handoff.cancel()
+	}
 	for _, edit := range s.queueEdits {
 		if edit.saving {
 			edit.cancelled = true
@@ -810,7 +816,11 @@ func (m *Manager) finishTurn(s *LiveSession, info *engine.TurnStopped) {
 		}
 		response.Usage = map[string]any{"inputTokens": input, "outputTokens": output, "totalTokens": input + output, "cachedReadTokens": cachedRead, "cachedWriteTokens": cachedWrite}
 	}
-	turn.resolve(response)
+	if turn.handoff != nil && info.StopReason == "complete" && s.cancelling == nil {
+		m.startExpertHandoff(s, turn, response)
+	} else {
+		turn.resolve(response)
+	}
 }
 
 // finishStoppedTurn 用引擎的停止确认补齐缺失的 turn/stopped；不重复收尾，也不影响后来开始的轮次。锁内。

@@ -96,12 +96,14 @@ type Relocation struct {
 
 // ExpertSwitchIntent 在调用引擎前持久保存，不把未知结果当作失败重放。
 type ExpertSwitchIntent struct {
-	PreviousID       string                    `json:"previousId"`
-	TargetID         string                    `json:"targetId"`
-	ResourceRevision int64                     `json:"resourceRevision"`
-	ResourceIDs      []string                  `json:"resourceIds"`
-	Capabilities     map[string]map[string]any `json:"capabilities"`
-	Preferences      ResourcePreferences       `json:"preferences"`
+	PreviousID             string                    `json:"previousId"`
+	TargetID               string                    `json:"targetId"`
+	ReturnExpertID         *string                   `json:"returnExpertId,omitempty"`
+	TaskConnectorOverrides map[string]bool           `json:"taskConnectorOverrides,omitempty"`
+	ResourceRevision       int64                     `json:"resourceRevision"`
+	ResourceIDs            []string                  `json:"resourceIds"`
+	Capabilities           map[string]map[string]any `json:"capabilities"`
+	Preferences            ResourcePreferences       `json:"preferences"`
 }
 
 // ModelSwitch 记录切换当时的展示名，不依赖之后的模型目录，也不写入引擎对话。
@@ -129,6 +131,8 @@ type SessionInfo struct {
 	Thinking                    *Thinking            `json:"thinking"`
 	PendingExpertSwitch         *ExpertSwitchIntent  `json:"pendingExpertSwitch,omitempty"`
 	ExpertID                    string               `json:"expertId,omitempty"`
+	ReturnExpertID              *string              `json:"returnExpertId,omitempty"`         // 临时调用前的专家；空字符串表示通用助手。
+	TaskConnectorOverrides      map[string]bool      `json:"taskConnectorOverrides,omitempty"` // 仅含临时从关变开的键；值表示原来是否显式关闭。
 	ResourceRevision            *int64               `json:"resourceRevision,omitempty"`
 	ResourceIDs                 *[]string            `json:"resourceIds,omitempty"`
 	ResourcePreferences         *ResourcePreferences `json:"resourcePreferences,omitempty"`
@@ -344,6 +348,7 @@ type EngineMessage struct {
 
 // Event 是 events.jsonl 的一行：日志信封加引擎原始消息。
 type Event struct {
+	HandoffInput   *HandoffInput   `json:"handoffInput,omitempty"`
 	InputSnapshot  *InputSnapshot  `json:"inputSnapshot,omitempty"`
 	Version        int             `json:"version"`
 	Seq            int64           `json:"seq"`

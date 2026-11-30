@@ -227,6 +227,9 @@ func (r *Resources) decorateWithSchedule(config *engine.ResourceConfig, preferen
 	}
 	if r.deps.skillTools != nil && scope.ID != "" && !scope.NamedOnly && !scope.unattended {
 		if server := r.deps.skillTools(scope.ID); server != nil {
+			if scope.taskExpert {
+				config.Identity += "\n\n# 当前专家调用范围\n你仅接手了当前任务，没有改变聊天默认专家。对这项任务的补充、修改和追问由你继续处理。如果用户改做无关任务，请先调用 ExpertSwitch（mode=return、continue_task=true），让原专家接手新请求；用户明确点名其他专家时按其要求交接。"
+			}
 			if r.deps.expertCandidates != nil && r.deps.engine != nil && r.deps.engine.Info().Has("expertCatalog") {
 				rows := r.deps.expertCandidates(language)
 				config.ExpertCatalog = &rows

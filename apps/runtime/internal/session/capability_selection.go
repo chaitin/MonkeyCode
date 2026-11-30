@@ -11,6 +11,14 @@ import (
 )
 
 func (c *Capabilities) InputSelection(ctx context.Context, sessionID string, nodes []store.CanvasNodeRef) error {
+	ids := make([]string, 0, len(nodes))
+	for _, node := range nodes {
+		ids = append(ids, node.ID)
+	}
+	return c.inputSelectionIDs(ctx, sessionID, ids)
+}
+
+func (c *Capabilities) inputSelectionIDs(ctx context.Context, sessionID string, ids []string) error {
 	entry, server := c.deps.Registry.Server("monkeyai-design")
 	// 旧提供方保持原行为；新提供方以显式策略声明输入快照支持。
 	if entry == nil || server.Remote == nil {
@@ -26,9 +34,8 @@ func (c *Capabilities) InputSelection(ctx context.Context, sessionID string, nod
 	}
 	next := *old
 	c.mu.Unlock()
-	ids := []string{}
-	for _, node := range nodes {
-		ids = append(ids, node.ID)
+	if ids == nil {
+		ids = []string{}
 	}
 	params := map[string]any{"capability": entry.Manifest.ID, "sessionId": sessionID, "cwd": context.cwd, "phase": "input", "mode": next.Mode, "model": map[string]bool{"supportsImages": next.SupportsImages}, "stopped": next.Stopped, "servers": next.Servers, "payload": context.payload, "selection": map[string]any{"nodeIds": ids}}
 	_, err := c.request(ctx, entry, "_monkeyai/capability/session", params, c.deps.Timeout)

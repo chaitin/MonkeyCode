@@ -48,7 +48,7 @@ func (a *App) sessionSkillTools(sid string) *engine.MCPServer {
 	for _, tool := range a.sessionManagementTools() {
 		states[tool.Name] = true
 	}
-	return &engine.MCPServer{Name: "desktop_skills", DisplayName: "技能与专家管理", Description: "搜索可见专家、管理个人专家与技能；不运行技能或切换当前专家。", Transport: "streamable-http", URL: f.base + "/skills/mcp", Headers: map[string]string{"Authorization": "Bearer " + a.skillToken(sid), "X-MonkeyAI-Session-Id": sid}, ToolStates: states}
+	return &engine.MCPServer{Name: "desktop_skills", DisplayName: "技能与专家管理", Description: "搜索可见专家，按任务调用或切换当前聊天的专家，管理个人专家与技能。", Transport: "streamable-http", URL: f.base + "/skills/mcp", Headers: map[string]string{"Authorization": "Bearer " + a.skillToken(sid), "X-MonkeyAI-Session-Id": sid}, ToolStates: states}
 }
 
 type skillArgs struct {
@@ -171,6 +171,12 @@ func (a *App) callManagementTool(parent context.Context, sid, name string, raw j
 	}
 	if name == expertGetTool.Name {
 		return a.getChatExpert(ctx, raw, a.clients.Language(owner), current)
+	}
+	if name == expertSwitchTool.Name {
+		if err := current(); err != nil {
+			return nil, err
+		}
+		return a.requestChatExpertSwitch(sid, raw, owner, done, epoch)
 	}
 	if name == expertFlowTool.Name {
 		return a.expertWorkflows(ctx, name, raw, func(label string) error { return confirmManagement(ctx, owner, sid, "修改专家流程", label) }, current)

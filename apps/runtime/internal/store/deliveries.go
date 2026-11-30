@@ -91,6 +91,9 @@ func (s *Store) DeliveryCall(id, callID string) (*DeliveryCall, error) {
 		return nil, errors.New("交付必须来自当前轮次的真实 PresentFiles 调用")
 	}
 	c := &DeliveryCall{TurnID: st.pending.id, Cwd: st.info.Cwd, Input: append(json.RawMessage{}, tool.Input...)}
+	if h := st.pending.handoffInput; h != nil && h.QueueMessageID != "" && st.info.Parent == nil {
+		c.InputID, c.Foreground = h.QueueMessageID, true
+	}
 	for _, m := range st.pending.messages {
 		if m.Role == "user" && c.InputID == "" && (m.Origin == nil || m.Origin.Type != "steer") {
 			c.InputID = m.QueueMessageID

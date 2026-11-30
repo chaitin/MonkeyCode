@@ -17,6 +17,7 @@ import (
 // 与原 TS 内核（已删除）的 packages/runtime/src/store/session-projector.ts 逐条对应。
 
 type pendingTurn struct {
+	handoffInput *HandoffInput
 	id           string
 	from         int64
 	messages     []*Message
@@ -205,7 +206,7 @@ func titleFromEvents(info *SessionInfo, newestFirst func(yield func(*Event) bool
 				title, source, ok = summary, "agent", true
 				return false
 			}
-			if params["type"] == "user_message" && data["source"] != "steer" && truthy(data["message"]) {
+			if params["type"] == "user_message" && params["source"] != "expert_handoff" && data["source"] != "steer" && truthy(data["message"]) {
 				prompt = stringify(data["message"])
 			}
 		}
@@ -343,7 +344,10 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 		return nil
 	}
 	if method == "turn/started" {
-		p.ensurePending(event, params)
+		turn := p.ensurePending(event, params)
+		if event.Direction == "in" && params["source"] == "expert_handoff" {
+			turn.handoffInput = event.HandoffInput
+		}
 		p.info.Status = "running"
 		p.info.LastError = ""
 		return nil
@@ -395,7 +399,7 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 	}
 	switch kind {
 	case "user_message":
-		if params["source"] == "goal" && data["source"] != "steer" {
+		if (params["source"] == "goal" || params["source"] == "expert_handoff") && data["source"] != "steer" {
 			return nil
 		}
 		var records []*ReplayRecord

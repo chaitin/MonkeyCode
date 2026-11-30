@@ -237,12 +237,13 @@ func (m *Manager) onEngineMessage(exchange engine.Exchange) {
 		m.writeState(s, store.StatePatch{"status": "running"}, false)
 	}
 	data, _ := message.Params["data"].(map[string]any)
+	consumedSteer := exchange.Direction == "in" && message.Method == "event/stream" && message.Params["type"] == "user_message" && data["source"] == "steer"
 	queueMessageID := ""
 	if exchange.Direction == "out" && message.Method == "session/sendMessage" {
 		if s.submission != nil {
 			queueMessageID = s.submission.id
 		}
-	} else if message.Method == "event/stream" && message.Params["type"] == "user_message" && data != nil && data["source"] == "steer" {
+	} else if consumedSteer {
 		queueMessageID = m.steerMessageID(s, stringOf(data["message"]))
 	}
 	if queueMessageID != "" {
@@ -258,12 +259,34 @@ func (m *Manager) onEngineMessage(exchange engine.Exchange) {
 	title, titleSource := s.stored.Title, s.stored.TitleSource
 	previousCard := s.stored.Card
 	taskSubjects := s.stored.TaskSubjects
-	recorded, err := m.deps.Store.Record(s.stored.ID, store.EventInput{Direction: exchange.Direction, Message: exchange.Message, RequestMethod: exchange.RequestMethod, QueueMessageID: queueMessageID, InputSnapshot: inputSnapshot})
+	var handoffInput *store.HandoffInput
+	if h := s.handoff; h != nil && h.eventID != "" && exchange.Direction == "in" && message.Method == "turn/started" && message.Params["source"] == engine.ExpertHandoffSource && message.Params["event_id"] == h.eventID {
+		handoffInput = h.input
+	}
+	recorded, err := m.deps.Store.Record(s.stored.ID, store.EventInput{Direction: exchange.Direction, Message: exchange.Message, RequestMethod: exchange.RequestMethod, QueueMessageID: queueMessageID, InputSnapshot: inputSnapshot, HandoffInput: handoffInput})
 	if err != nil {
 		m.log("record failed: " + err.Error())
 		return
 	}
 	s.lastEvent = recorded
+	if consumedSteer && s.turn != nil && s.turn.handoff != nil && s.turn.handoff.input != nil {
+		// 仅已消费的插话替换交接选区；展示归属仍绑定最初的输入。
+		ids, err := m.deps.Store.InputSelection(s.stored.ID)
+		if err != nil || ids == nil {
+			m.log("expert handoff: corrected input selection unavailable")
+			ids = []string{}
+		}
+		s.turn.handoff.input.NodeIDs = ids
+	}
+	if handoffInput != nil {
+		h := s.handoff
+		select {
+		case <-h.started:
+		default:
+			s.turn = h.continuation // 仅继承输入；续办轮不授予账号管理权限。
+			close(h.started)
+		}
+	}
 	if m.deliveryEvent != nil {
 		close(m.deliveryEvent)
 	}

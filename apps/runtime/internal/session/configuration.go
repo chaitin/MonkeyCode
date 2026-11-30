@@ -268,6 +268,10 @@ func (m *Manager) configure(ctx context.Context, s *LiveSession, whileRunning bo
 		m.mu.Unlock()
 		return err
 	}
+	if s.handoff != nil && !internal {
+		m.mu.Unlock()
+		return jsonrpc.InvalidRequest("expert_handoff_pending")
+	}
 	if !whileRunning && (s.turn != nil || s.stored.Status == "running" || m.deps.Store.HasPending(s.stored.ID)) {
 		m.mu.Unlock()
 		return jsonrpc.InvalidParams("session_running")

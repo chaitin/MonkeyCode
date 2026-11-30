@@ -6,6 +6,10 @@ import "github.com/chaitin/MonkeyAI/runtime/internal/access"
 func (m *Manager) SkillCaller(id string) (owner Client, cwd, mode string, done <-chan struct{}) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.skillCallerLocked(id)
+}
+
+func (m *Manager) skillCallerLocked(id string) (owner Client, cwd, mode string, done <-chan struct{}) {
 	s := m.sessions[id]
 	if s == nil || s.turn == nil || s.turn.unattended || s.stored.Parent != nil || s.phase != PhaseRunning || s.cancelling != nil {
 		return

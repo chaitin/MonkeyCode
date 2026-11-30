@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 
 	"github.com/google/uuid"
 )
@@ -299,6 +300,20 @@ func (s *Store) UserMessage(id string) *Message {
 // 插话只有消费事件才进入消息投影；排队、仅 ACK 和拒收均不改变引用。
 // nil 表示没有活动轮次；空切片表示本轮明确没有画布引用。
 func (s *Store) InputSelection(id string) ([]string, error) {
+	input, err := s.ActiveHandoffInput(id)
+	if input == nil {
+		return nil, err
+	}
+	return input.NodeIDs, nil
+}
+
+// 仅继承输入引用，不复制消息、不保存客户端连接或工具权限。
+type HandoffInput struct {
+	NodeIDs        []string `json:"nodeIds"`
+	QueueMessageID string   `json:"queueMessageId,omitempty"`
+}
+
+func (s *Store) ActiveHandoffInput(id string) (*HandoffInput, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, err := s.state(id)
@@ -308,20 +323,31 @@ func (s *Store) InputSelection(id string) ([]string, error) {
 	if st == nil || st.pending == nil {
 		return nil, nil
 	}
-	ids := []string{}
-	for i := len(st.pending.messages) - 1; i >= 0; i-- {
-		message := st.pending.messages[i]
+	input := &HandoffInput{NodeIDs: []string{}}
+	if inherited := st.pending.handoffInput; inherited != nil {
+		input.NodeIDs = slices.Clone(inherited.NodeIDs)
+		input.QueueMessageID = inherited.QueueMessageID
+	}
+	var last *Message
+	for _, message := range st.pending.messages {
 		if message.Role != "user" {
 			continue
 		}
-		for _, part := range message.Parts {
+		if last == nil && message.Origin == nil && st.info.Parent == nil {
+			input.QueueMessageID = message.QueueMessageID
+		}
+		last = message
+	}
+	if last != nil {
+		// 已消费的插话可以明确清空选区，但不能夺取原窗口的展示资格。
+		input.NodeIDs = []string{}
+		for _, part := range last.Parts {
 			if part.Type == "canvas_node" {
-				ids = append(ids, part.ID)
+				input.NodeIDs = append(input.NodeIDs, part.ID)
 			}
 		}
-		break
 	}
-	return ids, nil
+	return input, nil
 }
 
 // PendingTool 是进行中轮次里的一次工具调用。
