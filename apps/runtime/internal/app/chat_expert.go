@@ -19,7 +19,7 @@ const expertPreviewRule = "默认打开客户端预览卡，不需要用户说�
 
 var expertCreateTool = scheduleTool{
 	Name:        "ExpertCreate",
-	Description: "用户明确要求创建个人专家时，直接调用 ExpertCreate。" + expertPreviewRule + "有工作流时，把所有独立流程放进 workflows，而不是只写在 prompt 里。skill_ids 用 SkillFind 的 account: 编号，步骤引用去前缀的编号。不分享、不切换专家；写入结果未知时不要重试。",
+	Description: "个人专家的预览和保存步骤。新建时先用 ExpertCreateGuide：未选起点先选描述需求、用资料或从对话提炼；已明确起点就直接读取对应方法。草稿就绪后调用本工具。" + expertPreviewRule + "有工作流时，把所有独立流程放进 workflows，而不是只写在 prompt 里。skill_ids 用 SkillFind 的 account: 编号，步骤引用去前缀的编号。不分享、不切换专家；写入结果未知时不要重试。",
 	InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []string{"name", "prompt"}, "properties": map[string]any{
 		"name": map[string]any{"type": "string", "maxLength": 200}, "prompt": map[string]any{"type": "string"}, "description": map[string]any{"type": "string"},
 		"skill_ids": map[string]any{"type": "array", "uniqueItems": true, "items": map[string]any{"type": "string"}},
@@ -36,7 +36,7 @@ func (a *App) sessionManagementTools() []scheduleTool {
 	if !a.canCreateChatExpert() {
 		return tools
 	}
-	return append(tools, expertCreateTool, expertUpdateTool, expertDeleteTool, expertFlowTool)
+	return append(tools, expertGuideTool, expertCreateTool, expertUpdateTool, expertDeleteTool, expertFlowTool)
 }
 
 func (a *App) createChatExpert(ctx context.Context, raw json.RawMessage, confirm func(string) error, current func() error) (any, error) {
