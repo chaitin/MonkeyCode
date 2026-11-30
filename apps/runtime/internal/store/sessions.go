@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖兼容旧原生事件的日志解码、投影、活动时间恢复与原子文件写入。
  * [OUTPUT]: 交付回执作为真实协议记录且不生成正文或成果；恢复独立交付账本的最大修订；提供会话存取、历史投影及持久化游标；读取时恢复活动时间并修正随数据目录搬家的普通对话工作目录；检查点保留已投影的 Goal 标识，恢复不重复目标输入。
- * [POS]: 旧检查点从原始事件补全任务名称，不继承过期名称；会话存储入口；上报队列不进入 meta.json。
+ * [POS]: 旧检查点从原始事件补全任务名称，完整加载后才发布缓存。磁盘工具查询只占用本会话的回放前缀。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package store
@@ -68,6 +68,7 @@ type savedMeta struct {
 }
 
 type outlineIndex struct {
+	mu         sync.Mutex
 	generation string
 	bytes      int64
 	entries    []outlineIndexEntry
@@ -135,6 +136,9 @@ type Store struct {
 	profileDir string
 	mu         sync.Mutex
 	cache      map[string]*state
+	loading    map[string]*sessionLoad
+	readers    map[string]*historyReaders
+	failures   map[string]loadFailure
 	onError    func(id string, err error)
 }
 
@@ -147,7 +151,7 @@ func NewStore(profileDir string, onError func(id string, err error)) (*Store, er
 	if onError == nil {
 		onError = func(string, error) {}
 	}
-	return &Store{dir: dir, profileDir: profileDir, cache: map[string]*state{}, onError: onError}, nil
+	return &Store{dir: dir, profileDir: profileDir, cache: map[string]*state{}, loading: map[string]*sessionLoad{}, readers: map[string]*historyReaders{}, failures: map[string]loadFailure{}, onError: onError}, nil
 }
 
 func (s *Store) path(id string) (string, error) {
@@ -172,6 +176,7 @@ func (s *Store) newState(path string, info *SessionInfo) *state {
 func (s *Store) Create(info *SessionInfo) (*SessionInfo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.waitForLoad(info.ID)
 	destination, err := s.path(info.ID)
 	if err != nil {
 		return nil, err
@@ -212,6 +217,16 @@ func (s *Store) Get(id string) (*SessionInfo, error) {
 	return st.info.Clone(), nil
 }
 
+// CachedSnapshot 只复制已发布会话的元信息和同一修订号。
+func (s *Store) CachedSnapshot(id string) (*SessionInfo, int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if st := s.cache[id]; st != nil {
+		return st.info.Clone(), st.viewSeq
+	}
+	return nil, 0
+}
+
 // Live 返回会话信息在存储里的那一份（与 TS 的 store.get 一样共享引用）：调用方只在存储之外读它，改动经 SetState。
 func (s *Store) Live(id string) (*SessionInfo, error) {
 	s.mu.Lock()
@@ -242,78 +257,10 @@ func (s *Store) Sequence(id string) int64 {
 	return st.viewSeq
 }
 
-type loadPlan struct {
-	id        string
-	path      string
-	eventPath string
-	eventSize int64
-	replay    string
-	saved     *savedMeta
-	valid     bool
-	// relocated：检查点完好，只是工作目录随数据目录搬了家；重放只为按新目录重建投影，会话信息仍以 meta 为准
-	relocated bool
-	// rebased：这次加载修正了工作目录；重放完把当时的最后序号记为这次搬家记录的区间终点
-	rebased bool
-}
-
-func (s *Store) plan(id string) (*loadPlan, error) {
-	path, err := s.path(id)
-	if err != nil {
-		return nil, err
-	}
-	if !exists(path) {
-		return nil, nil
-	}
-	eventPath := filepath.Join(path, "events.jsonl")
-	if !exists(eventPath) {
-		return nil, errors.New("Session event log is missing")
-	}
-	data, err := os.ReadFile(filepath.Join(path, "meta.json"))
-	if err != nil {
-		return nil, errors.New("Session metadata is missing or invalid")
-	}
-	var saved savedMeta
-	if err := json.Unmarshal(data, &saved); err != nil {
-		return nil, errors.New("Session metadata is missing or invalid")
-	}
-	if saved.ID != id || saved.Cwd == "" || saved.CreatedAt == "" {
-		return nil, errors.New("Invalid session metadata")
-	}
-	replay := filepath.Join(path, "replay.jsonl")
-	eventSize, err := fileSize(eventPath)
-	if err != nil {
-		return nil, err
-	}
-	replaySize, replayErr := fileSize(replay)
-	valid := saved.SchemaVersion != nil && *saved.SchemaVersion == SchemaVersion &&
-		saved.ReplayVersion != nil && *saved.ReplayVersion == ReplayVersion &&
-		saved.ReplayGeneration != nil &&
-		saved.EventsOffset != nil && *saved.EventsOffset >= 0 && *saved.EventsOffset <= eventSize &&
-		saved.ReplayBytes != nil && *saved.ReplayBytes >= 0 &&
-		replayErr == nil && replaySize >= *saved.ReplayBytes &&
-		saved.ReplayAppliedSeq != nil && *saved.ReplayAppliedSeq >= 0 &&
-		saved.MessageCount != nil && *saved.MessageCount >= 0
-	// 附件地址和文件改动按工作目录算出，搬家后从事件日志整份重建投影，新 meta 随加载写回。
-	// 以前各次搬家的区间原样保留，事件只按它当时所在的工作目录换算
-	relocated := relocateDefaultWorkspace(&saved.SessionInfo, s.profileDir)
-	return &loadPlan{id: id, path: path, eventPath: eventPath, eventSize: eventSize, replay: replay, saved: &saved, valid: valid && !relocated, relocated: valid && relocated, rebased: relocated}, nil
-}
-
-func (s *Store) state(id string) (*state, error) {
-	if cached, ok := s.cache[id]; ok {
-		return cached, nil
-	}
-	plan, err := s.plan(id)
-	if err != nil || plan == nil {
-		return nil, err
-	}
-	return s.load(plan)
-}
-
 // fromCheckpoint 按 meta 里的检查点恢复状态：会话信息取 meta，事件从检查点之后接着投影。
 func (s *Store) fromCheckpoint(plan *loadPlan) *state {
 	saved := plan.saved
-	restored := s.restoreActivityAt(plan.path, saved)
+	restored := s.restoreActivityAt(plan.path, saved, 0)
 	st := s.newState(plan.path, &saved.SessionInfo)
 	st.dirty = restored
 	st.checkpoint = checkpoint{SchemaVersion: SchemaVersion, ReplayVersion: ReplayVersion, Engine: "ohmyagent", EngineSessionID: plan.id, ReplayGeneration: *saved.ReplayGeneration, LastEventSeq: deref(saved.LastEventSeq), ReplayAppliedSeq: *saved.ReplayAppliedSeq, EventsOffset: *saved.EventsOffset, ReplayBytes: *saved.ReplayBytes, MessageCount: *saved.MessageCount, ProjectedGoalID: saved.ProjectedGoalID}
@@ -335,11 +282,11 @@ func (s *Store) replayEvents(st *state, eventPath, replayPath string) (int64, er
 	_, err := readLines(eventPath, st.eventBytes, func(line Line) error {
 		event, err := decodeEvent(line.Raw)
 		if err != nil {
-			return fmt.Errorf("Invalid session event sequence at %d", line.Start)
+			return badRecord("Invalid session event sequence", line.Start, line.Raw)
 		}
 		_, valid := event.validatedMethod()
 		if !valid || event.Seq != st.lastSeq+1 {
-			return fmt.Errorf("Invalid session event sequence at %d", line.Start)
+			return badRecord("Invalid session event sequence", line.Start, line.Raw)
 		}
 		st.lastSeq = event.Seq
 		st.eventBytes = line.End
@@ -435,7 +382,6 @@ func (s *Store) load(plan *loadPlan) (*state, error) {
 	if err := loadDeliveries(st); err != nil {
 		return nil, err
 	}
-	s.cache[plan.id] = st
 	// 从磁盘装入意味着引擎里的进程和子代理都不在了
 	at := parseMillis(st.lastAt)
 	if at == 0 {
@@ -459,7 +405,6 @@ func (s *Store) load(plan *loadPlan) (*state, error) {
 			st.info.LastError = saved.LastError
 		}
 		if err := s.appendReplay(st, finishProjection(&st.projection, st.lastSeq, st.lastAt), plan.replay); err != nil {
-			delete(s.cache, plan.id)
 			return nil, err
 		}
 		s.checkpoint(st)
@@ -467,7 +412,6 @@ func (s *Store) load(plan *loadPlan) (*state, error) {
 		st.dirty = true
 	}
 	if err := s.persist(st); err != nil {
-		delete(s.cache, plan.id)
 		return nil, err
 	}
 	return st, nil
@@ -648,6 +592,7 @@ func (s *Store) flushLocked(id string) error {
 func (s *Store) Flush(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.waitForLoad(id)
 	s.flushLocked(id)
 }
 
@@ -676,6 +621,9 @@ func (s *Store) ReportingCursor(id string) (int64, int64, error) {
 func (s *Store) FlushAll() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for id := range s.loading {
+		s.waitForLoad(id)
+	}
 	for id := range s.cache {
 		s.flushLocked(id)
 	}
@@ -685,20 +633,26 @@ func (s *Store) FlushAll() {
 func (s *Store) Release(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.waitForLoad(id)
 	s.flushLocked(id)
 	delete(s.cache, id)
+	delete(s.failures, id)
 }
 
 // Delete 删除会话目录。
 func (s *Store) Delete(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.waitForLoad(id)
 	s.flushLocked(id)
 	delete(s.cache, id)
 	path, err := s.path(id)
 	if err != nil {
 		return err
 	}
+	delete(s.failures, id)
+	finish := s.beginFileChange(id)
+	defer finish(nil)
 	return os.RemoveAll(path)
 }
 
@@ -712,13 +666,17 @@ func (s *Store) ToolCall(id, toolCallID string) (*ToolCall, error) {
 	}
 	if st.pending != nil {
 		if tool, ok := st.pending.toolCalls[toolCallID]; ok {
-			return tool, nil
+			copied := *tool
+			return &copied, nil
 		}
 	}
+	replay, end := filepath.Join(st.path, "replay.jsonl"), st.replayBytes
+	finishRead := s.beginHistoryRead(id)
+	defer finishRead()
 	var found *ToolCall
-	err = readLinesReverse(filepath.Join(st.path, "replay.jsonl"), st.replayBytes, reverseOptions{}, func(line Line) error {
-		var rec ReplayRecord
-		if err := json.Unmarshal(line.Raw, &rec); err != nil {
+	err = readLinesReverse(replay, end, reverseOptions{}, func(line Line) error {
+		rec, err := decodeReplay(line)
+		if err != nil {
 			return err
 		}
 		if tool, ok := rec.ToolCalls[toolCallID]; ok {
@@ -754,9 +712,10 @@ func (s *Store) FileTool(id, path, toolCallID, messageID string) (*ToolCall, err
 		wanted = file.ToolCallID
 	}
 	// 搬家前的调用按旧目录换算过，搬家后写到旧位置的没有换算：两种写法都认
+	cwd, roots := st.info.Cwd, relocatedFrom(st.info)
 	matches := func(tool *ToolCall) bool {
-		for _, previous := range [][]string{relocatedFrom(st.info), nil} {
-			for _, change := range successfulFileChanges(tool, st.info.Cwd, previous, "") {
+		for _, previous := range [][]string{roots, nil} {
+			for _, change := range successfulFileChanges(tool, cwd, previous, "") {
 				if change.Path == path {
 					return true
 				}
@@ -778,17 +737,21 @@ func (s *Store) FileTool(id, path, toolCallID, messageID string) (*ToolCall, err
 				}
 			}
 			if inMessage && matches(pending) {
-				return pending, nil
+				copied := *pending
+				return &copied, nil
 			}
 		}
 	}
+	replay, end := filepath.Join(st.path, "replay.jsonl"), st.replayBytes
+	finishRead := s.beginHistoryRead(id)
+	defer finishRead()
 	var found *ToolCall
-	err = readLinesReverse(filepath.Join(st.path, "replay.jsonl"), st.replayBytes, reverseOptions{}, func(line Line) error {
-		var rec ReplayRecord
-		if err := json.Unmarshal(line.Raw, &rec); err != nil {
+	err = readLinesReverse(replay, end, reverseOptions{}, func(line Line) error {
+		rec, err := decodeReplay(line)
+		if err != nil {
 			return err
 		}
-		if messageID != "" && (rec.Message == nil || rec.Message.ID != messageID) {
+		if messageID != "" && rec.Message.ID != messageID {
 			return nil
 		}
 		if tool, ok := rec.ToolCalls[wanted]; ok && tool != nil && matches(tool) {

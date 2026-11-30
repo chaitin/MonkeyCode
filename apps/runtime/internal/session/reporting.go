@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖会话元信息、已生效资源配置与快照、原始日志游标及上报服务。
  * [OUTPUT]: 为普通与临时会话共用登记及父元数据补齐；按已生效资源修订识别切换回执前的执行专家；借用父资源只覆盖技能命名空间，按配置版本同步工具身份。
- * [POS]: 会话包与统计包的窄接口。
+ * [POS]: 会话与统计服务的适配层。补登记父会话仅读取元数据。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package session
@@ -16,7 +16,7 @@ import (
 
 // setState 在管理器锁内写入本机状态，再同步发生变化的会话元数据。
 func (m *Manager) setState(id string, patch store.StatePatch, finish bool) (int64, error) {
-	seq, err := m.deps.Store.SetState(id, patch, finish)
+	seq, err := m.deps.Store.SetCachedState(id, patch, finish)
 	if err != nil || m.deps.Reporting == nil {
 		return seq, err
 	}
@@ -24,10 +24,7 @@ func (m *Manager) setState(id string, patch store.StatePatch, finish bool) (int6
 		if _, changed := patch[key]; !changed {
 			continue
 		}
-		info, readErr := m.deps.Store.Live(id)
-		if readErr != nil {
-			m.log("reporting metadata read: " + readErr.Error())
-		} else if info != nil {
+		if info := m.deps.Store.CachedLive(id); info != nil {
 			m.updateReportMetadata(info)
 		}
 		break
@@ -53,7 +50,7 @@ func registerReportSession(reporter *reporting.Service, sessions *store.Store, i
 		return nil
 	}
 	if info.Parent != nil && !reporter.Enrolled(info.Parent.SessionID) {
-		parent, err := sessions.Get(info.Parent.SessionID)
+		parent, err := sessions.Metadata(info.Parent.SessionID)
 		if err != nil {
 			return err
 		}

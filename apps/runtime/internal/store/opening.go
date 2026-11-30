@@ -1,4 +1,7 @@
-// 首次阅读可以返回非权威的原文摘录；只有常规历史页才能用于事件同步。
+// [INPUT]: 依赖会话加载状态、文件检查点和有界倒读。
+// [OUTPUT]: 返回权威首屏或只读原文摘录。
+// [POS]: 首屏在加载期间预览，已确认的损坏直接返回会话错误。
+// [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
 import (
@@ -27,17 +30,12 @@ func (s *Store) OpeningPage(id string, options PageOptions) (*HistoryPage, bool,
 			defer s.mu.Unlock()
 			st := s.cache[id]
 			if st == nil {
-				info, err := os.Stat(filepath.Join(dir, "meta.json"))
-				if err != nil || !info.Mode().IsRegular() || info.Size() > openingMetaBytes {
+				if s.loading[id] != nil || s.readers[id] != nil {
 					return nil, false, nil
 				}
-				plan, err := s.plan(id)
-				if err != nil || plan == nil || !plan.valid || plan.eventSize != *plan.saved.EventsOffset {
-					return nil, false, nil
-				}
-				st, err = s.load(plan)
-				if err != nil {
-					return nil, true, err
+				st, err = s.loadLocked(id, dir, true)
+				if err != nil || st == nil {
+					return nil, err != nil, err
 				}
 			}
 			page, err := s.pageFromState(id, st, options)

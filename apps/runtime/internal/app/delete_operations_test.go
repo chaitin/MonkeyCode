@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 ACP、会话存储、操作日志与隔离引擎。
-// [OUTPUT]: 验证删除断线恢复、去重、失败保留与跨平台非空工作区边界。
+// [OUTPUT]: 验证删除断线恢复、去重、损坏子会话的独立删除与非空工作区边界。
 // [POS]: 删除操作的副作用回归；同时核对文件系统和引擎请求。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -14,8 +14,40 @@ import (
 	"testing"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/operation"
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"github.com/google/uuid"
 )
+
+func TestDeleteUnreadableChildKeepsParent(t *testing.T) {
+	a, _, gate, parent, wire, _ := queueOperationFixture(t)
+	info, err := a.store.Get(parent)
+	if err != nil || info == nil {
+		t.Fatal("父会话未创建", err)
+	}
+	child := uuid.NewString()
+	_, err = a.store.Create(&store.SessionInfo{ID: child, Parent: &store.Parent{SessionID: parent}, Cwd: info.Cwd, Status: "idle", CreatedAt: info.CreatedAt, UpdatedAt: info.UpdatedAt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.store.Release(child)
+	log := filepath.Join(a.opts.ProfileDir, "runtime", "sessions", child, "events.jsonl")
+	if err := os.WriteFile(log, []byte{0, '\n'}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.store.Prepare(child); err == nil {
+		t.Fatal("损坏的子会话意外加载成功")
+	}
+	fileProjectionRPC(t, wire, "session/delete", map[string]any{"sessionId": child, "_meta": map[string]any{"operationId": uuid.NewString()}})
+	if _, err := os.Stat(log); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("子会话目录仍存在", err)
+	}
+	if info, err := a.store.Get(parent); err != nil || info == nil {
+		t.Fatal("删除子会话影响了父会话", err)
+	}
+	if _, err := os.Stat(gate + ".deletes"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("删除子会话向引擎发送了根会话删除请求", err)
+	}
+}
 
 func TestIsNotEmptyUsesSystemError(t *testing.T) {
 	directory := t.TempDir()

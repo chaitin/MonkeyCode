@@ -1,6 +1,6 @@
 // [INPUT]: 依赖会话元信息、JSON 字段合并及既有落盘接口。
 // [OUTPUT]: 应用补丁并递增配置版本；专家身份及能力负载纳入版本，落盘失败保留诊断。
-// [POS]: Store 的状态写入边界，与事件回放、历史读取分开。
+// [POS]: Store 的状态写入边界。管理器持锁时只写已发布的会话，缺失时由调用方锁外加载。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
@@ -14,6 +14,9 @@ import (
 
 // Delete 是 SetState 补丁里"去掉这个键"的哨兵。
 var Delete = &struct{ deleted bool }{true}
+
+// ErrSessionNotLoaded 表示调用方须先在管理器锁外加载会话。
+var ErrSessionNotLoaded = errors.New("Session is not loaded")
 
 // StatePatch 是对会话 meta 的一次修改：键是 SessionInfo 的 JSON 字段名，值为 Delete 时去掉该键。
 type StatePatch map[string]any
@@ -38,6 +41,21 @@ func (s *Store) SetState(id string, patch StatePatch, finish bool) (int64, error
 	if st == nil {
 		return 0, errors.New("Session not found")
 	}
+	return s.setStateLocked(id, st, patch, finish)
+}
+
+// SetCachedState 避免在管理器锁内等待冷加载或重新打开已释放的会话。
+func (s *Store) SetCachedState(id string, patch StatePatch, finish bool) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.cache[id]
+	if st == nil {
+		return 0, ErrSessionNotLoaded
+	}
+	return s.setStateLocked(id, st, patch, finish)
+}
+
+func (s *Store) setStateLocked(id string, st *state, patch StatePatch, finish bool) (int64, error) {
 	if ConfigurationChanged(patch) {
 		if st.info.ConfigurationRevision >= 1<<53-1 {
 			return 0, errors.New("configuration_revision_exhausted")

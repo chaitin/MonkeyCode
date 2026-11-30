@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖本机文件、UTF-8 校验和字节偏移。
  * [OUTPUT]: 向 store 提供 JSONL 顺读、倒读、尾部完整记录定位与边界校验。
- * [POS]: 会话文件读取层；投影重建、分页、大纲及活动时间恢复共用字节边界。
+ * [POS]: 回放查询只读指定的已提交区间，原始日志恢复可忽略未提交尾行。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package store
@@ -24,6 +24,11 @@ type Line struct {
 
 // readLines 从指定字节边界顺序读取；只忽略崩溃遗留的最后一条未换行记录。返回每条记录与最后一条完整记录的结束位置。
 func readLines(path string, start int64, visit func(line Line) error) (int64, error) {
+	return readLinesUntil(path, start, -1, visit)
+}
+
+// end 是读取时固定的已提交边界。负数表示恢复原始日志时一直读到文件末尾。
+func readLinesUntil(path string, start, end int64, visit func(line Line) error) (int64, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return start, err
@@ -32,12 +37,16 @@ func readLines(path string, start int64, visit func(line Line) error) (int64, er
 	if _, err := file.Seek(start, io.SeekStart); err != nil {
 		return start, err
 	}
+	var reader io.Reader = file
+	if end >= 0 {
+		reader = io.LimitReader(file, end-start)
+	}
 	position := start
 	lineStart := start
 	var parts []byte
 	chunk := make([]byte, 64*1024)
 	for {
-		n, readErr := file.Read(chunk)
+		n, readErr := reader.Read(chunk)
 		if n > 0 {
 			partStart := 0
 			for i := 0; i < n; i++ {
@@ -47,10 +56,10 @@ func readLines(path string, start int64, visit func(line Line) error) (int64, er
 				parts = append(parts, chunk[partStart:i]...)
 				end := position + int64(i) + 1
 				if len(parts) == 0 {
-					return lineStart, fmt.Errorf("Empty JSONL record at %d", lineStart)
+					return lineStart, badRecord("Empty JSONL record", lineStart, parts)
 				}
 				if !utf8.Valid(parts) {
-					return lineStart, fmt.Errorf("Invalid UTF-8 at %d", lineStart)
+					return lineStart, badRecord("Invalid UTF-8", lineStart, parts)
 				}
 				raw := make([]byte, len(parts))
 				copy(raw, parts)
@@ -68,6 +77,9 @@ func readLines(path string, start int64, visit func(line Line) error) (int64, er
 		}
 		if readErr != nil {
 			if errors.Is(readErr, io.EOF) {
+				if end >= 0 && lineStart != end {
+					return lineStart, fmt.Errorf("Incomplete replay record at %d", lineStart)
+				}
 				return lineStart, nil
 			}
 			return lineStart, readErr
@@ -120,10 +132,19 @@ func readLinesReverse(path string, before int64, options reverseOptions, visit f
 		return errors.New("Invalid history cursor offset")
 	}
 	if options.skipPartialTail {
-		before, err = lastRecordEnd(file, before)
+		floor := int64(0)
+		if options.limited {
+			floor = max(0, before-options.maxBytes)
+		}
+		end, err := lastRecordEnd(io.NewSectionReader(file, floor, before-floor), before-floor)
 		if err != nil {
 			return err
 		}
+		if end == 0 {
+			return nil
+		}
+		options.maxBytes -= before - (floor + end)
+		before = floor + end
 	}
 	chunk := make([]byte, reverseChunkBytes)
 	one := make([]byte, 1)

@@ -40,7 +40,7 @@ func BenchmarkPendingActivityLookup(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {
-				at, err := savedActivityAt(path, saved)
+				at, err := savedActivityAt(path, saved, listActivityBytes)
 				if err != nil || at != activityAt {
 					b.Fatalf("activity=%s, err=%v", at, err)
 				}

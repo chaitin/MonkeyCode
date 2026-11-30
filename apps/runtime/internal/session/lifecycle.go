@@ -1,6 +1,6 @@
 // [INPUT]: 依赖会话存储、引擎、交互队列和资源释放。
 // [OUTPUT]: 按接收端身份与协商传输回放或拉取历史；附件沿用消息角色，避免助手附件回放成用户消息；关闭、删除会话并收尾全部实例；历史兼容提醒与实时通知使用同一表示。
-// [POS]: 会话生命周期边界，与创建入口分工。
+// [POS]: 删除预检在管理器锁外按元数据识别子会话，损坏的历史不影响身份判断。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
@@ -184,13 +184,18 @@ func (m *Manager) DeleteSessionForOperation(ctx context.Context, id string) erro
 
 func (m *Manager) deleteSession(ctx context.Context, id string, strict bool) error {
 	m.mu.Lock()
-	child := false
-	if s := m.sessions[id]; s != nil {
-		child = s.stored.Parent != nil
-	} else if info, _ := m.deps.Store.Get(id); info != nil {
-		child = info.Parent != nil
-	}
+	live := m.sessions[id]
+	child := live != nil && live.stored.Parent != nil
 	m.mu.Unlock()
+	if live == nil {
+		info, err := m.deps.Store.Metadata(id)
+		if err != nil {
+			return err
+		}
+		if info != nil {
+			child = info.Parent != nil
+		}
+	}
 	if err := m.CloseSession(ctx, id); err != nil {
 		return err
 	}

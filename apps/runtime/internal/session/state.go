@@ -1,10 +1,12 @@
 // [INPUT]: 依赖会话存储、队列与客户端订阅。
 // [OUTPUT]: 保存状态和配置版本，返回落盘错误；输入确认、状态、任务和专家变化同步列表摘要，大正文通过修订补读。 目标清除以显式空值同步观察端。 目标变化也向未订阅正文的窗口广播摘要。
-// [POS]: 内存会话与持久投影的同步边界。
+// [POS]: 内存会话与持久投影的同步边界。侧栏写入在管理器锁外加载，按缓存实例提交修改。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
 import (
+	"errors"
+
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
@@ -81,14 +83,22 @@ func (m *Manager) notifyUser(s *LiveSession, queueMessageID string) {
 	}
 }
 
-// writeState 落盘并通知打开本会话的连接；锁内。
 // SetState 替会话外的调用方改会话状态：会话记录与管理器里的实例共享同一个对象，写入要在管理器锁内。
 func (m *Manager) SetState(id string, patch store.StatePatch, finish bool) (int64, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.setState(id, patch, finish)
+	for {
+		m.mu.Lock()
+		seq, err := m.setState(id, patch, finish)
+		m.mu.Unlock()
+		if !errors.Is(err, store.ErrSessionNotLoaded) {
+			return seq, err
+		}
+		if err := m.requireSession(id); err != nil {
+			return 0, err
+		}
+	}
 }
 
+// writeState 落盘并通知打开本会话的连接。调用方持有管理器锁。
 func (m *Manager) writeState(s *LiveSession, patch store.StatePatch, finish bool) error {
 	eventSeq, err := m.setState(s.stored.ID, patch, finish)
 	if err != nil {

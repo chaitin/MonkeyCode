@@ -1,6 +1,6 @@
 // [INPUT]: 依赖会话控制端、持久交互记录和引擎应答回调。
 // [OUTPUT]: 向观察者扇出交互，答案受理前保留投递占位，持久受理首答后提交引擎；确认失效独立于用户取消和答案。
-// [POS]: 会话审批与提问的仲裁层；断线或无观察者时不自动回答。
+// [POS]: 会话审批与提问的仲裁层。锁外查询会话与控制端，锁内按待决版本认领首答。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
@@ -109,6 +109,12 @@ func (q *ApprovalQueue) pendingChanged(sessionID string) {
 
 // Deliver 包含后来打开会话的控制端；不会重新分配已有投递的所有权。
 func (q *ApprovalQueue) Deliver(sessionID string) {
+	q.mu.Lock()
+	empty := len(q.pending[sessionID]) == 0
+	q.mu.Unlock()
+	if empty {
+		return
+	}
 	targets := q.deps.Targets(sessionID)
 	q.mu.Lock()
 	for _, entry := range q.pending[sessionID] {
@@ -267,18 +273,20 @@ func (q *ApprovalQueue) answer(ctx context.Context, sessionID, requestID, versio
 	// 在持久受理前等名额：连接取消或轮次关闭不能让仍待回答的审批消失。
 	q.mu.Lock()
 	var slot *ScheduledSlot
-	if entry := q.pending[sessionID][requestID]; entry != nil && entry.Version == version && entry.slot != nil {
-		if !q.eligible(sessionID, client) {
-			q.mu.Unlock()
-			return nil, errors.New("permission_denied")
-		}
-		if _, err := normalizeAnswer(entry.Kind, response); err != nil {
-			q.mu.Unlock()
-			return nil, err
-		}
+	var kind string
+	if entry := q.pending[sessionID][requestID]; entry != nil && entry.Version == version {
 		slot = entry.slot
+		kind = entry.Kind
 	}
 	q.mu.Unlock()
+	if slot != nil {
+		if !q.eligible(sessionID, client) {
+			return nil, errors.New("permission_denied")
+		}
+		if _, err := normalizeAnswer(kind, response); err != nil {
+			return nil, err
+		}
+	}
 	var record *store.InteractionRecord
 	err := slot.answer(ctx, func() (bool, error) {
 		var err error
@@ -290,9 +298,13 @@ func (q *ApprovalQueue) answer(ctx context.Context, sessionID, requestID, versio
 }
 
 func (q *ApprovalQueue) acceptAnswer(ctx context.Context, sessionID, requestID, version, answerID string, response json.RawMessage, client Client, notify bool, dispatched *bool) (*store.InteractionRecord, error) {
+	if !q.eligible(sessionID, client) {
+		return nil, errors.New("permission_denied")
+	}
+	exists := q.deps.Exists(sessionID)
 	q.mu.Lock()
 	entry := q.pending[sessionID][requestID]
-	if !q.eligible(sessionID, client) {
+	if client != nil && (!q.deps.Alive(client) || !canAnswer(client)) {
 		q.mu.Unlock()
 		return nil, errors.New("permission_denied")
 	}
@@ -325,7 +337,7 @@ func (q *ApprovalQueue) acceptAnswer(ctx context.Context, sessionID, requestID, 
 		q.mu.Unlock()
 		return nil, err
 	}
-	if !q.deps.Exists(sessionID) {
+	if !exists {
 		q.mu.Unlock()
 		return nil, store.ErrInteractionMissing
 	}

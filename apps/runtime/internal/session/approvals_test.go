@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 JSON-RPC 连接、审批队列和可控关闭回调。
- * [OUTPUT]: 验证断线保留与唯一应答，答案受理期间的并发补发不会重复投递。
+ * [OUTPUT]: 验证断线保留、唯一应答、并发补发和跨会话查询隔离。
  * [POS]: 审批和提问的断线回归；复现请求失败先于登记移除的窗口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,7 +17,47 @@ import (
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
+	"github.com/google/uuid"
 )
+
+func TestApprovalLookupDoesNotBlockOtherSessionSummaries(t *testing.T) {
+	registry, queue, entry, calls := approvalFixture(t)
+	client, _ := testClient(t, registry, nil)
+	queue.Enqueue("session", entry)
+	registry.Watch("session", client)
+	entered, resume := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(resume) })
+	defer unblock()
+	queue.deps.Targets = func(id string) []Client {
+		close(entered)
+		<-resume
+		return registry.Controllers(id)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := queue.Answer(context.Background(), "session", entry.RequestID, entry.Version, uuid.NewString(), json.RawMessage(`{"outcome":{"outcome":"selected","optionId":"allow"}}`), client)
+		done <- err
+	}()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("审批未进入控制端查询")
+	}
+	pending := make(chan string, 1)
+	go func() { pending <- queue.PendingKind("healthy") }()
+	select {
+	case kind := <-pending:
+		if kind != "" {
+			t.Fatal("其他会话出现待审批状态")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("其他会话的列表摘要在等待本次审批")
+	}
+	unblock()
+	if err := <-done; err != nil || calls.Load() != 1 {
+		t.Fatalf("审批未唯一提交: calls=%d err=%v", calls.Load(), err)
+	}
+}
 
 func TestConcurrentDeliveryDoesNotRepeatAnAnswerBeingAccepted(t *testing.T) {
 	for _, kind := range []string{"permission", "question"} {

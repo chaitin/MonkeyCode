@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实本机与远程 ACP、操作创建入口及隔离引擎进程。
-// [OUTPUT]: 验证未打开任务的另一端收到创建和标题摘要；失败与临时会话不进入列表。
+// [OUTPUT]: 验证未打开任务的另一端收到创建和标题摘要；失败与临时会话不进入列表；故障历史加载期间其他会话与诊断可用。
 // [POS]: 侧栏跨窗口同步的应用回归；覆盖两个创建方向，不订阅正文。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -8,10 +8,16 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/access"
+	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+	"github.com/chaitin/MonkeyAI/runtime/internal/session"
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"github.com/google/uuid"
 )
 
@@ -140,5 +146,89 @@ func TestFailedAndTransientCreationDoNotNotifySidebar(t *testing.T) {
 	}
 	if sessions := a.store.List(); len(sessions) != 0 {
 		t.Fatalf("non-persistent session was listed: %+v", sessions)
+	}
+}
+
+func TestSessionHistoryFailureIsolatedFromWorkspace(t *testing.T) {
+	const bad = "bad"
+	const good = "healthy"
+	started := make(chan struct{})
+	resume := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(resume) })
+	var once sync.Once
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := operationAppWithSessionDeps(t, operationCatalog{}, engine.Options{Bin: binary}, func(a *App, deps *session.Deps) {
+		disk, err := store.NewStore(a.opts.ProfileDir, func(id string, _ error) {
+			if id == bad {
+				once.Do(func() { close(started); <-resume })
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.store = disk
+		deps.Store = disk
+	}, access.SessionRead)
+	defer unblock()
+	a.registerSessionReads()
+	a.registerRuntimeDiagnostics()
+	for _, id := range []string{bad, good} {
+		if _, err := a.store.Create(&store.SessionInfo{ID: id, Cwd: t.TempDir(), Status: "idle", CreatedAt: "2026-09-01T00:00:00Z", UpdatedAt: "2026-09-01T00:00:00Z"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := a.store.Record(bad, store.EventInput{Direction: "out", Message: json.RawMessage(`{"jsonrpc":"2.0","method":"session/destroy"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	a.store.Release(bad)
+	a.store.Release(good)
+	// 已提交的末行损坏，暂停活动时间诊断；尾部第二条坏行使完整加载返回错误。
+	dir := filepath.Join(a.opts.ProfileDir, "runtime", "sessions", bad)
+	events := filepath.Join(dir, "events.jsonl")
+	raw, err := os.ReadFile(events)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw[0] = 0
+	if err := os.WriteFile(events, append(raw, []byte("bad\n")...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	failed := make(chan error, 2)
+	go func() {
+		_, err := a.sessions.SetState(bad, store.StatePatch{"pinned": true}, false)
+		failed <- err
+	}()
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("故障会话未进入加载")
+	}
+	go func() { _, err := a.sessions.ResourceState(context.Background(), bad); failed <- err }()
+	wire := newRemoteTestTransport()
+	conn := a.Connect(context.Background(), wire, true)
+	t.Cleanup(conn.Close)
+	list, _ := fileProjectionRPC(t, wire, "session/list", map[string]any{})
+	var listed struct{ Sessions []struct{ SessionID string } }
+	if err := json.Unmarshal(list.Result, &listed); err != nil || len(listed.Sessions) != 2 {
+		t.Fatalf("加载故障会话时列表不完整: %s", list.Result)
+	}
+	ids := map[string]bool{}
+	for _, row := range listed.Sessions {
+		ids[row.SessionID] = true
+	}
+	if !ids[bad] || !ids[good] {
+		t.Fatal("列表未保留两条会话", ids)
+	}
+	fileProjectionRPC(t, wire, "_monkeyai/runtime/status", map[string]any{})
+	fileProjectionRPC(t, wire, "_monkeyai/session/messages", map[string]any{"sessionId": good})
+	fileProjectionRPC(t, wire, "_monkeyai/session/queue", map[string]any{"sessionId": good, "action": "get"})
+	unblock()
+	for range 2 {
+		if err := <-failed; err == nil {
+			t.Fatal("损坏历史必须向本会话返回错误")
+		}
 	}
 }

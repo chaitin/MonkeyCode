@@ -1,6 +1,6 @@
-// [INPUT]: 依赖会话投影、历史记录文件和游标编码。
+// [INPUT]: 依赖会话投影、回放读取登记、记录边界与游标编码。
 // [OUTPUT]: 按真实轮次返回独立交付事实；提供历史分页、稳定消息编号定位和大纲读取，附带同一快照的会话元信息。
-// [POS]: Store 的历史查询边界，不写入业务配置。
+// [POS]: 锁内固定会话修订和回放前缀，锁外读取历史。每个会话独立维护增量大纲。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,22 @@ type historyCursor struct {
 	Session    string `json:"session"`
 	Generation string `json:"generation"`
 	Offset     int64  `json:"offset"`
+}
+
+func decodeReplay(line Line) (*ReplayRecord, error) {
+	var rec ReplayRecord
+	if err := json.Unmarshal(line.Raw, &rec); err != nil {
+		return nil, fmt.Errorf("Invalid replay record at %d: %w", line.Start, err)
+	}
+	if rec.Version != ReplayVersion || rec.Message == nil {
+		return nil, fmt.Errorf("Invalid replay record at %d", line.Start)
+	}
+	for _, tool := range rec.ToolCalls {
+		if tool == nil {
+			return nil, fmt.Errorf("Invalid replay tool at %d", line.Start)
+		}
+	}
+	return &rec, nil
 }
 
 func encodeCursor(id, generation string, offset int64) *string {
@@ -48,7 +65,7 @@ func (s *Store) Page(id string, options PageOptions) (*HistoryPage, error) {
 	return s.pageFromState(id, st, options)
 }
 
-// 调用方持锁，首屏和普通分页共用同一份权威投影。
+// 调用前后均持锁，磁盘分页只读取该修订已提交的回放前缀。
 func (s *Store) pageFromState(id string, st *state, options PageOptions) (*HistoryPage, error) {
 	if err := loadDeliveries(st); err != nil {
 		return nil, err
@@ -84,31 +101,41 @@ func (s *Store) pageFromState(id string, st *state, options PageOptions) (*Histo
 		boundary = cursor.Offset
 	}
 	replay := filepath.Join(st.path, "replay.jsonl")
+	replayBytes, seq := st.replayBytes, st.viewSeq
+	info, deliveries := st.info.Clone(), st.deliveries
+	var pendingMessages []*Message
+	pendingTools := map[string]*ToolCall{}
+	if st.pending != nil && (options.Cursor == "" || direction == "newer") {
+		for _, m := range st.pending.messages {
+			pendingMessages = append(pendingMessages, cloneMessage(m))
+		}
+		for id, tool := range st.pending.toolCalls {
+			copied := *tool
+			pendingTools[id] = &copied
+		}
+	}
+	finishRead := s.beginHistoryRead(id)
+	defer finishRead()
 	if options.MessageID != "" {
 		if options.Cursor != "" {
 			return nil, errors.New("Message lookup cannot use a cursor")
 		}
 		foundPending := false
-		if st.pending != nil {
-			for _, message := range st.pending.messages {
-				if message.ID == options.MessageID {
-					foundPending = true
-					break
-				}
+		for _, message := range pendingMessages {
+			if message.ID == options.MessageID {
+				foundPending = true
+				break
 			}
 		}
 		if foundPending {
 			direction = "older"
-			boundary = st.replayBytes
+			boundary = replayBytes
 		} else {
 			found := false
-			err := readLinesReverse(replay, st.replayBytes, reverseOptions{}, func(line Line) error {
-				var rec ReplayRecord
-				if err := json.Unmarshal(line.Raw, &rec); err != nil {
+			err := readLinesReverse(replay, replayBytes, reverseOptions{}, func(line Line) error {
+				rec, err := decodeReplay(line)
+				if err != nil {
 					return err
-				}
-				if rec.Version != ReplayVersion || rec.Message == nil {
-					return errors.New("Invalid replay record")
 				}
 				if rec.Message.ID == options.MessageID {
 					boundary = line.Start
@@ -129,26 +156,13 @@ func (s *Store) pageFromState(id string, st *state, options PageOptions) (*Histo
 	messages := []*Message{}
 	tools := map[string]*ToolCall{}
 	includePending := func() {
-		if st.pending == nil {
-			return
-		}
-		for _, m := range st.pending.messages {
-			copied := *m
-			// 占位的回复还没有内容：拷出来的 parts 必须是 []，append 到 nil 上得到的 nil 会变成 null，客户端对它直接 .some/.at
-			copied.Parts = append([]Part{}, m.Parts...)
-			if m.Origin != nil {
-				origin := *m.Origin
-				copied.Origin = &origin
-			}
-			messages = append(messages, &copied)
-		}
-		for key, tool := range st.pending.toolCalls {
-			copied := *tool
-			tools[key] = &copied
+		messages = append(messages, pendingMessages...)
+		for key, tool := range pendingTools {
+			tools[key] = tool
 		}
 	}
 	result := func(older, newer *string) *HistoryPage {
-		return &HistoryPage{Deliveries: pageDeliveries(st, messages), Session: st.info.Clone(), EventSeq: st.viewSeq, Messages: messages, ToolCalls: tools, OlderCursor: older, NewerCursor: newer}
+		return &HistoryPage{Deliveries: pageDeliveries(deliveries, messages), Session: info, EventSeq: seq, Messages: messages, ToolCalls: tools, OlderCursor: older, NewerCursor: newer}
 	}
 	if direction == "older" {
 		latest := options.Cursor == ""
@@ -179,12 +193,9 @@ func (s *Store) pageFromState(id string, st *state, options PageOptions) (*Histo
 			if len(messages) > 0 && bytesUsed+size > maxPageBytes {
 				return errStop
 			}
-			var rec ReplayRecord
-			if err := json.Unmarshal(line.Raw, &rec); err != nil {
+			rec, err := decodeReplay(line)
+			if err != nil {
 				return err
-			}
-			if rec.Version != ReplayVersion {
-				return errors.New("Invalid replay version")
 			}
 			messages = append([]*Message{rec.Message}, messages...)
 			for key, tool := range rec.ToolCalls {
@@ -212,29 +223,23 @@ func (s *Store) pageFromState(id string, st *state, options PageOptions) (*Histo
 		}
 		return result(older, newer), nil
 	}
-	if boundary > 0 && boundary < st.replayBytes && !isRecordBoundary(replay, boundary) {
+	if boundary > 0 && boundary < replayBytes && !isRecordBoundary(replay, boundary) {
 		return nil, errors.New("History cursor is not a record boundary")
 	}
 	offset := boundary
 	var bytesUsed int64
-	if boundary < st.replayBytes {
-		_, err := readLines(replay, boundary, func(line Line) error {
+	if boundary < replayBytes {
+		_, err := readLinesUntil(replay, boundary, replayBytes, func(line Line) error {
 			if len(messages) >= limit {
-				return errStop
-			}
-			if line.End > st.replayBytes {
 				return errStop
 			}
 			size := line.End - line.Start
 			if len(messages) > 0 && bytesUsed+size > maxPageBytes {
 				return errStop
 			}
-			var rec ReplayRecord
-			if err := json.Unmarshal(line.Raw, &rec); err != nil {
+			rec, err := decodeReplay(line)
+			if err != nil {
 				return err
-			}
-			if rec.Version != ReplayVersion {
-				return errors.New("Invalid replay version")
 			}
 			messages = append(messages, rec.Message)
 			for key, tool := range rec.ToolCalls {
@@ -250,7 +255,7 @@ func (s *Store) pageFromState(id string, st *state, options PageOptions) (*Histo
 			return nil, err
 		}
 	}
-	latest := offset >= st.replayBytes
+	latest := offset >= replayBytes
 	if latest {
 		includePending()
 	}
@@ -291,21 +296,28 @@ func (s *Store) Outline(id string) (*Outline, error) {
 	}
 	generation := st.checkpoint.ReplayGeneration
 	index := st.outline
-	if index == nil || index.generation != generation || index.bytes > st.replayBytes {
+	if index == nil || index.generation != generation {
 		index = &outlineIndex{generation: generation}
 		st.outline = index
 	}
-	if index.bytes < st.replayBytes {
-		_, err := readLines(filepath.Join(st.path, "replay.jsonl"), index.bytes, func(line Line) error {
-			if line.End > st.replayBytes {
-				return errStop
+	path, end, seq := filepath.Join(st.path, "replay.jsonl"), st.replayBytes, st.viewSeq
+	var pending []OutlineEntry
+	if st.pending != nil {
+		for _, m := range st.pending.messages {
+			if m.Role == "user" {
+				pending = append(pending, outlineEntryOf(m))
 			}
-			var rec ReplayRecord
-			if err := json.Unmarshal(line.Raw, &rec); err != nil {
+		}
+	}
+	finishRead := s.beginHistoryRead(id)
+	defer finishRead()
+	index.mu.Lock()
+	defer index.mu.Unlock()
+	if index.bytes < end {
+		_, err := readLinesUntil(path, index.bytes, end, func(line Line) error {
+			rec, err := decodeReplay(line)
+			if err != nil {
 				return err
-			}
-			if rec.Version != ReplayVersion {
-				return errors.New("Invalid replay version")
 			}
 			if rec.Message.Role == "user" {
 				index.entries = append(index.entries, outlineIndexEntry{OutlineEntry: outlineEntryOf(rec.Message), start: line.Start})
@@ -319,16 +331,12 @@ func (s *Store) Outline(id string) (*Outline, error) {
 	}
 	entries := make([]OutlineEntry, 0, len(index.entries))
 	for _, entry := range index.entries {
+		if entry.start >= end {
+			break
+		}
 		item := entry.OutlineEntry
 		item.Cursor = encodeCursor(id, generation, entry.start)
 		entries = append(entries, item)
 	}
-	if st.pending != nil {
-		for _, m := range st.pending.messages {
-			if m.Role == "user" {
-				entries = append(entries, outlineEntryOf(m))
-			}
-		}
-	}
-	return &Outline{EventSeq: st.viewSeq, Entries: entries}, nil
+	return &Outline{EventSeq: seq, Entries: append(entries, pending...)}, nil
 }

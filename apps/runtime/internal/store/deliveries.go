@@ -1,6 +1,6 @@
 // [INPUT]: 依赖真实活动轮次、工具记录和原子持久写入。
 // [OUTPUT]: 保存独立交付事实、幂等回执和展示结果，并按历史页轮次读取。
-// [POS]: 不修改原始引擎日志；交付不是文件改动或任意工具返回的派生结果。
+// [POS]: 交付账本独立于原始日志。更新替换整份记录切片，分页可按读取修订取交付事实。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
@@ -213,7 +213,7 @@ func (s *Store) DeliveryResult(id, deliveryID, status, reason string) (*Delivery
 	}
 	return nil, 0, errors.New("交付记录不存在")
 }
-func pageDeliveries(st *state, messages []*Message) []Delivery {
+func pageDeliveries(records []deliveryRecord, messages []*Message) []Delivery {
 	turns := map[string]bool{}
 	for _, m := range messages {
 		if m.TurnID != "" {
@@ -221,7 +221,7 @@ func pageDeliveries(st *state, messages []*Message) []Delivery {
 		}
 	}
 	out := []Delivery{}
-	for _, r := range st.deliveries {
+	for _, r := range records {
 		if turns[r.Delivery.TurnID] {
 			out = append(out, cloneDelivery(r.Delivery))
 		}

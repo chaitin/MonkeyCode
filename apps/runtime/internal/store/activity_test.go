@@ -1,5 +1,5 @@
 // [INPUT]: 依赖隔离会话存储 fixture、原始事件及持久化文件。
-// [OUTPUT]: 验证关闭后的活动时间、旧摘要恢复及损坏日志下的保留行为。
+// [OUTPUT]: 验证关闭后的活动时间、列表倒读预算、旧摘要恢复和损坏时保留原时间。
 // [POS]: store 活动时间回归；同时覆盖列表、检查点加载和历史重建。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
@@ -156,6 +156,24 @@ func TestLegacyActivityRepairsEmptySessions(t *testing.T) {
 	s := f.open()
 	if got := s.List()[0].UpdatedAt; got != "2026-09-08T00:00:00Z" {
 		t.Fatalf("empty session must keep creation time: %s", got)
+	}
+}
+
+func TestListBoundsUncommittedTailBeforeRestoringActivity(t *testing.T) {
+	f := newHistoryFixture(t)
+	f.turn("completed")
+	f.start("interrupted")
+	f.recordDestroy()
+	f.legacyActivityMeta()
+	events := f.read("events.jsonl")
+	f.write("events.jsonl", append(bytes.Clone(events), bytes.Repeat([]byte{'x'}, listActivityBytes+100)...))
+	s := f.open()
+	if got := s.List()[0].UpdatedAt; got != destroyResponseAt {
+		t.Fatalf("列表越过预算扫描未提交尾行，得到 %s", got)
+	}
+	page := f.page(s, PageOptions{})
+	if page.Session.UpdatedAt != activityAt || !bytes.Equal(f.read("events.jsonl"), events) {
+		t.Fatal("完整打开应恢复活动时间并只丢弃未提交尾行")
 	}
 }
 

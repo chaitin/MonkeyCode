@@ -1,6 +1,6 @@
 // [INPUT]: 依赖按引擎会话存活状态选择的设备定时工具、交付范围网关、引擎、会话存储、知识库范围网关、资源与上报依赖。
-// [OUTPUT]: 组装 Manager，向临时会话注入父元数据存储；维护会话与客户端索引，输入前刷新部署身份与专家展示语言。
-// [POS]: session 的组合层；待决交互变化在会话锁内读取并广播摘要。
+// [OUTPUT]: 组装 Manager，向临时会话注入父元数据存储；在索引锁外恢复历史，锁内登记会话与客户端，输入前刷新部署身份与专家展示语言。
+// [POS]: session 的组合层。审批按会话元数据查找父控制端，待决交互变化广播摘要。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
@@ -94,7 +94,7 @@ func NewManager(deps Deps) *Manager {
 		InteractionRPC:  deps.InteractionRPC,
 		InteractionHTTP: deps.Clients.InteractionHTTP,
 		Alive:           deps.Clients.Alive,
-		Exists:          func(id string) bool { info, _ := deps.Store.Get(id); return info != nil },
+		Exists:          func(id string) bool { info, _ := deps.Store.Metadata(id); return info != nil },
 		Flush:           deps.Store.Flush,
 		RespondPermission: func(ctx context.Context, requestID string, approved, remember bool) error {
 			return deps.Engine.RespondPermission(ctx, requestID, approved, remember)
@@ -174,7 +174,7 @@ func (m *Manager) approvalTargets(id string) []Client {
 				targets = append(targets, client)
 			}
 		}
-		info, err := m.deps.Store.Get(id)
+		info, err := m.deps.Store.Metadata(id)
 		if err != nil || info == nil || info.Parent == nil {
 			break
 		}
@@ -289,7 +289,7 @@ func (m *Manager) Subscribe(id string, client Client) error {
 }
 
 func (m *Manager) requireSession(id string) error {
-	info, err := m.deps.Store.Get(id)
+	info, err := m.deps.Store.Live(id)
 	if err != nil {
 		return err
 	}
@@ -328,18 +328,31 @@ func (m *Manager) notifyPendingChange(sessionID string) {
 	}
 }
 
-// must 找会话（必要时从磁盘恢复到内存）；锁内。
-func (m *Manager) mustLocked(id string) (*LiveSession, error) {
-	if s, ok := m.sessions[id]; ok {
-		return s, nil
+// must 在索引锁外加载历史，登记前重查实例与存储缓存，兼容并发关闭和删除。
+func (m *Manager) must(id string) (*LiveSession, error) {
+	for {
+		m.mu.Lock()
+		if live := m.sessions[id]; live != nil {
+			m.mu.Unlock()
+			return live, nil
+		}
+		if stored := m.deps.Store.CachedLive(id); stored != nil {
+			defer m.mu.Unlock()
+			return m.registerStored(stored), nil
+		}
+		m.mu.Unlock()
+		stored, err := m.deps.Store.Live(id)
+		if err != nil {
+			return nil, err
+		}
+		if stored == nil {
+			return nil, jsonrpc.ResourceNotFound(id)
+		}
 	}
-	stored, err := m.deps.Store.Live(id)
-	if err != nil {
-		return nil, err
-	}
-	if stored == nil {
-		return nil, jsonrpc.ResourceNotFound(id)
-	}
+}
+
+// registerStored 只登记已载入的实例。调用方持有索引锁。
+func (m *Manager) registerStored(stored *store.SessionInfo) *LiveSession {
 	live := newLiveSession(stored, PhaseCreated)
 	m.updateReportMetadata(stored)
 	// 从磁盘恢复的会话（运行时重启、关闭后再打开）先按记着的专家装上：激活之前的 "/技能" 点名、资源面板、
@@ -349,14 +362,8 @@ func (m *Manager) mustLocked(id string) (*LiveSession, error) {
 			live.resourceExpert = expert
 		}
 	}
-	m.sessions[id] = live
-	return live, nil
-}
-
-func (m *Manager) must(id string) (*LiveSession, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.mustLocked(id)
+	m.sessions[stored.ID] = live
+	return live
 }
 
 func (m *Manager) childrenLocked(id string) []*LiveSession {
