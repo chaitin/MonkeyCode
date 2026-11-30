@@ -99,7 +99,7 @@ func (s *Store) RegisterSharing(router chi.Router, kinds map[string]Shareable) {
 			for _, v := range items {
 				allApplied = allApplied && v.Status == "effective"
 			}
-			if allApplied && !strings.Contains(r.Header.Get("Prefer"), "return=representation") {
+			if allApplied && result["unshared_knowledge_bases"] == nil && !strings.Contains(r.Header.Get("Prefer"), "return=representation") {
 				w.WriteHeader(http.StatusNoContent)
 				return
 			}
@@ -382,6 +382,39 @@ func shareInTx(ctx context.Context, tx pgx.Tx, actor string, input ShareInput, r
 		}
 	}
 	out, e := resultsResponse(results, !unpublished)
+	if e == nil && out != nil {
+		experts := map[string]bool{}
+		for _, v := range results {
+			if v.ResourceType == "expert" && v.Status != "denied" {
+				experts[v.ResourceID] = true
+			}
+		}
+		if len(experts) > 0 {
+			ids := make([]string, 0, len(experts))
+			for id := range experts {
+				ids = append(ids, id)
+			}
+			books, err := DecodeObjects(sqlc.New(tx).UnshareableExpertKnowledge(ctx, ids))
+			if err != nil {
+				return nil, err
+			}
+			var skipped []Object
+			for _, book := range books {
+				ok, err := Accessible(ctx, tx, "kb", book, actor)
+				if err != nil {
+					return nil, err
+				}
+				name := "不可访问的知识库"
+				if ok {
+					name = book.String("name")
+				}
+				skipped = append(skipped, Object{"id": book.String("id"), "name": name, "reason": "cannot_manage_visibility"})
+			}
+			if len(skipped) > 0 {
+				out["unshared_knowledge_bases"] = skipped
+			}
+		}
+	}
 	if out != nil && waiting {
 		out["waiting_for_content"] = true
 	}

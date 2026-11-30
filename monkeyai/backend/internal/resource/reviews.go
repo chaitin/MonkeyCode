@@ -302,7 +302,7 @@ func (s *Store) RegisterReviews(admin, account chi.Router, publish map[string]Pu
 }
 func SafeDraft(in Object) Object {
 	out := Object{}
-	for _, k := range []string{"name", "display_name", "model_id", "description", "prompt", "protocol", "kind", "provider", "rule_ids", "skill_ids", "tag_ids", "authorization_mode", "authorization_method", "skip_tls_verify", "package_file_name", "package_size_bytes", "package_sha256", "file_count", "fusion_config"} {
+	for _, k := range []string{"name", "display_name", "model_id", "description", "prompt", "protocol", "kind", "provider", "rule_ids", "skill_ids", "knowledge_base_ids", "tag_ids", "authorization_mode", "authorization_method", "skip_tls_verify", "package_file_name", "package_size_bytes", "package_sha256", "file_count", "fusion_config"} {
 		if v, ok := in[k]; ok {
 			out[k] = v
 		}

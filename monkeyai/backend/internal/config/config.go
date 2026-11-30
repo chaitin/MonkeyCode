@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -31,17 +32,21 @@ const (
 )
 
 type Config struct {
-	Role              Role
-	ImageStateDir     string
-	ImageImportDir    string
-	RuntimeReleaseDir string
-	RuntimeVersion    string
-	EngineReleaseDir  string
-	EngineVersion     string
+	Role                  Role
+	AnyDocURL             string
+	AnyDocCallbackBaseURL string
+	AnyDocSigningKey      string
+	ImageStateDir         string
+	ImageImportDir        string
+	RuntimeReleaseDir     string
+	RuntimeVersion        string
+	EngineReleaseDir      string
+	EngineVersion         string
 	HTTP
 	Database
 	Design
 	RuntimeDesktopOrigins        []string
+	OAuthRedirectOrigins         []string
 	RuntimeRelay                 bool
 	RuntimeStateDir              string
 	RuntimeServerID              string
@@ -95,6 +100,9 @@ func Load(args []string) (Config, error) {
 	}
 	cfg := Config{
 		Role:                         role,
+		AnyDocURL:                    strings.TrimRight(strings.TrimSpace(envOr("MONKEYAI_ANYDOC_URL", "http://anydoc:8080")), "/"),
+		AnyDocCallbackBaseURL:        strings.TrimRight(strings.TrimSpace(envOr("MONKEYAI_ANYDOC_CALLBACK_BASE_URL", "http://backend:8080")), "/"),
+		AnyDocSigningKey:             os.Getenv("MONKEYAI_ANYDOC_SIGNING_KEY"),
 		ImageStateDir:                os.Getenv("MONKEYAI_ENVIRONMENT_IMAGE_STATE_DIR"),
 		ImageImportDir:               os.Getenv("MONKEYAI_ENVIRONMENT_IMAGE_IMPORT_DIR"),
 		RuntimeReleaseDir:            os.Getenv("MONKEYAI_ENVIRONMENT_RUNTIME_DIR"),
@@ -121,8 +129,24 @@ func Load(args []string) (Config, error) {
 		InitialAdminPassword:         os.Getenv("MONKEYAI_INITIAL_ADMIN_PASSWORD"),
 	}
 
+	if cfg.AnyDocSigningKey != "" && len(cfg.AnyDocSigningKey) < 32 {
+		return Config{}, errors.New("MONKEYAI_ANYDOC_SIGNING_KEY 至少需要 32 字节")
+	}
+	for name, value := range map[string]string{"MONKEYAI_ANYDOC_URL": cfg.AnyDocURL, "MONKEYAI_ANYDOC_CALLBACK_BASE_URL": cfg.AnyDocCallbackBaseURL} {
+		if value == "" {
+			continue
+		}
+		u, err := url.Parse(value)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+			return Config{}, fmt.Errorf("%s 必须为无凭据、查询或片段的 HTTP(S) 地址", name)
+		}
+	}
 	if err := parseFlags(args, &cfg, &logLevel); err != nil {
 		return Config{}, fmt.Errorf("解析启动参数: %w", err)
+	}
+	cfg.OAuthRedirectOrigins, err = parseRedirectOrigins(os.Getenv("MONKEYAI_OAUTH_REDIRECT_ORIGINS"))
+	if err != nil {
+		return Config{}, err
 	}
 
 	cfg.Addr = strings.TrimSpace(cfg.Addr)
@@ -169,6 +193,28 @@ func Load(args []string) (Config, error) {
 	}
 
 	return cfg, nil
+}
+
+var localRedirectOrigin = regexp.MustCompile(`^https?://(localhost|127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})$`)
+
+func parseRedirectOrigins(value string) ([]string, error) {
+	if strings.TrimSpace(value) == "" {
+		return nil, nil
+	}
+	var origins []string
+	for _, raw := range strings.Split(value, ",") {
+		origin := strings.TrimSuffix(strings.TrimSpace(raw), "/")
+		match := localRedirectOrigin.FindStringSubmatch(origin)
+		if match != nil {
+			port, _ := strconv.Atoi(match[2])
+			if port <= 65535 {
+				origins = append(origins, origin)
+				continue
+			}
+		}
+		return nil, errors.New("MONKEYAI_OAUTH_REDIRECT_ORIGINS 必须是以逗号分隔的本机 HTTP(S) 来源，须指定端口 1–65535，不含路径、查询或片段")
+	}
+	return origins, nil
 }
 
 func envOr(key, fallback string) string {
