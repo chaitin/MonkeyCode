@@ -142,7 +142,7 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
       assert.deepEqual(job['runs-on'], ['self-hosted', 'linux', 'x64'])
       assert.match(job.if, /!cancelled()/)
       assert.match(job.if, /'failure'/)
-      assert.ok(job.steps.at(-1).run.includes('releases/__packages__/'))
+      assert.ok(job.steps.at(-1).run.includes('release/__packages__/'))
       continue
     }
     assert.deepEqual(job['runs-on'], runners[platform], `${platform} 的构建机器不符合预期`)
