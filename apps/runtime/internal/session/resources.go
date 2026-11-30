@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号资源目录、引擎、能力、会话工作目录与管理器的状态锁。
- * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记；挂载设备计划工具时排除同名引擎工具。下发知识库配置前绑定会话范围及工作目录；资源快照先比较配置修订再比较执行器内版本，接收快照与配置后同步工具身份；展示清单原子写入并记录错误，部署身份与客户端展示及输出语言纳入热更新指纹，明确切换记为默认绑定，创建完成只初始化缺省绑定。
+ * [OUTPUT]: 定义资源协调依赖、目录快照和配置采用标记；设备计划工具采用会话开关并排除同名引擎工具。下发知识库配置前绑定会话范围及工作目录；资源快照先比较配置修订再比较执行器内版本，接收快照与配置后同步工具身份；展示清单原子写入并记录错误，部署身份与客户端展示及输出语言纳入热更新指纹，明确切换记为默认绑定，创建完成只初始化缺省绑定。
  * [POS]: 资源协调器的组合边界；旧会话迁移不继承默认知识库；共用目录重试规则覆盖删除、凭证失效和不支持绑定的授权方式变更；准备、激活、选择及状态投影由职责文件承接。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,6 +19,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	resourcesync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -224,12 +225,21 @@ func (r *Resources) decorateWithSchedule(config *engine.ResourceConfig, preferen
 	}
 	if scope.unattended {
 		applyScheduledPolicy(config, r.deps.profileDir)
-		if scope.adaptive {
-			config.Rules[len(config.Rules)-1] = scheduledTextRef(r.deps.profileDir, adaptiveRule)
-		}
 	}
 	if server != nil {
-		config.MCPConfig.Servers = append(config.MCPConfig.Servers, *server)
+		enabled, overrides := schedulePreferences(&preferences)
+		configured := *server
+		configured.Enabled = &enabled
+		configured.ToolStates = maps.Clone(server.ToolStates)
+		for name := range configured.ToolStates {
+			if on, set := overrides[name]; set {
+				configured.ToolStates[name] = on
+			}
+		}
+		config.MCPConfig.Servers = append(config.MCPConfig.Servers, configured)
+		if scope.unattended && scope.adaptive && enabled && configured.ToolStates["ScheduleWakeup"] {
+			config.Rules[len(config.Rules)-1] = scheduledTextRef(r.deps.profileDir, adaptiveRule)
+		}
 		// 同一聊天只保留一套定时工具，旧聊天的引擎调度器仍可独立执行。
 		config.BuiltinTools.Blacklist = append(slices.Clone(config.BuiltinTools.Blacklist), "CronCreate", "CronList", "CronDelete", "ScheduleWakeup")
 	}

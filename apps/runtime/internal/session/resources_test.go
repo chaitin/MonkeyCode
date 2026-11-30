@@ -6,6 +6,7 @@
  *           目录中的模型协议变化后，长名称工具始终保留且不产生名称长度问题。
  *           引擎替身可记录身份配置和摘要生成参数，供普通/单轮创建及恢复、热更新协议验证，并模拟专家切换回执前的自动开轮；清理等待退出回调完成后再删除资料目录。
  *           新建会话用上的凭证和会话里明确切换的凭证记成新会话默认绑定，恢复旧会话不记；记住凭证不启用之后的新会话。
+ *           自动跟进的工具目录、续约指令及调用校验共用会话开关。
  * [POS]: 删除 MCP 连接器后旧会话一直报"连接或所选凭证已不可用"的端到端回归；不连接模型服务。
  * 管理器装配允许注入引擎参数，供专家恢复验收复用真实引擎；默认仍使用协议替身。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -33,6 +34,39 @@ const (
 	credentialExtra = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
 	storedSessionID = "33333333-3333-4333-8333-333333333333"
 )
+
+func TestAdaptiveScheduleToolPreferences(t *testing.T) {
+	server := &engine.MCPServer{Name: ScheduleServerName, ToolStates: map[string]bool{"ScheduleWakeup": true}}
+	r := newResources(resourcesDeps{})
+	s := &LiveSession{stored: &store.SessionInfo{ID: "chat"}, turn: &activeTurn{unattended: true, adaptiveRun: "run"}}
+	m := &Manager{sessions: map[string]*LiveSession{"chat": s}}
+	for _, tc := range []struct {
+		name, rule string
+		prefs      store.ResourcePreferences
+		canWake    bool
+	}{
+		{"沿用默认", adaptiveRule, store.ResourcePreferences{}, true},
+		{"关闭续约工具", scheduledRule, store.ResourcePreferences{ToolStates: map[string]map[string]bool{ScheduleServerName: {"ScheduleWakeup": false, "CronCreate": true}}}, false},
+		{"关闭连接器", scheduledRule, store.ResourcePreferences{Enabled: map[string]bool{"mcp/" + ScheduleServerName: false}}, false},
+		{"重新开启", adaptiveRule, store.ResourcePreferences{Enabled: map[string]bool{"mcp/" + ScheduleServerName: true}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s.stored.ResourcePreferences = &tc.prefs
+			config := r.decorateWithSchedule(&engine.ResourceConfig{}, tc.prefs, CapabilityScope{ID: "chat", unattended: true, adaptive: true}, nil, "", server)
+			got := config.MCPConfig.Servers[0]
+			if _, leaked := got.ToolStates["CronCreate"]; leaked {
+				t.Fatal("自动跟进轮次包含了普通聊天的工具")
+			}
+			wakeEnabled := (got.Enabled == nil || *got.Enabled) && got.ToolStates["ScheduleWakeup"]
+			if wakeEnabled != tc.canWake || config.Rules[len(config.Rules)-1] != scheduledTextRef("", tc.rule) {
+				t.Fatal("工具可用性与续约指令不一致", got, config.Rules)
+			}
+			if _, _, _, ok := m.ScheduleCaller("chat", "ScheduleWakeup"); ok != tc.canWake {
+				t.Fatal("调用入口未采用当前会话的开关")
+			}
+		})
+	}
+}
 
 // catalogSync 记录运行时要求同步目录的次数；onSync 模拟服务端在这次同步里给出的新清单。
 type catalogSync struct {

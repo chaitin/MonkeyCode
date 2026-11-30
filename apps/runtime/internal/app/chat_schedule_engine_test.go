@@ -1,5 +1,5 @@
 // [INPUT]: 使用真实引擎、测试模型网关、会话工具和设备计划库。
-// [OUTPUT]: 验证本机与云电脑中聊天工具、页面修改、到期投递和手动运行的一致性。
+// [OUTPUT]: 验证本机与云电脑中定时工具的会话开关、页面修改、到期投递和手动运行。
 // [POS]: 从模型发现工具到工作台进入结果会话的端到端回归。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -14,6 +14,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/remote"
 	"github.com/chaitin/MonkeyAI/runtime/internal/schedule"
 	"github.com/chaitin/MonkeyAI/runtime/internal/session"
+	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"github.com/google/uuid"
 	"io"
 	"net/http"
@@ -172,6 +173,7 @@ func checkChatScheduleEngine(t *testing.T, bin, mode string) {
 		}
 	}
 	ask("创建提醒，到点在这段聊天里提醒我")
+	checkScheduleSwitches(t, ctx, a, sid)
 	page := newRemoteTestTransport()
 	page.out = make(chan []byte, 256)
 	var conn *jsonrpc.Conn
@@ -334,5 +336,53 @@ func checkChatScheduleEngine(t *testing.T, bin, mode string) {
 	saved, err := a.schedules.RunReceipt(p.ID, key)
 	if err != nil || saved.Session != readyID {
 		t.Fatal("运行记录与实际跳转不一致", saved, err)
+	}
+}
+
+func checkScheduleSwitches(t *testing.T, ctx context.Context, a *App, sid string) {
+	t.Helper()
+	const server = "desktop_schedules"
+	enabled, disabled := true, false
+	for _, step := range []struct {
+		change                     store.PreferenceChange
+		serverOn, listOn, createOn bool
+	}{
+		{store.PreferenceChange{Kind: "mcp_tool", Server: server, Name: "CronList", Enabled: &disabled}, true, false, true},
+		{store.PreferenceChange{Kind: "resource", ID: "mcp/" + server, Enabled: &disabled}, false, false, false},
+		{store.PreferenceChange{Kind: "resource", ID: "mcp/" + server, Enabled: &enabled}, true, false, true},
+		{store.PreferenceChange{Kind: "mcp_tool", Server: server, Name: "CronList", Enabled: &enabled}, true, true, true},
+	} {
+		if _, err := a.sessions.ChangeResources(ctx, sid, step.change, nil); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(4 * time.Second)
+		for {
+			snapshot, err := a.engine.ListResources(ctx, sid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var serverSeen, serverOn, listOn, createOn bool
+			for _, item := range snapshot.Items {
+				switch item.ID {
+				case "mcp-server/" + server:
+					serverSeen, serverOn = true, item.Enabled
+				case "mcp-tool/" + server + "/CronList":
+					listOn = item.Available
+				case "mcp-tool/" + server + "/CronCreate":
+					createOn = item.Available
+				case "builtin-tool/CronCreate", "builtin-tool/CronList":
+					if item.Available {
+						t.Fatalf("切换设备连接器时启用了原生工具 %s", item.Name)
+					}
+				}
+			}
+			if serverSeen && serverOn == step.serverOn && listOn == step.listOn && createOn == step.createOn {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%+v 后引擎状态不符：连接器=%t, CronList=%t, CronCreate=%t", step.change, serverOn, listOn, createOn)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
 	}
 }

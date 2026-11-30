@@ -1,5 +1,5 @@
 // [INPUT]: 依赖已绑定的回环 HTTP 地址、会话身份及工具目录。
-// [OUTPUT]: 计划库可用时按会话签发定时任务 MCP，并校验工具调用。
+// [OUTPUT]: 按会话签发定时任务 MCP。调用时复核工具开关及轮次权限。
 // [POS]: 新计划进入设备计划库，独立运行时已有引擎提醒的聊天沿用原工具。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/remote"
+	"github.com/chaitin/MonkeyAI/runtime/internal/session"
 	"io"
 	"net/http"
 	"strings"
@@ -46,7 +47,7 @@ func (a *App) sessionScheduleTools(sid string, adaptive, active bool) *engine.MC
 	if adaptive {
 		headers["X-Schedule-Adaptive"] = "1"
 	}
-	return &engine.MCPServer{Name: "desktop_schedules", DisplayName: "定时任务", Description: "在当前设备保存定时任务，也显示在定时任务页面。", Transport: "streamable-http", URL: f.base + "/schedules/mcp", Headers: headers, ToolStates: states}
+	return &engine.MCPServer{Name: session.ScheduleServerName, DisplayName: "定时任务", Description: "在当前设备保存定时任务，也显示在定时任务页面。", Transport: "streamable-http", URL: f.base + "/schedules/mcp", Headers: headers, ToolStates: states}
 }
 
 type scheduleTool struct {
@@ -114,13 +115,13 @@ func (a *App) ScheduleHTTP(w http.ResponseWriter, r *http.Request) {
 	var result any
 	switch req.Method {
 	case "initialize":
-		result = map[string]any{"protocolVersion": "2025-03-26", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]string{"name": "desktop_schedules", "version": "1"}}
+		result = map[string]any{"protocolVersion": "2025-03-26", "capabilities": map[string]any{"tools": map[string]any{}}, "serverInfo": map[string]string{"name": session.ScheduleServerName, "version": "1"}}
 	case "ping":
 		result = map[string]any{}
 	case "tools/list":
 		result = map[string]any{"tools": chatToolCatalog(adaptive)}
 	case "tools/call":
-		mode, run, unattended, ok := a.sessions.ScheduleCaller(sid)
+		mode, run, unattended, ok := a.sessions.ScheduleCaller(sid, req.Params.Name)
 		var value any
 		if !ok || unattended != adaptive || adaptive && (run == "" || req.Params.Name != "ScheduleWakeup") || mode == "plan" && req.Params.Name != "CronList" {
 			err = fmt.Errorf("当前轮次不能操作此定时任务")
