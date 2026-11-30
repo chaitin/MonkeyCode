@@ -97,8 +97,8 @@ android {
             .get().toString()
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 26113001
-        versionName "26.1130.1"
+        versionCode 26113002
+        versionName "26.1130.2"
         /*
           原生页面容器默认启用（Android）。
 
