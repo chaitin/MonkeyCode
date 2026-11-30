@@ -60,7 +60,7 @@ function fixture(transport: 'relay' | 'local' = 'relay') {
   return { store: useSettings, requests, reads, results, fresh, operations, agent: agent as unknown as ClientContext, resource: (value: unknown) => { resourceResult = value }, server: () => server, setRead: (value: typeof read) => { read = value }, setRemember: (value: typeof remember) => { remember = value } }
 }
 
-test('自建模型缺少可识别的声明时沿用引擎档位，目录明示关闭时仅推荐关闭', async () => {
+test('旧自建模型没有档位列表时沿用引擎选项，目录明示关闭只影响默认值', async () => {
   const f = fixture()
   const mine = {
     id: 'mine', model: 'deepseek-flash@mine', display_name: 'deepseek-flash', protocol: 'anthropic',
@@ -78,7 +78,9 @@ test('自建模型缺少可识别的声明时沿用引擎档位，目录明示�
   const legacy = await read(mine)
   assert.deepEqual(thinkingChoices(legacy), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
   assert.deepEqual(thinkingForModel({ enabled: true, effort: 'high' }, legacy), { enabled: true, effort: 'high' })
-  assert.deepEqual(thinkingChoices(await read({ ...mine, supports_reasoning: false })), ['off'])
+  const disabled = await read({ ...mine, supports_reasoning: false })
+  assert.deepEqual(thinkingChoices(disabled), thinkingChoices(legacy))
+  assert.deepEqual(thinkingForModel(null, disabled), { enabled: false })
   const configured = await read({ ...mine, supports_reasoning: true, reasoning: { supported_efforts: ['high'], default_effort: 'high' } })
   assert.deepEqual(thinkingChoices(configured), ['off', 'high'])
   const future = await read({ ...configured, reasoning: { ...configured.reasoning!, default_effort: 'future' as never } })

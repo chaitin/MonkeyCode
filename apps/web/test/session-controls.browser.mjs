@@ -279,16 +279,34 @@ async function checkThinkingCatalogRefresh(page) {
       const { useSettings } = await import('/src/features/settings/store.ts')
       const config = useSettings.getState().config
       const reasoning = { supported_efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], default_effort: 'high' }
-      useSettings.setState({ config: { ...config, models: { ...config.models, all: window.thinkingCatalog.map(model =>
-        model.id === 'grok' ? { ...model, supports_reasoning: true, reasoning } : model) } } })
+      useSettings.setState({ config: { ...config, models: { ...config.models, all: window.thinkingCatalog.map(model => {
+        if (model.id === 'deepseek-mine') return { ...model, supports_reasoning: false }
+        if (model.id === 'grok' || model.id === 'deepseek-team') return { ...model, supports_reasoning: true, reasoning }
+        return model
+      }) } } })
     })
     const options = page.locator('.composer-thinking-option')
-    await options.nth(7).waitFor()
-    const follow = page.locator('.composer-thinking-option[data-default]')
-    await follow.click()
-    await page.waitForFunction(() => document.querySelector('.composer-thinking-option[data-default]')?.getAttribute('aria-checked') === 'true')
-    assert.equal(await options.evaluateAll(items => items.every(item => item.scrollWidth <= item.clientWidth + 1)), true, '八个选项都应完整可读')
-
+    await options.nth(6).waitFor()
+    assert.equal(await options.count(), 7)
+    assert.equal(await options.evaluateAll(items => items.every(item => item.scrollWidth <= item.clientWidth + 1)), true, '七个档位都应完整可读')
+    const selected = page.locator('.composer-thinking-option[aria-checked="true"]')
+    assert.equal(await selected.textContent(), '较低')
+    const menu = page.locator('.composer-model-menu[data-open]')
+    const switchTo = async (category, name) => {
+      await menu.locator(`.composer-menu-model-row[data-category="${category}"]`).filter({ has: page.getByText(name, { exact: true }) }).click()
+      await menu.waitFor({ state: 'hidden' })
+      await page.locator('.composer-model').click()
+      await menu.waitFor()
+    }
+    await switchTo('team', 'deepseek-v4-flash')
+    assert.equal(await selected.textContent(), '较高', '无偏好时直接选中模型默认值')
+    assert.equal(await menu.getByText(/默认思考强度/).count(), 0)
+    await switchTo('mine', 'deepseek-flash')
+    assert.equal(await selected.textContent(), '关闭')
+    await menu.getByRole('menuitemradio', { name: '中等', exact: true }).click()
+    await menu.getByRole('menuitemradio', { name: '中等', checked: true }).waitFor()
+    await switchTo('mine', 'grok-4.7')
+    assert.equal(await selected.textContent(), '较低')
   } finally {
     await page.evaluate(async () => {
       const { useSettings } = await import('/src/features/settings/store.ts')

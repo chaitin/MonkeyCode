@@ -2,7 +2,7 @@
  * [INPUT]: 依赖模型目录、账号品牌、设置状态、媒体选择 hook、思考能力规则与共享菜单、页签和 PickerSearchInput；会话页注入上下文用量、压缩动作与只看状态。
  * [OUTPUT]: 提供统一模型入口，按对话、图片、视频分类选择，切换分类时列表回到顶部。入口只显示模型名，上下文到 80% 亮警示色小点；分类页签和思考深度共用同一块选中滑板。弹窗底部依次是思考深度分段按钮（点一下生效、弹窗留着）、上下文细进度条与压缩、管理模型，媒体分类独立保存选择。执行中可打开只看，不能修改；菜单内保存期间不插入只看提示，保留可用模型与深度按钮的明度，选中底板按按钮实际位置滑动，档位与语言变化后重新对齐，保持布局和列表视觉稳定。
  * [POS]: 首页与会话页共用模型菜单；页签只包分类按钮，模型项与深度项共用菜单导航索引，避免跨列表高亮串用。各用途内按归属分组，仅共享模型展示所有者，仅团队模型展示积分倍率；思考深度与上下文用量都属于当前对话模型。
- * 模型和分享人的自定义名称按自身书写方向显示。
+ * 模型和分享人的自定义名称按自身书写方向显示。聊天直接选中生效档位，只有点选深度才记入个人偏好。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useId, useRef, useState } from 'react'
@@ -27,7 +27,7 @@ import { useSettings } from '@/features/settings/store'
 import { compareResourceNames, groupResources, modelUpstreamLabel, resourceCategory, RESOURCE_CATEGORIES } from '@/features/settings/resources'
 import { modelBrand } from '@/shared/model-brand'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
-import { followsModelDefault, modelReasoning, thinkingChoices, thinkingForModel, thinkingFromValue, thinkingValue, type ThinkingChoice } from '@/features/sessions/thinking'
+import { followsModelDefault, thinkingChoices, thinkingForModel, thinkingFromValue, thinkingValue, type ThinkingChoice } from '@/features/sessions/thinking'
 import { useMediaModels, type ComposerMediaKind, type MediaModelOptions } from '@/features/sessions/useMediaModels'
 import './session-controls.css'
 
@@ -94,17 +94,14 @@ export function SessionControls({
   const groups = groupResources(visible, userId)
   const current = chatModels.find((model) => model.id === modelId)
   const selectedId = mediaGroup?.current.id ?? modelId
-  const declared = current && modelReasoning(current)
-  const value = thinkingValue(current && (thinking || declared) ? thinkingForModel(thinking, current, gatewayBaseUrl) : thinking)
+  const value = thinkingValue(current ? thinkingForModel(thinking, current, gatewayBaseUrl) : thinking)
   const modelChoices = current ? thinkingChoices(current, gatewayBaseUrl) : []
   const choices: Array<ThinkingChoice | 'default'> = planEfforts ? modelChoices.filter(choice => planEfforts.includes(choice)) : modelChoices
-  const inherited = planEfforts ? thinking === null : current && followsModelDefault(thinking, current)
-  // 目录可以撤下档位；会话仍显示正在使用的显式选择，用户可以随时改选。
-  const previousChoice = current && thinking && !inherited && !choices.includes(value)
-  if (previousChoice) choices.push(value)
-  if (planEfforts || (declared && (current?.supports_reasoning !== false || previousChoice))) choices.unshift('default')
-  const selectedDepth = inherited && choices.includes('default') ? 'default' : value
-  const effectiveDefault = current && thinkingForModel(planEfforts ? remembered?.[current.id] : null, current, gatewayBaseUrl)
+  if (planEfforts) choices.unshift('default')
+  const selectedDepth = planEfforts && thinking === null ? 'default' : value
+  // 目录可撤下当前档位，聊天和既有计划仍显示实际选择。
+  if (current && !choices.includes(selectedDepth)) choices.push(selectedDepth)
+  const effectiveDefault = planEfforts && current && thinkingForModel(remembered?.[current.id], current, gatewayBaseUrl)
   const depth = (choice: ThinkingChoice | 'default') => choice === 'default'
     ? t('settings.models.defaultEffort') + ' · ' + t('session.thinkingShort.' + thinkingValue(effectiveDefault ?? null))
     : t('session.thinkingShort.' + choice)
@@ -122,19 +119,21 @@ export function SessionControls({
   ].filter(Boolean).join(' · ')
 
   // -- 应用：会话修改成功后再保存偏好，账号切换后不写入新账号。 --
-  const select = async (model: ModelListing, choice: ThinkingChoice | 'default', keepOpen = false) => {
+  const select = async (model: ModelListing, next: ModelThinking | null, source: 'model' | 'depth') => {
     if (locked || selecting || mediaModels.saving || !model.ready) return
     // 换模型就是选完了；调思考深度是在当前模型上微调，弹窗留着，能看到新的档位落定。
-    if (!keepOpen) setOpen(false)
+    if (source === 'model') {
+      setOpen(false)
+      if (model.id === modelId) return
+    }
     setSelecting(true)
-    const next = choice === 'default' ? null : thinkingFromValue(choice)
     let applied = false
     try {
       if (model.id !== modelId) await onModelChange(model.id, next)
-      else if (choice !== selectedDepth || (choice === 'default' && thinking != null) || (!declared && (!thinking || (thinking.enabled && !thinking.effort)))) await onThinkingChange(next)
+      else if (thinking?.enabled !== next?.enabled || thinking?.effort !== next?.effort) await onThinkingChange(next)
       applied = true
       if (useAuth.getState().account?.id !== accountId) return
-      if (!planEfforts && ((isChatModel(model) && !modelReasoning(model)) || keepOpen)) await remember(model.id, next)
+      if (source === 'depth' && !planEfforts) await remember(model.id, next)
     } catch (error) {
       if (useAuth.getState().account?.id === accountId) notifyError(error, t(applied ? 'errors.rememberThinking' : model.id === modelId ? 'errors.changeThinking' : 'errors.changeModel'))
     } finally {
@@ -150,9 +149,8 @@ export function SessionControls({
     if (mediaGroup) return selectMedia(mediaGroup.kind, model.id)
     if (isChatModel(model)) {
       const saved = remembered?.[model.id]
-      const inherit = followsModelDefault(saved, model)
-      const preferred = model.id === modelId ? selectedDepth : inherit ? 'default' : thinkingValue(thinkingForModel(saved, model, gatewayBaseUrl))
-      return select(model, preferred)
+      const next = followsModelDefault(saved, model) ? null : thinkingForModel(saved, model, gatewayBaseUrl)
+      return select(model, next, 'model')
     }
   }
 
@@ -246,7 +244,7 @@ export function SessionControls({
               <DropdownMenuLabel>{t('session.thinkingDepth')}</DropdownMenuLabel>
               <span>{t('session.thinkingHint')}</span>
             </div>
-            <DropdownMenuRadioGroup value={selectedDepth} onValueChange={choice => select(current, choice as ThinkingChoice | 'default', true)} className="composer-thinking-options" data-declared={choices.includes('default') || undefined} ref={setThinkingElement}>
+            <DropdownMenuRadioGroup value={selectedDepth} onValueChange={choice => select(current, choice === 'default' ? null : thinkingFromValue(choice as ThinkingChoice), 'depth')} className="composer-thinking-options" data-wrap={!!planEfforts || choices.length > 6 || undefined} ref={setThinkingElement}>
               {indicator && <span className="sliding-indicator composer-thinking-indicator" data-sliding-indicator="" aria-hidden="true" style={slidingIndicatorVars(indicator)} />}
               {choices.map(choice => (
                 <DropdownMenuRadioItem key={choice} value={choice} closeOnClick={false} disabled={locked || selecting || !current.ready}

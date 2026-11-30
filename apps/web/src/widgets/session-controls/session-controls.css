@@ -236,8 +236,8 @@
   background: var(--emboss-well, var(--muted));
   box-shadow: var(--emboss-inset-sm, none);
 }
-/* 默认项同时展示实际档位。其余选项按菜单宽度换行。 */
-.composer-thinking-options[data-declared] {
+/* 超过一行容量时按菜单宽度换行。计划的跟随默认项占一行。 */
+.composer-thinking-options[data-wrap] {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(65px, 1fr));
 }

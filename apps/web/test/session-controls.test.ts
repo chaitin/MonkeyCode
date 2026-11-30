@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实模型菜单、思考能力表、隔离 DOM 与账号设置替身。
- * [OUTPUT]: 验证分组模型展示、默认图标、弹窗内思考选择及偏好恢复；深度与模型项的焦点高亮互不串用；异步保存期间菜单忙碌、提示不插入且压缩禁用。滑板组件在这个替身里不测量。
+ * [OUTPUT]: 验证模型分组、实际档位选中与偏好恢复。切换模型时不写入推断值。深度与模型项的焦点高亮互不串用。异步保存期间菜单忙碌、提示不插入且压缩禁用。滑板组件在这个替身里不测量。
  * [POS]: 会话控件的回归入口。十语热切换验证模型归属与共享者回退，选择仍提交原资源 ID。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -180,6 +180,7 @@ test('clicking an unseen model uses medium thinking; clicking the active model r
     .find((node) => node.type === 'DropdownMenuRadioItem')
     .props.onClick()
   assert.deepEqual(f.calls, [{ kind: 'model', args: ['shared', { enabled: true, effort: 'medium' }] }])
+  assert.deepEqual(f.saved, {})
   const current = fixture()
   const selected = elements(current.tree).find((node) => node.props.className === 'composer-menu-model-row' && node.key === 'team')
   await elements(selected)
@@ -215,7 +216,7 @@ test('reselecting a model restores its remembered level or off choice by resourc
   assert.deepEqual(thinking.thinkingChoices({ id: 'gpt-id', protocol: 'openai_responses', model: 'gpt@gpt-id' }), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
 })
 
-test('目录决定默认档和菜单，显式偏好在档位撤下后保留', () => {
+test('目录决定默认档和菜单，显式偏好在档位撤下后保留', async () => {
   const model = { id: 'vllm', protocol: 'openai_chat_completions' as const, model: 'private', reasoning: { supported_efforts: ['low', 'high'] as ThinkingEffort[], default_effort: 'high' as const } }
   assert.deepEqual(thinking.thinkingChoices(model), ['off', 'low', 'high'])
   assert.deepEqual(thinking.thinkingForModel({ enabled: true, effort: 'medium' }, model), { enabled: true, effort: 'medium' })
@@ -226,7 +227,7 @@ test('目录决定默认档和菜单，显式偏好在档位撤下后保留', ()
   assert.deepEqual(thinking.thinkingChoices(always), ['low', 'high'])
   assert.equal(thinking.followsModelDefault({ enabled: false }, always), false)
   assert.deepEqual(thinking.thinkingForModel({ enabled: false }, always), { enabled: true, effort: 'high' })
-  assert.deepEqual(thinking.thinkingChoices({ ...model, reasoning: undefined, supports_reasoning: false }), ['off'])
+  assert.deepEqual(thinking.thinkingChoices({ ...model, reasoning: undefined, supports_reasoning: false }), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
   assert.deepEqual(thinking.thinkingChoices({ ...model, reasoning: undefined, supports_reasoning: true }), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
   const off = { ...model, reasoning: { supported_efforts: [], default_effort: 'none' as const } }
   assert.deepEqual(thinking.thinkingChoices(off), ['off'])
@@ -234,23 +235,37 @@ test('目录决定默认档和菜单，显式偏好在档位撤下后保留', ()
   const previous = fixture('shared', { enabled: true, effort: 'medium' }, {}, { supports_reasoning: false })
   const historicalMenu = elements(previous.tree).find(node => node.props.className === 'composer-thinking-options')
   assert.equal(historicalMenu.props.value, 'medium')
-  assert.deepEqual(elements(historicalMenu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['default', 'off', 'medium'])
+  assert.deepEqual(elements(historicalMenu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'])
+  await historicalMenu.props.onValueChange('low')
+  assert.deepEqual(previous.saved.shared, { enabled: true, effort: 'low' })
   const onlyOff = fixture('shared', { enabled: false }, {}, { reasoning: off.reasoning })
-  const menu = elements(onlyOff.tree).find(node => node.props.className === 'composer-thinking-options')
-  assert.deepEqual(elements(menu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['default', 'off'])
+  assert.ok(!elements(onlyOff.tree).some(node => node.props.className === 'composer-thinking-options'))
 })
 
-test('failed changes and account switches cannot save a choice for the new account', async () => {
+test('未记住档位时直接选中模型默认强度，选择模型不会写个人偏好', async () => {
+  const reasoning = { supported_efforts: ['low', 'high'] as ThinkingEffort[], default_effort: 'high' as const }
+  const unseen = fixture('team', null, {}, { reasoning })
+  await elements(unseen.tree).find(node => node.props.className === 'composer-menu-model-row' && node.key === 'shared').props.onClick()
+  assert.deepEqual(unseen.calls, [{ kind: 'model', args: ['shared', null] }])
+  assert.deepEqual(unseen.saved, {})
+  const inherited = fixture('shared', null, {}, { reasoning })
+  const menu = elements(inherited.tree).find(node => node.props.className === 'composer-thinking-options')
+  assert.equal(menu.props.value, 'high')
+  assert.deepEqual(elements(menu).filter(node => node.type === 'DropdownMenuRadioItem').map(node => node.props.value), ['off', 'low', 'high'])
+  await elements(inherited.tree).find(node => node.props.className === 'composer-menu-model-row' && node.key === 'shared').props.onClick()
+  assert.deepEqual(inherited.saved, {})
+  assert.deepEqual(inherited.calls, [])
+})
+
+test('failed depth changes and account switches cannot save a choice for the new account', async () => {
   for (const kind of ['failed', 'account']) {
     const f = fixture()
     f.onApply(async () => {
       if (kind === 'failed') throw new Error('rejected')
       f.auth.account.id = 'another-account'
     })
-    const row = elements(f.tree).find((node) => node.props.className === 'composer-menu-model-row' && node.key === 'shared')
-    await elements(row)
-      .find((node) => node.type === 'DropdownMenuRadioItem')
-      .props.onClick()
+    const menu = elements(f.tree).find(node => node.props.className === 'composer-thinking-options')
+    await menu.props.onValueChange('low')
     assert.deepEqual(f.saved, {})
     if (kind === 'failed') assert.deepEqual(f.errors, ['rejected'])
   }
@@ -291,12 +306,12 @@ test('wrapped configuration errors show their actual reason once and do not reme
   assert.deepEqual(f.saved, {})
 })
 
-test('a preference save failure is distinguished from an already applied model change', async () => {
+test('a preference save failure is distinguished from an already applied depth change', async () => {
   const f = fixture()
   f.failRemember(new Error('Preferences could not be written'))
-  const row = elements(f.tree).find(node => node.props.className === 'composer-menu-model-row' && node.key === 'shared')
-  await elements(row).find(node => node.type === 'DropdownMenuRadioItem').props.onClick()
-  assert.equal(f.calls[0].kind, 'model')
+  const menu = elements(f.tree).find(node => node.props.className === 'composer-thinking-options')
+  await menu.props.onValueChange('low')
+  assert.equal(f.calls[0].kind, 'thinking')
   assert.deepEqual(f.errorTitles, ['errors.rememberThinking'])
   assert.deepEqual(f.errors, ['Preferences could not be written'])
 })
