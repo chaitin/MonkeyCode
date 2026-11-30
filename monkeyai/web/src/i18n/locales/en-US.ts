@@ -908,6 +908,7 @@ export const enUS = {
       "engine-host-enrollments": "Host enrollment",
       "resource-imports": "Resource package import",
       "resource-import-uploads": "Resource package upload",
+      "client-distribution": "Client distribution",
       "environment-images": "Cloud computer image",
       environments: "Cloud computer",
       "environment-specifications": "Cloud computer specification",

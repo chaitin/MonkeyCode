@@ -8,6 +8,7 @@ export const uploadBase = "/api/admin/v1/resource-import-uploads"
 export type UploadFile = { name: string; size: number }
 export type UploadChunk = { index: number; size: number; sha256: string }
 export type ResourceUpload = {
+  purpose?: "resources" | "client"
   id: string
   files: UploadFile[]
   total_size: number
@@ -124,7 +125,7 @@ export async function uploadArchives(
   signal: AbortSignal,
   onProgress: (progress: UploadProgress) => void,
 ): Promise<ResourceUpload> {
-  validateArchives(files)
+  if (upload.purpose !== "client") validateArchives(files)
   if (!matchArchives(files, upload.files)) throw new LocalizedError("importUi.fileMismatch", "文件与当前上传任务不一致，请重新选择原来的全部分卷")
   const chunks = [...upload.chunks]
   const count = Math.ceil(upload.total_size / upload.chunk_size)

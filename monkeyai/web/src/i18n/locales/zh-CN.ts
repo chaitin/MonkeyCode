@@ -888,6 +888,7 @@ export const zhCN = {
       "engine-host-enrollments": "宿主安装授权",
       "resource-imports": "资源包导入",
       "resource-import-uploads": "资源包上传",
+      "client-distribution": "客户端分发",
       "environment-images": "云电脑镜像",
       environments: "云电脑",
       "environment-specifications": "云电脑规格",
