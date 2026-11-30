@@ -288,6 +288,9 @@ jobs:
 
       # 前缀留空交给 artifact-webdav.mjs 推导：tag → release/，main → builds/main/，
       # 手动指定其他分支（含跑某个 PR）→ builds/manual/<分支 slug>/，不会覆盖 main 的产物。
+      - name: 准备资源包 Android 更新目录
+        run: node scripts/resource-android.mjs
+
       - name: 上传 Android 产物到 WebDAV
         env:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
@@ -297,27 +300,7 @@ jobs:
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
           node scripts/artifact-webdav.mjs --os android --arch arm64 ${{ (github.ref_type == 'tag' && !inputs.oem-profile-url) && steps.signing.outputs.mode == 'release' && '--mobile-release-info' || '' }}
-
-      - name: 准备资源包 Android 更新目录
-        run: node scripts/resource-android.mjs
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: resource-android
-          path: mobile/dist/resource-android/
-          compression-level: 0
-          if-no-files-found: error
-          overwrite: true
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: inputs.oem-profile != ''
-        with:
-          name: resource-profile
-          path: |
-            oem/${{ inputs.oem-profile }}/brand.json
-            oem/${{ inputs.oem-profile }}/icon-1024.png
-          if-no-files-found: error
-          overwrite: true
+          node scripts/resource-webdav.mjs record android
 
       - name: 清理临时签名
         if: ${{ always() }}
@@ -954,14 +937,7 @@ jobs:
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
           node scripts/artifact-webdav.mjs --os ${{ matrix.platform }} --arch ${{ matrix.arch }} ${{ matrix.flavor == 'win7' && '--win7' || '' }}
-
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: resource-${{ matrix.artifact }}
-          path: apps/${{ matrix.flavor == 'win7' && 'desktop-win7' || 'desktop' }}/dist/updates/${{ matrix.flavor == 'win7' && 'win7' || matrix.platform }}/${{ matrix.arch }}/
-          compression-level: 0
-          if-no-files-found: error
-          overwrite: true
+          node scripts/resource-webdav.mjs record "${{ matrix.artifact }}"
 
   # macOS 两个目标各自只有一个矩阵项，步骤/环境/容器全部复用 desktop job 上的锚点。
   # 拆成两个 job 才能用 needs 严格保证顺序：arm64 先出包，x64 等它结束再开始。
@@ -1058,15 +1034,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: resource-*
-          path: dist/resource-input
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        if: github.ref_type == 'tag'
-        with:
-          pattern: monkeyai-runtime-linux-*
-          path: dist/resource-input
+      - name: 从 WebDAV 下载本次运行的资源包输入
+        env:
+          ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
+          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
+        run: node scripts/resource-webdav.mjs collect
       - name: 读取本 tag 已发布的商店渠道
         if: github.ref_type == 'tag' && !inputs.oem-profile
         env:

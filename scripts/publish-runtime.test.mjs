@@ -242,23 +242,20 @@ test('runtime 工作流按架构构建、验收和上传，设计与 runtime 共
   const design = job.steps.find(step => step.run?.includes('scripts/test-cloud-design.mjs'))
   assert.match(design.run, /--arch "\$RUNTIME_ARCH"/)
   assert.ok(job.steps.indexOf(design) < job.steps.indexOf(publish))
-  assert.equal(uploads.length, 1)
-  const [upload] = uploads
-  assert.equal(upload.with.name, 'monkeyai-runtime-linux-${{ matrix.arch }}')
-  // configured 在发布步骤写入，提前归档会把尚未生成的输出当成空值。
-  assert.ok(job.steps.indexOf(publish) < job.steps.indexOf(upload))
+  assert.equal(uploads.length, 0)
+  const handoff = job.steps.find(step => step.run?.includes('resource-webdav.mjs record'))
+  assert.ok(job.steps.indexOf(publish) < job.steps.indexOf(handoff))
   const archive = job.steps.find(step => step.id === 'archive')
   assert.equal(archive.if, "github.ref_type == 'branch'")
-  assert.ok(job.steps.indexOf(archive) < job.steps.indexOf(upload))
-  assert.equal(upload.if, "inputs.signed || (steps.publish.outputs.configured != 'true' && steps.archive.outputs.configured != 'true')")
+  assert.ok(job.steps.indexOf(archive) < job.steps.indexOf(handoff))
 })
 
-test('CI 未配置 WebDAV 时，发布入口成功返回 configured=false 供后续归档', t => {
+test('CI 未配置 WebDAV 时明确失败，不回退 GitHub Artifact', t => {
   const directory = mkdtempSync(join(tmpdir(), 'runtime-publish-ci-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   const output = join(directory, 'output')
   const script = fileURLToPath(new URL('./publish-runtime.mjs', import.meta.url))
-  execFileSync(process.execPath, [script, '--arch', 'arm64'], { env: { GITHUB_OUTPUT: output }, stdio: 'pipe' })
+  assert.throws(() => execFileSync(process.execPath, [script, '--arch', 'arm64'], { env: { GITHUB_OUTPUT: output }, stdio: 'pipe' }), /未配置 runtime 的 WebDAV/)
   assert.equal(readFileSync(output, 'utf8').trim(), 'configured=false')
 })
 

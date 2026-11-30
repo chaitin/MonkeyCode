@@ -112,7 +112,7 @@ jobs:
       - name: Verify design from the single-file runtime
         run: node scripts/test-cloud-design.mjs --arch "$RUNTIME_ARCH"
       # 配了上传根（MONKEYAI_RUNTIME_UPLOAD_URL 或 ARTIFACTS_WEBDAV）就把产物交给 WebDAV，
-      # 下一步不再重复传 GitHub artifact；脚本输出 configured，避免在 if 里直接引用 Secret。
+      # 缺少目标就失败，不使用 GitHub Artifact 兜底。
       - name: Publish and verify public downloads
         id: publish
         if: github.ref_type == 'tag' && inputs.publish
@@ -132,12 +132,10 @@ jobs:
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
         run: node scripts/publish-runtime.mjs --archive-build --arch "$RUNTIME_ARCH"
-      # 归档放在发布之后，按发布步骤输出的 configured 判定。
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: inputs.signed || (steps.publish.outputs.configured != 'true' && steps.archive.outputs.configured != 'true')
-        with:
-          name: monkeyai-runtime-linux-${{ matrix.arch }}
-          path: dist/runtime/
-          overwrite: true
-          compression-level: 0
-          if-no-files-found: error
+      - name: 在共享 WebDAV 交接 runtime
+        if: github.ref_type == 'tag' && (inputs.signed || !inputs.publish)
+        env:
+          ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
+          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
+          RUNTIME_IN_SHARED: ${{ inputs.publish && !secrets.MONKEYAI_RUNTIME_UPLOAD_URL }}
+        run: node scripts/resource-webdav.mjs record "runtime-$RUNTIME_ARCH"

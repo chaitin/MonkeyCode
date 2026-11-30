@@ -170,9 +170,8 @@ if (isMain(import.meta.url)) {
   const configured = archive ? webdavConfigured() : publicDownloadConfigured()
   const output = process.env.GITHUB_OUTPUT
   if (output) appendFileSync(output, `configured=${configured}\n`)
-  if (configured || !output) {
-    const directory = resolve(values.directory ?? join(project, 'dist/runtime'))
-    if (archive) await archiveRuntimeBuild(directory, values.arch)
-    else await publishRuntime(directory, { arch: values.arch, design: values.design })
-  }
+  if (!configured) throw new Error('未配置 runtime 的 WebDAV 上传目标')
+  const directory = resolve(values.directory ?? join(project, 'dist/runtime'))
+  if (archive) await archiveRuntimeBuild(directory, values.arch)
+  else await publishRuntime(directory, { arch: values.arch, design: values.design })
 }
