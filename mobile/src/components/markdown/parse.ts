@@ -1,6 +1,6 @@
 /**
  * [INPUT]: markdown-it's CommonMark/GFM tokens (pure JavaScript).
- * [OUTPUT]: A native-renderer AST with nested lists, quotes, links and images;
+ * [OUTPUT]: A native-renderer AST with nested lists, quotes, links, images and math;
  *           `parseMarkdown` also memoizes its result per source string.
  * [POS]: Markdown syntax boundary; rendering and navigation stay outside the parser.
  * [PROTOCOL]: HTML stays literal; unfinished fences remain readable while streaming.
@@ -11,6 +11,8 @@
  */
 import MarkdownIt from 'markdown-it';
 import type Token from 'markdown-it/lib/token.mjs';
+import type StateBlock from 'markdown-it/lib/rules_block/state_block.mjs';
+import type StateInline from 'markdown-it/lib/rules_inline/state_inline.mjs';
 import { t } from '../../i18n';
 
 export type InlineToken =
@@ -18,7 +20,8 @@ export type InlineToken =
   | { type: 'code'; text: string }
   | { type: 'strong' | 'em' | 'strike'; children: InlineToken[] }
   | { type: 'link'; href: string; children: InlineToken[] }
-  | { type: 'image'; src: string; alt: string };
+  | { type: 'image'; src: string; alt: string }
+  | { type: 'math'; tex: string };
 export interface ListItem {
   blocks: BlockToken[];
   checked?: boolean;
@@ -36,6 +39,7 @@ export type BlockToken =
       alignments: TableAlignment[];
     }
   | { type: 'quote'; blocks: BlockToken[] }
+  | { type: 'math'; tex: string; display: boolean }
   | { type: 'spacer' };
 
 type Node = { token: Token; children: Node[] };
@@ -45,6 +49,132 @@ const parser = new MarkdownIt({
   breaks: false,
   typographer: false,
 });
+
+/*
+  公式规则。
+
+  markdown-it 只实现 CommonMark，$ 不是特殊字符，不挂规则就只能是普通文本。
+  两条规则的分工：
+    - 块级：$$ … $$ 与 \[ … \] 独占若干行，交给 Markdown 的块级排版；
+    - 行内：$ … $ 与 \( … \) 不跨行，行内公式跨行基本是漏写闭合。
+
+  行内规则放在 escape 之前：\( 要先于转义规则看到，否则 \( 已经被它当成
+  转义括号吞掉；而 \$ 仍然由 escape 规则处理（这里只认 $ 和 \(）。
+*/
+parser.inline.ruler.before('escape', 'math_inline', mathInline);
+parser.block.ruler.before('fence', 'math_block', mathBlock, {
+  alt: ['paragraph', 'reference', 'blockquote', 'list'],
+});
+
+function isSpace(code: number): boolean {
+  return code === 0x20 || code === 0x09;
+}
+
+/**
+ * 行内公式：$…$ 与 \(…\)。
+ *
+ * 三条拒绝条件都是为了别把普通文本当成公式：
+ *   1. 开标记后、闭标记前不能是空白（"$ 5 $" 是人写的美元）；
+ *   2. 闭标记后紧跟数字时按货币处理（"$5 和 $10"）；
+ *   3. 不跨行，跨行多半是漏写闭合，硬撑成公式会把后面几段都吞掉。
+ */
+function mathInline(
+  state: StateInline,
+  silent: boolean,
+): boolean {
+  const src = state.src;
+  const start = state.pos;
+  const max = state.posMax;
+  const code = src.charCodeAt(start);
+  let open: string;
+  let close: string;
+  if (code === 0x24 /* $ */) {
+    open = '$';
+    close = '$';
+  } else if (code === 0x5c /* \ */ && src.charCodeAt(start + 1) === 0x28 /* ( */) {
+    open = '\\(';
+    close = '\\)';
+  } else {
+    return false;
+  }
+  // $$ 属于块级公式，行内不接
+  if (open === '$' && src.charCodeAt(start + 1) === 0x24) return false;
+
+  let pos = start + open.length;
+  if (pos >= max || isSpace(src.charCodeAt(pos))) return false;
+  let end = -1;
+  while (pos < max) {
+    const ch = src.charCodeAt(pos);
+    if (ch === 0x0a /* \n */) return false;
+    if (src.startsWith(close, pos)) {
+      if (isSpace(src.charCodeAt(pos - 1))) return false;
+      if (open === '$') {
+        const next = pos + 1 < max ? src.charCodeAt(pos + 1) : 0;
+        if (next >= 0x30 && next <= 0x39) return false;
+      }
+      end = pos;
+      break;
+    }
+    pos += 1;
+  }
+  if (end < 0) return false;
+  const tex = src.slice(start + open.length, end);
+  if (!tex.trim()) return false;
+  if (silent) return true;
+  state.push('math_inline', 'math', 0).content = tex;
+  state.pos = end + close.length;
+  return true;
+}
+
+/**
+ * 块级公式：$$ … $$ 与 \[ … \]。
+ *
+ * 开标记必须在行首（缩进以内），闭标记要么同一行收尾且后面没有别的内容，
+ * 要么单独占一行。这样 "$$ x $$ 后面还有话" 不会被当成公式，而是原样保留。
+ */
+function mathBlock(
+  state: StateBlock,
+  startLine: number,
+  endLine: number,
+  silent: boolean,
+): boolean {
+  const start = state.bMarks[startLine] + state.tShift[startLine];
+  const max = state.eMarks[startLine];
+  if (start + 2 > max) return false;
+  const marker = state.src.slice(start, start + 2);
+  if (marker !== '$$' && marker !== '\\[') return false;
+  const close = marker === '$$' ? '$$' : '\\]';
+  if (silent) return true;
+
+  // 同一行收尾：$$ x $$
+  const rest = state.src.slice(start + 2, max);
+  const sameLine = rest.lastIndexOf(close);
+  if (sameLine >= 0 && rest.slice(sameLine + close.length).trim() === '') {
+    const tex = rest.slice(0, sameLine).trim();
+    if (!tex) return false;
+    state.push('math_block', 'math', 0).content = tex;
+    state.line = startLine + 1;
+    return true;
+  }
+
+  // 多行：闭标记必须单独占一行
+  let nextLine = startLine;
+  for (;;) {
+    nextLine += 1;
+    if (nextLine >= endLine) return false;
+    if (state.sCount[nextLine] < state.blkIndent) return false;
+    const lineStart = state.bMarks[nextLine] + state.tShift[nextLine];
+    const lineMax = state.eMarks[nextLine];
+    if (state.src.slice(lineStart, lineMax).trim() === close) break;
+  }
+  const tex = state
+    .getLines(startLine + 1, nextLine, state.blkIndent, false)
+    .trim();
+  if (!tex) return false;
+  state.push('math_block', 'math', 0).content = tex;
+  state.line = nextLine + 1;
+  return true;
+}
 
 function tree(tokens: Token[]): Node[] {
   const root: Node[] = [];
@@ -88,6 +218,8 @@ function inlines(nodes: Node[]): InlineToken[] {
         ];
       case 'code_inline':
         return [{ type: 'code', text: token.content }];
+      case 'math_inline':
+        return [{ type: 'math', tex: token.content }];
       case 'softbreak':
         return [{ type: 'text', text: ' ' }];
       case 'hardbreak':
@@ -163,6 +295,8 @@ function convert(nodes: Node[]): BlockToken[] {
         ];
       case 'blockquote_open':
         return [{ type: 'quote', blocks: convert(children) }];
+      case 'math_block':
+        return [{ type: 'math', tex: token.content, display: true }];
       case 'table_open': {
         const rows = descendants(node, 'tr_open').map(row =>
           row.children.filter(cell =>
@@ -213,6 +347,8 @@ export function inlineText(tokens: InlineToken[]): string {
         ? inlineText(token.children)
         : token.type === 'image'
         ? token.alt
+        : token.type === 'math'
+        ? `$${token.tex}$`
         : token.text,
     )
     .join('');

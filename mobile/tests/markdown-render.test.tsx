@@ -9,6 +9,7 @@ import React from 'react';
 import { SettingsScope } from '../src/ui/settings/controls';
 import { Clipboard, StyleSheet } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
+import { Path } from 'react-native-svg';
 
 import AssistantMessage from '../src/components/AssistantMessage';
 import { CodeBlock, Markdown } from '../src/components/markdown/Render';
@@ -139,6 +140,29 @@ function render(
   tree = rendered!;
   return rendered!;
 }
+
+describe('公式渲染', () => {
+  it('行内公式排成 SVG，不再显示 $ 源码', () => {
+    const rendered = render(<Markdown text={'设 $x^2$ 为变量'} />);
+    expect(found(rendered, 'markdown-math')).toHaveLength(1);
+    expect(found(rendered, 'markdown-math-source')).toHaveLength(0);
+    expect(contentText(rendered)).not.toContain('$x^2$');
+    // 真的解析成了图形：SvgXml 解析失败时会静默返回空视图
+    expect(rendered.root.findAllByType(Path).length).toBeGreaterThan(0);
+  });
+
+  it('块级公式独占一行', () => {
+    const rendered = render(<Markdown text={'$$\n\\int_0^1 x dx\n$$'} />);
+    expect(found(rendered, 'markdown-math')).toHaveLength(1);
+    expect(contentText(rendered)).not.toContain('\\int_0^1');
+  });
+
+  it('写错的公式回退成源码，不显示 MathJax 的错误块', () => {
+    const rendered = render(<Markdown text={'$\frac{$'} />);
+    expect(found(rendered, 'markdown-math-source')).toHaveLength(1);
+    expect(contentText(rendered)).toContain('$\frac{$');
+  });
+});
 
 describe('Markdown 渲染', () => {
   it('段落、粗体、行内代码都能画出来', () => {

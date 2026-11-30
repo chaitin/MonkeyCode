@@ -1,4 +1,4 @@
-/** Markdown-it AST rendered with native controls, semantic typography and Prism. */
+/** Markdown-it AST rendered with native controls, semantic typography, Prism and MathJax SVG. */
 import React, {
   memo,
   useCallback,
@@ -23,6 +23,7 @@ import { DrawerPanBoundary } from '../ConversationDrawer';
 import { codeTextChildren, syntaxColors, useCodeLines } from '../SyntaxText';
 import { InlineContent, ParagraphContent } from './Inline';
 import { MarkdownTable } from './MarkdownTable';
+import { MathBlock } from './MathView';
 import { createStreamingMarkdownParser, type BlockToken } from './parse';
 import { t } from '../../i18n';
 import { showToast } from '../../ui/toast';
@@ -215,6 +216,10 @@ function Blocks({
                 serverUrl={serverUrl}
                 textColor={textColor}
               />
+            );
+          case 'math':
+            return (
+              <MathBlock key={key} tex={block.tex} display={block.display} />
             );
           case 'spacer':
             return <View key={key} style={styles.spacer} />;

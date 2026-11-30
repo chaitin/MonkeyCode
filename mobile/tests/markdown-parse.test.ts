@@ -59,6 +59,82 @@ describe('段落', () => {
   });
 });
 
+/*
+  公式：markdown-it 本身不认 $，规则由 parse.ts 自己挂。
+  这里只断言 token，渲染见 markdown-render.test.tsx 与 latex.test.ts。
+*/
+describe('公式', () => {
+  function spansOf(blocks: BlockToken[]) {
+    const first = blocks[0];
+    return first?.type === 'paragraph' ? first.spans : [];
+  }
+
+  it('行内 $…$ 切成 math token，前后文字保留', () => {
+    const spans = spansOf(parseMarkdown('设 $x^2$ 为变量'));
+    expect(spans.map(span => span.type)).toEqual(['text', 'math', 'text']);
+    expect(spans[1]).toEqual({ type: 'math', tex: 'x^2' });
+  });
+
+  it('转义括号写法与 $…$ 等价', () => {
+    const spans = spansOf(parseMarkdown('设 \\(x\\) 为变量'));
+    expect(spans[1]).toEqual({ type: 'math', tex: 'x' });
+  });
+
+  it('单行 $$…$$ 是块级公式', () => {
+    expect(parseMarkdown('$$E=mc^2$$')).toEqual([
+      { type: 'math', tex: 'E=mc^2', display: true },
+    ]);
+  });
+
+  it('多行 $$ 块保留换行与缩进', () => {
+    const blocks = parseMarkdown(['$$', '\\int_0^1 x dx', '$$'].join('\n'));
+    expect(kinds(blocks)).toEqual(['math']);
+    expect(blocks[0]).toEqual({
+      type: 'math',
+      tex: '\\int_0^1 x dx',
+      display: true,
+    });
+  });
+
+  it('方括号写法也是块级公式', () => {
+    expect(parseMarkdown(['\\[', 'a+b', '\\]'].join('\n'))).toEqual([
+      { type: 'math', tex: 'a+b', display: true },
+    ]);
+  });
+
+  it('货币写法不当公式：$5 和 $10、$ 5 $', () => {
+    expect(spansOf(parseMarkdown('$5 和 $10'))).toEqual([
+      { type: 'text', text: '$5 和 $10' },
+    ]);
+    expect(spansOf(parseMarkdown('$ 5 $'))).toEqual([
+      { type: 'text', text: '$ 5 $' },
+    ]);
+  });
+
+  it('转义的美元符号不开启公式', () => {
+    expect(spansOf(parseMarkdown('价格 \\$5'))).toEqual([
+      { type: 'text', text: '价格 $5' },
+    ]);
+  });
+
+  it('未闭合的 $ 原样保留', () => {
+    expect(spansOf(parseMarkdown('设 $x 为变量'))).toEqual([
+      { type: 'text', text: '设 $x 为变量' },
+    ]);
+  });
+
+  it('$$ 后面还有文字时按普通段落处理，不吞掉后文', () => {
+    const blocks = parseMarkdown('$$ x $$ 后面');
+    expect(kinds(blocks)).toEqual(['paragraph']);
+    expect(inlineText(spansOf(blocks))).toBe('$$ x $$ 后面');
+  });
+
+  it('公式能和列表、引用共存', () => {
+    const blocks = parseMarkdown(['- 设 $x$ 为变量', '', '> $$a$$'].join('\n'));
+    expect(kinds(blocks)).toEqual(['list', 'quote']);
+  });
+});
+
 describe('标题', () => {
   it('按 # 数量分级', () => {
     const blocks = parseMarkdown('# 一级\n## 二级\n### 三级');
