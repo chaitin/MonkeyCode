@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 真实侧栏、共享设备列表、生产压缩样式与本机 Electron 现代版/22。
  * [OUTPUT]: 验证设备名自身悬停换圆形三点、菜单向右展开、点击与管理入口、当前勾选和切换、键盘恢复、目录刷新及失败重试、长名称和窄屏触达；并核对项目标题三点的圆形轮廓和右侧创建菜单；覆盖四主题和 Chromium 108 兼容样式。
+ * 在同一窗口切换书写方向，测量侧栏占位、手柄和设备标识，复测阿语窄窗抽屉。
  * [POS]: node apps/web/test/sidebar-device-menu.browser.mjs；只使用隔离账号与设备，构建和截图写临时目录，不代替 Win7 真机验收。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -66,7 +67,15 @@ for (const flavor of ['desktop', 'desktop-win7']) {
       await page.goto(url)
       await page.evaluate(() => localStorage.clear())
       await page.goto(new URL('test/session-controls-preview.html?scene=home&devices&sidebar&background' + query, url).href)
-      if (width < 768) await page.locator('.new-session-sidebar-toggle').click()
+      if (width < 768) {
+        await page.locator('.new-session-sidebar-toggle').click()
+        await page.waitForFunction(() => {
+          const drawer = document.querySelector('[data-mobile="true"]')
+          if (!drawer) return false
+          const rect = drawer.getBoundingClientRect()
+          return drawer.dataset.side === 'right' ? Math.abs(innerWidth - rect.right) < 0.01 : Math.abs(rect.left) < 0.01
+        })
+      }
       await action.waitFor()
     }
     const open = async () => {
@@ -77,6 +86,46 @@ for (const flavor of ['desktop', 'desktop-win7']) {
     const screenshot = async name => {
       const image = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64'))
       writeFileSync(join(output, flavor + '-' + name + '.png'), Buffer.from(image, 'base64'))
+    }
+
+    await visit('&resource-locale', 1432)
+    // 十语预览入口随语言资源一起提供，双语版本仍运行下方设备交互回归。
+    if (await page.evaluate(() => Boolean(window.resourceLocalePreview))) {
+      for (const [language, side] of [['ar', 'right'], ['en-US', 'left'], ['ar', 'right']]) {
+        await page.evaluate(language => window.resourceLocalePreview.setLocale(language), language)
+        await page.locator(`.app-sidebar[data-side="${side}"]`).waitFor()
+        const bounds = await page.evaluate(() => {
+          const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON()
+          return {
+            panel: rect('.app-sidebar'), gap: rect('[data-slot="sidebar-gap"]'), main: rect('.app-viewport'),
+            rail: rect('[data-slot="sidebar-rail"]'), label: rect('.sidebar-remote-label'), device: rect('.sidebar-remote-control'),
+          }
+        })
+        const { panel, gap, main, rail, label, device } = bounds
+        assert.deepEqual([panel.left, panel.right], [gap.left, gap.right], '侧栏与占位重合')
+        const rtl = side === 'right'
+        assert.ok(rtl ? main.right <= panel.left : panel.right <= main.left, '主区与侧栏分列')
+        assert.ok(rtl ? device.right <= label.left : label.right <= device.left, '设备标识和导航文字分列')
+        const divider = rtl ? panel.left : panel.right
+        assert.ok(rail.left <= divider && rail.right >= divider, '手柄位于主区边界')
+      }
+      await screenshot('arabic-expanded')
+      const rail = await page.locator('[data-slot="sidebar-rail"]').boundingBox()
+      const sidebar = page.locator('.app-sidebar')
+      const initialWidth = (await sidebar.boundingBox()).width
+      await page.mouse.move(rail.x + rail.width / 2, rail.y + rail.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(rail.x + rail.width / 2 - 40, rail.y + rail.height / 2, { steps: 8 })
+      await page.mouse.up()
+      await page.waitForFunction(width => document.querySelector('.app-sidebar').getBoundingClientRect().width >= width + 39, initialWidth)
+      await sidebar.locator('[data-slot="sidebar-trigger"]').click()
+      await page.locator('[data-layout-collapsible="icon"][data-side="right"]').waitFor()
+      await page.locator('.sidebar-compact-expand').click()
+      await action.waitFor()
+      await open()
+      assert.equal(await menu.getAttribute('data-side'), 'left')
+      await visit('&lang=ar', 390)
+      await page.waitForFunction(() => Math.abs(document.querySelector('[data-mobile="true"]').getBoundingClientRect().right - innerWidth) < 1)
     }
 
     for (const theme of ['light', 'dark', 'century-blue', 'textured-gray']) {

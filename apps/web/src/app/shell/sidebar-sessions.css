@@ -58,10 +58,10 @@
 
 /* ---------- 行尾文字 ---------- */
 :is(.app-sidebar, [data-mobile='true']) :is(.sidebar-project, .sidebar-folder) > [data-sidebar='menu-button'] {
-  padding-right: 26px;
+  padding-inline-end: 26px;
 }
 :is(.app-sidebar, [data-mobile='true']) [data-sidebar='menu-button']:has(> .sidebar-status) {
-  padding-right: 4px;
+  padding-inline-end: 4px;
 }
 :is(.app-sidebar, [data-mobile='true'], .compact-session-picker) .sidebar-status {
   position: relative;
@@ -113,6 +113,10 @@
 }
 
 /* ---------- 提醒与菜单原位切换 ---------- */
+:is(.app-sidebar, [data-mobile='true']) :is(.sidebar-project, .sidebar-session) > [data-sidebar='menu-action'] {
+  inset-inline-start: auto;
+  inset-inline-end: 4px;
+}
 :is(.app-sidebar, [data-mobile='true']) .sidebar-session > [data-sidebar='menu-action'] {
   top: 50%;
   transform: translateY(-50%);
@@ -126,8 +130,8 @@
 :is(.app-sidebar, [data-mobile='true']) :is(.sidebar-project-sort, .sidebar-project-action) {
   color: var(--muted-foreground);
 }
-:is(.app-sidebar, [data-mobile='true']) .sidebar-project-sort {
-  right: 26px;
+:is(.app-sidebar, [data-mobile='true']) .sidebar-project > .sidebar-project-sort {
+  inset-inline-end: 26px;
 }
 :is(.app-sidebar, [data-mobile='true']) .sidebar-project-sort > svg {
   width: 15px;
@@ -176,7 +180,7 @@
   gap: 0;
 }
 :is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-session > [data-sidebar='menu-button'] {
-  padding-right: 8px;
+  padding-inline-end: 8px;
 }
 /* 时间已在行内占位，标题不再为浮动菜单重复让位；悬停也沿用短渐隐。 */
 :is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-session > [data-sidebar='menu-button']:has(> .sidebar-archived-time) > .sidebar-title {
@@ -220,7 +224,7 @@
 }
 @media (width < 48rem) {
   :is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-session > [data-sidebar='menu-button']:has(> .sidebar-archived-time) {
-    padding-right: 28px;
+    padding-inline-end: 28px;
   }
   :is(.app-sidebar, [data-mobile='true']) .sidebar-archived .sidebar-session:has(.sidebar-archived-time) > [data-sidebar='menu-action'] {
     opacity: 1;

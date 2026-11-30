@@ -4,7 +4,7 @@
  * [OUTPUT]: 品牌行按内容撑高，顶部在工作台留白上增加 8px，底部 20px 让给当前设备小字，收起态仍留 20px；Logo、品牌文字与右侧按钮作为整体下移。固定侧栏与窄屏抽屉共用品牌区尺寸和会话行距。导航入口组下方增加 12px 留白，与项目等会话分组拉开距离。任务列表始终预留滚动条占位，归档展开和收起时列表宽度不变；仅滚动时显示细滚动条，停止后隐藏，兼容旧内核与窄屏抽屉。定义两栏间隙正中、沿主区高度居中且仅悬停和拖动时显示的短圆角调宽手柄、品牌图标与产品名、团队名对齐、侧栏折叠、悬停浮层边界、项目操作、菜单与账号行布局。浅色手柄用辅助字色；冰川蓝用同一档中灰。深色和磨砂灰不用浅字色，避免在深底上铺一层灰白，改用比侧栏底亮一截的中灰。不弹系统提示。产品名 16px、团队名 11px，缺少团队名时产品名字号不变；导航 15px，项目与会话标题 15px 常规字重、行高 32px，分组标题 13px，账号名 13px、邮箱 11px，相邻项目与会话行留 2px 空隙，共用圆角矩形浅底高亮，置顶与归档项目文件夹同为 15px 字号，高亮同样固定为 32px 高，长标题悬停时在行内滚动。新建会话和工具入口展开后图标与文字各成一列。归档行右侧按时间实际宽度占位，标题只保留 8px 渐隐，宽屏下三个点只在时间被指到时出现。账号头像展开后仍是 28px，保留原有位置与图文间距，账号文字不与会话标题同列，收起时头像居中，底部账号行的外扩高亮与右侧面板底边对齐，四种主题共用 12px 底部内边距。账号行悬停和打开时的高亮是圆角矩形，四边都比这一行多 4px，文字和头像外面都有一圈。
  * 默认浅色无壁纸时，移动抽屉保留 #F8F8F8，桌面侧栏在悬浮与固定展开时均沿用窗口底色；导航、项目与会话标题保留原来的 15px 常规字重；项目、时间及归档分组标签沿用 QwenWork 的四成黑，与八成黑的导航及任务标题拉开层级；账号行悬停、聚焦、按下及菜单展开的外扩高亮与会话悬停共用约 4% 黑色浅底；深色与命名主题不变。
  * 远程连接行尾按名称占位，仅自身悬停、键盘聚焦或菜单展开时原位换成圆形三点按钮，切换不改变行宽。
- * 项目与归档文件夹共用固定 15px 的开合图标，不另加展开箭头；归档入口使用 17px 归档箱，在原 16px 图标列内居中，展开时只掀起盖子，箱体保持不动；项目三点按钮使用圆形高亮与阴影轮廓，项目分组标题的三点中心与下方行尾菜单对齐，创建项目菜单向右展开。
+ * 项目与归档文件夹共用固定 15px 的开合图标，不另加展开箭头；归档入口使用 17px 归档箱，在原 16px 图标列内居中，展开时只掀起盖子，箱体保持不动；项目三点按钮使用圆形高亮与阴影轮廓，项目分组标题的三点中心与下方行尾菜单对齐，创建项目菜单向主内容展开。
  * 整行导航入口统一使用 32px 高的圆角矩形高亮，涵盖新建会话与归档展开；账号行保留独立的外扩圆角高亮。固定侧栏导航与列表两侧实际留白统一为 14px，列表右侧内边距扣除 6px 滚动条占位；图标共用 16px 占位和 8px 图文间距，子会话统一缩进 24px，其图标左缘对齐父文件夹名称起点。
  * 侧栏菜单的圆角基准固定为浅色模式，不继承主题外壳圆角。归档组上方额外留出 8px，固定侧栏与窄屏抽屉一致。默认浅色悬停展开只保留 6% 字色的 1px 边线与贴边短阴影，不改变宽度及其他主题。
  * 收起态的底板、中轴和快捷入口由 sidebar-compact.css 控制。
@@ -66,8 +66,8 @@ html.dark:not([data-theme]) {
 .app-sidebar [data-slot='sidebar-rail'] {
   top: calc(var(--titlebar-height) + var(--workspace-top-gap));
   bottom: 8px;
-  right: calc(-1 * var(--workspace-side-gap));
-  left: auto;
+  inset-inline-start: auto;
+  inset-inline-end: calc(-1 * var(--workspace-side-gap));
   width: calc(var(--workspace-side-gap) + 4px);
   height: auto;
   transform: none;
@@ -121,7 +121,6 @@ html.dark:not([data-theme]) {
 [data-slot='sidebar'][data-mobile='true'] {
   top: 0;
   bottom: 0;
-  left: 0;
   width: var(--sidebar-width);
   height: 100svh;
   overflow: hidden;
@@ -141,11 +140,11 @@ html.dark:not([data-theme]) {
 @media (width >= 48rem) {
   .group[data-state='collapsed']:not([data-collapsible='icon']) > .app-sidebar[data-slot='sidebar-container'] {
     z-index: 30;
-    border-right: 1px solid color-mix(in oklab, var(--sidebar-border) 80%, var(--foreground) 20%);
+    border-inline-end: 1px solid color-mix(in oklab, var(--sidebar-border) 80%, var(--foreground) 20%);
     box-shadow: 8px 0 24px color-mix(in oklab, var(--foreground) 12%, transparent);
   }
   :root:not(.dark):not([data-theme]) .group[data-state='collapsed']:not([data-collapsible='icon']) > .app-sidebar[data-slot='sidebar-container'] {
-    border-right-color: color-mix(in oklab, var(--sidebar-foreground) 6%, transparent);
+    border-inline-end-color: color-mix(in oklab, var(--sidebar-foreground) 6%, transparent);
     box-shadow: 3px 0 10px -6px color-mix(in oklab, var(--sidebar-foreground) 8%, transparent);
   }
   .group[data-collapsible='icon'] > .app-sidebar[data-slot='sidebar-container'] {
@@ -211,7 +210,8 @@ html.dark:not([data-theme]) {
 :is(.app-sidebar, [data-mobile='true']) .sidebar-navigation .sidebar-remote-control {
   position: absolute;
   top: 3px;
-  right: 4px;
+  inset-inline-start: auto;
+  inset-inline-end: 4px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -225,7 +225,8 @@ html.dark:not([data-theme]) {
 }
 :is(.app-sidebar, [data-mobile='true']) .sidebar-navigation .sidebar-remote-action {
   top: 0;
-  right: 0;
+  inset-inline-start: auto;
+  inset-inline-end: 0;
   width: 26px;
   height: 26px;
   border-radius: 50%;
@@ -319,7 +320,7 @@ html.dark:not([data-theme]) {
 }
 /* 右侧已有 6px 滚动条占位，与内边距合计为 14px。 */
 .app-sidebar .sidebar-content > .sidebar-section {
-  padding-right: 8px;
+  padding-inline-end: 8px;
 }
 :is(.app-sidebar, [data-mobile='true']) .sidebar-navigation {
   margin-bottom: 12px;
@@ -373,7 +374,7 @@ html.dark:not([data-theme]) {
 }
 /* 标题按钮宽 24px，行尾按钮宽 20px 且距右侧 4px；标题右留 2px 才能让三点中心同列。 */
 :is(.app-sidebar, [data-mobile='true']) .sidebar-project-section > [data-slot='sidebar-group-label'] {
-  padding-right: 2px;
+  padding-inline-end: 2px;
 }
 :root:not(.dark):not([data-theme]) :is(.app-sidebar, [data-mobile='true']) [data-slot='sidebar-group-label'] {
   color: #0006;
@@ -421,8 +422,11 @@ html.dark:not([data-theme]) {
   overflow: hidden;
   text-overflow: clip;
   white-space: nowrap;
-  mask-image: linear-gradient(to right, #000 calc(100% - var(--sidebar-title-fade)), transparent calc(100% - var(--sidebar-title-clear)));
+  mask-image: linear-gradient(var(--sidebar-fade-direction, to right), #000 calc(100% - var(--sidebar-title-fade)), transparent calc(100% - var(--sidebar-title-clear)));
   transition: --sidebar-title-fade 200ms ease, --sidebar-title-clear 200ms ease;
+}
+[dir='rtl'] :is(.app-sidebar, [data-mobile='true']) .sidebar-title {
+  --sidebar-fade-direction: to left;
 }
 :is(.app-sidebar, [data-mobile='true']) .sidebar-title > span {
   display: inline-block;
@@ -460,11 +464,12 @@ html.dark:not([data-theme]) {
   display: block;
   width: 100%;
   margin: 1px 0 2px;
-  padding: 2px 8px 2px 33px;
+  padding-block: 2px;
+  padding-inline: 33px 8px;
   border-radius: 7px;
   font-size: var(--text-xs);
   line-height: 1.45;
-  text-align: left;
+  text-align: start;
   color: var(--destructive);
   cursor: pointer;
 }
@@ -515,7 +520,8 @@ html.dark:not([data-theme]) {
   position: relative;
   height: 32px;
   /* 右端留出手机配对与设置两个 26px 按钮加间距的位置，名字和邮箱在自己的格子里省略。 */
-  padding: 0 64px 0 8px;
+  padding-block: 0;
+  padding-inline: 8px 64px;
   gap: 4px;
   overflow: visible;
   border-radius: 7px;
@@ -591,7 +597,7 @@ html.dark:not([data-theme]) {
 .app-sidebar .sidebar-user-tail {
   position: absolute;
   inset-block: 0;
-  right: 6px;
+  inset-inline-end: 6px;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -683,7 +689,7 @@ html.dark:not([data-theme]) {
   border-radius: 8px;
   background: transparent;
   color: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 .sidebar-account-card [data-slot='dropdown-menu-item'].sidebar-account-figures:is(:hover, :focus, :focus-visible) {
@@ -737,7 +743,7 @@ html.dark:not([data-theme]) {
   color: var(--primary-foreground);
 }
 .sidebar-account-aside {
-  margin-left: auto;
+  margin-inline-start: auto;
   color: var(--muted-foreground);
 }
 .sidebar-account-aside {
@@ -769,7 +775,7 @@ html.dark:not([data-theme]) {
 .app-sidebar .sidebar-selection-count {
   flex: 1;
   min-width: 0;
-  padding-left: 6px;
+  padding-inline-start: 6px;
   white-space: nowrap;
 }
 

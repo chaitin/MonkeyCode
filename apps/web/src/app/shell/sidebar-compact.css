@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 依赖侧栏状态、阅读方向及工作台尺寸变量。
+ * [OUTPUT]: 定位桌面窄栏、主内容、窗口标签和快捷入口。
+ * [POS]: 工作台壳层的收起态与宽窗布局样式。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 /* 桌面固定展开的侧栏与窗口共用背景，不单独画底板；移动抽屉保持原布局。 */
 .sidebar-compact-nav, .sidebar-brand .sidebar-compact-expand { display: none; }
 .sidebar-brand img, .sidebar-brand .sidebar-compact-expand { border-radius: 31.25%; }
@@ -88,7 +94,8 @@
     /* 左右留白由外框提供，进入对话时不再叠加一层。 */
     --workspace-left-gap: 0px;
     --workspace-right-gap: 0px;
-    margin: var(--frame-gap) var(--frame-gap) var(--frame-gap) var(--compact-viewport-gap);
+    margin: var(--frame-gap);
+    margin-inline-start: var(--compact-viewport-gap);
     height: calc(100svh - var(--workbench-cap-height) - 2 * var(--frame-gap));
     border-radius: var(--frame-radius);
     box-shadow: none;
@@ -105,7 +112,7 @@
   :root:is([data-theme='century-blue'], [data-theme='textured-gray']):not([data-custom-background]) .app-shell[data-session-route] .session-workspace-shell {
     background: transparent;
   }
-  .app-shell .group[data-state='expanded'] ~ .app-viewport { margin-left: var(--frame-gap); }
+  .app-shell .group[data-state='expanded'] ~ .app-viewport { margin-inline-start: var(--frame-gap); }
   /* 灰色顶栏不截走空白处的窗口拖动；设备名与原生按钮先占位。 */
   .window-title-tools {
     --controls-fallback: 0px;
@@ -286,7 +293,7 @@
     top: calc(var(--workbench-cap-height) + var(--frame-gap));
     bottom: var(--frame-gap);
     height: auto;
-    padding-left: var(--frame-gap);
+    padding-inline-start: var(--frame-gap);
   }
   :root .app-shell .group[data-state='expanded'] .app-sidebar [data-slot='sidebar-inner'] {
     padding-top: 0;
@@ -299,18 +306,18 @@
   .app-shell .group[data-state='expanded'] .app-sidebar [data-slot='sidebar-rail'] { top: 0; bottom: 0; }
   .group[data-state='expanded'] .app-sidebar .sidebar-brand {
     /* 与底部头像对齐：账号区左留白 4px，按钮内再留 8px。 */
-    padding-left: 12px;
+    padding-inline-start: 12px;
     column-gap: 4px;
     padding-top: 0;
   }
   .group[data-state='expanded'] .app-sidebar .sidebar-brand > img { width: 28px; min-width: 28px; height: 28px; }
   /* 浮出的侧栏仍占满窄栏原热区；Logo 不随顶部留白和标题栏高度跳动。 */
   .group[data-state='collapsed'][data-collapsible=''] .app-sidebar [data-slot='sidebar-inner'] { padding-top: calc(var(--workbench-cap-height) + var(--frame-gap)); }
-  .group[data-state='collapsed'][data-collapsible=''] .app-sidebar .sidebar-brand { padding-top: 0; padding-left: calc(var(--brand-axis) - 14px); }
+  .group[data-state='collapsed'][data-collapsible=''] .app-sidebar .sidebar-brand { padding-top: 0; padding-inline-start: calc(var(--brand-axis) - 14px); }
   .group[data-state='collapsed'][data-collapsible=''] .app-sidebar .sidebar-brand > img { width: 28px; height: 28px; }
   /* 面板已有左侧和底部留白，只为账号行外扩的高亮留出 4px。 */
   .app-shell .group[data-state='expanded'] .app-sidebar [data-slot='sidebar-footer'] {
-    padding-left: 4px;
+    padding-inline-start: 4px;
     padding-bottom: 4px;
   }
   .group[data-state='expanded'] .app-sidebar .sidebar-user-button {
@@ -320,7 +327,7 @@
     display: grid;
     padding-top: var(--workbench-cap-height);
     /* 左侧补齐右侧面板前的空白，让按钮在窗口边缘与可见面板之间居中。 */
-    padding-left: var(--compact-viewport-gap);
+    padding-inline-start: var(--compact-viewport-gap);
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, max-content) minmax(min-content, 1fr);
     justify-items: center;

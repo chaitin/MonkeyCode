@@ -6,6 +6,7 @@
  * 历史任务按可见区域挂载，跨组共享本次导航的定位请求，归档不追滚；项目开合不重算会话分组与排序，短列表保留开合动画。
  * 设备按连接能力展示任务工作台，云电脑兼容旧提醒。桌面收起时保留搜索和新建，其下依次是远程连接、知识库和受支持的定时任务；空白处悬停预览完整侧栏，不改变固定开合偏好。
  * 折叠列表的留白放在无内边距的裁切层内部，收起后高度归零，不露出首行高亮。项目与归档文件夹共用 15px 开合图标，收起时使用闭合轮廓，展开时使用前盖向右斜开的轮廓，不额外显示展开箭头。归档入口使用同尺寸的新版圆角归档箱，展开时仅盖子向上掀开，箱体保持不动。
+ * 固定侧栏与抽屉位于窗口阅读方向的起始边。
  * [POS]: 工作台侧栏组合层；调宽手柄通过 rail 插槽挂在内容裁切层外，位于侧栏与主区间隙。品牌、账号卡片与名称表单由子组件承担，搜索在 SearchDialog 弹窗里。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -132,7 +133,8 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
   const { open, isMobile } = useSidebar()
   const { previewOpen, pointerHandlers } = preview ?? {}
   const compact = !open && !isMobile && !previewOpen
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const sidebarSide = i18n.dir() === 'rtl' ? 'right' : 'left'
   const navigate = useNavigate()
   const newSession = useNewSession()
   const newSessionKeys = shortcutKeys(useHotkeyBinding('newSession')).join(isMac ? '' : '+')
@@ -431,7 +433,7 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
 
   return (
     <>
-    <Sidebar collapsible="icon" className="app-sidebar" previewOpen={previewOpen} {...pointerHandlers}
+    <Sidebar side={sidebarSide} collapsible="icon" className="app-sidebar" previewOpen={previewOpen} {...pointerHandlers}
       rail={<SidebarRail onResize={onResize} minWidth={SIDEBAR_WIDTH_MIN} maxWidth={SIDEBAR_WIDTH_MAX} aria-label={t('nav.sidebarRail')} />}>
       <SidebarBrand compact={compact}>{!compact && <SidebarSearchButton />}</SidebarBrand>
 
@@ -523,7 +525,7 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
               <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="sidebar-projects-action text-muted-foreground" aria-label={t('projects.options')} title={t('projects.options')} />}>
                 <HugeiconsIcon icon={MoreHorizontalIcon} size={15} strokeWidth={1.6} />
               </DropdownMenuTrigger>
-              <DropdownMenuContent side="right" align="start" className="sidebar-popup sidebar-projects-menu">
+              <DropdownMenuContent side={sidebarSide === 'right' ? 'left' : 'right'} align="start" className="sidebar-popup sidebar-projects-menu">
                 <DropdownMenuItem disabled={!ready} onClick={() => setCreatingProject(true)}>
                   <HugeiconsIcon icon={FolderAddIcon} size={15} strokeWidth={1.6} />
                   {t('projects.create')}
@@ -579,7 +581,7 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
                       <DropdownMenuTrigger render={<SidebarMenuAction showOnHover className="sidebar-project-action" aria-label={t('projects.optionsFor', { name: project.name })} title={t('projects.options')} />}>
                         <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent side="right" align="start" className="sidebar-popup">
+                      <DropdownMenuContent side={sidebarSide === 'right' ? 'left' : 'right'} align="start" className="sidebar-popup">
                         {projectMenu(project)}
                       </DropdownMenuContent>
                     </DropdownMenu>

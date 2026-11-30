@@ -65,7 +65,7 @@ export function fakeTranslation(language = 'zh-CN') {
         const pairs = Object.entries(values).map(([name, value]) => `${name}=${String(value)}`)
         return pairs.length ? `${key} ${pairs.join(' ')}` : key
       },
-      i18n: { language },
+      i18n: { language, dir: () => language === 'ar' ? 'rtl' : 'ltr' },
     }),
   }
 }

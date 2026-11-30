@@ -2,6 +2,7 @@
  * [INPUT]: 依赖会话投影、共享设计准入订阅、当前专家头像、提醒选择器、路由及父侧栏传入的选择和菜单动作。
  * [OUTPUT]: 提供会话行、可批量选择判定、随设计协商更新的只读提示、归档时间、运行圆点及按类型区分的悬停与读屏说明；父侧栏协调菜单状态，悬停不关闭菜单；窗口化列表保留完整位置和数量。
  * 标题使用 SidebarTitle，按实际距离加减速滚动，并将关系样式限定到标题节点。
+ * 会话菜单向主内容展开。
  * [POS]: AppSidebar 的会话行；提醒与菜单共用行尾位置，归档无提醒时保留时间。
  * 完成提醒与后台命令并存时，行尾保留完成提醒，标题与可访问名称说明两者。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -42,7 +43,7 @@ export function SessionSidebarItem({ session: s, listPosition, listSize, pathnam
   menu: ReactNode
   onSelect(range: boolean): void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const navigate = useNavigate()
   const location = useLocation()
   const status = useSessions(state => badgeOf(s, state))
@@ -94,7 +95,7 @@ export function SessionSidebarItem({ session: s, listPosition, listSize, pathnam
         <DropdownMenuTrigger render={<SidebarMenuAction showOnHover aria-label={`${label} · ${t('composer.actions')}`} />}>
           <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="right" align="start" className="sidebar-popup">
+        <DropdownMenuContent side={i18n.dir() === 'rtl' ? 'left' : 'right'} align="start" className="sidebar-popup">
           {menu}
         </DropdownMenuContent>
       </DropdownMenu>

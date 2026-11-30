@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 依赖宿主工作台目标、账号设备目录、共享菜单与系统图标、可选行尾触发器，以及应用设置入口。
  * [OUTPUT]: 为账号子菜单与远程连接行尾共用设备列表；每次展开刷新可切换设备，勾选当前设备，保留本机、设备管理与「连接手机 APP」入口；其他设备在独立窗口打开。
+ * 侧栏菜单向主内容展开。
  * [POS]: 侧栏与标题栏胶囊的设备选择入口；目录失败可原位重试，卸载后丢弃未完成响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -19,7 +20,7 @@ import { errorMessage } from '@/shared/errors'
 import { DevicePlatformIcon } from '@/shared/DevicePlatformIcon'
 
 export function DeviceSwitcher({ trigger, placement }: { trigger?: ReactElement; placement?: 'titlebar' } = {}) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { show: showSettings } = useSettingsDialog()
   const target = windowTarget?.()
   const [directory, setDirectory] = useState<DeviceDirectory | null>(null)
@@ -88,7 +89,7 @@ export function DeviceSwitcher({ trigger, placement }: { trigger?: ReactElement;
   </>
   return trigger ? <DropdownMenu open={menuOpen} onOpenChange={onOpenChange}>
     <DropdownMenuTrigger render={trigger} disabled={busy} />
-    <DropdownMenuContent side={placement === 'titlebar' ? 'bottom' : 'right'} align={placement === 'titlebar' ? 'end' : 'start'} className="sidebar-popup sidebar-device-menu w-64">{items}</DropdownMenuContent>
+    <DropdownMenuContent side={placement === 'titlebar' ? 'bottom' : i18n.dir() === 'rtl' ? 'left' : 'right'} align={placement === 'titlebar' ? 'end' : 'start'} className="sidebar-popup sidebar-device-menu w-64">{items}</DropdownMenuContent>
   </DropdownMenu> : <DropdownMenuSub open={menuOpen} onOpenChange={onOpenChange}>
     <DropdownMenuSubTrigger disabled={busy}>
       {busy ? <Spinner className="size-4" /> : <HugeiconsIcon icon={ComputerIcon} size={16} strokeWidth={1.6} />}

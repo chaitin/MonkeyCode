@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖侧栏样式里的账号行、收起态按钮和头像尺寸。
- * [OUTPUT]: 验证展开后头像仍是 28px，账号行左侧对齐会话列表，右侧为配对和设置留位，底边距与收起态相同；悬停高亮比这一行多出 4px，圆角 11px。
+ * [OUTPUT]: 验证展开后头像仍是 28px，账号行起始边对齐会话列表，结束边为配对和设置留位，底边距与收起态相同；悬停高亮比这一行多出 4px，圆角 11px。
  * [POS]: 侧栏账号头像几何回归；不启动浏览器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -26,7 +26,8 @@ test('expanded account avatar uses the list inset and keeps the collapsed size a
   assert.match(avatar, /height:\s*28px;/)
   assert.match(avatar, /min-width:\s*28px;/)
   assert.match(button, /height:\s*32px;/)
-  assert.match(button, /padding:\s*0 64px 0 8px;/, '右侧为手机配对和设置留位，左侧对齐会话列表')
+  assert.match(button, /padding-block:\s*0;/)
+  assert.match(button, /padding-inline:\s*8px 64px;/, '行首对齐会话列表，行尾为配对和设置留位')
   assert.match(collapsed, /padding:\s*0 !important;/)
   assert.match(footer, /padding:\s*10px 10px 12px;/, '高亮向外多 4px，底部比右侧面板多留 2px')
   assert.match(collapsedFooter, /padding-inline:\s*8px;/)

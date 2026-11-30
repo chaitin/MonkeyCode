@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖侧栏主按钮、同级菜单按钮、标题尺寸与减少动态效果设置。
- * [OUTPUT]: 标题激活 300ms 后按 40px/s 滚动，首尾各最多 200ms 加减速；失活或卸载时复位。
+ * [OUTPUT]: 标题激活 300ms 后沿阅读方向按 40px/s 滚动，首尾各最多 200ms 加减速；失活或卸载时复位。
  * [POS]: 会话与项目共用的行内标题；末尾停在现有渐隐区之前，不改变菜单和提醒占位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -37,7 +37,9 @@ export function SidebarTitle({ children, className }: { children: string; classN
       lastDistance = undefined
     }
     const move = () => {
-      const fade = parseFloat(window.getComputedStyle(frame).getPropertyValue('--sidebar-title-fade')) || 0
+      const style = window.getComputedStyle(frame)
+      const sign = style.direction === 'rtl' ? 1 : -1
+      const fade = parseFloat(style.getPropertyValue('--sidebar-title-fade')) || 0
       const distance = Math.max(0, text.getBoundingClientRect().width - frame.getBoundingClientRect().width + fade)
       if (distance === lastDistance) return
       lastDistance = distance
@@ -51,9 +53,9 @@ export function SidebarTitle({ children, className }: { children: string; classN
       const rampOffset = ramp / duration
       animation = text.animate([
         { transform: 'translateX(0px)', offset: 0, easing: 'cubic-bezier(0.333333, 0, 0.666667, 0.333333)' },
-        { transform: `translateX(${-rampDistance}px)`, offset: rampOffset, easing: 'linear' },
-        { transform: `translateX(${-distance + rampDistance}px)`, offset: 1 - rampOffset, easing: 'cubic-bezier(0.333333, 0.666667, 0.666667, 1)' },
-        { transform: `translateX(${-distance}px)`, offset: 1 },
+        { transform: `translateX(${sign * rampDistance}px)`, offset: rampOffset, easing: 'linear' },
+        { transform: `translateX(${sign * (distance - rampDistance)}px)`, offset: 1 - rampOffset, easing: 'cubic-bezier(0.333333, 0.666667, 0.666667, 1)' },
+        { transform: `translateX(${sign * distance}px)`, offset: 1 },
       ], { duration: duration * 1000, easing: 'linear', fill: 'forwards' })
     }
     const update = () => {
@@ -94,5 +96,5 @@ export function SidebarTitle({ children, className }: { children: string; classN
     }
   }, [children])
 
-  return <span ref={ref} className={cn('sidebar-title', className)}><span className="sidebar-title-text">{children}</span></span>
+  return <span ref={ref} className={cn('sidebar-title', className)}><span dir="auto" className="sidebar-title-text">{children}</span></span>
 }

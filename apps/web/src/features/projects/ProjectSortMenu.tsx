@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖协议定义的项目排序规则、项目记录与共享菜单。
- * [OUTPUT]: 提供 ProjectSortMenu，向调用方提交排序字段和方向。
+ * [OUTPUT]: 提供 ProjectSortMenu，向调用方提交排序字段和方向，沿侧栏行尾弹出菜单。
  * [POS]: projects 的侧栏排序入口；保存偏好由调用方完成。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,7 +15,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem,
  *  菜单只有两条——按哪个时间排；选中的那条再点一次翻方向，箭头就是当前方向。
  *  调用方可以接管开关，鼠标移到别的对话上时由侧栏收起。 */
 export function ProjectSortMenu({ project, open, onOpenChange, onChange }: { project: Project; open?: boolean; onOpenChange?(open: boolean): void; onChange(sort: ProjectSort): void }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const current = project.sort ?? DEFAULT_PROJECT_SORT
   const [field, direction] = current.split('-')
   const mode = t(`projects.sort.${current}`)
@@ -39,7 +39,7 @@ export function ProjectSortMenu({ project, open, onOpenChange, onChange }: { pro
         {/* 带列表线的排序箭头：侧栏里 ArrowDown01/ArrowRight01 那种细尖角是“展开/折叠”，不能拿来当排序 */}
         <HugeiconsIcon icon={Sorting03Icon} size={15} strokeWidth={1.6} />
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="right" align="start" className="sidebar-popup sidebar-sort-popup">
+      <DropdownMenuContent side={i18n.dir() === 'rtl' ? 'left' : 'right'} align="start" className="sidebar-popup sidebar-sort-popup">
         {/* 标题是这组的组标签，得待在 Group 里：Base UI 的 GroupLabel 靠组的 context 才知道自己在标注谁 */}
         <DropdownMenuGroup>
           <DropdownMenuLabel>{t('projects.sort.title')}</DropdownMenuLabel>
@@ -53,7 +53,7 @@ export function ProjectSortMenu({ project, open, onOpenChange, onChange }: { pro
               onClick={() => pick(name)}
             >
               <span>{t(`projects.sort.${name}`)}</span>
-              {name === field && <HugeiconsIcon className="ml-auto text-muted-foreground" icon={direction === 'desc' ? ArrowDown02Icon : ArrowUp02Icon} size={13} strokeWidth={2} />}
+              {name === field && <HugeiconsIcon className="ms-auto text-muted-foreground" icon={direction === 'desc' ? ArrowDown02Icon : ArrowUp02Icon} size={13} strokeWidth={2} />}
             </DropdownMenuItem>
           ))}
         </DropdownMenuGroup>
