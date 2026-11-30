@@ -158,11 +158,14 @@ test('real update dialogs handle download, background progress, skip, reminders,
   await dom.settle()
   const popup = () => document.querySelector('.update-dialog')
   const settings = () => document.querySelector('[data-updates-settings]')!
-  assert.ok(settings().textContent!.includes('settings.about.contact'))
+  assert.ok(settings().textContent!.includes(i18n.t('settings.about.contact')))
   profileId = 'chaitin-tavern'
   await renderSettings()
-  assert.ok(!settings().textContent!.includes('settings.about.contact'))
-  assert.ok(!settings().textContent!.includes('settings.about.website'))
+  assert.ok(!settings().textContent!.includes(i18n.t('settings.about.contact')))
+  assert.ok(!settings().textContent!.includes(i18n.t('settings.about.website')))
+  assert.equal(settings().querySelector('img')!.getAttribute('src'), '/logo.png')
+  profileId = 'default'
+  await renderSettings()
   const expectBranding = (productName: string, logo = '/logo.png') => {
     assert.ok(settings().textContent!.includes(productName), '版本卡片使用当前品牌名称')
     assert.equal(settings().querySelector('img')!.getAttribute('src'), logo)
