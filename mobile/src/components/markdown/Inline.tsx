@@ -7,6 +7,7 @@ import type { InlineToken } from './parse';
 import { markdownUrl } from './links';
 import { InlineCode } from './InlineCode';
 import { MarkdownImage } from './MarkdownImage';
+import { MathBlock } from './MathView';
 import { t } from '../../i18n';
 
 type ImageToken = Extract<InlineToken, { type: 'image' }>;
@@ -48,6 +49,9 @@ export function InlineContent({
       {tokens.map((token, index) => {
         if (token.type === 'text') return token.text;
         if (token.type === 'image') return token.alt;
+        if (token.type === 'math') return (
+          <MathBlock key={index} tex={token.tex} display={false} fontSize={textStyle.fontSize} ink={textStyle.color} />
+        );
         if (token.type === 'code')
           return (
             <InlineCode
@@ -102,16 +106,16 @@ export function ParagraphContent({
   textStyle: TextStyle;
   serverUrl?: string;
 }) {
+  const segments = splitParagraphImages(tokens);
   return (
     <View style={styles.paragraph}>
-      {splitParagraphImages(tokens).map((segment, index) =>
-        'image' in segment ? (
-          <MarkdownImage
-            key={`image:${index}`}
-            {...segment.image}
-            serverUrl={serverUrl}
-          />
-        ) : (
+      {segments.map((segment, index) => {
+        if ('image' in segment) {
+          return (
+            <MarkdownImage key={`image:${index}`} {...segment.image} serverUrl={serverUrl} />
+          );
+        }
+        return (
           <Text key={`text:${index}`} selectable style={textStyle}>
             <InlineContent
               tokens={segment.spans}
@@ -119,8 +123,8 @@ export function ParagraphContent({
               serverUrl={serverUrl}
             />
           </Text>
-        ),
-      )}
+        );
+      })}
     </View>
   );
 }

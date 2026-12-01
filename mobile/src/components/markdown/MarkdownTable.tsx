@@ -1,5 +1,5 @@
 /** A shared column grid is always visible; separate native probes measure intrinsic widths. */
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useSyncExternalStore } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -11,6 +11,7 @@ import { useStyles, useTheme } from '../../ui/ThemeProvider';
 import type { Theme } from '../../ui/theme';
 import { DrawerPanBoundary } from '../ConversationDrawer';
 import { InlineContent } from './Inline';
+import { isMathJaxReady, subscribeMathJax } from '../../lib/latex';
 import { tableColumnWidths } from './layout';
 import type { BlockToken } from './parse';
 
@@ -27,6 +28,7 @@ export const MarkdownTable = React.memo(function MarkdownTableContent({
   const styles = useStyles(makeStyles);
   const theme = useTheme();
   const { fontScale, width: screenWidth } = useWindowDimensions();
+  const mathReady = useSyncExternalStore(subscribeMathJax, isMathJaxReady, isMathJaxReady);
   const [viewport, setViewport] = useState(0);
   const availableWidth =
     viewport || Math.max(1, screenWidth - theme.gutter * 2);
@@ -46,6 +48,8 @@ export const MarkdownTable = React.memo(function MarkdownTableContent({
   // or source remounts the probes so unchanged-size cells still emit onLayout.
   const measurementKey = JSON.stringify([
     block,
+    // 排版器就绪后重新测量，避免沿用加载时的源码宽度。
+    mathReady,
     theme.scale,
     fontScale,
     columnLimit,
