@@ -84,6 +84,7 @@
       "finish": false,
       "messageTimings": [
         {
+          "forkBlocked": true,
           "id": "a-turn-1",
           "startedAt": "<ms>",
           "endedAt": "<ms>"
@@ -200,6 +201,7 @@
       "finish": false,
       "messageTimings": [
         {
+          "forkBlocked": true,
           "id": "a-turn-7",
           "startedAt": "<ms>",
           "endedAt": "<ms>"

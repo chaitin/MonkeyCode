@@ -16,6 +16,7 @@ const Passthrough = ({ children }: { children?: React.ReactNode }) => React.crea
 
 function load() {
   const loader = createSourceLoader({
+    './ChatForkButton': { ChatForkButton: () => null },
     'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},

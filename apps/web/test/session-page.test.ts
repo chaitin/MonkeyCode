@@ -138,12 +138,12 @@ test('text workflow, delivery preview and file list navigation preserve the comp
   savedUi.designChatSide = 'left'
   workspace.panels = ['canvas']
   props.onOpenDeliveryPreview('presentation.pptx')
-  assert.deepEqual(opened, [['presentation.pptx', { mode: 'preview', label: '交付预览' }]])
+  assert.deepEqual(opened, [['presentation.pptx', { mode: 'preview', label: 'canvasSession.preview' }]])
   assert.deepEqual(sent, [], '预览文件不发送 Agent 请求')
   const showWorkspace = () => findElement(module.exports.SessionPage!(), Surface)!.props.onOpenPanel
   showWorkspace()('files')
   assert.deepEqual(tabs, ['files'], '打开文件面板不再替换其他面板，保留已经选择的文件')
-  assert.deepEqual(opened.at(-1), ['presentation.pptx', { mode: 'preview', label: '交付预览' }])
+  assert.deepEqual(opened.at(-1), ['presentation.pptx', { mode: 'preview', label: 'canvasSession.preview' }])
   workspace.view.directory = ''
   workspace.view.directoryOrigin = undefined
   showWorkspace()('files')
@@ -167,12 +167,12 @@ test('text workflow, delivery preview and file list navigation preserve the comp
   for (const blocked of [{ status: 'running' }, { sending: true }, { queue: { submittingId: 'pending' } }, { ask: {} }, { question: {} }]) {
     Object.assign(view, { status: 'idle', sending: false, queue: undefined, ask: undefined, question: undefined }, blocked)
     assert.equal(render().textWorkflowDisabled, true)
-    await assert.rejects(props.onSendTextPrompt('不能偷偷排队'), /尚未就绪|正在处理/)
+    await assert.rejects(props.onSendTextPrompt('不能偷偷排队'), { message: 'canvasSession.busy' })
   }
   Object.assign(view, { status: 'idle', sending: false, queue: undefined, ask: undefined, question: undefined })
   sessions.ready = false
   assert.equal(render().textWorkflowDisabled, true)
-  await assert.rejects(props.onSendTextPrompt('断线不发送'), /尚未就绪/)
+  await assert.rejects(props.onSendTextPrompt('断线不发送'), { message: 'canvasSession.busy' })
   assert.equal(sent.length, 5)
   sessions.ready = true
   fail = true

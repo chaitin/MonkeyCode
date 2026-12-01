@@ -302,6 +302,7 @@
           ]
         },
         {
+          "forkBlocked": true,
           "id": "a-turn-113",
           "role": "assistant",
           "at": 1791386493237,
@@ -359,6 +360,7 @@
           ]
         },
         {
+          "forkBlocked": true,
           "id": "a-turn-136",
           "role": "assistant",
           "at": 1791386493425,
@@ -399,6 +401,7 @@
           ]
         },
         {
+          "forkBlocked": true,
           "id": "a-turn-144",
           "role": "assistant",
           "at": 1791386493493,
@@ -424,6 +427,7 @@
           ]
         },
         {
+          "forkBlocked": true,
           "id": "a-turn-150",
           "role": "assistant",
           "at": 1791386493560,

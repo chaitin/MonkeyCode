@@ -59,6 +59,7 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
   const useSessions = create(() => ({ views: {} as Record<string, SessionView> }))
   const Pass = ({ children }: { children?: React.ReactNode }) => React.createElement(React.Fragment, null, children)
   const loader = createSourceLoader({
+    './ChatForkButton': { ChatForkButton: () => null },
     'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
