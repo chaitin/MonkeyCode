@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖反馈草稿、协议码点和图片上限、宿主窗口截图、账号遮蔽、提交服务与 SupportContacts。
  * [OUTPUT]: 提供 FeedbackDialog，组合反馈表单、截图预览与微信群和咨询入口。
- * [POS]: 打开前截图，用户发送时才提交附件。草稿与错误原因独立于界面语言；咨询来源标为 feedback。
+ * [POS]: 打开前截图，用户发送时才提交附件。草稿与错误原因独立于界面语言；咨询来源标为 feedback。 定制版隐藏右侧联系区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react'
@@ -21,6 +21,7 @@ import { cn } from '@monkeyai/ui/lib/utils'
 import { useFormValidation } from '@/shared/ui/useFormValidation'
 import { ZoomViewer } from '@/shared/ui/ZoomViewer'
 import { holdIdentityMask } from '@/entities/account/identity'
+import { oemBrand } from '@/entities/branding/oem'
 import { submitFeedback } from '@/services/feedback'
 import { host } from '@/services/host'
 import { friendlyError } from '@/shared/errors'
@@ -51,6 +52,8 @@ export function FeedbackDialog() {
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null)
   const picker = useRef<HTMLInputElement>(null)
   const { field, validate } = useFormValidation(requested)
+  // 定制版不展示厂商微信群二维码和咨询购买入口，表单保持单列。
+  const showContacts = oemBrand().id === 'default'
   const length = [...content].length
   const number = new Intl.NumberFormat(i18n.language)
   const contentField = field('feedback-content', length > FEEDBACK_CONTENT_MAX
@@ -154,7 +157,7 @@ export function FeedbackDialog() {
           <DialogTitle>{t('feedback.title')}</DialogTitle>
           <DialogDescription>{t('feedback.hint', { count: FEEDBACK_IMAGES_MAX })}</DialogDescription>
         </DialogHeader>
-        <div className="grid min-w-0 gap-6 md:grid-cols-[minmax(0,1fr)_14rem]">
+        <div className={cn('grid min-w-0 gap-6', showContacts && 'md:grid-cols-[minmax(0,1fr)_14rem]')}>
           <form
             className="flex min-w-0 flex-col gap-4"
             onSubmit={event => { event.preventDefault(); void submit(event.currentTarget) }}
@@ -274,9 +277,11 @@ export function FeedbackDialog() {
               </div>
             </DialogFooter>
           </form>
-          <aside className="min-w-0 border-t border-border pt-6 md:border-t-0 md:border-s md:pt-0 md:ps-5">
-            <SupportContacts placement="feedback" compact />
-          </aside>
+          {showContacts && (
+            <aside className="min-w-0 border-t border-border pt-6 md:border-t-0 md:border-s md:pt-0 md:ps-5">
+              <SupportContacts placement="feedback" compact />
+            </aside>
+          )}
         </div>
         {/* 缩略图点开放大，和消息里的图片用同一个查看器 */}
         <Dialog open={previewImage !== undefined} onOpenChange={next => { if (!next) setPreview(null) }}>

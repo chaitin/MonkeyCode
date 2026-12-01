@@ -59,6 +59,7 @@ async function fixture(t: TestContext, options: { realLanguage?: boolean; submit
     '@/shared/ui/ZoomViewer': { ZoomViewer: ({ title, children }: any) => React.createElement('div', { 'data-zoom': title }, children) },
     '@/services/host': { host: { kind: 'electron', captureWindow: async () => { capture.count++; holdsAtCapture.push(readHolds()); return { mimeType: 'image/png', data: capture.shot } }, openExternal: async (url: string) => { externalUrls.push(url) } } },
     '@/services/feedback': { submitFeedback: async (input: FeedbackSubmitRequest) => { submitted.push(input); return options.submit ? options.submit() : { data: { id: 'f1', created_at: 'now', attachments: [], created: true }, error: null } } },
+    '@/entities/branding/oem': { oemBrand: () => ({ id: 'default' }) },
   })
   const { useFeedbackDialog } = loader.load(loader.source('features/feedback/dialog-store.ts'))
   const { useIdentityMask } = loader.load(loader.source('entities/account/identity.ts'))

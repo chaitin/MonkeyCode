@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前账号与本机账号列表、按所属服务器回退的账号头像、共享 Badge、登录流程及退出弹窗开关、设备子菜单、设置 / 主题 / 反馈 / 更新入口、外观偏好、宿主外链、官网地址。
- * [OUTPUT]: 提供侧栏账号行与加宽的账户卡片；不展示或读取积分概览；账号与设置直接打开弹窗，不显示子菜单箭头；设备子菜单列出可切换设备并勾选当前设备；主题悬停列出浅色、深色、冰川蓝、磨砂灰和跟随系统，点选后按设置页同一套圆形揭开写入偏好；切换先确认，退出交给 LogoutDialog。
+ * [OUTPUT]: 提供侧栏账号行与加宽的账户卡片；不展示或读取积分概览；账号与设置直接打开弹窗，不显示子菜单箭头；设备子菜单列出可切换设备并勾选当前设备；主题悬停列出浅色、深色、冰川蓝、磨砂灰和跟随系统，点选后按设置页同一套圆形揭开写入偏好；切换先确认，退出交给 LogoutDialog；定制版不显示官网外链。
  * [POS]: 侧栏底部的账号入口。列表标识当前账号与重新登录状态，切换确认显示目标服务器，名称与邮箱继承侧栏打码状态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,6 +17,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioG
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@monkeyai/ui/components/sidebar'
 import { cn } from '@monkeyai/ui/lib/utils'
 import { AccountAvatar } from '@/entities/account/AccountAvatar'
+import { oemBrand } from '@/entities/branding/oem'
 import { maskEmail, maskName, useIdentityMasked } from '@/entities/account/identity'
 import { accountLabel, useAuth } from '@/entities/account/store'
 import { useSignIn } from '@/features/auth/useSignIn'
@@ -57,6 +58,8 @@ export function SidebarUserMenu({ compact = false }: { compact?: boolean } = {})
   const setLogoutOpen = useLogoutDialog(s => s.setOpen)
   const theme = usePrefs((s) => s.theme)
   const updatePrefs = usePrefs((s) => s.update)
+  // 定制版不展示厂商官网入口；反馈和更新仍按构建结果提供。
+  const showWebsite = oemBrand().id === 'default'
 
   // 打码：偏好里勾了「隐藏名字和邮箱」，或者反馈正在截图；名字留首字、邮箱留首字和域名、头像换成默认头像，切换账号的列表和确认框同样处理
   const masked = useIdentityMasked()
@@ -183,11 +186,13 @@ export function SidebarUserMenu({ compact = false }: { compact?: boolean } = {})
               {t('feedback.entry')}
             </DropdownMenuItem>
             <UpdateAction variant="menu" status={updateStatus} check={checkForUpdates} />
-            <DropdownMenuItem title={WEBSITE_URL} onClick={openLink(websiteUrl('sidebar-menu'))}>
-              <HugeiconsIcon icon={Globe02Icon} size={16} strokeWidth={1.6} />
-              {t('nav.website')}
-              <HugeiconsIcon icon={LinkSquare01Icon} size={12} strokeWidth={1.8} className="ml-auto text-muted-foreground" />
-            </DropdownMenuItem>
+            {showWebsite && (
+              <DropdownMenuItem title={WEBSITE_URL} onClick={openLink(websiteUrl('sidebar-menu'))}>
+                <HugeiconsIcon icon={Globe02Icon} size={16} strokeWidth={1.6} />
+                {t('nav.website')}
+                <HugeiconsIcon icon={LinkSquare01Icon} size={12} strokeWidth={1.8} className="ml-auto text-muted-foreground" />
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             {/* 退出不删数据、随时能再登录，不用红色；红色留给设置页里的“移除账号” */}
             <DropdownMenuItem onClick={() => setLogoutOpen(true)}>
