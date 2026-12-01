@@ -5,6 +5,30 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export default {
+  skillDraft: {
+    authorBrief: "Busca nombres iguales con las herramientas de gestión de habilidades y distingue los borradores de las habilidades de la cuenta. Guarda un borrador en el espacio de trabajo con SkillCreate sin subirlo ni instalarlo. Para varios pasos, incluye un OMA v2 workflow completo con ramas que apunten a pasos existentes o puntos finales. Lee el elemento y su revisión con SkillFind antes de usar SkillUpdate. No ejecutes habilidades al consultarlas. Para eliminar un elemento completo, usa solo SkillDelete para pedir confirmación, nunca herramientas de archivos.",
+    title: "Borrador de habilidad del espacio de trabajo",
+    edit: "Editar instrucciones",
+    import: "Importar a la cuenta personal…",
+    editPrompt: "Lee primero el borrador en {{path}}. Edita solo las instrucciones de SKILL.md y no cambies otras habilidades. Mis requisitos:",
+    fromChat: "Convierte los pasos reutilizables de esta conversación en una habilidad. Usa la herramienta de gestión de habilidades para crear un borrador en el espacio de trabajo sin subirlo.",
+    expense: "Crea una habilidad para revisar gastos: reúne los documentos y verifica las facturas. Si están completos, genera una lista; si no, solicita lo que falta. Prioridad: {{scope}}.",
+    draftOnly: "Usa la herramienta de gestión de habilidades para crear un borrador en el espacio de trabajo sin subirlo.",
+    requirements: "Mis requisitos:",
+    exit: "Salir de la creación de habilidades",
+    returnToChat: "Borrador del espacio de trabajo · Volver al chat",
+  },
+  canvasSession: {
+    preview: "Vista previa de la entrega",
+    image: "Capa de imagen",
+    video: "Capa de video",
+    audio: "Capa de audio",
+    text: "Capa de texto",
+    notReady: "La conversación aún no está lista. Inténtalo más tarde.",
+    queued: "La solicitud quedó en la cola, pero no se pudo insertar de inmediato. Continúa desde los mensajes pendientes: {{reason}}",
+    busy: "La conversación aún no está lista o está procesando una solicitud. Inténtalo más tarde.",
+    videoSetup: "Selecciona un modelo de video y un método de generación.",
+  },
   composer: {
     actions: "Más acciones",
     activity: {

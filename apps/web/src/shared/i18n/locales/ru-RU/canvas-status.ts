@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export default {
+  resultUnavailable: "Не удалось найти результат: он скрыт или удалён.",
   video: "Создаётся видео",
   image: "Создаётся изображение",
   deck: "Создаётся презентация",

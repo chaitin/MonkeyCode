@@ -279,6 +279,8 @@ export default {
     title: "Вход в MonkeyAI",
   },
   nav: {
+    sidebarTitle: "Боковая панель",
+    sidebarDescription: "Просмотр рабочих областей и бесед.",
     hideSidebar: "Свернуть боковую панель",
     account: "Аккаунт",
     accountMenu: "Меню аккаунта",

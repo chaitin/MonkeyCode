@@ -8,6 +8,8 @@ export default {
   codeBlock: { wrap: 'Wrap lines', download: 'Download code', open: 'Show code', hide: 'Collapse code', more: 'Show more', less: 'Show less', plain: 'Plain text', retrySyntax: 'Retry syntax highlighting' },
   app: { name: 'MonkeyAI' },
   nav: {
+    sidebarTitle: "Sidebar",
+    sidebarDescription: "Browse workspaces and conversations.",
     switchAccount: 'Switch account',
     website: 'Website',
     hideIdentity: 'Hide name and email',

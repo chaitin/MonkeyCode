@@ -8,4 +8,3 @@ export function draftPackages(files: SessionFileChange[], cwd:string) {
   }
   return [...dirs.values()].filter(d=>d.skill || d.flow)
 }
-export const authorBrief='使用技能管理工具：先查找同名项，区分草稿和账号技能；创建时用 SkillCreate 保存工作区草稿，不上传、不安装。多步流程附完整的 OMA v2 workflow，分支指向已有步骤或终点。修改时先用 SkillFind 读取指定项和修订号，再用 SkillUpdate。查询不运行技能。删除整项只用 SkillDelete 让用户确认，不能用普通文件工具替代。'

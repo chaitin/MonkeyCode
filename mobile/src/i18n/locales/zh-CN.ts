@@ -600,6 +600,7 @@ export const zhCN = {
     workspaceLabel: '{type}：{name}，查看完整名称和目录',
   },
   workspace: {
+    terminalKeys: '终端辅助键',
     filesCount: '{count} 个文件',
     sessionWorkspaceParent: '{path}/会话工作区',
     truncated: '· 早期输出已截断',

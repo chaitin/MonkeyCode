@@ -33,7 +33,7 @@ import { SettingsSection } from '../ui/settings/SettingsSection';
 import { SettingsPage } from '../ui/settings/SettingsPage';
 import { ApiError } from '../api/http';
 import { errorTextOf } from '../lib/error-text';
-import { formatContextWindow } from '../lib/model-text';
+import { formatContextWindow, formatTokenCount } from '../lib/model-text';
 import { loadUserModel, removeModel, saveModel } from '../store/models';
 import { useMemberResourceWritePolicy } from '../store/settings';
 import { type Theme } from '../ui/theme';
@@ -41,7 +41,7 @@ import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { showToast } from '../ui/toast';
 import { requestSettings, type ModelTestResult } from '../api/settings';
 import { useUI } from '../store/ui';
-import { t } from '../i18n';
+import { useT } from '../i18n/LocaleProvider';
 
 /** 最大输出档位文字：8000 → 「8K」，6000 → 「6K」。上下文走 formatContextWindow。 */
 function kOf(tokens: string | number): string {
@@ -73,6 +73,7 @@ export function ModelFormScreen({
   onDone,
 }: ModelFormScreenProps): React.JSX.Element {
   const theme = useTheme();
+  const t = useT();
   const styles = useStyles(makeStyles);
   const creating = !modelId;
 
@@ -487,7 +488,7 @@ export function ModelFormScreen({
                   {!CONTEXT_TOKEN_PRESETS.includes(contextWindow) ? (
                     <Text style={styles.sliderNote}>
                       {t('vx.customContext', {
-                        value: contextWindow.toLocaleString(),
+                        value: formatTokenCount(contextWindow),
                       })}
                     </Text>
                   ) : null}
@@ -560,6 +561,7 @@ function EndpointPreview({
   baseUrl: string;
   protocol: ChatProtocol;
 }): React.JSX.Element | null {
+  const t = useT();
   const styles = useStyles(makeStyles);
   const resolved = resolveEndpoint(baseUrl, protocol);
   if (!resolved) return null;

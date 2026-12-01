@@ -435,6 +435,7 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
   return (
     <>
     <Sidebar side={sidebarSide} collapsible="icon" className="app-sidebar" previewOpen={previewOpen} {...pointerHandlers}
+      drawerTitle={t('nav.sidebarTitle')} drawerDescription={t('nav.sidebarDescription')}
       rail={<SidebarRail onResize={onResize} minWidth={SIDEBAR_WIDTH_MIN} maxWidth={SIDEBAR_WIDTH_MAX} aria-label={t('nav.sidebarRail')} />}>
       <SidebarBrand compact={compact}>{!compact && <SidebarSearchButton />}</SidebarBrand>
 

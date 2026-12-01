@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const canvasStatusZh = {
+  resultUnavailable: "无法定位结果：它已隐藏或被移除。",
   video: "视频生成中",
   image: "图片生成中",
   deck: "演示文稿生成中",
@@ -90,6 +91,7 @@ export const canvasStatusZh = {
 }
 
 export const canvasStatusEn = {
+  resultUnavailable: "Cannot locate this result. It is hidden or has been removed.",
   video: "Generating video",
   image: "Generating image",
   deck: "Creating presentation",

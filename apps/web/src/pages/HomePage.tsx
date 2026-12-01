@@ -51,7 +51,6 @@ import { useProjects } from '@/features/projects/store'
 import { ProjectFolderSelect } from '@/features/projects/ProjectFolderSelect'
 import { DesignCategoryPicker, DesignExamples, type DesignCategory, type DesignPrimaryCategory, useDesignCatalog } from '@/features/sessions/DesignTaskPicker'
 import './home.css'
-import { authorBrief } from '@/features/sessions/skill-workflow'
 
 const genericDesignTask = (): DesignTaskSelection => ({
   templateRef: null,
@@ -203,10 +202,9 @@ function HomeDraft() {
   const composer = useRef<ComposerHandle>(null)
   const authoring = new URLSearchParams(location.search).get('compose') === 'skill'
   const initialScope = typeof location.state?.skillScope === 'string' ? location.state.skillScope : ''
-  const examplePrompt = (scope:string) => '创建一个报销检查技能：收集材料 → 核对发票；材料齐全生成清单，材料不齐退回补充。重点调整：'+scope+'。我的要求：'
   useEffect(() => {
-    if (authoring && initialScope) composer.current?.setTextIfEmpty(examplePrompt(initialScope))
-  }, [authoring, initialScope])
+    if (authoring && initialScope) composer.current?.setTextIfEmpty([t('skillDraft.expense', { scope: initialScope }), t('skillDraft.requirements')].join(' '))
+  }, [authoring, initialScope, t])
   // 页面复用时 autoFocus 不会重跑；切换项目或再次点击“新建会话”都显式聚焦。
   // 设置弹窗沿用原路由 state，不会产生新的聚焦请求。
   useEffect(() => { composer.current?.focus() }, [projectId, location.state?.focusComposer])
@@ -277,7 +275,7 @@ function HomeDraft() {
       const systemPreference = designPreferenceText(selectedSystem, i18n.language, t)
       await createSession(
         dir,
-        withInitialDesignPreferences(authoring ? text+'\n\n'+authorBrief : text, designMode, t('design.preference.header'), stylePreference, systemPreference),
+        withInitialDesignPreferences(authoring ? text+'\n\n'+t('skillDraft.authorBrief') : text, designMode, t('design.preference.header'), stylePreference, systemPreference),
         { goal: inputOptions?.goal, projectId: selectedProject?.id, profile: activeExpert || undefined, ...(inheritExpertModel ? {} : { model: selectedModel.id, thinking: sessionThinking }), mode, resourceChanges, design, ...(mediaModelChoices.image || mediaModelChoices.video ? { mediaModels: mediaModelChoices } : {}) },
         attachments,
         id => {
@@ -315,7 +313,7 @@ function HomeDraft() {
         <section className="new-session-entry">
           <ConversationComposer
             ref={composer}
-            headerSlot={authoring ? <Button size="xs" variant="ghost" onClick={()=>{const q=new URLSearchParams(location.search);q.delete('compose');void navigate({pathname:location.pathname,search:q.toString()},{replace:true})}}>技能创作 · 退出</Button> : undefined}
+            headerSlot={authoring ? <Button size="xs" variant="ghost" onClick={()=>{const q=new URLSearchParams(location.search);q.delete('compose');void navigate({pathname:location.pathname,search:q.toString()},{replace:true})}}>{t('skillDraft.exit')}</Button> : undefined}
             draftKey={newSessionDraftKey(accountId, receiptDraft ? 'receipt:' + receiptDraft : projectId)}
             newSession
             goalControl={{ available: ready && supportsGoalMode() && mode !== 'plan' }}

@@ -15,6 +15,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		C1B200000000000000000000 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "en"; path = "MonkeyAI/en.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		C1B200000000000000000001 /* zh-HK */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-HK"; path = "MonkeyAI/zh-HK.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		C1B200000000000000000002 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "fr"; path = "MonkeyAI/fr.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		C1B200000000000000000003 /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ja"; path = "MonkeyAI/ja.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		C1B200000000000000000004 /* ko */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ko"; path = "MonkeyAI/ko.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		C1B200000000000000000005 /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "ru"; path = "MonkeyAI/ru.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
+		C1B200000000000000000006 /* th */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "th"; path = "MonkeyAI/th.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		13B07F961A680F5B00A75B9A /* MonkeyAI.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MonkeyAI.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		13B07FB51A68108700A75B9A /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Images.xcassets; path = MonkeyAI/Images.xcassets; sourceTree = "<group>"; };
 		13B07FB61A68108700A75B9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = MonkeyAI/Info.plist; sourceTree = "<group>"; };
@@ -157,6 +164,12 @@
 				Base,
 				"zh-Hans",
 				"zh-Hant",
+				"zh-HK",
+				"fr",
+				"ja",
+				"ko",
+				"ru",
+				"th",
 			);
 			mainGroup = 83CBB9F61A601CBA00E9B192;
 			productRefGroup = 83CBBA001A601CBA00E9B192 /* Products */;
@@ -299,6 +312,13 @@
 			children = (
 				A1B2C3D40000000000000003 /* zh-Hans */,
 				A1B2C3D40000000000000004 /* zh-Hant */,
+				C1B200000000000000000000 /* en */,
+				C1B200000000000000000001 /* zh-HK */,
+				C1B200000000000000000002 /* fr */,
+				C1B200000000000000000003 /* ja */,
+				C1B200000000000000000004 /* ko */,
+				C1B200000000000000000005 /* ru */,
+				C1B200000000000000000006 /* th */,
 			);
 			name = InfoPlist.strings;
 			sourceTree = "<group>";

@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export default {
+  resultUnavailable: "結果を表示できません。非表示または削除されています。",
   video: "動画を生成中",
   image: "画像を生成中",
   deck: "スライドを作成中",

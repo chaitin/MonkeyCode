@@ -407,6 +407,7 @@ export const zhHK = {
     workspaceLabel: '{type}：{name}，睇完整名稱同目錄',
   },
   workspace: {
+    terminalKeys: '終端輔助鍵',
     filesCount: '{count} 個檔案',
     sessionWorkspaceParent: '{path}/對話工作區',
     truncated: '· 早期輸出已截斷',

@@ -407,6 +407,7 @@ export const zhTW = {
     workspaceLabel: '{type}：{name}，檢視完整名稱和目錄',
   },
   workspace: {
+    terminalKeys: '終端機輔助鍵',
     filesCount: '{count} 個檔案',
     sessionWorkspaceParent: '{path}/工作階段工作區',
     truncated: '· 早期輸出已截斷',

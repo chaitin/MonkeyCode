@@ -144,6 +144,8 @@ function Sidebar({
   collapsible = "offcanvas",
   expandOnHover = false,
   previewOpen = false,
+  drawerTitle,
+  drawerDescription,
   className,
   children,
   rail,
@@ -155,6 +157,8 @@ function Sidebar({
   collapsible?: "offcanvas" | "icon" | "none"
   expandOnHover?: boolean
   previewOpen?: boolean
+  drawerTitle: string
+  drawerDescription: string
   rail?: React.ReactNode
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
@@ -202,8 +206,8 @@ function Sidebar({
           side={side}
         >
           <SheetHeader className="sr-only">
-            <SheetTitle>Sidebar</SheetTitle>
-            <SheetDescription>Displays the mobile sidebar.</SheetDescription>
+            <SheetTitle>{drawerTitle}</SheetTitle>
+            <SheetDescription>{drawerDescription}</SheetDescription>
           </SheetHeader>
           <div className="flex h-full w-full flex-col">{children}</div>
         </SheetContent>

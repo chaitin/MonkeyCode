@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export default {
+  resultUnavailable: "تعذّر تحديد موقع النتيجة. ربما أُخفيت أو أُزيلت.",
   video: "جارٍ إنشاء الفيديو",
   image: "جارٍ إنشاء الصورة",
   deck: "جارٍ إنشاء العرض التقديمي",

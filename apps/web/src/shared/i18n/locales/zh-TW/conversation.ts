@@ -5,6 +5,30 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export default {
+  skillDraft: {
+    authorBrief: "先用技能管理工具搜尋同名項目，區分草稿與帳號技能。用 SkillCreate 儲存工作區草稿，不上傳、不安裝。多步驟須附完整 OMA v2 workflow，分支指向既有步驟或終點。修改前用 SkillFind 讀取項目和修訂號，再用 SkillUpdate。查詢不執行技能。刪除整項只能用 SkillDelete 請使用者確認，不可改用檔案工具。",
+    title: "工作區技能草稿",
+    edit: "編輯技能說明",
+    import: "匯入個人帳號…",
+    editPrompt: "請先讀取工作區技能草稿 {{path}}，只編輯 SKILL.md 的技能說明，不要修改其他技能。我的需求：",
+    fromChat: "將這段對話中可重用的做法整理成技能。請使用技能管理工具建立工作區草稿，不要上傳。",
+    expense: "建立報銷檢查技能：收集資料並核對發票；資料齊全就產生清單，不齊全就退回補件。重點：{{scope}}。",
+    draftOnly: "請使用技能管理工具建立工作區草稿，不要上傳。",
+    requirements: "我的需求：",
+    exit: "技能編寫 · 離開",
+    returnToChat: "工作區草稿 · 返回對話",
+  },
+  canvasSession: {
+    preview: "交付預覽",
+    image: "圖片圖層",
+    video: "影片圖層",
+    audio: "音訊圖層",
+    text: "文字圖層",
+    notReady: "對話尚未就緒，請稍後再試",
+    queued: "請求已排入佇列但未能立即插入，請前往待傳送訊息繼續：{{reason}}",
+    busy: "對話尚未就緒或正在處理請求，請稍後再試",
+    videoSetup: "請選擇影片模型和產生方式",
+  },
   composer: {
     actions: "更多操作",
     activity: {

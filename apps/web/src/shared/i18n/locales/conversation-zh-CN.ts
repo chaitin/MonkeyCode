@@ -5,6 +5,30 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export default {
+  skillDraft: {
+    authorBrief: "使用技能管理工具：先查找同名项，区分草稿和账号技能；创建时用 SkillCreate 保存工作区草稿，不上传、不安装。多步流程附完整的 OMA v2 workflow，分支指向已有步骤或终点。修改时先用 SkillFind 读取指定项和修订号，再用 SkillUpdate。查询不运行技能。删除整项只用 SkillDelete 让用户确认，不能用普通文件工具替代。",
+    title: "工作区技能草稿",
+    edit: "编辑技能说明",
+    import: "导入到个人账号…",
+    editPrompt: "针对工作区技能草稿 {{path}}，只编辑 SKILL.md 中的技能说明。请先读取当前文件，不修改其他技能。我的要求：",
+    fromChat: "把当前对话中可复用的做法整理成技能。请用技能管理工具创建工作区草稿，不上传。",
+    expense: "创建一个报销检查技能：收集材料并核对发票；材料齐全生成清单，材料不齐退回补充。重点：{{scope}}。",
+    draftOnly: "请用技能管理工具创建工作区草稿，不上传。",
+    requirements: "我的要求：",
+    exit: "技能创作 · 退出",
+    returnToChat: "工作区草稿 · 返回对话",
+  },
+  canvasSession: {
+    preview: "交付预览",
+    image: "图片图层",
+    video: "视频图层",
+    audio: "音频图层",
+    text: "文字图层",
+    notReady: "会话尚未就绪，请稍后重试",
+    queued: "请求已保存在待发队列，但即时插入未完成，请在待发消息中继续：{{reason}}",
+    busy: "当前会话尚未就绪或正在处理请求，请稍后重试",
+    videoSetup: "请选择视频模型和生成方式",
+  },
   quote: {
     fileChanged: '「{{name}}」的内容已更改，本次尚未发送。', fileUnverified: '「{{name}}」没有原始指纹，无法确认是否为原版。本次尚未发送。', useCurrent: '本次使用当前版本', textOnly: '移除这条引用的附件',
     files: '引用的原附件', removeFile: '从引用中移除 {{name}}', filesUnavailable: '当前执行端不支持引用原附件。请更新执行端，或移除附件引用后发送。',

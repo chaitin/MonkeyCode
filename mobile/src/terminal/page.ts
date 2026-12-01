@@ -7,7 +7,7 @@ export const terminalSource = { html: String.raw`<!doctype html><html><head><met
 *{box-sizing:border-box}html,body{height:100%;margin:0;background:#101215;color:#e7e9eb}body{display:flex;flex-direction:column}
 #screen{flex:1;min-height:0;padding:5px}nav{display:flex;overflow-x:auto;flex:none;border-top:1px solid #384049;background:#191d21;scrollbar-width:none}
 button{flex:1 0 38px;min-height:40px;border:0;background:transparent;color:#dce2e6;font:15px monospace}button[aria-pressed=true]{background:#364958;color:white}nav[hidden]{display:none}</style></head>
-<body><div id="screen"></div><nav hidden aria-label="终端辅助键"></nav>
+<body><div id="screen"></div><nav hidden></nav>
 <script>${assets.js}</script><script>${assets.fit}</script><script>
 const send = m => window.ReactNativeWebView.postMessage(JSON.stringify(m));
 const term = new Terminal({cursorBlink:true,disableStdin:true,scrollback:2000,fontSize:13,fontFamily:'monospace',theme:{background:'#101215',foreground:'#e7e9eb'}});
@@ -26,7 +26,7 @@ for(const [label,seq] of [['Esc','\x1b'],['Tab','\t'],['Ctrl',''],['Alt',''],['�
  const b=document.createElement('button');b.textContent=label;b.tabIndex=-1;
  b.onpointerdown=e=>e.preventDefault();b.onclick=()=>{if(!writable)return;if(label==='Ctrl')ctrl=!ctrl;else if(label==='Alt')alt=!alt;
  else input('ABCD'.includes(seq)&&seq.length===1?'\x1b'+(term.modes.applicationCursorKeysMode?'O':'[')+seq:seq);marks();term.focus();};nav.appendChild(b);}
-window.terminalBridge={write:data=>term.write(data),control:enabled=>{
+window.terminalBridge={localize:(lang,label)=>{document.documentElement.lang=lang;nav.setAttribute('aria-label',label);},write:data=>term.write(data),control:enabled=>{
  writable=enabled;term.options.disableStdin=!enabled;nav.hidden=!enabled;ctrl=alt=false;marks();if(!enabled)term.blur();requestAnimationFrame(reportSize);
 }};
 send({kind:'ready'});

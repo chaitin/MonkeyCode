@@ -466,6 +466,7 @@ export const frFR = {
     workspaceLabel: '{type} : {name}, voir le nom et le répertoire complets',
   },
   workspace: {
+    terminalKeys: 'Touches auxiliaires du terminal',
     filesCount: { one: '{count} fichier', other: '{count} fichiers' },
     sessionWorkspaceParent: '{path}/espace de travail de session',
     truncated: '· sortie antérieure tronquée',

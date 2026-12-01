@@ -421,6 +421,7 @@ export const koKR = {
     workspaceLabel: '{type}: {name}, 전체 이름과 디렉터리 보기',
   },
   workspace: {
+    terminalKeys: '터미널 보조 키',
     filesCount: '파일 {count}개',
     sessionWorkspaceParent: '{path}/세션 워크스페이스',
     truncated: '· 이전 출력 잘림',

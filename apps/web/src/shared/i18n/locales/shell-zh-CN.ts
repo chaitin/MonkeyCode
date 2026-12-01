@@ -8,6 +8,8 @@ export default {
   codeBlock: { wrap: '自动换行', download: '下载代码', open: '显示代码', hide: '折叠代码', more: '展开全部', less: '收起', plain: '纯文本', retrySyntax: '重试语法高亮' },
   app: { name: '百智办公' },
   nav: {
+    sidebarTitle: "侧边栏",
+    sidebarDescription: "浏览工作区与对话。",
     switchAccount: '切换账号',
     website: '官网',
     hideIdentity: '隐藏名字和邮箱',

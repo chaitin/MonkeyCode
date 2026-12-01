@@ -5,6 +5,30 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export default {
+  skillDraft: {
+    authorBrief: "스킬 관리 도구로 같은 이름을 검색하고 초안과 계정 스킬을 구분하세요. SkillCreate로 작업 공간에 초안을 저장하되 업로드하거나 설치하지 마세요. 여러 단계에는 완전한 OMA v2 workflow를 포함하고 분기는 기존 단계나 종료점에 연결하세요. 수정 전 SkillFind로 대상과 리비전을 읽고 SkillUpdate를 사용하세요. 조회 시 실행하지 마세요. 전체 삭제는 파일 도구 대신 SkillDelete만 사용해 사용자 확인을 받으세요.",
+    title: "작업 공간 스킬 초안",
+    edit: "스킬 설명 편집",
+    import: "개인 계정으로 가져오기…",
+    editPrompt: "먼저 {{path}}의 작업 공간 스킬 초안을 읽고 SKILL.md의 스킬 설명만 편집하세요. 다른 스킬은 변경하지 마세요. 요청 사항:",
+    fromChat: "이 대화에서 재사용할 수 있는 절차를 스킬로 정리하세요. 스킬 관리 도구로 작업 공간에 초안을 만들고 업로드하지 마세요.",
+    expense: "경비 검토 스킬을 만드세요. 자료를 모아 청구서를 확인하고, 모두 갖춰졌으면 목록을 만들고 아니면 보완을 요청하세요. 중점 사항: {{scope}}.",
+    draftOnly: "스킬 관리 도구로 작업 공간에 초안을 만들고 업로드하지 마세요.",
+    requirements: "요청 사항:",
+    exit: "스킬 작성 종료",
+    returnToChat: "작업 공간 초안 · 대화로 돌아가기",
+  },
+  canvasSession: {
+    preview: "결과물 미리 보기",
+    image: "이미지 레이어",
+    video: "동영상 레이어",
+    audio: "오디오 레이어",
+    text: "텍스트 레이어",
+    notReady: "대화가 준비되지 않았습니다. 나중에 다시 시도하세요.",
+    queued: "요청을 대기열에 저장했지만 바로 삽입하지 못했습니다. 전송 대기 메시지에서 계속하세요: {{reason}}",
+    busy: "대화가 준비되지 않았거나 요청을 처리 중입니다. 나중에 다시 시도하세요.",
+    videoSetup: "동영상 모델과 생성 방식을 선택하세요.",
+  },
   composer: {
     actions: "더 보기",
     activity: {

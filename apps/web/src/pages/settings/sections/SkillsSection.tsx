@@ -183,7 +183,7 @@ export function SkillsSection() {
         {RESOURCE_CATEGORIES.map(category => <TabsContent key={category} value={category}>
           {category === query.source && <div className="flex min-w-0 flex-col gap-3">
             <div ref={listRef}>
-              {category==='mine' && !remote && !query.defaultOnly && links.filter(l=>l.name.toLowerCase().includes(query.text.toLowerCase())).map(l=><button key={JSON.stringify([l.session,l.dir])} className="flex w-full items-center justify-between rounded-lg border p-3" onClick={()=>void navigate('/sessions/'+encodeURIComponent(l.session))}><strong>{l.name}</strong><span className="text-xs text-muted-foreground">工作区草稿 · 返回对话 →</span></button>)}
+              {category==='mine' && !remote && !query.defaultOnly && links.filter(l=>l.name.toLowerCase().includes(query.text.toLowerCase())).map(l=><button key={JSON.stringify([l.session,l.dir])} className="flex w-full items-center justify-between rounded-lg border p-3" onClick={()=>void navigate('/sessions/'+encodeURIComponent(l.session))}><strong>{l.name}</strong><span className="text-xs text-muted-foreground">{t('skillDraft.returnToChat')}</span></button>)}
               {catalogPending ? <div className="resource-empty"><SectionLoading /></div>
                 : catalogFailed ? <ResourceEmpty title={t('settings.skills.catalogLoadFailed')} actions={retryCatalog} />
                 : <ResourceList label={t('settings.sections.skills')} empty={!total}

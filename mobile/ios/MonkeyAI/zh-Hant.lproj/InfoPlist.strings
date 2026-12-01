@@ -5,3 +5,4 @@
  */
 "CFBundleDisplayName" = "百智办公";
 "CFBundleName" = "百智办公";
+"NSCameraUsageDescription" = "用來掃描電腦上顯示的配對行動條碼。";

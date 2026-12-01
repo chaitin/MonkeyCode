@@ -446,6 +446,7 @@ export const enUS = {
     workspaceLabel: '{type}: {name}, view the full name and directory',
   },
   workspace: {
+    terminalKeys: 'Terminal helper keys',
     filesCount: { one: '{count} file', other: '{count} files' },
     sessionWorkspaceParent: '{path}/session workspace',
     truncated: '· earlier output truncated',

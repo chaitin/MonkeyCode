@@ -423,6 +423,7 @@ export const jaJP = {
     workspaceLabel: '{type}：{name}、完全な名前とディレクトリを表示',
   },
   workspace: {
+    terminalKeys: 'ターミナルの補助キー',
     filesCount: '{count} ファイル',
     sessionWorkspaceParent: '{path}/セッションワークスペース',
     truncated: '· 以前の出力は省略',

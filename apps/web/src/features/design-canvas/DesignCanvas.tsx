@@ -2011,7 +2011,7 @@ export function DesignCanvas({ sessionId, cwd, designPath, models = [], designTy
   }
   const locateCanvasResult = (resultId: string, fitResult = false, selectResult = true) => {
     const result = useDesignCanvas.getState().documents[sessionId]?.nodes.find(candidate => candidate.id === resultId && !candidate.hidden)
-    if (!result) { toast.info('结果已被移除'); return }
+    if (!result) { toast.info(t('canvasStatus.resultUnavailable')); return }
     if (result.groupId !== activeGroupId) {
       if (!activeGroupId && result.groupId) parentGroupView.current = { sessionId, offset: { ...offset }, scale }
       setGroupLocation(result.groupId ? { sessionId, id: result.groupId } : undefined)
