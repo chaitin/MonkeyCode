@@ -241,6 +241,7 @@ var methodFields = map[string][]fieldRule{
 		{Key: "run", Type: "string", Optional: true},
 		{Key: "historyOnly", Type: "boolean", Optional: true},
 	},
+	"_monkeyai/schedules/takeRecoveredNotices": {},
 	"_monkeyai/schedules/save": {
 		{Key: "id", Type: "string"},
 		{Key: "revision", Type: "number"},

@@ -18,8 +18,8 @@ import (
 // ReplayVersion 是 replay.jsonl 的格式版本；与 TS 内核一致，换内核期间冻结。
 const ReplayVersion = 11
 
-// 版本 12 重建定时任务短正文。原始事件损坏时，完整的 v10/v11 检查点可从工具回放恢复该索引。
-const SchemaVersion = 12
+// 版本 13 从原始事件为旧回答补回整轮搜索来源，历史分页不再依赖工具是否在当前页。
+const SchemaVersion = 13
 
 // ToolFilter 与引擎的同形；MarshalJSON 区分"没有这个键"与空数组。
 type ToolFilter = engine.ToolFilter
@@ -96,12 +96,14 @@ type Relocation struct {
 
 // ExpertSwitchIntent 在调用引擎前持久保存，不把未知结果当作失败重放。
 type ExpertSwitchIntent struct {
-	PreviousID       string                    `json:"previousId"`
-	TargetID         string                    `json:"targetId"`
-	ResourceRevision int64                     `json:"resourceRevision"`
-	ResourceIDs      []string                  `json:"resourceIds"`
-	Capabilities     map[string]map[string]any `json:"capabilities"`
-	Preferences      ResourcePreferences       `json:"preferences"`
+	PreviousID             string                    `json:"previousId"`
+	TargetID               string                    `json:"targetId"`
+	ReturnExpertID         *string                   `json:"returnExpertId,omitempty"`
+	TaskConnectorOverrides map[string]bool           `json:"taskConnectorOverrides,omitempty"`
+	ResourceRevision       int64                     `json:"resourceRevision"`
+	ResourceIDs            []string                  `json:"resourceIds"`
+	Capabilities           map[string]map[string]any `json:"capabilities"`
+	Preferences            ResourcePreferences       `json:"preferences"`
 }
 
 // ModelSwitch 记录切换当时的展示名，不依赖之后的模型目录，也不写入引擎对话。
@@ -129,6 +131,8 @@ type SessionInfo struct {
 	Thinking                    *Thinking            `json:"thinking"`
 	PendingExpertSwitch         *ExpertSwitchIntent  `json:"pendingExpertSwitch,omitempty"`
 	ExpertID                    string               `json:"expertId,omitempty"`
+	ReturnExpertID              *string              `json:"returnExpertId,omitempty"`         // 临时调用前的专家；空字符串表示通用助手。
+	TaskConnectorOverrides      map[string]bool      `json:"taskConnectorOverrides,omitempty"` // 仅含临时从关变开的键；值表示原来是否显式关闭。
 	ResourceRevision            *int64               `json:"resourceRevision,omitempty"`
 	ResourceIDs                 *[]string            `json:"resourceIds,omitempty"`
 	ResourcePreferences         *ResourcePreferences `json:"resourcePreferences,omitempty"`
@@ -275,6 +279,7 @@ type Origin struct {
 }
 
 type Message struct {
+	SearchSources  []SearchSource  `json:"searchSources,omitempty"` // 仅轮末助手消息持有，可独立分页。
 	DeferredSteps  int             `json:"deferredSteps,omitempty"` // 仅在出站阅读页设置，不写入 replay。
 	TurnID         string          `json:"turnId,omitempty"`
 	Quote          *MessageQuote   `json:"quote,omitempty"`
@@ -293,6 +298,7 @@ type Message struct {
 }
 
 type ToolCall struct {
+	SearchSources   []SearchSource       `json:"searchSources,omitempty"`   // 出站预览，不随摘要或工具输出截断。
 	ScheduleList    *ScheduleListSummary `json:"scheduleList,omitempty"`    // 阅读页只带前两项及总数。
 	ScheduleEmpty   bool                 `json:"scheduleEmpty,omitempty"`   // 查询确实返回空列表，仅用于出站阅读页。
 	SchedulePreview string               `json:"schedulePreview,omitempty"` // 仅用于出站阅读页。
@@ -316,11 +322,12 @@ type ToolCall struct {
 
 // ReplayRecord 是 replay.jsonl 的一行：一条完整消息及其工具数据，带来源事件区间。
 type ReplayRecord struct {
-	Version   int                  `json:"version"`
-	FromSeq   int64                `json:"from_seq"`
-	ToSeq     int64                `json:"to_seq"`
-	Message   *Message             `json:"message"`
-	ToolCalls map[string]*ToolCall `json:"toolCalls"`
+	TurnStatus string               `json:"turnStatus,omitempty"` // 仅轮首用户消息保存收尾时的状态；旧回放可能没有。
+	Version    int                  `json:"version"`
+	FromSeq    int64                `json:"from_seq"`
+	ToSeq      int64                `json:"to_seq"`
+	Message    *Message             `json:"message"`
+	ToolCalls  map[string]*ToolCall `json:"toolCalls"`
 }
 
 // RPCError 是引擎消息里的错误对象。
@@ -342,6 +349,7 @@ type EngineMessage struct {
 
 // Event 是 events.jsonl 的一行：日志信封加引擎原始消息。
 type Event struct {
+	HandoffInput   *HandoffInput   `json:"handoffInput,omitempty"`
 	InputSnapshot  *InputSnapshot  `json:"inputSnapshot,omitempty"`
 	Version        int             `json:"version"`
 	Seq            int64           `json:"seq"`

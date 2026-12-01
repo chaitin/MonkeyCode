@@ -3,7 +3,7 @@
  * [OUTPUT]: 任务列表滚动时显示滚动条，停止 600ms 后隐藏；提供搜索与会话导航，展示执行中、待处理请求与未读结果，折叠项目按优先级汇总文字提醒，远程设计执行置灰但允许只读查看；会话工具由各自页头承载；新建入口使用消息气泡加号图标，仅展示图标与名称，沿用上一个对话所属项目，下方远程连接入口直达设备设置，行尾用系统图标加短名称标出当前设备，本机写「本机」，远程写窗口目标名，认不出系统时只留文字，过长截断并保留完整提示，行尾自身悬停或聚焦时原位显示三点，点击展开设备列表；整行导航入口共用 32px 高、7px 圆角的矩形高亮，点击请求聚焦输入框；SessionSidebarItem 在 20px 槽位内展示当前执行专家，标题与新建会话的文字对齐，通用助理头像 20px，设计与用户头像 16px，兜底不铺底色，悬停时长标题在行内向左滚动，不展示悬浮信息卡，右键与三个点共用 SidebarSessionMenu，按当前对话定位本机请求日志；两种菜单互斥，不随鼠标移动收起，关闭沿用共享菜单交互；归档行右侧按时间实际宽度占位，鼠标停在时间上才换成三个点；提供项目操作、项目标题的圆形三点与右侧创建菜单、批量选择、底部账号卡片与侧栏调宽。调宽手柄只留无障碍名称，不挂 title，避免系统提示盖住主题。
  * 远程连接下方的知识库入口直接打开知识库管理列表。删除确认与侧栏共用窗口的执行设备名称。
  * 标题使用 SidebarTitle，按实际距离加减速滚动，并将关系样式限定到标题节点。
- * 历史任务按可见区域挂载，跨组共享本次导航的定位请求，归档不追滚；项目开合不重算会话分组与排序，短列表保留开合动画。
+ * 项目上方单列定时任务会话。历史任务按可见区域挂载，跨组共享本次导航的定位请求，归档不追滚；项目开合不重算会话分组与排序，短列表保留开合动画。
  * 设备按连接能力展示任务工作台，云电脑兼容旧提醒。桌面收起时保留搜索和新建，其下依次是远程连接、知识库和受支持的定时任务；空白处悬停预览完整侧栏，不改变固定开合偏好。
  * 折叠列表的留白放在无内边距的裁切层内部，收起后高度归零，不露出首行高亮。项目与归档文件夹共用 15px 开合图标，收起时使用闭合轮廓，展开时使用前盖向右斜开的轮廓，不额外显示展开箭头。归档入口使用同尺寸的新版圆角归档箱，展开时仅盖子向上掀开，箱体保持不动。
  * 固定侧栏与抽屉位于窗口阅读方向的起始边。
@@ -243,6 +243,7 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
     ]
     return [
       ...groups.pinned.map((s) => s.id),
+      ...groups.scheduled.map((s) => s.id),
       ...projectRows.flatMap((row) => (row.expanded ? row.tasks.map((s) => s.id) : [])),
       ...groups.time.flatMap((group) => group.items.map((s) => s.id)),
       ...(archivedOpen ? archived : []),
@@ -434,6 +435,7 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
   return (
     <>
     <Sidebar side={sidebarSide} collapsible="icon" className="app-sidebar" previewOpen={previewOpen} {...pointerHandlers}
+      drawerTitle={t('nav.sidebarTitle')} drawerDescription={t('nav.sidebarDescription')}
       rail={<SidebarRail onResize={onResize} minWidth={SIDEBAR_WIDTH_MIN} maxWidth={SIDEBAR_WIDTH_MAX} aria-label={t('nav.sidebarRail')} />}>
       <SidebarBrand compact={compact}>{!compact && <SidebarSearchButton />}</SidebarBrand>
 
@@ -484,9 +486,12 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
                 <span>{t('settings.sections.knowledgeBases')}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
-            {showSchedules && <SidebarMenuItem><SidebarMenuButton className="sidebar-compose" isActive={schedulesPage} onClick={()=>navigate('/schedules')}>
-              <HugeiconsIcon icon={Clock01Icon} size={16} strokeWidth={1.6}/><span>{t('schedule.title')}</span>
-            </SidebarMenuButton></SidebarMenuItem>}
+            {showSchedules && <SidebarMenuItem>
+              <SidebarMenuButton className="sidebar-compose" isActive={schedulesPage} aria-current={schedulesPage ? 'page' : undefined} onClick={() => navigate('/schedules')}>
+                <HugeiconsIcon icon={Clock01Icon} size={16} strokeWidth={1.6} />
+                <span>{t('schedule.title')}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>}
           </SidebarMenu>
         </SidebarGroupContent>
       </SidebarGroup>
@@ -517,6 +522,14 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
             </SidebarGroupContent>
           </SidebarGroup>
         )}
+
+        {(hasScheduleHistory || groups.scheduled.length > 0) && <SidebarGroup className={cn('sidebar-section sidebar-scheduled-section', groups.scheduled.length > 0 && 'mb-2')}>
+          <SidebarGroupLabel>{t('schedule.title')}</SidebarGroupLabel>
+          <SidebarGroupContent>
+            {groups.scheduled.length ? <SidebarSessionList sessions={groups.scheduled} renderSession={renderSession} navigationReveal={navigationReveal} />
+              : <p className="px-2 py-1 text-xs text-muted-foreground">{t('schedule.noChatsYet')}</p>}
+          </SidebarGroupContent>
+        </SidebarGroup>}
 
         <SidebarGroup className="sidebar-section sidebar-project-section">
           <SidebarGroupLabel className="flex items-center justify-between">

@@ -113,6 +113,7 @@ type CompiledExpert struct {
 	SharedGroups  any
 	Definition    ExpertDefinition
 	Skills        []ExpertSkill
+	BundleRules   []BundleRule `json:"-"`
 	Server        bool
 	Capability    string
 	Error         string
@@ -338,7 +339,8 @@ func (l *Library) Refresh() {
 	var serverSummary []any
 	if l.source != nil {
 		for _, expert := range l.source.ServerExperts() {
-			serverSummary = append(serverSummary, []any{expert.ID, expert.Version, expert.Available, expert.Issues})
+			// 公开目录可独立于执行包改名、翻译或调整来源；活动会话也要收到这些变化。
+			serverSummary = append(serverSummary, []any{expert.ID, expert.Version, expert.Available, expert.Issues, expert.Name, expert.Description, expert.NameI18n, expert.DescriptionI18n, expert.Scope, expert.Origin})
 			definition := ExpertDefinition{ID: expert.ID, Name: expert.Name, Description: expert.Description, BuiltinTools: store.ToolFilter{}, SkillIDs: []string{}, RuleIDs: []string{}, Connectors: []ConnectorDependency{}}
 			private := map[string]string{}
 			if m := expert.Manifest; m != nil {
@@ -452,7 +454,7 @@ func listAny(value any) []any {
 func expertSummaries(experts []CompiledExpert) []any {
 	out := []any{}
 	for _, expert := range experts {
-		out = append(out, []any{expert.ID, expert.Version, expert.Enabled, expert.Error})
+		out = append(out, []any{expert.ID, expert.Version, expert.Enabled, expert.Error, expert.Scope, expert.Origin, expert.Definition.Name, expert.Definition.Description, expert.Definition.NameI18n, expert.Definition.DescriptionI18n})
 	}
 	return out
 }

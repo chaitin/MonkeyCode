@@ -1,4 +1,4 @@
-// [INPUT]: 依赖启动配置、宿主握手、服务器 TLS 策略、App、本机 HTTP/设计资源服务与退出信号。
+// [INPUT]: 依赖启动配置、宿主握手和时区更新、服务器 TLS 策略、App、本机 HTTP/设计资源服务与退出信号。
 // [OUTPUT]: 向 stderr 记录启动阶段，就绪前支持慢启动栈采样；绑定本机交付 MCP，提供托管和独立 serve 共用的启动、服务端 CA 范围及有界收尾。
 // [POS]: 两种部署方式共享执行生命周期；只有托管入口把 stdin EOF 解释为退出。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"io"
 	"net/http"
 	"os"
 	"os/signal"
@@ -63,7 +62,8 @@ func serve(args []string) int {
 		return 2
 	}
 	logf("startup: waiting for desktop init pid=%d", os.Getpid())
-	boot, err := host.ReadInit(os.Stdin)
+	reader := host.NewReader(os.Stdin)
+	boot, err := host.ReadInit(reader)
 	if err != nil {
 		logf("%v", err)
 		return 2
@@ -88,13 +88,13 @@ func serve(args []string) int {
 		return 1
 	}
 	defer lock.Release()
-	// 捕获本次输入句柄；测试或宿主后续切换全局 stdin 不改变本次进程生命周期。
-	stdin := os.Stdin
+	var zone host.DeviceZone
+	zone.Set(boot.Device.Timezone)
 	go func() {
-		_, _ = io.Copy(io.Discard, stdin)
+		zone.ReadUpdates(reader)
 		cancel()
 	}()
-	opts := app.Options{MachineID: boot.MachineID, Device: boot.Device, ProfileDir: *profileDir, EngineBin: *engineBin,
+	opts := app.Options{MachineID: boot.MachineID, Device: boot.Device, ScheduleZone: zone.Name, ProfileDir: *profileDir, EngineBin: *engineBin,
 		PermissionMode: *permissionMode, ServerURL: boot.ServerURL, UserID: boot.UserID, DeviceName: boot.DeviceName,
 		ClientVersion: boot.ClientVersion, Platform: boot.Platform, DataKey: dataKey, Credentials: boot.Credentials,
 		Log: func(line string) { logf("%s", line) }}
@@ -151,6 +151,7 @@ func runRuntime(ctx context.Context, opts app.Options, token, origin string, rea
 	server, err = httpserver.Start(httpserver.Options{
 		Knowledge: http.HandlerFunc(a.KnowledgeHTTP),
 		Schedules: http.HandlerFunc(a.ScheduleHTTP),
+		Skills:    http.HandlerFunc(a.SkillHTTP),
 		Origins:   origins, Token: token, Log: func(line string) { logf("%s", line) },
 		ACP: func(ws *websocket.Conn, page bool) {
 			logf("acp connection opened (websocket)")

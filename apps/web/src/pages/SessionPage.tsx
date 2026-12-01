@@ -25,7 +25,7 @@ import { useDesignAvailable } from '@/services/design/availability'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import { queueAttachments } from '@/services/acp/uploads'
 import { toast } from 'sonner'
 import { Button } from '@monkeyai/ui/components/button'
@@ -34,6 +34,8 @@ import { useSessions, type ViewMessage } from '@/features/sessions/store'
 import { sendPptxRepairBatch } from '@/features/sessions/pptx-layout-repair'
 import { useSettings, type ModelListing } from '@/features/settings/store'
 import { SessionControls } from '@/widgets/session-controls/SessionControls'
+import { SessionSkillDrafts } from '@/features/sessions/SessionSkillDrafts'
+import { SkillImportDialog } from '@/pages/settings/sections/SkillImportDialog'
 import { SessionHeader } from '@/features/sessions/SessionHeader'
 import { WorkbenchToolButtons } from '@/features/workspace/WorkbenchPanels'
 import { ConversationCapabilities } from '@/widgets/capabilities/ConversationCapabilities'
@@ -94,6 +96,8 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
   const { t, i18n } = useTranslation()
   const { id = '' } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
+  const skillMode = new URLSearchParams(location.search).get('compose')==='skill'
   useEffect(() => { finishSessionCreation(id) }, [id])
   const settingsDialog = useSettingsDialog()
   const connectors = useLocalizedConfig()?.server?.connectors
@@ -163,6 +167,18 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
   useDeliverablePresentation(id, accountId, workspace.openWorkspaceFile, workspace.openBrowser)
   const transcriptRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<ComposerHandle>(null)
+  const skillEntry = useRef('')
+  useEffect(() => {
+    if (!skillMode || !ready || !view || !composerRef.current || skillEntry.current === location.key) return
+    if (view.ask || view.question || view.pendingExpertSwitch) return
+    const scope = typeof location.state?.skillScope === 'string' ? location.state.skillScope : ''
+    composerRef.current.insertMessage(scope ? [t('skillDraft.expense', { scope }), t('skillDraft.draftOnly')].join(' ') : t('skillDraft.fromChat'), [])
+    skillEntry.current = location.key
+    const q = new URLSearchParams(location.search); q.delete('compose')
+    void navigate({pathname:location.pathname,search:q.toString()},{replace:true})
+    composerRef.current.focus()
+  }, [skillMode, ready, view, location, navigate, t])
+  const [skillImport,setSkillImport]=useState<{scope:symbol;path:string}|null>(null)
   const quoteRecovery = useRef<QuoteRecoveryHandle>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [style, setStyle] = useState<DesignCatalogItem | null>(null)
@@ -447,7 +463,7 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
     if (view.design) await useDesignCanvas.getState().syncSelection(view.id)
     const canvas = useDesignCanvas.getState()
     const selected = canvasSelectedContentNodes(canvas.documents[view.id]?.nodes ?? [], canvas.selected[view.id]?.nodeIds ?? []).map(node => ({
-      id: node.id, title: node.title?.trim() || (node.type === 'image' ? '图片图层' : node.type === 'video' ? '视频图层' : node.type === 'audio' ? '音频图层' : '文字图层'), nodeType: node.type,
+      id: node.id, title: node.title?.trim() || (node.type === 'image' ? t('canvasSession.image') : node.type === 'video' ? t('canvasSession.video') : node.type === 'audio' ? t('canvasSession.audio') : t('canvasSession.text')), nodeType: node.type,
     }))
     if (usesStyleCard && style && view.design?.styleRef?.id !== style.ref.id) await designStyleDecision(view.id, 'selected', style.ref)
     else if (usesStyleCard && styleExplicit && !style && view.design?.styleRef) await designStyleDecision(view.id, 'skipped')
@@ -494,6 +510,8 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
         </div></div>}
 
           <div className="chat-column shrink-0 pb-4 pt-2">
+            <SessionSkillDrafts key={generationScope} session={view.id} account={accountId??''} cwd={view.cwd} files={view.files} onPrompt={text=>{composerRef.current?.insertMessage(text,[]);composerRef.current?.focus()}} onImport={path=>setSkillImport({scope:visit,path})}/>
+            {skillImport?.scope===visit && <SkillImportDialog paths={[skillImport.path]} onCreated={()=>setSkillImport(null)} onClose={()=>setSkillImport(null)}/>}
             {isPrototype && !running && (canvasDocument?.nodes.some(node => node.type === 'html') ?? false) && <DesignNextStep
               disabled={!ready}
               onSelect={prompt => { composerRef.current?.setText(prompt); composerRef.current?.focus() }}
@@ -616,18 +634,18 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
             revision: canvasDocument?.updatedAt,
             deck: isDeck,
           } : undefined}>
-          {view.design && <DesignCanvas sessionId={view.id} onOpenDeliveryPreview={path => workspace.openWorkspaceFile(path, { mode: 'preview', label: '交付预览' })} onOpenMediaProject={nodeId => { void navigate(`/sessions/${encodeURIComponent(view.id)}/media-projects/${encodeURIComponent(nodeId)}`) }} cwd={view.cwd} designPath={view.design.localDesignPath} models={allModels} designType={view.design.designType} agentRunning={running} onOpenSettings={settingsDialog.show} onOpenFeedback={showFeedback} textWorkflowDisabled={!ready || awaitingUserChoice || running || Boolean(view.sending)} productionRequestDisabled={!ready || Boolean(view.sending) || Boolean(view.queue?.submittingId)} onSendProductionRequest={async prompt => {
+          {view.design && <DesignCanvas sessionId={view.id} onOpenDeliveryPreview={path => workspace.openWorkspaceFile(path, { mode: 'preview', label: t('canvasSession.preview') })} onOpenMediaProject={nodeId => { void navigate(`/sessions/${encodeURIComponent(view.id)}/media-projects/${encodeURIComponent(nodeId)}`) }} cwd={view.cwd} designPath={view.design.localDesignPath} models={allModels} designType={view.design.designType} agentRunning={running} onOpenSettings={settingsDialog.show} onOpenFeedback={showFeedback} textWorkflowDisabled={!ready || awaitingUserChoice || running || Boolean(view.sending)} productionRequestDisabled={!ready || Boolean(view.sending) || Boolean(view.queue?.submittingId)} onSendProductionRequest={async prompt => {
             const current = useSessions.getState(), session = current.views[view.id]
-            if (!current.ready || !session || session.sending || session.queue?.submittingId) throw new Error('会话尚未就绪，请稍后重试')
+            if (!current.ready || !session || session.sending || session.queue?.submittingId) throw new Error(t('canvasSession.notReady'))
             if (session.queue?.messages.some(message => message.text === prompt)) return
             const id = crypto.randomUUID()
             await current.queue({ sessionId: view.id, action: 'add', id, text: prompt })
             try { await useSessions.getState().queue({ sessionId: view.id, action: 'sendNow', id }) }
-            catch (error) { throw new Error(`请求已保存在待发队列，但即时插入未完成，请在待发消息中继续：${errorMessage(error)}`, { cause: error }) }
+            catch (error) { throw new Error(t('canvasSession.queued', { reason: errorMessage(error) }), { cause: error }) }
           }} onPptxRepairBatch={(prompt, signal) => sendPptxRepairBatch(view.id, prompt, signal)} onSendTextPrompt={async prompt => {
             const current = useSessions.getState()
             const session = current.views[view.id]
-            if (!current.ready || !session || session.status === 'running' || session.sending || session.queue?.submittingId || session.ask || session.question || awaitingUserChoice) throw new Error('当前会话尚未就绪或正在处理请求，请稍后重试')
+            if (!current.ready || !session || session.status === 'running' || session.sending || session.queue?.submittingId || session.ask || session.question || awaitingUserChoice) throw new Error(t('canvasSession.busy'))
             await submitMessage(prompt, [])
           }} allowComposition={view.design.designType !== 'prototype' && view.design.designType !== 'slide_deck'} onComposeSelection={view.design.designType === 'prototype' || view.design.designType === 'slide_deck' ? undefined : async ({ nodeIds, primaryNodeId, compositeMode }) => {
             const args = { node_id: primaryNodeId, include_node_ids: nodeIds.filter(id => id !== primaryNodeId), layout_mode: compositeMode }
@@ -642,7 +660,7 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
             }
           }} onRegenerateVideo={async (node, prompt, parameters, generation) => {
             try {
-              if (!parameters.model || !generation) throw new Error('请选择视频模型和生成方式')
+              if (!parameters.model || !generation) throw new Error(t('canvasSession.videoSetup'))
               await useDesignCanvas.getState().generate(view.id, {
                 kind: 'video', nodeId: node.id, prompt, model: parameters.model, mode: generation.mode,
                 references: generation.references.map(reference => ({ role: reference.role, source_path: reference.sourcePath, ...(reference.startSeconds === undefined ? {} : { start_seconds: reference.startSeconds }), ...(reference.requireAudio === undefined ? {} : { require_audio: reference.requireAudio }) })),

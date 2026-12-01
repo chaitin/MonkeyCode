@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖能力清单声明、本机专家目录与资源包发布函数。
- * [OUTPUT]: 将校验后的能力专家加入资源目录，保留界面名称与简介翻译，发布给引擎的清单不含展示翻译，并保留读取或发布失败原因。
+ * [OUTPUT]: 将校验后的能力专家加入资源目录，为只读详情保留包内规则正文与展示翻译；引擎清单不含展示翻译，读取或发布失败保留原因。
  * [POS]: Library.Refresh 的专家编译步骤；能力专家不能覆盖同 ID 的账号专家。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -60,11 +60,20 @@ type expertBundleManifest struct {
 	ConnectorProviders []any `json:"connector_providers"`
 }
 
+// BundleRule 是内置专家详情中的规则，不把包内路径暴露给客户端。
+type BundleRule struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Content  string `json:"content"`
+	Required bool   `json:"required"`
+}
+
 // loadedExpert 是读出并校验过的能力专家包。
 type loadedExpert struct {
 	files      []zipEntry
 	definition ExpertDefinition
 	skills     []ExpertSkill
+	rules      []BundleRule
 	digest     string
 }
 
@@ -182,10 +191,13 @@ func loadCapabilityExpert(source CapabilityExpert) (*loadedExpert, error) {
 	if len(manifest.ConnectorProviders) > 0 {
 		return nil, errors.New("capability_expert_connector")
 	}
+	rules := make([]BundleRule, 0, len(manifest.Rules))
 	for _, rule := range manifest.Rules {
-		if _, err := expertText(byName, rule.Path); err != nil {
+		content, err := expertText(byName, rule.Path)
+		if err != nil {
 			return nil, err
 		}
+		rules = append(rules, BundleRule{ID: rule.Name, Name: rule.Name, Content: content, Required: true})
 	}
 	skills := []ExpertSkill{}
 	skillIDs := []string{}
@@ -233,7 +245,7 @@ func loadCapabilityExpert(source CapabilityExpert) (*loadedExpert, error) {
 			}
 		}
 	}
-	return &loadedExpert{files: files, definition: definition, skills: skills, digest: bundleDigest(files)}, nil
+	return &loadedExpert{files: files, definition: definition, skills: skills, rules: rules, digest: bundleDigest(files)}, nil
 }
 
 type cachedCapabilityExpert struct {
@@ -291,7 +303,7 @@ func (l *Library) compileCapabilityExperts(experts []CompiledExpert) []CompiledE
 		}
 		l.known[path] = true
 		l.current[path] = true
-		experts = append(experts, CompiledExpert{ID: source.ID, Path: path, Version: filepath.Base(path), Scope: "team", Origin: "local", Definition: loaded.definition, Skills: loaded.skills, Server: false, Capability: source.Capability, Enabled: true})
+		experts = append(experts, CompiledExpert{ID: source.ID, Path: path, Version: filepath.Base(path), Scope: "team", Origin: "local", Definition: loaded.definition, Skills: loaded.skills, BundleRules: loaded.rules, Server: false, Capability: source.Capability, Enabled: true})
 	}
 	return experts
 }

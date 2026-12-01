@@ -4,6 +4,7 @@ import type { WebView as WebViewType } from 'react-native-webview';
 import { createTerminalBuffer, pushTerminalOutput, bufferText } from '../terminal/ansi';
 import { TerminalDisplay } from '../terminal/display';
 import { terminalSource } from '../terminal/page';
+import { useLocale, useT } from '../i18n/LocaleProvider';
 
 type Props = {
   display: TerminalDisplay;
@@ -35,6 +36,12 @@ export function InteractiveTerminal(props: Props) {
 function TerminalWebView({ display, controlling, onInput, onSize }: Props) {
   const web = useRef<WebViewType<object>>(null);
   const [ready, setReady] = useState(false);
+  const locale = useLocale();
+  const t = useT();
+  const label = t('workspace.terminalKeys');
+  useEffect(() => {
+    if (ready) web.current?.injectJavaScript('window.terminalBridge.localize(' + JSON.stringify(locale) + ',' + JSON.stringify(label) + ');true;');
+  }, [ready, locale, label]);
   useEffect(() => {
     if (!ready) return;
     let pending = '', frame: number | null = null;

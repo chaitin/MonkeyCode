@@ -236,7 +236,8 @@ export interface ExpertDetailsView extends LocalizedText {
   available: boolean
   default_model_id?: string | null
   rules: ({ id: string; name: string; content: string; required: boolean } & LocalizedText)[]
-  skills: ({ id: string; name: string; description: string } & LocalizedText)[]
+  skills: ({ id: string; name: string; description: string; command_name?: string; invokable?: boolean } & LocalizedText)[]
+  knowledge_base_ids?: string[]
   connectors: ({ id: string; name: string; required: boolean; tool_allowlist: string[]; tool_denylist: string[] } & LocalizedText)[]
   issues: ResourceIssue[]
 }

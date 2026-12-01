@@ -106,6 +106,8 @@ export interface ServerRule extends ServerResource {
 export type ServerSkill = SkillCatalogItem
 export interface ServerExpert extends ServerResource {
   available: boolean
+  /** 设备已准备好清单和依赖包；仍需根据编译结果判断能否运行。 */
+  prepared?: boolean
   issues: unknown[]
   prompt: string
   default_model_id: string
@@ -236,7 +238,7 @@ interface SettingsState {
   saveResource<K extends ManagedResourceType>(kind: K, input: ResourceInputs[K], id?: string, etag?: string, refresh?: 'afterCredential'): Promise<ResourceApprovalReceipt | ResourceDetail<ManagedResources[K]> | (K extends 'connector' ? never : ResourceWriteReceipt)>
   deleteResource(kind: ManagedResourceType, id: string, etag: string): Promise<void>
   getSkillManifest(id: string): Promise<SkillManifest>
-  getExpertDetails(id: string): Promise<ExpertDetailsView>
+  getExpertDetails(id: string, builtin?: boolean): Promise<ExpertDetailsView>
   getSkillContent(id: string): Promise<SkillContent>
   getSkillTags(): Promise<SkillTags>
   getExpertTags(): Promise<ResourceTags>
@@ -532,7 +534,13 @@ export const useSettings = create<SettingsState>((set, get) => {
     saveResource: (kind, input, id, etag, refresh) => mutate('save', { kind, input, id, etag }, false, undefined, refresh ?? 'background'),
     deleteResource: (kind, id, etag) => mutate('delete', { kind, id, etag }, false, undefined, 'background'),
     getSkillManifest: (id) => query('skills/manifest', { id }),
-    getExpertDetails: (id) => query('experts/details', { id }),
+    getExpertDetails: (id, builtin) => {
+      const source = get().config?.experts.find(expert => expert.id === id)?.source
+      // 内置包在执行设备上；远程桌面的账号代理不能代读。
+      return (source ? source === 'builtin' : builtin)
+        ? scoped(agent => clientConfigReads.request<ExpertDetailsView>(agent, '_monkeyai/resources/experts/details', { id }))
+        : query('experts/details', { id })
+    },
     getSkillContent: (id) => query('skills/content', { id }),
     getSkillTags: () => query('skills/tags', {}),
     getExpertTags: () => query('experts/tags', {}),

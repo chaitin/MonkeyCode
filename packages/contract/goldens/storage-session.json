@@ -598,7 +598,7 @@
     "card": {
       "text": "echo:第一轮 👋"
     },
-    "schema_version": 12,
+    "schema_version": 13,
     "replay_version": 11,
     "engine": "ohmyagent",
     "engine_session_id": "<id:1>",
@@ -612,6 +612,7 @@
   },
   "<id:1>/replay.jsonl": [
     {
+      "turnStatus": "idle",
       "version": 11,
       "from_seq": 3,
       "to_seq": 11,
@@ -648,6 +649,7 @@
       "toolCalls": {}
     },
     {
+      "turnStatus": "idle",
       "version": 11,
       "from_seq": 12,
       "to_seq": 28,

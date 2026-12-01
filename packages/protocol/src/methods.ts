@@ -380,6 +380,7 @@ export const MONKEYAI_METHODS = {
   schedulesFinished: notify<{id:string;plan?:string;name:string;status:string;session?:string;body?:string}>('_monkeyai/schedules/finished','按计划偏好通知本机页面'),
   schedulesCalendar: request<{start:number;end:number}>('_monkeyai/schedules/calendar','读取所选周的计划安排',shape({start:'number',end:'number'})),
   schedulesRuns: request<{id?:string;run?:string;historyOnly?:boolean}>('_monkeyai/schedules/runs', '待核查记录、最近一百条其他记录及指定轮次', shape({id:'string?',run:'string?',historyOnly:'boolean?'})),
+  schedulesTakeRecoveredNotices: request<Record<string, never>>('_monkeyai/schedules/takeRecoveredNotices', '由已订阅的工作台领取恢复时确认的自动跟进停止提醒', shape({})),
   schedulesSave: request<{id:string;revision:number;enabled:boolean;spec:object;copyFrom?:{id:string;revision:number}}>('_monkeyai/schedules/save', '按修订保存计划，复制附件时核对源修订', shape({id:'string',revision:'number',enabled:'boolean',spec:'object',copyFrom:'object?'})),
   schedulesRemove: request<{id:string;revision:number}>('_monkeyai/schedules/remove', '删除指定修订的计划', shape({id:'string',revision:'number'})),
   schedulesRun: request<{id:string;requestId:string}>('_monkeyai/schedules/run', '手动运行一次', shape({id:'string',requestId:'string'})),

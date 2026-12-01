@@ -37,6 +37,10 @@ const sources = Object.fromEntries(Object.entries({
   designCsp: '../src/main/design-csp.ts',
   sharedCsp: '../../../packages/host-bridge/src/design-csp.ts',
   sessions: '../src/main/device-session.ts',
+  './server-certificates': '../src/main/server-certificates.ts',
+  './runtime-bin': '../src/main/runtime-bin.ts',
+  './runtime-env': '../src/main/runtime-env.ts',
+  './paths': '../src/main/paths.ts',
   storage: '../../web/src/services/acp/operation-storage.ts',
   database: '../../web/src/services/acp/record-database.ts',
   uploads: '../../../packages/protocol/src/uploads.ts',
@@ -88,6 +92,8 @@ const { createHash } = require('node:crypto');
 const { app, BrowserWindow, protocol } = require('electron');
 const platform = require('./platform.cjs');${legacy ? '' : "platform.installDesktopPlatform(require('./platform-modern.cjs').modernPlatform);"}
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP control.test 127.0.0.1');
+// 测试控制面只走回环；宿主请求的独立网络分区也不能继承系统代理。
+app.commandLine.appendSwitch('no-proxy-server');
 app.setPath('userData', ${JSON.stringify(profile)});
 app.setPath('sessionData', ${JSON.stringify(profile)});
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
@@ -97,15 +103,16 @@ const errors = ${wrapped(sources.errors, '() => { throw new Error("Unexpected er
 function load(name) {
   if (modules[name]) return modules[name].exports;
   const module = modules[name] = { exports: {} };
-  new Function('require', 'exports', 'module', sources[name])(id => {
+  new Function('require', 'exports', 'module', '__dirname', sources[name])(id => {
     if(id === '../platform')return platform;
     if (id === './errors.ts') return errors;
     if (id === '@monkeyai/protocol') return { ...errors, ...load('devices'), ...load('design') };
     if (id === './web-security') return load('security');
     if (id === './design-csp') return load('designCsp');
     if (id === '@monkeyai/host-bridge') return load('sharedCsp');
+    if (id.startsWith('./') && Object.hasOwn(sources, id)) return load(id);
     return require(id);
-  }, module.exports, module);
+  }, module.exports, module, ${JSON.stringify(fileURLToPath(new URL('../src/main/', import.meta.url)))});
   return module.exports;
 }
 const { deviceSession, clearDeviceSessions } = load('sessions');
@@ -202,7 +209,6 @@ app.whenReady().then(async () => {
         const httpOrigin = 'http://control.test:' + server.address().port;
         for (const devUrl of [undefined, 'http://127.0.0.1:' + server.address().port]) {
           const remote = await open('account-http-' + Boolean(devUrl), target, devUrl, httpOrigin);
-          await remote.webContents.session.setProxy({ mode: 'direct' });
           assert.equal(await remote.webContents.executeJavaScript('fetch(' + JSON.stringify(httpOrigin + '/marker') + ').then(response => response.text())'), 'dev response');
           await remote.webContents.executeJavaScript('new Promise((resolve, reject) => { const socket = new WebSocket(' + JSON.stringify(httpOrigin.replace('http', 'ws') + '/acp') + '); const timer = setTimeout(() => { socket.close(); reject(new Error("WS timeout")); }, 5000); socket.onopen = () => { clearTimeout(timer); socket.close(); resolve(true); }; socket.onerror = () => { clearTimeout(timer); reject(new Error("WS failed")); }; })');
         }

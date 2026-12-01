@@ -76,8 +76,8 @@ test('浏览器服务启动时取得设备语言，设备偏好变更后更新�
 
 test('AppImage 把扩展复制到用户数据目录并展示稳定路径', () => {
   const f = fixture('linux', { appImage: true })
-  assert.deepEqual(f.published, [{ source: '/fixture/browser-extension', target: '/fixture/user-data/browser-extension', version: '1' }])
-  assert.equal(f.status().extensionPath, '/fixture/user-data/browser-extension')
+  assert.deepEqual(f.published, [{ source: join('/fixture', 'browser-extension'), target: join('/fixture/user-data', 'browser-extension'), version: '1' }])
+  assert.equal(f.status().extensionPath, join('/fixture/user-data', 'browser-extension'))
 })
 
 test('AppImage 复制失败时回退到挂载点路径并记日志', () => {
@@ -85,7 +85,7 @@ test('AppImage 复制失败时回退到挂载点路径并记日志', () => {
   assert.equal(f.logs.length, 1)
   assert.equal(f.logs[0].level, 'warn')
   assert.match(f.logs[0].message, /extension_directory_unwritable/)
-  assert.equal(f.status().extensionPath, '/fixture/browser-extension')
+  assert.equal(f.status().extensionPath, join('/fixture', 'browser-extension'))
 })
 
 test('重置网站权限复核当前账号，拒绝切换账号后的旧请求及退出登录请求', () => {

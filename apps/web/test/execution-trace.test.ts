@@ -74,6 +74,7 @@ function fixture(extra: Record<string, unknown> = {}) {
     '@/shared/markdown/Markdown': { Markdown: 'Markdown' },
     '@/shared/markdown/MarkdownFile': { FileReference: 'FileReference', MarkdownFileContext: { value: null, Provider: 'MarkdownFilesProvider' } },
     './message-blocks': blocks,
+    './CreatedResourceCard': { isCreationCall: () => false },
     './conversation-search-text': searchText,
     './useMessageFiles': { useMessageFiles: () => undefined },
     './ActivityViewport': { ActivityViewport: 'ActivityViewport' },

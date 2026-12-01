@@ -14,6 +14,15 @@ import (
 
 const openingBudget = 64 << 10
 
+// 搜索页和专家详情都是 JSON 对象，只有真正的详情才需要在折叠历史中保留回执。
+func expertDetailReceipt(output string) bool {
+	if !strings.HasPrefix(output, "{") {
+		return false
+	}
+	var detail struct{ ID string }
+	return json.Unmarshal([]byte(output), &detail) == nil && detail.ID != ""
+}
+
 // 这些工具同时提供可见的产物、子会话或任务名称，不只是折叠日志。
 func inlineCall(name string) bool {
 	short := name
@@ -112,13 +121,17 @@ func readingHistory(ctx context.Context, source *store.HistoryPage, mode, messag
 		m.Parts = make([]store.Part, 0, len(original.Parts))
 		for j, p := range original.Parts {
 			tool := source.ToolCalls[p.ToolCallID]
-			if fold && j < lastText && (p.Type == "thought" || p.Type == "text" || p.Type == "tool_call" && (tool == nil || !inlineCall(tool.Name))) {
+			sources := store.SearchSourcePreview(tool)
+			// 创建回执显示在消息中；角色设定与草稿全文仍留给按需读取的工具详情。
+			created := tool != nil && tool.Status == "completed" && tool.Output != nil && (tool.IsError == nil || !*tool.IsError) && (tool.Name == "mcp__desktop_skills__ExpertCreate" || tool.Name == "mcp__desktop_skills__SkillCreate" || tool.Name == "mcp__desktop_skills__ExpertWorkflowUpdate" || (tool.Name == "mcp__desktop_skills__expertSearch" || tool.Name == "mcp__desktop_skills__ExpertFind" || tool.Name == "mcp__desktop_skills__ExpertGet") && expertDetailReceipt(*tool.Output))
+			if fold && j < lastText && (p.Type == "thought" || p.Type == "text" || p.Type == "tool_call" && !created && len(sources) == 0 && (tool == nil || !inlineCall(tool.Name))) {
 				m.DeferredSteps++
 				continue
 			}
 			m.Parts = append(m.Parts, p)
 			if p.Type == "tool_call" && tool != nil {
 				t := *tool
+				t.SearchSources = sources
 				if !inlineCall(t.Name) && (t.Input != nil || t.Output != nil) {
 					if t.Name == "CronList" {
 						t.ScheduleList = store.ScheduleListPreview(tool)
@@ -132,7 +145,9 @@ func readingHistory(ctx context.Context, source *store.HistoryPage, mode, messag
 						t.SchedulePreview = store.SchedulePreview(tool, source.Session.TaskSubjects)
 					}
 					t.Input = nil
-					t.Output = nil
+					if !created {
+						t.Output = nil
+					}
 					t.DeferredDetail = true
 				}
 				page.ToolCalls[t.ID] = &t

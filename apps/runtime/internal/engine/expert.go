@@ -8,12 +8,36 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 )
 
 type ExpertState struct {
 	SessionID        string  `json:"session_id"`
 	ExpertID         *string `json:"expert_id"`
 	ResourceRevision *int64  `json:"resource_revision"`
+}
+
+const ExpertHandoffSource = "expert_handoff"
+
+// A host event continues from the existing history; never submit a copy of
+// the user's request or replay it after a lost acknowledgement.
+func (e *OhMyAgent) ContinueExpertTask(ctx context.Context, id, eventID string) error {
+	current, err := e.live()
+	if err != nil {
+		return err
+	}
+	raw, err := current.call(ctx, "session/publishEvent", map[string]any{"session_id": id, "event_id": eventID, "source": ExpertHandoffSource, "type": "expert_handoff", "message": "专家交接已完成。请以当前专家身份直接继续处理会话中用户刚才委托的任务，沿用已有素材，不要再次交接或要求用户重发。"}, "", callOptions{timeout: quickTimeout})
+	if err != nil {
+		return err
+	}
+	var result struct{ Status string }
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return err
+	}
+	if result.Status != "accepted" {
+		return fmt.Errorf("专家续办请求未受理：%s", result.Status)
+	}
+	return nil
 }
 
 func (e *OhMyAgent) ExpertState(ctx context.Context, id string) (*ExpertState, error) {

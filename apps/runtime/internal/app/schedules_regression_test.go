@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实引擎、模拟网关、计划库和可控中断。
-// [OUTPUT]: 验证结果会话隔离、复用与中断后的显式核查。
+// [OUTPUT]: 验证结果会话隔离、复用与已确认中断后继续下一期。
 // [POS]: 执行设备上的端到端调度回归。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -214,7 +214,7 @@ data: [DONE]
 	if got := run("completed", "").Session; got != fourth.Session {
 		t.Fatal("next run did not reuse chat after skip")
 	}
-	// 这次已经抵达模型后才取消等待：不能像忙碌拒绝那样释放防重锁。
+	// 模型还在执行时取消等待。引擎明确停止该次执行，无需人工核查。
 	r := claim()
 	worker, stop := context.WithCancel(ctx)
 	defer stop()
@@ -225,8 +225,8 @@ data: [DONE]
 	stop()
 	select {
 	case out := <-result:
-		if out != [2]string{"unknown", "turn_unconfirmed"} {
-			t.Fatal("unconfirmed submission lost its lock", out)
+		if out != [2]string{"interrupted", ""} {
+			t.Fatal("confirmed stop not recorded", out)
 		}
 		finish(r, out[0], out[1])
 	case <-ctx.Done():
@@ -237,7 +237,7 @@ data: [DONE]
 	check(db.Register(time.UnixMilli(p.Next)))
 	rows, err := db.Runs(plan)
 	check(err)
-	if len(rows) < 2 || rows[0].Status != "unknown" || rows[1].Status != "skipped" || rows[1].Due != p.Next {
-		t.Fatal("未确认的轮次不应被自动重跑", rows)
+	if len(rows) < 2 || rows[1].ID != r.ID || rows[1].Status != "interrupted" || rows[0].Status != "queued" || rows[0].Due != p.Next {
+		t.Fatal("确认停止后应继续下一期，而不是重跑中断的轮次", rows)
 	}
 }

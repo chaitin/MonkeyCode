@@ -408,7 +408,7 @@ func TestAssistantMessagesCarryTurnTimings(t *testing.T) {
 		timings[m.ID] = MessageTiming{ID: m.ID, StartedAt: m.StartedAt, EndedAt: *m.EndedAt}
 	}
 	for _, w := range want {
-		if timings[w.ID] != w {
+		if !reflect.DeepEqual(timings[w.ID], w) {
 			t.Fatalf("history %s = %+v, want %+v", w.ID, timings[w.ID], w)
 		}
 	}

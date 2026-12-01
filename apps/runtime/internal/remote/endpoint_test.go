@@ -143,7 +143,8 @@ func endpointSetupTuned(t *testing.T, scheme string, files bool, leaseTTLMS int6
 	if logLine == nil {
 		logLine = func(string) {}
 	}
-	runtime, err := app.New(app.Options{ProfileDir: f.profile, EngineBin: engine, ServerURL: f.http.URL, UserID: f.id.UserID, MachineID: f.id.MachineID, DataKey: key, DeviceName: "test-device", Log: logLine})
+	// 业务处理器仍核验同一设备身份；发布凭据仅由下方测试端点持有，避免 App 后台并发绑定。
+	runtime, err := app.New(app.Options{ProfileDir: f.profile, CredentialsDir: t.TempDir(), EngineBin: engine, ServerURL: f.http.URL, UserID: f.id.UserID, MachineID: f.id.MachineID, DataKey: key, DeviceName: "test-device", Log: logLine})
 	if err != nil {
 		t.Fatal(err)
 	}

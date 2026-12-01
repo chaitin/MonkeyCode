@@ -15,6 +15,7 @@ import { useMessageFiles } from './useMessageFiles'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@monkeyai/ui/components/collapsible'
 import { Markdown, type MarkdownImages } from '@/shared/markdown/Markdown'
 import { AssistantMessageBoundary } from './AssistantMessageBoundary'
+import { CreatedResourceCard, isCreationCall } from './CreatedResourceCard'
 import { FileReference, MarkdownFileContext } from '@/shared/markdown/MarkdownFile'
 import { FileTypeIcon } from '@/shared/FileTypeIcon'
 import '@/shared/ui/attachment-card.css'
@@ -200,6 +201,7 @@ export const AssistantMessage = memo(function AssistantMessage({
         {renderBlocks(history.filter(block => block.type === 'error' || block.type === 'compaction' || block.type === 'history_notice' || block.type === 'file'))}
         {renderBlocks(blocks.slice(finalIndex), finalIndex)}
       </> : renderBlocks(blocks)}
+      {sessionId && mediaCalls.filter(isCreationCall).map(call => <CreatedResourceCard key={call.id} call={call} sessionId={sessionId} />)}
       {sessionId && pictures.length > 0 && <GeneratedImageRow key="generated-images" label={copy('row', 'imageGeneration.row')} selectedId={selectedImageId} onSelect={onSelectImage}>{pictures.map(call => <GeneratedImage key={call.id} sessionId={sessionId} call={call} />)}</GeneratedImageRow>}
       {sessionId && videos.length > 0 && <GeneratedImageRow key="generated-videos" media="video" label={copy('videoPreview', 'video.preview')} selectedId={selectedVideoId} onSelect={onSelectVideo}>{videos.map(call => call.status === 'completed' ? <GeneratedVideo key={call.id} sessionId={sessionId} call={call} /> : <GeneratingVideo key={call.id} call={call} />)}</GeneratedImageRow>}
     </MarkdownFileContext.Provider>

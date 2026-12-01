@@ -3238,7 +3238,7 @@
     "card": {
       "text": "echo:第一轮 👋 こんにちは"
     },
-    "schema_version": 12,
+    "schema_version": 13,
     "replay_version": 11,
     "engine": "ohmyagent",
     "engine_session_id": "<id:1>",
@@ -3256,6 +3256,7 @@
   },
   "<id:1>/replay.jsonl": [
     {
+      "turnStatus": "idle",
       "version": 11,
       "from_seq": 3,
       "to_seq": 12,
@@ -3292,6 +3293,7 @@
       "toolCalls": {}
     },
     {
+      "turnStatus": "idle",
       "version": 11,
       "from_seq": 13,
       "to_seq": 29,
@@ -3347,6 +3349,7 @@
       }
     },
     {
+      "turnStatus": "idle",
       "version": 11,
       "from_seq": 30,
       "to_seq": 46,
@@ -3402,6 +3405,7 @@
       }
     },
     {
+      "turnStatus": "idle",
       "version": 11,
       "from_seq": 47,
       "to_seq": 63,
@@ -3473,6 +3477,7 @@
       }
     },
     {
+      "turnStatus": "idle",
       "version": 11,
       "from_seq": 64,
       "to_seq": 82,
@@ -3548,6 +3553,7 @@
       }
     },
     {
+      "turnStatus": "idle",
       "version": 11,
       "from_seq": 83,
       "to_seq": 98,
@@ -3605,6 +3611,7 @@
       }
     },
     {
+      "turnStatus": "idle",
       "version": 11,
       "from_seq": 99,
       "to_seq": 112,
@@ -3704,6 +3711,7 @@
       "toolCalls": {}
     },
     {
+      "turnStatus": "idle",
       "version": 11,
       "from_seq": 122,
       "to_seq": 135,
@@ -3802,6 +3810,7 @@
       "toolCalls": {}
     },
     {
+      "turnStatus": "error",
       "version": 11,
       "from_seq": 144,
       "to_seq": 149,
@@ -3839,6 +3848,7 @@
       "toolCalls": {}
     },
     {
+      "turnStatus": "interrupted",
       "version": 11,
       "from_seq": 150,
       "to_seq": 154,
@@ -4059,7 +4069,7 @@
       "name": "explorer",
       "description": "后台探索"
     },
-    "schema_version": 12,
+    "schema_version": 13,
     "replay_version": 11,
     "engine": "ohmyagent",
     "engine_session_id": "<sub:1>",
@@ -4073,6 +4083,7 @@
   },
   "<sub:1>/replay.jsonl": [
     {
+      "turnStatus": "idle",
       "version": 11,
       "from_seq": 1,
       "to_seq": 6,
@@ -4317,7 +4328,7 @@
       "name": "explorer",
       "description": "探索"
     },
-    "schema_version": 12,
+    "schema_version": 13,
     "replay_version": 11,
     "engine": "ohmyagent",
     "engine_session_id": "<sub:2>",
@@ -4331,6 +4342,7 @@
   },
   "<sub:2>/replay.jsonl": [
     {
+      "turnStatus": "idle",
       "version": 11,
       "from_seq": 1,
       "to_seq": 6,

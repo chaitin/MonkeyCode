@@ -5,3 +5,4 @@
  */
 "CFBundleDisplayName" = "百智办公";
 "CFBundleName" = "百智办公";
+"NSCameraUsageDescription" = "用于扫描电脑上显示的配对二维码。";

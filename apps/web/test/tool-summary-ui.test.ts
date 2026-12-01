@@ -49,14 +49,14 @@ test('the composer keeps plans and waiting states, and only falls back to progre
   const dom = createMarkdownDom()
   const { createRoot } = await import('react-dom/client')
   const view: Record<string, unknown> = {
-    id: 's', cwd: '/w', status: 'running', mode: 'auto', messages: [], tasks: [], plan: [], newerCursor: null,
+    id: 's', cwd: '/w', status: 'running', mode: 'auto', messages: [], files: [], tasks: [], plan: [], newerCursor: null,
     toolProgress: { summary: '正在运行测试', sequence: 1 },
   }
   const sessions = { views: { s: view }, sessions: [{ id: 's' }], ready: true, open: async () => {}, acknowledge() {}, queue: async () => {}, showSubagentList: () => {} }
   const dependencies: Record<string, unknown> = {
     'markstream-react': await import('markstream-react'),
     'react-i18next': fakeTranslation(),
-    'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
+    'react-router': { useLocation: () => ({ search: '' }), useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},
     '@monkeyai/ui/components/spinner': { Spinner: () => null },

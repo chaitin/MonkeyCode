@@ -56,6 +56,7 @@ const closeSessionsTimeout = 2500 * time.Millisecond
 type Options struct {
 	MachineID      string
 	Device         reporting.Device
+	ScheduleZone   func() string // 托管桌面的当前 IANA 时区。
 	ProfileDir     string
 	CredentialsDir string
 	DeploymentMode string
@@ -75,6 +76,7 @@ type Options struct {
 
 // App 持有所有连接与子系统。
 type App struct {
+	skillDraftMu        sync.Mutex
 	scheduleDeviceReady <-chan struct{}
 	scheduleKey         string
 	schedules           *schedule.Store
@@ -221,8 +223,11 @@ func New(opts Options) (_ *App, initErr error) {
 	if mode == "" {
 		mode = "auto"
 	}
+	var skillTools func(string) *engine.MCPServer
 	var engineEnv map[string]string
 	if a.identity != nil && opts.MachineID != "" && opts.DeploymentMode == remote.DesktopManaged {
+		skillTools = a.sessionSkillTools
+		a.scheduleKey = newScheduleKey()
 		engineEnv = map[string]string{"OHMYAGENT_DISABLE_CRON": "1"}
 	}
 	eng, err := engine.NewOhMyAgent(engine.Options{Bin: opts.EngineBin, ProfileDir: opts.ProfileDir, PermissionMode: mode, AdditionalDirectories: a.local.AdditionalDirectories, Env: engineEnv})
@@ -294,15 +299,19 @@ func New(opts Options) (_ *App, initErr error) {
 				a.schedules.Close()
 			}
 		}()
-		a.scheduleKey = newScheduleKey()
+		if a.scheduleKey == "" {
+			a.scheduleKey = newScheduleKey()
+		}
 		scheduleTools = a.sessionScheduleTools
 	}
 	a.sessions = session.NewManager(session.Deps{
-		ScheduleTools: scheduleTools,
-		Knowledge:     a.knowledge,
-		Reporting:     a.reporting,
-		Capabilities:  a.capabilities,
-		Resources:     a.resources,
+		ScheduleTools:    scheduleTools,
+		SkillTools:       skillTools,
+		ExpertCandidates: a.expertCandidates,
+		Knowledge:        a.knowledge,
+		Reporting:        a.reporting,
+		Capabilities:     a.capabilities,
+		Resources:        a.resources,
 		// 解析被 404 拒绝后立即同步一次服务端目录，再把内存视图和账号目录刷到最新
 		SyncCatalogs: func(ctx context.Context) {
 			if a.configSync != nil {

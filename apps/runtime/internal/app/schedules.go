@@ -1,5 +1,5 @@
 // [INPUT]: 依赖设备计划库、会话管理器、账号身份和远程连接租约。
-// [OUTPUT]: 注册计划查询、修订写入和手动运行；投递前复核用户选库、实际知识库范围和其他资源设置。
+// [OUTPUT]: 注册计划查询、修订写入和手动运行；用已投递消息核对同轮终态，解除已结束运行的防重占用。
 // [POS]: 工作台和聊天共用的设备调度边界。远程列表与历史通过只读数据通道返回。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -106,12 +106,19 @@ func (a *App) schedulesReady() bool {
 	}
 	return a.schedules != nil && a.identity != nil && a.identity.HasTokens() && a.logoutEpoch.Load()%2 == 0 && !a.isClosing()
 }
+
+func (a *App) deviceScheduleZone() string {
+	if a.opts.ScheduleZone != nil {
+		return a.opts.ScheduleZone()
+	}
+	return a.opts.Device.Timezone
+}
 func (a *App) openSchedules() {
 	if a.identity == nil || a.opts.MachineID == "" {
 		return
 	}
 	owner, _ := json.Marshal([]string{a.opts.ServerURL, a.opts.UserID, a.opts.MachineID})
-	s, err := schedule.Open(filepath.Join(a.opts.ProfileDir, "runtime"), string(owner))
+	s, err := schedule.OpenWithDeviceZone(filepath.Join(a.opts.ProfileDir, "runtime"), string(owner), a.deviceScheduleZone)
 	if err != nil {
 		a.log("定时任务数据库不可用：" + err.Error())
 		return
@@ -149,12 +156,18 @@ func (a *App) scheduleLoop(ctx context.Context, interval time.Duration, slots ch
 		workers.Wait()
 		a.schedules.Close()
 	}()
+	var nextRecovery time.Time
 	dispatch := func() error {
 		if !a.schedulesReady() {
 			return denied()
 		}
 		epoch := a.logoutEpoch.Load()
-		if err := a.schedules.RegisterWithResults(time.Now(), func(r schedule.Run) { a.notifySchedule(r, epoch) }); err != nil {
+		if now := time.Now(); !now.Before(nextRecovery) {
+			// 在登记到期任务之前恢复，不需要用户先打开历史页。
+			a.reconcileScheduleTurns("")
+			nextRecovery = now.Add(30 * time.Second)
+		}
+		if err := a.schedules.RegisterWithResults(time.Now(), a.reconcileScheduleTurns, func(r schedule.Run) { a.notifySchedule(r, epoch) }); err != nil {
 			a.log("计划到期登记失败：" + err.Error())
 			return err
 		}
@@ -377,6 +390,9 @@ func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64
 			a.log("无法读取运行消息定位：" + e.Error())
 		} else if anchor != "" {
 			r.Session = sid
+			if status, reason := a.recordedScheduleOutcome(*r, anchor); status != "" {
+				return status, reason
+			}
 		}
 		return "unknown", detail
 	}
@@ -406,14 +422,8 @@ func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64
 	switch result.TurnStatus {
 	case "idle":
 		r.Session, r.NoticeText = sid, result.SchedulePreview
-		if adaptiveRun != "" {
-			p, e := a.schedules.Plan(r.Plan)
-			if e != nil && !errors.Is(e, sql.ErrNoRows) {
-				return unconfirmed("turn_unconfirmed")
-			}
-			if e == nil && p.Enabled && p.Next == 0 && p.At == r.Spec.At {
-				return "failed", "adaptive_decision_missing"
-			}
+		if status, detail := a.completedScheduleStatus(*r); status != "completed" {
+			return status, detail
 		}
 		if result.StopReason != "end_turn" {
 			return "completed", result.StopReason
@@ -427,21 +437,103 @@ func (a *App) executeSchedule(ctx context.Context, r *schedule.Run, epoch uint64
 	}
 }
 
+func (a *App) completedScheduleStatus(r schedule.Run) (string, string) {
+	if r.Spec.Rule == "adaptive" {
+		p, err := a.schedules.Plan(r.Plan)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "unknown", "turn_unconfirmed"
+		}
+		if err == nil && p.Enabled && p.Next == 0 && p.At == r.Spec.At {
+			return "failed", "adaptive_decision_missing"
+		}
+	}
+	return "completed", ""
+}
+
+func (a *App) recordedScheduleOutcome(r schedule.Run, anchor string) (string, string) {
+	status, err := a.store.TurnOutcome(r.Session, anchor)
+	if err != nil {
+		a.log("无法读取定时轮次状态：" + err.Error())
+		return "", ""
+	}
+	switch status {
+	case "idle":
+		return a.completedScheduleStatus(r)
+	case "interrupted":
+		return "interrupted", ""
+	case "error":
+		return "failed", "engine_reported_failure"
+	}
+	return "", ""
+}
+
+func (a *App) reconcileScheduleTurns(planID string) {
+	runs, err := a.schedules.UnconfirmedTurns(planID)
+	if err != nil {
+		a.log("读取待恢复的运行失败：" + err.Error())
+		return
+	}
+	changed := false
+	for _, r := range runs {
+		status, detail := a.recordedScheduleOutcome(r, r.Anchor)
+		if status == "" || status == "unknown" {
+			continue
+		}
+		ok, err := a.schedules.ResolveTurn(r.ID, status, detail)
+		if err != nil {
+			a.log("恢复定时轮次失败：" + err.Error())
+		}
+		changed = changed || ok
+	}
+	if changed {
+		a.schedulesChanged(nil, false)
+	}
+}
+
 // 创建前会预留会话标识供崩溃恢复，只有可读取的会话才能作为前台入口。
 func (a *App) projectScheduleRun(r *schedule.Run) error {
 	if r.Detail == "session_creation_failed" {
 		r.Session = ""
 	}
-	if r.Status != "running" || r.Session == "" {
+	if r.Session == "" {
+		if r.Status == "running" {
+			r.NotStarted = true
+		}
 		return nil
 	}
-	info, err := a.store.Live(r.Session)
+	unavailable := func(err error) {
+		r.SessionStatus = ""
+		r.SessionStatusUnavailable = true
+		a.log("无法读取运行 " + r.ID + " 的会话状态：" + err.Error())
+	}
+	if r.ID != "" && (r.Status == "unknown" || r.Status == "reviewed" || r.Status == "running") {
+		anchor, err := a.schedules.MessageAnchor(r.ID)
+		if err != nil {
+			return err
+		}
+		if anchor != "" {
+			r.SessionStatus, err = a.store.TurnOutcome(r.Session, anchor)
+			if err != nil {
+				unavailable(err)
+				return nil
+			}
+		} else if r.Status == "running" {
+			r.NotStarted = true
+		}
+	}
+	if r.Status != "running" {
+		return nil
+	}
+	info, err := a.store.Get(r.Session)
 	if err != nil {
-		return err
+		unavailable(err)
+		return nil
 	}
 	if info == nil {
 		r.Session = ""
-	} else if a.sessions.PendingKind(r.Session) != "" {
+	} else if r.NotStarted && info.Status == "created" {
+		r.SessionStatus = "created"
+	} else if r.SessionStatus == "running" && a.sessions.PendingKind(r.Session) != "" {
 		r.Status = "waiting"
 	}
 	return nil
@@ -487,6 +579,10 @@ func (a *App) registerSchedules() {
 		})
 	}
 	read("list", func(p params) (any, error) { return a.schedules.Plans() })
+	route("takeRecoveredNotices", func(_ context.Context, _ params) (any, error) {
+		items, more, err := a.schedules.TakeRecoveredNotices()
+		return map[string]any{"items": items, "more": more}, err
+	})
 	read("attachmentPreviews", func(p params) (any, error) { return a.schedules.DetailImagePreviews(p["id"].(string)) })
 	read("calendar", func(p params) (any, error) {
 		start, end := p["start"].(float64), p["end"].(float64)

@@ -17,13 +17,15 @@ test('周历按当天最近的定时记录更新，未来安排和手动运行�
     day,now:new Date(at(42)),query:'',open(){},choose(){},plans:folder?[plan,{...plan,id:'b',rule:'daily'}]:[plan],
     events:[slot(45),slot(40,status),slot(35,'completed'),slot(30,'failed'),slot(24*60+30),{...slot(41),run:{manual:true,status:'failed'}},...(folder?[{plan:'b',due:at(30)}]:[])],
   })))
-  for(const status of ['running','failed','completed']){
+  for(const [status,label] of [['running','running'],['failed','error'],['completed','success'],['interrupted','interrupted']]){
     await render(status)
     const card=document.querySelector('.sw-day[data-selected] .sw-card')!
-    assert.equal(card.querySelector('.sw-card-meta small')?.textContent,'schedule.'+status)
-    assert.equal(card.querySelector('.sw-slot-mark')?.getAttribute('aria-label'),'schedule.'+status)
+    assert.equal(card.querySelector('.sw-card-meta small')?.textContent,'status.'+label)
+    assert.equal(card.querySelector('.sw-slot-mark')?.getAttribute('aria-label'),'status.'+label)
     assert.equal(document.querySelector('.sw-day:not([data-selected]) .sw-card-meta small')?.textContent,'schedule.notRun')
   }
   await render('failed',true)
-  assert.equal(document.querySelector('.sw-index-row .sw-slot-mark[data-status=failed]')?.getAttribute('aria-label'),'schedule.failed')
+  assert.equal(document.querySelector('.sw-index-row .sw-slot-mark[data-status=error]')?.getAttribute('aria-label'),'status.error')
+  await render('unknown')
+  assert.equal(document.querySelector('.sw-day[data-selected] .sw-slot-mark')?.getAttribute('aria-label'),null,'不能用上一轮已完成冒充本次结果')
 })

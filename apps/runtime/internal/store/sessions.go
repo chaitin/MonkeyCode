@@ -99,6 +99,7 @@ type state struct {
 
 // EventInput 是要记录的一条引擎消息。
 type EventInput struct {
+	HandoffInput   *HandoffInput
 	InputSnapshot  *InputSnapshot
 	Direction      string
 	Message        json.RawMessage
@@ -122,11 +123,12 @@ type MessageOrigin struct {
 	Origin *Origin `json:"origin"`
 }
 
-// MessageTiming 是一条已结束的助手消息的起止时间（毫秒）。
+// MessageTiming 随消息结束时间一并下发已定稿的来源，不重发正文或工具输出。
 type MessageTiming struct {
-	ID        string `json:"id"`
-	StartedAt int64  `json:"startedAt"`
-	EndedAt   int64  `json:"endedAt"`
+	SearchSources []SearchSource `json:"searchSources,omitempty"`
+	ID            string         `json:"id"`
+	StartedAt     int64          `json:"startedAt"`
+	EndedAt       int64          `json:"endedAt"`
 }
 
 // Store 是一个 profile 下的全部会话记录。
@@ -504,7 +506,7 @@ func (s *Store) Record(id string, input EventInput) (*RecordedEvent, error) {
 	if at == "" {
 		at = nowISO()
 	}
-	event := &Event{Version: 1, Seq: st.lastSeq + 1, At: at, Direction: input.Direction, Message: input.Message, RequestMethod: input.RequestMethod, QueueMessageID: input.QueueMessageID, InputSnapshot: input.InputSnapshot}
+	event := &Event{Version: 1, Seq: st.lastSeq + 1, At: at, Direction: input.Direction, Message: input.Message, RequestMethod: input.RequestMethod, QueueMessageID: input.QueueMessageID, InputSnapshot: input.InputSnapshot, HandoffInput: input.HandoffInput}
 	line, err := encodeLine(event)
 	if err != nil {
 		return nil, err
@@ -535,7 +537,7 @@ func (s *Store) Record(id string, input EventInput) (*RecordedEvent, error) {
 	var timings []MessageTiming
 	for _, rec := range records {
 		if m := rec.Message; m != nil && m.Role == "assistant" && m.EndedAt != nil {
-			timings = append(timings, MessageTiming{ID: m.ID, StartedAt: m.StartedAt, EndedAt: *m.EndedAt})
+			timings = append(timings, MessageTiming{ID: m.ID, StartedAt: m.StartedAt, EndedAt: *m.EndedAt, SearchSources: m.SearchSources})
 		}
 	}
 	if st.pending == nil || input.Direction == "out" {

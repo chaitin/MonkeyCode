@@ -1,0 +1,24 @@
+.reply-sources { width: 100%; max-width: 560px; min-width: 0; color: var(--foreground); }
+.reply-sources-summary, .reply-source-tile { background: var(--muted); color: var(--foreground); cursor: pointer; }
+.reply-sources-summary { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 34px; padding: 4px 10px 4px 5px; border-radius: 24px; font-size: 12px; font-weight: 600; line-height: 1.35; list-style: none; }
+.reply-sources-summary::-webkit-details-marker { display: none; }
+.reply-sources-globe { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 50%; background: var(--background); color: var(--muted-foreground); }
+.reply-sources-chevron { flex: none; color: var(--muted-foreground); }
+.reply-sources[open] .reply-sources-chevron { transform: rotate(180deg); }
+.source-site-stack { display: inline-flex; align-items: center; padding: 1px; }
+.source-site-mark { position: relative; display: inline-grid; flex: none; place-items: center; width: 17px; height: 17px; overflow: hidden; border-radius: 50%; color: var(--muted-foreground); background: var(--background); }
+.source-site-mark img { width: 82%; height: 82%; object-fit: contain; }
+.source-site-stack .source-site-mark { width: 21px; height: 21px; border: 1px solid var(--muted); }
+.source-site-stack .source-site-mark + .source-site-mark { margin-left: -6px; }
+.source-site-stack .source-site-mark:nth-child(1) { z-index: 3; }
+.source-site-stack .source-site-mark:nth-child(2) { z-index: 2; }
+.source-site-stack .source-site-mark:nth-child(3) { z-index: 1; }
+.reply-source-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(122px, 100%), 1fr)); gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.reply-source-grid li { min-width: 0; }
+.reply-source-tile { display: flex; flex-direction: column; justify-content: space-between; align-items: stretch; gap: 10px; width: 100%; min-width: 0; height: 86px; border-radius: 12px; padding: 10px; font-size: 12px; line-height: 1.4; font-weight: 550; text-align: start; text-decoration: none; }
+.reply-source-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.reply-source-site { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--muted-foreground); font-size: 11px; font-weight: 500; }
+.reply-source-index { margin-left: auto; font-variant-numeric: tabular-nums; }
+.reply-source-more { align-items: flex-start; }
+.reply-sources-summary:hover, .reply-source-tile:hover { box-shadow: inset 0 0 0 1px var(--border); }
+.reply-sources-summary:focus-visible, .reply-source-tile:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }

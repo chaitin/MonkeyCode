@@ -56,6 +56,7 @@ func (a *App) registerInitialize() {
 		meta := map[string]any{"fileSelections": 1, "browserAnnotations": map[string]any{"version": 1}, "capabilities": a.capabilityMeta(), "resourceSupport": map[string]any{"expertAvatar": 1}, "goalMode": map[string]any{"version": 1}, "messageQuotes": map[string]any{"version": 1, "multiple": true, "attachments": true, "fileVersions": 1, "maxQuotes": store.MaxMessageQuotes}, "deliverables": map[string]any{"version": 1}}
 		if a.schedules != nil && !capability && a.scheduleClient(conn) {
 			meta["schedules"] = map[string]any{
+				"recoveredNotices": true,
 				"version": 1, "httpReads": access.FromContext(ctx) != nil, "calendar": true, "planFields": true,
 				"customColors": true, "attachments": true, "copyAttachments": true, "onboardingSamples": true,
 				"onboardingSampleFiles": schedule.OnboardingSampleNames(), "intervals": true, "timeRanges": true, "mediaModels": true,

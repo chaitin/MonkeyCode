@@ -278,6 +278,8 @@ export default {
     title: "Iniciar sesión en MonkeyAI",
   },
   nav: {
+    sidebarTitle: "Barra lateral",
+    sidebarDescription: "Explora los espacios de trabajo y las conversaciones.",
     hideSidebar: "Ocultar barra lateral",
     account: "Cuenta",
     accountMenu: "Menú de cuenta",

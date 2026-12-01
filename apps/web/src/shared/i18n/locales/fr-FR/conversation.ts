@@ -5,6 +5,30 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export default {
+  skillDraft: {
+    authorBrief: "Avec les outils de gestion des compétences, recherchez les noms identiques et distinguez les brouillons des compétences du compte. Enregistrez le brouillon dans l’espace de travail avec SkillCreate sans le téléverser ni l’installer. Pour plusieurs étapes, joignez un OMA v2 workflow complet dont les branches pointent vers des étapes existantes ou des points de fin. Lisez l’élément et sa révision avec SkillFind avant d’utiliser SkillUpdate. Une recherche ne doit rien exécuter. Pour supprimer un élément entier, demandez confirmation uniquement avec SkillDelete, jamais avec les outils de fichiers.",
+    title: "Brouillon de compétence de l’espace de travail",
+    edit: "Modifier les instructions",
+    import: "Importer dans le compte personnel…",
+    editPrompt: "Lisez d’abord le brouillon dans {{path}}. Modifiez uniquement les instructions de SKILL.md, sans toucher aux autres compétences. Mes demandes :",
+    fromChat: "Transformez les étapes réutilisables de cette conversation en compétence. Utilisez l’outil de gestion des compétences pour créer un brouillon dans l’espace de travail sans le téléverser.",
+    expense: "Créez une compétence de contrôle des notes de frais : rassemblez les pièces et vérifiez les factures. Si le dossier est complet, créez une liste ; sinon, demandez les pièces manquantes. Priorité : {{scope}}.",
+    draftOnly: "Utilisez l’outil de gestion des compétences pour créer un brouillon dans l’espace de travail sans le téléverser.",
+    requirements: "Mes demandes :",
+    exit: "Quitter la rédaction de compétence",
+    returnToChat: "Brouillon de l’espace de travail · Revenir à la conversation",
+  },
+  canvasSession: {
+    preview: "Aperçu du livrable",
+    image: "Calque d’image",
+    video: "Calque vidéo",
+    audio: "Calque audio",
+    text: "Calque de texte",
+    notReady: "La conversation n’est pas prête. Réessayez plus tard.",
+    queued: "La demande est en attente mais n’a pas pu être insérée immédiatement. Retrouvez-la dans les messages en attente : {{reason}}",
+    busy: "La conversation n’est pas prête ou traite une demande. Réessayez plus tard.",
+    videoSetup: "Sélectionnez un modèle vidéo et un mode de génération.",
+  },
   composer: {
     actions: "Autres actions",
     activity: {
@@ -241,6 +265,14 @@ export default {
     viewSource: "Aller au message d’origine",
   },
   session: {
+    createdPersonalExpert: "Expert personnel créé",
+    createdSkillDraft: "Brouillon de compétence enregistré dans l’espace de travail",
+    openExpertList: "Voir les experts",
+    openSkillDraft: "Ouvrir les instructions de la compétence",
+    viewCreatedExpert: "Voir",
+    useCreatedExpert: "Utiliser",
+    noExpertDescription: "Pas encore de description",
+    receiptExpertUnavailable: "Cet expert est indisponible. Actualisez la liste ou choisissez un autre expert.",
     activity: {
       replying: "Écriture…",
       stage: {

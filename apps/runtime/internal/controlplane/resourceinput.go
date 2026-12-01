@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/chaitin/MonkeyAI/runtime/internal/expertflow"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
 )
@@ -182,6 +183,31 @@ func inputFor(kind string, input any, creating bool) (map[string]any, error) {
 				connectors = append(connectors, binding)
 			}
 			body["connectors"] = connectors
+		}
+	}
+	if kind == "expert" {
+		if prompt, ok := body["prompt"].(string); ok {
+			role, routes, err := expertflow.Split(prompt)
+			if err != nil {
+				return nil, err
+			}
+			if len(routes) > 0 {
+				if err := expertflow.CheckReachable(routes); err != nil {
+					return nil, err
+				}
+				if strings.TrimSpace(role) == "" {
+					return nil, errors.New("专家角色设定不能为空")
+				}
+				if ids, ok := body["skill_ids"].([]string); ok || creating {
+					bound := map[string]string{}
+					for _, id := range ids {
+						bound[id] = id
+					}
+					if err = expertflow.Bind(routes, bound); err != nil {
+						return nil, err
+					}
+				}
+			}
 		}
 	}
 	if value, present := body["tag_ids"]; present {

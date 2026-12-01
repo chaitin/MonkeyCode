@@ -60,6 +60,7 @@ import { GoalIcon } from './GoalPanel'
 import { MessageActivity, MessageDateSeparator, MessageFooter, messageDay } from './MessageMetadata'
 import { hasReplyActivity, replyActivity } from './reply-activity'
 import { DeliverableCards } from './DeliverableCards'
+import { SearchSources } from './SearchSources'
 import { messageDeliveries } from './deliverables'
 import { isPendingImageGeneration, turnImageGroups } from './generated-image'
 import { turnVideoGroups } from './generated-video'
@@ -1148,6 +1149,7 @@ const MessageRow = memo(function MessageRow({ restoreCalls, sessionId, index, me
             <AssistantMessageBoundary messageId={message.id} parts={message.parts} streaming={streaming}>
               <AssistantMessage restoreCalls={restoreCalls} initiallyOpen={Boolean(restoreCalls || memory?.expanded.has(messageId))} loadSteps={message.deferredSteps ? loadSteps : undefined} sessionId={sessionId} parts={message.parts} toolCalls={toolCalls} tasks={tasks} taskSubjects={taskSubjects} streaming={streaming} running={running} completed={!streaming && message.endedAt !== undefined && !continued} searchSelection={searchSelection} onHistoryOpenChange={rememberHistory} cwd={cwd} files={sessionFiles?.length ? sessionFiles : message.files} onOpenWorkspaceFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} inlineGeneratedImages={inlineGeneratedImages} imageCalls={imageCalls} selectedImageId={selectedImageId} onSelectImage={imageGroupKey ? imageId => onSelectImage(imageGroupKey, imageId) : undefined} videoCalls={videoCalls} selectedVideoId={selectedVideoId} onSelectVideo={videoGroupKey ? videoId => onSelectVideo(videoGroupKey, videoId) : undefined} summariesEnabled={summariesEnabled} />
               {deliveries.length > 0 && <DeliverableCards deliveries={deliveries} sessionId={sessionId} cwd={cwd} onOpenFile={onOpenWorkspaceFile} onOpenBrowser={onOpenBrowser} onAddToChat={onAddToChat} />}
+              {!streaming && !continued && message.endedAt !== undefined && !!message.searchSources?.length && <SearchSources sources={message.searchSources} onOpenBrowser={onOpenBrowser} />}
             </AssistantMessageBoundary>
           </div>
           {/* 页脚位固定在回复底部：结束后是时间、用时、复制和反馈；运行中的活动行由转录在卡片之后统一挂，这里不放 */}

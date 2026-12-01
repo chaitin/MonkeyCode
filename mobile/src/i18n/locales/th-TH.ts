@@ -426,6 +426,7 @@ export const thTH = {
     workspaceLabel: '{type}: {name} ดูชื่อและไดเรกทอรีเต็ม',
   },
   workspace: {
+    terminalKeys: 'ปุ่มเสริมของเทอร์มินัล',
     filesCount: '{count} ไฟล์',
     sessionWorkspaceParent: '{path}/เวิร์กสเปซของบทสนทนา',
     truncated: '· เอาต์พุตช่วงต้นถูกตัด',

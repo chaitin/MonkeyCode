@@ -278,6 +278,8 @@ export default {
     title: "Se connecter à MonkeyAI",
   },
   nav: {
+    sidebarTitle: "Barre latérale",
+    sidebarDescription: "Parcourez les espaces de travail et les conversations.",
     hideSidebar: "Masquer la barre latérale",
     account: "Compte",
     accountMenu: "Menu compte",

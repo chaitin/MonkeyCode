@@ -17,6 +17,7 @@ import (
 // 与原 TS 内核（已删除）的 packages/runtime/src/store/session-projector.ts 逐条对应。
 
 type pendingTurn struct {
+	handoffInput *HandoffInput
 	id           string
 	from         int64
 	messages     []*Message
@@ -129,16 +130,53 @@ func finishProjection(p *projection, seq int64, at string) []*ReplayRecord {
 		}
 	}
 	records := make([]*ReplayRecord, 0, len(turn.messages))
+	var sources []SearchSource
+	seenSources := make(map[string]bool)
+	readIcons := make(map[string]string)
+	hitIcons := make(map[string]string)
 	for _, message := range turn.messages {
 		tools := map[string]*ToolCall{}
 		for _, part := range message.Parts {
 			if part.Type == "tool_call" {
 				if tool, ok := turn.toolCalls[part.ToolCallID]; ok {
 					tools[part.ToolCallID] = tool
+					if site, icon := openedSiteFavicon(tool); site != "" && icon != "" {
+						readIcons[site] = icon
+					}
+					for _, source := range SearchSourcePreview(tool) {
+						if source.Favicon != "" {
+							hitIcons[sourceIconSite(source.URL)] = source.Favicon
+						}
+						if !seenSources[source.URL] {
+							seenSources[source.URL] = true
+							sources = append(sources, source)
+						}
+					}
 				}
 			}
 		}
-		records = append(records, &ReplayRecord{Version: ReplayVersion, FromSeq: turn.from, ToSeq: seq, Message: message, ToolCalls: tools})
+		r := &ReplayRecord{Version: ReplayVersion, FromSeq: turn.from, ToSeq: seq, Message: message, ToolCalls: tools}
+		if message.ID == "u-"+turn.id {
+			r.TurnStatus = p.info.Status
+		}
+		records = append(records, r)
+	}
+	// 插话可以把一轮拆成多个分页记录；最终回答自己携带完整来源，不依赖之前的页。
+	if final := turn.last(); final != nil && final.Role == "assistant" {
+		if len(readIcons) > 0 || len(hitIcons) > 0 {
+			for i := range sources {
+				if sources[i].Favicon != "" {
+					continue
+				}
+				site := sourceIconSite(sources[i].URL)
+				if icon := hitIcons[site]; icon != "" {
+					sources[i].Favicon = icon
+				} else {
+					sources[i].Favicon = readIcons[site]
+				}
+			}
+		}
+		final.SearchSources = sources
 	}
 	return records
 }
@@ -172,7 +210,7 @@ func titleFromEvents(info *SessionInfo, newestFirst func(yield func(*Event) bool
 				title, source, ok = summary, "agent", true
 				return false
 			}
-			if params["type"] == "user_message" && data["source"] != "steer" && truthy(data["message"]) {
+			if params["type"] == "user_message" && params["source"] != "expert_handoff" && data["source"] != "steer" && truthy(data["message"]) {
 				prompt = stringify(data["message"])
 			}
 		}
@@ -310,7 +348,10 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 		return nil
 	}
 	if method == "turn/started" {
-		p.ensurePending(event, params)
+		turn := p.ensurePending(event, params)
+		if event.Direction == "in" && params["source"] == "expert_handoff" {
+			turn.handoffInput = event.HandoffInput
+		}
 		p.info.Status = "running"
 		p.info.LastError = ""
 		return nil
@@ -362,7 +403,7 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 	}
 	switch kind {
 	case "user_message":
-		if params["source"] == "goal" && data["source"] != "steer" {
+		if (params["source"] == "goal" || params["source"] == "expert_handoff") && data["source"] != "steer" {
 			return nil
 		}
 		var records []*ReplayRecord

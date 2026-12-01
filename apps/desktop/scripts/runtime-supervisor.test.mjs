@@ -171,6 +171,21 @@ function test(name, run) {
 }
 
 const otherUser = '00000000-0000-4000-8000-000000000020'
+
+test('执行中切时区只上报一次，不需要重启进程', async (t, platform) => {
+  t.mock.timers.enable({apis:['setInterval']})
+  const previous = process.env.TZ
+  t.after(() => { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous })
+  process.env.TZ = 'Asia/Shanghai'
+  const f = fixture(t,{platform})
+  await f.runtime.syncRuntimeToAccount()
+  const [child] = f.children
+  assert.equal(child.init.device.timezone, 'Asia/Shanghai')
+  process.env.TZ = 'Asia/Tokyo'
+  t.mock.timers.tick(1000); t.mock.timers.tick(1000)
+  assert.deepEqual(child.stdin.lines.slice(1).map(line => JSON.parse(line)), [{type:'timezone',timezone:'Asia/Tokyo'}])
+  assert.equal(f.children.length, 1)
+})
 const otherAccount = { id: otherUser, user: { id: otherUser }, server: { kind: 'private', url: 'https://other.invalid' } }
 
 test('切号先退出原进程；切回从原目录重新启动', async (t, platform) => {

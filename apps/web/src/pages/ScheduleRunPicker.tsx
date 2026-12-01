@@ -10,7 +10,8 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowRight01Icon, Clock01Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@monkeyai/ui/components/popover'
-import { dateText, runStatus, type Run } from '@/features/schedules/data'
+import { dateText, type Run } from '@/features/schedules/data'
+import { runStatus, runStatusKey } from '@/features/schedules/run-status'
 import './schedule-run-picker.css'
 
 interface Props {
@@ -27,15 +28,16 @@ export function ScheduleRunPicker({runs, selected, zone, error, onRetry, onSelec
   const { t, i18n } = useTranslation()
   const [open, setOpen] = useState(false)
   const ordered = [...(runs ?? [])].sort((a, b) => b.due - a.due || b.started - a.started)
-  const badge = !error && ordered[0]?.status === 'failed' ? runStatus(ordered[0]) : null
+  const recent = !error && ordered[0] && runStatus(ordered[0])
+  const badge = recent === 'error' || recent === 'interrupted' ? recent : null
   const title = t('schedule.history')
-  const label = badge ? [title, t('schedule.recent'), t('schedule.' + badge)].join(' · ') : title
+  const label = badge ? [title, t('schedule.recent'), t(runStatusKey(badge))].join(' · ') : title
   function choose(action: () => void) { setOpen(false); action() }
   return <Popover open={open} onOpenChange={setOpen}>
     <PopoverTrigger render={<Button variant="ghost" size="sm" className="gap-1.5 text-sm text-muted-foreground" aria-label={label} title={label} />}>
       <HugeiconsIcon icon={Clock01Icon} size={16} aria-hidden="true" />
       <span className="session-header-action-label">{title}</span>
-      {badge && <span className={'rounded px-1.5 py-0.5 text-xs leading-none ' + (badge === 'failed' ? 'bg-destructive/10 text-destructive' : 'bg-muted text-muted-foreground')}>{t('schedule.' + badge)}</span>}
+      {badge && <span className={'rounded px-1.5 py-0.5 text-xs leading-none ' + (badge === 'error' ? 'bg-destructive/10 text-destructive' : 'bg-muted text-muted-foreground')}>{t(runStatusKey(badge))}</span>}
     </PopoverTrigger>
     <PopoverContent align="end" initialFocus={type => type === 'keyboard'} className="run-picker">
       <div className="run-picker-heading">
@@ -51,7 +53,7 @@ export function ScheduleRunPicker({runs, selected, zone, error, onRetry, onSelec
               <HugeiconsIcon className="run-picker-clock" icon={Clock01Icon} size={14} aria-hidden="true" />
               <span className="run-picker-copy">
                 <time dateTime={new Date(run.due).toISOString()}>{dateText(run.due, i18n.language, zone || undefined, 'short')}</time>
-                <span className="run-picker-meta"><span data-status={status}>{t('schedule.' + status)}</span><span>{t(run.manual ? 'schedule.manual' : 'schedule.scheduled')}</span></span>
+                <span className="run-picker-meta">{status && <span data-status={status}>{t(runStatusKey(status))}</span>}<span>{t(run.manual ? 'schedule.manual' : 'schedule.scheduled')}</span></span>
               </span>
               <span className="run-picker-action">{t('schedule.open')}</span>
             </button>

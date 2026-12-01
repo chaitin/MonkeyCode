@@ -143,6 +143,8 @@ export const isImageFile = (name: string): boolean => IMAGE_FILE_PATTERN.test(na
 export const TOOL_OUTPUT_PREVIEW_CHARS = 64_000
 
 export interface StoredToolCall {
+  /** 成功的网页搜索实际返回的标题与地址，不代表回答逐项引用了它们。 */
+  searchSources?: { title: string; url: string; favicon?: string }[]
   scheduleList?: { titles: string[]; total: number }
   schedulePreview?: string
   scheduleEmpty?: boolean
@@ -256,6 +258,8 @@ export interface SessionCompactResult {
 }
 
 export interface StoredMessage {
+  /** 仅在最终回答上记录本轮搜索来源，不需要同时加载搜索步骤。 */
+  searchSources?: StoredToolCall['searchSources']
   deferredSteps?: number
   /** runtime 确定的真实执行轮次；插话产生的消息仍属于同一轮。 */
   turnId?: string
@@ -519,8 +523,8 @@ export interface SessionStateNotification {
   scheduleFinished?: boolean
   /** 已有消息的来源状态变化，正文仍通过 session/update 传输。 */
   messageOrigins?: { id: string; origin: NonNullable<StoredMessage['origin']> }[]
-  /** 这条事件收尾的助手消息的起止时间；正文早已送达，这里只补用时。 */
-  messageTimings?: { id: string; startedAt: number; endedAt: number }[]
+  /** 消息结束时补用时和最终回答的搜索来源，正文不重发。 */
+  messageTimings?: { id: string; startedAt: number; endedAt: number; searchSources?: StoredMessage['searchSources'] }[]
 }
 
 export const SESSION_STATE_DETAIL_FIELDS = ['files', 'tasks', 'taskSubjects', 'modelSwitches', 'plan', 'resourceIds', 'resourcePreferences'] as const

@@ -10,6 +10,7 @@ import (
 	"errors"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
+	"github.com/chaitin/MonkeyAI/runtime/internal/schedule"
 	"github.com/chaitin/MonkeyAI/runtime/internal/session"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
@@ -47,19 +48,29 @@ func (a *App) registerSessionReads() {
 	})
 	a.router.Handle("session/list", func(ctx context.Context, conn *jsonrpc.Conn, raw json.RawMessage) (any, error) {
 		sessions := []any{}
-		var scheduled map[string]bool
+		listed := a.store.List()
+		var scheduled map[string]schedule.SessionPlan
 		if a.schedulesReady() && a.scheduleClient(conn) {
+			available := make(map[string]bool, len(listed))
+			for _, s := range listed {
+				available[s.ID] = true
+			}
 			var err error
-			scheduled, err = a.schedules.SessionIDs()
+			scheduled, err = a.schedules.SessionPlans(available)
 			if err != nil {
 				a.log("无法读取定时会话归属：" + err.Error())
 			}
 		}
-		for _, s := range a.store.List() {
+		for _, s := range listed {
 			meta := map[string]any{"status": s.Status, "createdAt": s.CreatedAt, "agentsRunning": s.AgentsRunning, "processesRunning": s.ProcessesRunning, "expertId": s.ExpertID, "configurationRevision": s.ConfigurationRevision}
 			meta["goalSummary"] = s.GoalSummary
-			if scheduled[s.ID] {
+			if plan, ok := scheduled[s.ID]; ok {
 				meta["scheduledSession"] = true
+				meta["previousScheduleSession"] = !plan.Latest
+				if plan.Run != "" {
+					meta["schedulePlanId"] = plan.ID
+					meta["scheduleRunId"] = plan.Run
+				}
 			}
 			if s.ReadAt != "" {
 				// 其他端看过这一轮的时间；客户端据此抑制未读，不需要认识是谁读的。

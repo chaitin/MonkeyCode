@@ -281,6 +281,8 @@ export default {
     title: "تسجيل الدخول إلى MonkeyAI",
   },
   nav: {
+    sidebarTitle: "الشريط الجانبي",
+    sidebarDescription: "تصفّح مساحات العمل والمحادثات.",
     hideSidebar: "إخفاء الشريط الجانبي",
     account: "الحساب",
     accountMenu: "قائمة الحساب",

@@ -276,6 +276,8 @@ export default {
     title: "MonkeyAI にログイン",
   },
   nav: {
+    sidebarTitle: "サイドバー",
+    sidebarDescription: "ワークスペースと会話を閲覧します。",
     hideSidebar: "サイドバーを閉じる",
     account: "アカウント",
     accountMenu: "アカウントメニュー",

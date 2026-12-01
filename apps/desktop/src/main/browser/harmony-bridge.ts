@@ -10,7 +10,7 @@ import { EventEmitter } from 'node:events'
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
 import { endianness } from 'node:os'
-import { isAbsolute, join, relative, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { BROWSER_FRAME_LIMIT, BROWSER_PROTOCOL_VERSION, BROWSER_TOOL_NAMES, BrowserControlError, BrowserMessageReader, browserMessageFrames, type BrowserBridgeMessage, type BrowserBridgeRequest, type BrowserToolName, type BrowserWireResult } from '@monkeyai/protocol/browser'
 import type { BrowserBridge } from './native-bridge'
 
@@ -73,13 +73,13 @@ export function isPublicExtensionPath(target: string, userData: string): boolean
 /** 下载、文档这类公共目录本身，以及它们的上级。用户必须在里面新建空文件夹。 */
 export function isPublicDirectoryRoot(target: string): boolean {
   const resolved = resolve(target)
-  return PUBLIC_DIRECTORY_ROOTS.some(root => resolved === root)
+  return PUBLIC_DIRECTORY_ROOTS.some(root => resolved === resolve(root))
 }
 
 /** 华为浏览器要求的空子目录：必须是固定目录的直接子目录，不能选目录本身。 */
 export function isHuaweiExtensionDirectory(target: string): boolean {
   const fromRoot = relative(HUAWEI_EXTENSION_ROOT, resolve(target))
-  return fromRoot !== '' && fromRoot !== '.' && !fromRoot.startsWith('..') && !isAbsolute(fromRoot) && !fromRoot.includes('/')
+  return fromRoot !== '' && fromRoot !== '.' && !fromRoot.startsWith('..') && !isAbsolute(fromRoot) && !fromRoot.includes(sep)
 }
 
 export function readHarmonyExtensionLocation(userData: string): string | undefined {

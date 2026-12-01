@@ -26,7 +26,7 @@ for (const [language, locale] of [['zh-CN', zh], ['en-US', en]] as const) test(`
   await i18n.init({ lng: language, resources: { [language]: { translation: locale } }, interpolation: { escapeValue: false } })
   const view: Record<string, any> = {
     id: 's', cwd: '/w', expertId: '', status: 'idle', mode: 'auto',
-    messages: [], tasks: [], plan: [], toolCalls: {}, newerCursor: null,
+    messages: [], files: [], tasks: [], plan: [], toolCalls: {}, newerCursor: null,
   }
   const calls: unknown[][] = []
   const sent: string[] = []
@@ -49,7 +49,7 @@ for (const [language, locale] of [['zh-CN', zh], ['en-US', en]] as const) test(`
   const dependencies: Record<string, unknown> = {
     'markstream-react': await import('markstream-react'),
     'react-i18next': { useTranslation: () => ({ t: i18n.t.bind(i18n), i18n }) },
-    'react-router': { useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
+    'react-router': { useLocation: () => ({ search: '' }), useNavigate: () => () => {}, useParams: () => ({ id: 's' }) },
     '@hugeicons/react': { HugeiconsIcon: empty },
     '@hugeicons/core-free-icons': {},
     '@/services/design': { designCall: async () => { throw new Error('preview URL already has a token') } },

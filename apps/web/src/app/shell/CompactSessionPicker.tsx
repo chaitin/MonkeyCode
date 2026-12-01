@@ -17,7 +17,7 @@ import { SessionExpertIcon } from './SessionExpertIcon'
 import { badgeOf, SidebarReminder } from './SidebarReminder'
 
 type PickerGroups = {
-  groups: Pick<SessionGroups, 'pinned' | 'time'>
+  groups: Pick<SessionGroups, 'pinned' | 'time'> & { scheduled: SessionSummary[] }
   projectRows: { project: { id: string; name: string }; tasks: SessionSummary[] }[]
 }
 
@@ -127,6 +127,7 @@ function PickerList({ groups, projectRows, close }: PickerGroups & { close(): vo
       </li>} />
   return <div className="sidebar-content compact-session-scroll">
     {groups.pinned.length > 0 && <section><h3>{t('nav.pinned')}</h3>{list(groups.pinned)}</section>}
+    {groups.scheduled.length > 0 && <section><h3>{t('schedule.title')}</h3>{list(groups.scheduled)}</section>}
     {projects.length > 0 && <section><h3>{t('projects.title')}</h3>
       {projects.map(({ project, tasks }) => <section key={project.id} className="compact-session-project" aria-label={project.name}>
         <h4><HugeiconsIcon icon={Folder02Icon} size={15} strokeWidth={1.5} /><span className="truncate" title={project.name}>{project.name}</span></h4>
@@ -134,7 +135,7 @@ function PickerList({ groups, projectRows, close }: PickerGroups & { close(): vo
       </section>)}
     </section>}
     {groups.time.map(group => <section key={group.key}><h3>{t('nav.' + group.key)}</h3>{list(group.items)}</section>)}
-    {!groups.pinned.length && !projects.length && !groups.time.length && <p className="px-2 py-3 text-xs text-muted-foreground">{t('nav.noUnarchived')}</p>}
+    {!groups.pinned.length && !groups.scheduled.length && !projects.length && !groups.time.length && <p className="px-2 py-3 text-xs text-muted-foreground">{t('nav.noUnarchived')}</p>}
   </div>
 }
 

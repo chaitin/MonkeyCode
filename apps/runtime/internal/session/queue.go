@@ -351,7 +351,7 @@ func (m *Manager) Queue(ctx context.Context, request QueueRequest, client Client
 		m.mu.Unlock()
 		return nil, err
 	}
-	sendIfIdle := request.Action == "add" && request.SendIfIdle && !m.busy(s) && s.submission == nil && s.cancelling == nil
+	sendIfIdle := request.Action == "add" && request.SendIfIdle && !m.busy(s) && s.submission == nil && s.cancelling == nil && s.handoff == nil
 	var message *store.QueuedMessage
 	for i := range queue.Messages {
 		if queue.Messages[i].ID == id {

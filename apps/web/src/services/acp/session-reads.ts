@@ -59,7 +59,8 @@ function schedulePlan(v: unknown, zones: Set<string>) {
 function scheduleRun(v: unknown) {
   return object(v) && ['id','plan','name','status','session','detail'].every(k => typeof v[k] === 'string')
     && typeof v.manual === 'boolean' && timestamp(v.due) && timestamp(v.started) && optionalStrings(v, ['anchor','color'])
-    && ['removable','notStarted'].every(k => v[k] === undefined || typeof v[k] === 'boolean')
+    && ['removable','notStarted','sessionStatusUnavailable'].every(k => v[k] === undefined || typeof v[k] === 'boolean')
+    && (v.sessionStatus === undefined || (typeof v.sessionStatus === 'string' && ['created','running','idle','interrupted','error'].includes(v.sessionStatus)))
     && (v.missedCount === undefined || (Number.isSafeInteger(v.missedCount) && Number(v.missedCount) >= 0))
 }
 

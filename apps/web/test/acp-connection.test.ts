@@ -104,6 +104,45 @@ function fixture(t: TestContext) {
   }
 }
 
+test('恢复提醒等握手和页面监听都就绪，合并并发领取，不跨连接或调用旧运行时', async t => {
+  const f = fixture(t), received: string[] = []
+  const method = '_monkeyai/schedules/takeRecoveredNotices'
+  async function connect(recoveredNotices: boolean) {
+    const pending = f.service.connect()
+    await settle()
+    const socket = f.sockets.at(-1)!
+    socket.open(); await settle()
+    const initialize = socket.sent.find(r => r.method === 'initialize')!
+    socket.receive(JSON.stringify({jsonrpc:'2.0', id:initialize.id, result:{protocolVersion:acp.PROTOCOL_VERSION, agentCapabilities:{_meta:{schedules:{version:1, ...(recoveredNotices ? {recoveredNotices:true} : {})}}}}}))
+    await pending; await settle()
+    return socket
+  }
+  const requests = (s:FakeWebSocket) => s.sent.filter(r => r.method === method)
+  const reply = (s:FakeWebSocket, id:string, more = false) => {
+    s.receive(JSON.stringify({jsonrpc:'2.0',id:requests(s).at(-1)!.id,result:{items:[{id,plan:'p',name:'检查',status:'failed',detail:'adaptive_decision_missing'}],more}}))
+  }
+  const changes = (s:FakeWebSocket) => s.receive(JSON.stringify({jsonrpc:'2.0',method:'_monkeyai/schedules/changed',params:{}}))
+  const sub = () => f.service.onScheduleFinished(n => received.push(n.id))
+  const first = await connect(true)
+  assert.equal(requests(first).length,0,'尚未订阅不能消费')
+  const off = sub(); await settle()
+  changes(first); changes(first); await settle()
+  assert.equal(requests(first).length,1,'同一批只能有一个在途请求')
+  reply(first,'首条',true); await settle(); assert.equal(requests(first).length,2)
+  off(); reply(first,'第二条'); await settle()
+  assert.deepEqual(received,['首条'])
+  const offAgain = sub(); await settle()
+  assert.deepEqual(received,['首条','第二条'],'监听短暂卸载后仍能收到已领取的同代回执')
+  offAgain(); reply(first,'旧窗口缓存'); await settle()
+  f.service.disconnect()
+  sub(); const old = await connect(false); changes(old); await settle()
+  assert.equal(requests(old).length,0); assert.deepEqual(received,['首条','第二条'])
+  f.service.disconnect()
+  const last = await connect(true)
+  assert.equal(requests(last).length,1,'先注册的监听在新连接握手后领取')
+  reply(last,'新设备'); await settle(); assert.deepEqual(received,['首条','第二条','新设备'])
+})
+
 test('avatar support follows the initialized connection and is cleared before reconnecting to an older runtime', async t => {
   const f = fixture(t)
   const params = { kind: 'expert', input: { name: 'Writer', avatar: null } }

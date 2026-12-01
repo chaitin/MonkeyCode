@@ -788,5 +788,5 @@ test('系统默认应用只接收本机普通文档，不打开目录、脚本�
     await assert.rejects(open(alias), /invalid_path/)
     chmodSync(file, 0o755); await assert.rejects(open(file), /invalid_path/)
   }
-  assert.deepEqual(f.opened, [realpathSync(file)])
+  assert.deepEqual(f.opened, [realpathSync.native(file)])
 })

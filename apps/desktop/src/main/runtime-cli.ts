@@ -168,7 +168,7 @@ export async function runLogin(options: LoginOptions): Promise<AuthUser> {
 function browserCommand(args: string[], input: string, signal: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = execFile(runtimeBin(), ['choose-login-browser', ...args], { windowsHide: true, signal }, (error, stdout) => {
-      if (error && !signal.aborted) reject(new Error('login_browser_picker_failed'))
+      if (error && !signal.aborted) reject(new Error(ErrorCode.loginBrowserPickerFailed))
       else resolve(stdout)
     })
     child.stdin?.on('error', () => { /* 子进程提前退出由回调报告。 */ })
@@ -182,7 +182,7 @@ export async function listLoginBrowsers(url: string, signal: AbortSignal): Promi
   if (signal.aborted) throw new CodedError(ErrorCode.loginCancelled)
   const result: unknown = JSON.parse(output)
   if (!Array.isArray(result) || !result.every(item => item && typeof item.id === 'string' && typeof item.name === 'string' && typeof item.isDefault === 'boolean')) {
-    throw new Error('login_browser_picker_failed')
+    throw new Error(ErrorCode.loginBrowserPickerFailed)
   }
   return result
 }

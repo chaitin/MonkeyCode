@@ -120,6 +120,7 @@ export const ErrorCode = {
 
   // 账号与登录
   loginCancelled: 'login_cancelled',
+  loginBrowserPickerFailed: 'login_browser_picker_failed',
   loginTimeout: 'login_timeout',
   certificateUntrusted: 'certificate_untrusted',
   unknownAccount: 'unknown_account',

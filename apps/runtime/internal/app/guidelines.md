@@ -17,6 +17,10 @@
 
 `schedules.go` 由执行设备保存计划、领取轮次并通知已授权的窗口。远程桌面和云电脑通过签名租约接受 ACP 变更，计划正文和历史经 HTTP 读取。登记后的执行等待模型目录与网关凭据。删除和绑定结果会话后通知工作台刷新侧栏。到期后专用会话执行一次；真实引擎回归见 `schedules_integration_test.go` 和 `schedules_unattended_test.go`。
 
+新建聊天定时任务默认跟随执行设备的时区，明确指定的时区固定不变。设备切换时区不挪动已排好的下一期；默认日历重复从已排定时刻之后用新时区计算。单次和固定间隔保留原时刻和间隔起点。未记录时区来源的旧聊天任务保留原时区。
+
+技能管理工具由 `chat_skill_http.go` 按会话注入，操作只受理本机页面直接发起的交互轮次。 `chat_skill.go` 区分草稿与账号编号，个人账号沿用设置页的条件写入。整项删除必须由原页面确认。 `chat_skill_draft.go` 限定草稿目录和文件名，不上传；删除把整包移入工作区隐藏备份。
+
 `_monkeyai/config/display/set` 独立接受 `tool_summaries` 和 `tool_use_summaries`，先完整校验；生成偏好在串行锁内先由客户端逐会话调用正式摘要接口同步运行中引擎，再持久化，写盘失败回滚引擎并报告错误，不要求重启。`summary_generation_test.go` 验证独立存储与参数校验；`tool_summaries_integration_test.go` 用真实引擎验证当前会话运行中关闭、开启及再次关闭后进度摘要请求随开关变化且执行后批次摘要请求始终为零，工具执行与输出不受影响。
 
 > L2 | 父级: [guidelines.md](../../guidelines.md)
@@ -150,3 +154,14 @@
 - `request_logging_test.go`：覆盖旧引擎、远程权限、会话日志路径和本机偏好；用真实引擎和回环模型验证默认关闭、会话日志和重启恢复；新会话首轮检查回复标记，避免把后续请求携带的历史回复误算为响应落盘。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+
+`chat_expert.go` 只创建个人账号专家。技能使用可见账号编号；`chat_expert_bindings.go` 按编号或准确名称解析规则、启用的知识库、必需或可选连接器与对话模型。同名不猜，预览逐项确认后才写入。不生成 ZIP、不分享、不切换当前专家；结果未知只核对目录，不重发。
+
+`chat_expert_guide.go` 按起点加载 `expert_authoring/` 中的两份创建专用适配，不分发团队原包。expert-builder 负责按交付物组装；i-have-a-routine 只在资料或对话模式提炼。只读引导不访问文件、历史或账号，不加载同名团队包，不替新专家绑定这两个技能。参考 WorkBuddy 的资料分类、推断补全、保存前校验和试用问法，不采用其注册脚本、市场包或固定展示字段。模式选择走聊天的交互选项；已指定模式免重复选择。
+
+`expert_candidates.go`：仅向支持 expertCatalog 的引擎下发选择器可见的专家名称、简介、译名、来源和编号。引擎 ExpertSearch 只返回候选，Runtime ExpertGet 按准确编号核对权限和最新版本。Runtime 不提供关键词搜索；只保留历史回执的读取兼容。目录不得包含角色或技能正文。
+
+`chat_expert_switch.go`：ExpertSwitch 只接受本机页面的当前交互轮次。pending 表示已登记，并不表示已切换。成功登记才向引擎附加交接信号；原助手在工具结果记录后直接收尾，不再请求模型确认。取消不续办，already_active 不结束本轮。真实引擎回归验证同会话续办、已有材料、修改、交还和后续默认身份。
+`chat_expert_flow.go`：仅本人账号专家读取编辑详情，ExpertWorkflowUpdate 按账号版本只替换一条路线。发起页先展示前后定义；自定义答复返回调整要求，不视为同意。步骤只引用已绑定的技能。
+
+`chat_expert_mutation.go`：ExpertUpdate 只改名称、简介和角色说明；ExpertDelete 删除整个个人专家。两者都校验所有者和版本，由发起页面确认。确认删除后立即撤下目录条目，保存后后台更新活动会话。

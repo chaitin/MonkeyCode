@@ -16,6 +16,6 @@
 .run-picker-copy { display: grid; align-self: baseline; flex: 1; min-width: 0; gap: 2px; }
 .run-picker-copy time { font-size: 14px; font-weight: var(--weight-medium); line-height: 20px; font-variant-numeric: tabular-nums; }
 .run-picker-meta { display: flex; flex-wrap: wrap; gap: 0 8px; color: var(--muted-foreground); font-size: 12px; line-height: 17px; }
-.run-picker-meta [data-status='failed'] { color: var(--destructive); }
+.run-picker-meta [data-status='error'] { color: var(--destructive); }
 .run-picker-action { align-self: baseline; flex: none; padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; line-height: 18px; }
 .run-picker-message { margin: 0; padding: 8px; font-size: 13px; color: var(--muted-foreground); }

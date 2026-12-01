@@ -5,12 +5,13 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useMemo } from 'react'
-import type { ResourcePreferenceChange } from '@monkeyai/protocol'
+import type { ExpertSummary, ResourcePreferenceChange } from '@monkeyai/protocol'
 import { useSettings } from '@/features/settings/store'
 import { useLocalizedConfig, useLocalizedExpert } from '@/features/settings/useLocalized'
 import { draftPreferences, ruleChoices, skillChoices, toolChoices } from './capability-choices'
 
-export function useCapabilitySelection({ sessionId, expertId, configurationRevision, changes }: {
+export function useCapabilitySelection({ sessionId, expertId, configurationRevision, changes, draftExpert }: {
+  draftExpert?: ExpertSummary
   sessionId?: string
   expertId?: string
   configurationRevision?: number
@@ -23,7 +24,7 @@ export function useCapabilitySelection({ sessionId, expertId, configurationRevis
     const useSnapshot = state && (state.configurationRevision ?? 0) >= (configurationRevision ?? 0)
     const snapshotExpert = useSnapshot ? sessionExpert : undefined
     const activeExpertId = snapshotExpert?.id ?? expertId ?? ''
-    const expert = snapshotExpert ?? config?.expertSummaries.find(item => item.id === activeExpertId)
+    const expert = snapshotExpert ?? draftExpert ?? config?.expertSummaries.find(item => item.id === activeExpertId)
     const preferences = changes && config ? draftPreferences(config, changes, expert) : state?.preferences
     const rules = config && preferences ? ruleChoices(config, preferences, expert, state) : []
     const skills = config && preferences ? skillChoices(config, preferences, expert, state) : []
@@ -35,6 +36,6 @@ export function useCapabilitySelection({ sessionId, expertId, configurationRevis
       knowledgeBases: new Set([...(preferences?.knowledge_base_ids ?? []), ...(changes ? expert?.knowledgeBaseIds ?? [] : [])]).size,
       connections: tools.connections.filter(item => item.selected).length,
     }
-    return { config, state, activeExpertId, preferences, rules, skills, tools, counts, total: Object.values(counts).reduce((sum, count) => sum + count, 0) }
-  }, [config, state, sessionExpert, expertId, configurationRevision, changes])
+    return { config, state, expert, activeExpertId, preferences, rules, skills, tools, counts, total: Object.values(counts).reduce((sum, count) => sum + count, 0) }
+  }, [config, state, sessionExpert, expertId, configurationRevision, changes, draftExpert])
 }

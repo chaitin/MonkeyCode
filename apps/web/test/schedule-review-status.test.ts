@@ -27,15 +27,22 @@ test('计划按本地日历比较今天与明天，夏令时跳过一小时也�
 
 test('运行状态区分会话中断和启动前取消，不将未确认的结果显示为完成', ()=>{
   const loader=createSourceLoader({'@/services/acp':{}})
-  const {runStatus}=loader.load(loader.source('features/schedules/data.ts'))
+  const {runStatus,historyStatusGroup}=loader.load(loader.source('features/schedules/run-status.ts'))
   for(const [detail, label] of [
     ['schedule_verification_missing','failed'], ['schedule_verification_limit','failed'],
     ['schedule_review_invalid_report','failed'], ['schedule_verification_timeout','failed'],
     ['schedule_requirements_unmet','failed'], ['engine_timeout','failed'], ['', 'failed'],
-  ]) assert.equal(runStatus({status:'failed',detail}),label)
-  assert.equal(runStatus({status:'completed',detail:'schedule_verification_missing'}),'completed')
-  for(const status of ['missed','skipped','cancelled']) assert.equal(runStatus({status}),'notRun')
-  for(const status of ['unknown','reviewed','queued','waiting']) assert.equal(runStatus({status}),status)
+  ]) assert.equal(runStatus({status:label,detail}),'error')
+  assert.equal(runStatus({status:'completed',detail:'schedule_verification_missing'}),'idle')
+  assert.equal(runStatus({status:'failed',detail:'adaptive_decision_missing'}),'idle','没有安排下一期不改变本轮会话的正常结束')
+  for(const status of ['missed','skipped','cancelled','unknown','reviewed','queued','future_status']) assert.equal(runStatus({status}),null)
+  assert.equal(runStatus({status:'unknown',sessionStatus:'running'}),'running')
+  assert.equal(runStatus({status:'unknown',sessionStatus:'interrupted'}),'interrupted')
+  assert.equal(runStatus({status:'running',sessionStatusUnavailable:true}),null,'读坏的会话不能按调度占用显示为执行中')
+  assert.equal(runStatus({status:'running',notStarted:true}),null)
+  assert.equal(runStatus({status:'running',notStarted:true,sessionStatus:'created'}),'created')
+  assert.equal(runStatus({status:'waiting'}),'running')
   assert.equal(runStatus({status:'running',session:''}),'running')
-  assert.equal(runStatus({status:'interrupted'}),'runInterrupted')
+  assert.equal(runStatus({status:'interrupted'}),'interrupted')
+  assert.equal(historyStatusGroup(runStatus({status:'interrupted'})),'exception')
 })

@@ -1,23 +1,25 @@
 /**
  * [INPUT]: 依赖本机浏览器宿主、可信工作台页面与用户可见状态。
- * [OUTPUT]: 提供 BrowserResearch 的搜索、带续读位置的正文读取、受限本地文件预览、页签重建与后台新开页和可见状态协调。
+ * [OUTPUT]: 提供带站点图标快照的搜索、分页正文、受限本地文件预览、页签重建与后台新开页和可见状态协调。
  * [POS]: 执行设备的浏览器能力；浏览器事件返回本机工作台，不借用远程工作台身份。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { BrowserWindow, type WebContents } from 'electron'
 import { applicationWorkspace, workspaceOwner } from '../ipc'
 import type { WorkspaceOwner } from '../workbench-owner'
-import { BROWSER_URL_LIMIT, BROWSER_TEXT_LIMIT, browserOrigin, type BrowserText, type BrowserSearchEngine, type BrowserScope } from '@monkeyai/protocol/browser'
+import { BROWSER_URL_LIMIT, BROWSER_TEXT_LIMIT, browserOrigin, isSourceFavicon, type BrowserText, type BrowserSearchEngine, type BrowserScope } from '@monkeyai/protocol/browser'
 import type { BrowserHost } from '../browser-host'
-import { readPageText, readSearchContent } from '../../../../browser-extension/src/content.ts'
+import { readPageText, readSearchContent, readPageFavicon, snapshotFavicon } from '../../../../browser-extension/src/content.ts'
+import { loadIconBytes, resolveSearchIcons } from './search-favicon.ts'
 
 export interface BrowserResearchHit {
+  favicon?: string
   title: string
   url: string
   snippet: string
 }
 
-export type BrowserResearchPage = BrowserText
+export type BrowserResearchPage = BrowserText & { favicon?: string }
 
 export interface BrowserResearchResult {
   query: string
@@ -134,25 +136,48 @@ function waitForLoad(contents: WebContents, expectedUrl: string, signal: AbortSi
   })
 }
 
-async function readSearch(contents: WebContents, requestedQuery: string, engine: BrowserSearchEngine): Promise<{ pageUrl: string; pageQuery: string; summary: string; hits: BrowserResearchHit[] }> {
-  const value = await contents.executeJavaScript('(' + readSearchContent.toString() + ')(' + JSON.stringify(engine) + ',' + MAX_HITS + ')', true) as { pageUrl?: unknown; pageQuery?: unknown; summary?: unknown; hits?: unknown }
+async function readSearch(contents: WebContents, requestedQuery: string, engine: BrowserSearchEngine, signal: AbortSignal): Promise<{ pageUrl: string; pageQuery: string; summary: string; hits: BrowserResearchHit[] }> {
+  const searchPage = contents.getURL()
+  const value = await contents.executeJavaScript('(' + readSearchContent.toString() + ')(' + JSON.stringify(engine) + ',' + MAX_HITS + ',' + snapshotFavicon.toString() + ')', true) as { pageUrl?: unknown; pageQuery?: unknown; summary?: unknown; hits?: unknown }
   if (!value || !Array.isArray(value.hits)) throw new Error('browser_research_invalid_search_page')
   const pageQuery = normalizedQuery(String(value.pageQuery || '')) || queryFromUrl(String(value.pageUrl || contents.getURL()))
   if (pageQuery && pageQuery !== normalizedQuery(requestedQuery) && !contents.getURL().includes('baidu.com/s')) throw new Error(`browser_research_query_mismatch:${pageQuery}`)
-  const hits = value.hits.flatMap(item => {
+  const hits = value.hits.slice(0, MAX_HITS).flatMap(item => {
     if (!item || typeof item !== 'object') return []
     const url = String((item as { url?: unknown }).url ?? '').trim()
     if (url.length > BROWSER_URL_LIMIT) return []
     try { if (!['http:', 'https:'].includes(new URL(url).protocol)) return [] } catch { return [] }
     const title = clean((item as { title?: unknown }).title, 512)
     const snippet = clean((item as { snippet?: unknown }).snippet, 1200)
-    return title && url ? [{ title, url, snippet }] : []
+    const favicon = (item as BrowserResearchHit).favicon
+    const faviconUrl = typeof item.faviconUrl === 'string' ? item.faviconUrl : undefined
+    return title && url ? [{ title, url, snippet, faviconUrl, ...(isSourceFavicon(favicon) ? { favicon } : {}) }] : []
   })
-  return { pageUrl: String(value.pageUrl || contents.getURL()), pageQuery, summary: clean(value.summary, 4000), hits }
+  const page = new URL(searchPage)
+  if (page.protocol === 'https:' && [new URL(SEARCH_ENDPOINTS[engine]).hostname, ...(engine === 'bing' ? ['cn.bing.com'] : [])].includes(page.hostname) && contents.getURL() === searchPage) {
+    await resolveSearchIcons(hits, signal, async (url, current) => {
+      const icon = await loadIconBytes(url, current)
+      if (!icon || current.aborted || contents.isDestroyed() || contents.getURL() !== searchPage) return
+      // 仅在隔离的浏览器环境解码不可信的图片；传给会话的是既有规格的 PNG 小图。
+      const src = 'data:' + icon.mime + ';base64,' + icon.bytes
+      const code = '(async()=>{const i=new Image();i.src=' + JSON.stringify(src) + ';await i.decode();return (' + snapshotFavicon.toString() + ')(i)})()'
+      const result: unknown = await contents.executeJavaScriptInIsolatedWorld(1001, [{ code }])
+      return isSourceFavicon(result) ? result : undefined
+    })
+  }
+  if (signal.aborted) throw new Error('cancelled')
+  return { pageUrl: String(value.pageUrl || contents.getURL()), pageQuery, summary: clean(value.summary, 4000), hits: hits.map(({ faviconUrl: _omit, ...hit }) => hit) }
 }
 
 async function readArticle(contents: WebContents): Promise<BrowserResearchPage> {
-  return await contents.executeJavaScript('(' + readPageText.toString() + ')(0,' + BROWSER_TEXT_LIMIT + ')', true) as BrowserResearchPage
+  const page = await contents.executeJavaScript('(' + readPageText.toString() + ')(0,' + BROWSER_TEXT_LIMIT + ')', true) as BrowserText
+  if (!page.url.startsWith('http') || page.url !== contents.getURL()) return page
+  try {
+    const code = '(' + readPageFavicon.toString() + ')(' + JSON.stringify(page.url) + ',' + snapshotFavicon.toString() + ')'
+    const icon: unknown = await contents.executeJavaScriptInIsolatedWorld(1001, [{ code }])
+    if (isSourceFavicon(icon)) return { ...page, favicon: icon }
+  } catch { /* 导航、关闭或不支持图标读取时仍返回已取得的正文。 */ }
+  return page
 }
 
 export class BrowserResearch {
@@ -206,7 +231,7 @@ export class BrowserResearch {
         if (!foreground) embedded!.hide(owner, target)
         await waitForLoad(contents, url, current, () => { embedded!.navigate(owner, target, url) })
         if (current.aborted) throw new Error('cancelled')
-        return readSearch(contents, query, engine)
+        return readSearch(contents, query, engine, current)
       })
       results.push({ query, hits: parsed.hits, summary: parsed.summary, searchUrl: parsed.pageUrl, pageQuery: parsed.pageQuery })
     }

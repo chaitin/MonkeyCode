@@ -57,13 +57,18 @@ func toolOutputMeta(t *store.ToolCall) map[string]any {
 	return map[string]any{"outputTruncated": true, "outputLength": length}
 }
 
-// previewToolCall：发给客户端的工具调用只带输出头部。
+// previewToolCall：来源取自完整结果；正文预览仍只带输出头部。
 func previewToolCall(t *store.ToolCall) *store.ToolCall {
 	meta := toolOutputMeta(t)
-	if meta == nil {
+	sources := store.SearchSourcePreview(t)
+	if meta == nil && len(sources) == 0 {
 		return t
 	}
 	copied := *t
+	copied.SearchSources = sources
+	if meta == nil {
+		return &copied
+	}
 	truncated := text.TruncateCodePoints(*t.Output, ToolOutputPreviewChars)
 	copied.Output = &truncated
 	flag := true
@@ -111,6 +116,14 @@ func toolCallUpdate(t *store.ToolCall, withOutput bool) Update {
 		return base
 	}
 	preview := previewToolCall(t)
+	if len(preview.SearchSources) > 0 {
+		meta, _ := base["_meta"].(map[string]any)
+		if meta == nil {
+			meta = map[string]any{}
+			base["_meta"] = meta
+		}
+		meta["searchSources"] = preview.SearchSources
+	}
 	base["sessionUpdate"] = "tool_call_update"
 	content := []any{}
 	output := ""

@@ -21,6 +21,7 @@ const fixture = 'globalThis.__runtimeFixture'
 const stubs = new Map([
   [resolve(import.meta.dirname, '../../desktop/src/main/accounts.ts'), `
     export const currentAccount=()=>${fixture}.account, profileDir=()=>${fixture}.directory, getDataKey=()=> 'test-key';
+    export const accountMachineId=()=> '20000000-0000-4000-8000-000000000001';
     export const legacyCredentials=()=>null, dropLegacyCredentials=()=>{}, setAccountChangeListener=()=>{}, setBeforeAccountUpdate=()=>{}, setLogoutHook=()=>{}, setReloadCredentialsHook=()=>{};`],
   [resolve(import.meta.dirname, '../../desktop/src/main/prefs.ts'), `export const machineId=()=> '20000000-0000-4000-8000-000000000001',readPrefs=()=>({});`],
   [resolve(import.meta.dirname, '../../desktop/src/main/runtime-bin.ts'), `export const OHOS_BIN_DIR='/fixture/native',runtimeBin=()=> 'fixture-runtime',engineBin=()=> 'fixture-engine';`],

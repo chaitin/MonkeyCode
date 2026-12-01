@@ -534,7 +534,8 @@ func TestRestoreConfirmationCannotReviveARevocationDuringDataAttach(t *testing.T
 				var snapshot Snapshot
 				snapshot, err = state.Snapshot()
 				if err == nil {
-					err = f.options.Revoke(request.Context(), snapshot.Identity.MachineID, snapshot.RegistrationVersion)
+					// 模拟另一端发起的独立请求：本机控制通道被撤销时不能同时取消该请求。
+					err = f.options.Revoke(t.Context(), snapshot.Identity.MachineID, snapshot.RegistrationVersion)
 				}
 			}
 			revoked <- err

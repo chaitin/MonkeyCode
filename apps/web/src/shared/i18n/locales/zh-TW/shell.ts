@@ -276,6 +276,8 @@ export default {
     title: "登入百智办公",
   },
   nav: {
+    sidebarTitle: "側邊欄",
+    sidebarDescription: "瀏覽工作區與對話。",
     hideSidebar: "收合側邊欄",
     account: "帳號",
     accountMenu: "帳號選單",

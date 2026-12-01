@@ -128,7 +128,14 @@ func (c *ResourceClient) ExpertDetails(ctx context.Context, id string) (map[stri
 			description = text
 		}
 		// description 与 required 在契约里是可选的，缺省按空说明、非必需处理
-		outSkills = append(outSkills, withLocalized(map[string]any{"id": skill["id"], "name": skill["name"], "description": description}, skill))
+		item := withLocalized(map[string]any{"id": skill["id"], "name": skill["name"], "description": description}, skill)
+		if command, ok := skill["command_name"].(string); ok {
+			item["command_name"] = command
+		}
+		if invokable, ok := skill["invokable"].(bool); ok {
+			item["invokable"] = invokable
+		}
+		outSkills = append(outSkills, item)
 	}
 	connectors, ok := manifest["connectors"].([]any)
 	if !ok {
@@ -193,6 +200,13 @@ func (c *ResourceClient) ExpertDetails(ctx context.Context, id string) (map[stri
 	}
 	if model, present := manifest["default_model_id"]; present {
 		out["default_model_id"] = model
+	}
+	if value := manifest["knowledge_base_ids"]; value != nil {
+		ids, ok := stringList(value)
+		if !ok {
+			return nil, invalid
+		}
+		out["knowledge_base_ids"] = ids
 	}
 	return out, nil
 }

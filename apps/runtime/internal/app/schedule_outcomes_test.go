@@ -77,8 +77,8 @@ func TestScheduleReceiptProcess(t *testing.T) {
 }
 
 func TestScheduleTerminalReceiptsAndRetry(t *testing.T) {
-	for _, tc := range []struct{ prompt, status, detail string }{{"报告已发出", "completed", ""}, {"手动停止", "interrupted", ""}, {"达到轮数上限", "completed", "max_turn_requests"}, {"crash", "unknown", "turn_unconfirmed"}, {"crash-before-ack", "unknown", "turn_unconfirmed"}, {"API error 429: fixture", "failed", "upstream_rate_limited"}, {"private upstream body", "failed", "engine_reported_failure"}} {
-		t.Run(tc.detail, func(t *testing.T) {
+	for _, tc := range []struct{ prompt, status, detail string }{{"报告已发出", "completed", ""}, {"手动停止", "interrupted", ""}, {"达到轮数上限", "completed", "max_turn_requests"}, {"crash", "interrupted", ""}, {"crash-before-ack", "interrupted", ""}, {"API error 429: fixture", "failed", "upstream_rate_limited"}, {"private upstream body", "failed", "engine_reported_failure"}} {
+		t.Run(tc.prompt, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 			defer cancel()
 			bin, err := os.Executable()

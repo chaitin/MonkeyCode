@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export default {
+  resultUnavailable: "找不到結果：已隱藏或移除。",
   video: "正在產生影片",
   image: "正在產生圖片",
   deck: "正在建立簡報",

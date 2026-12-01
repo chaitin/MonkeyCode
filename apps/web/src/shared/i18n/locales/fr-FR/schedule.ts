@@ -6,6 +6,7 @@
  */
 export default {
   schedule: {
+    noChatsYet: "Aucune conversation planifiée pour le moment",
     account_unavailable: "Le compte sur l'appareil d'exécution n'est pas disponible.",
     active: "Actifs",
     adaptive: "Suivi adaptatif",
@@ -195,7 +196,8 @@ export default {
     replaceUnknownRule: "Cette tâche possède une règle de répétition non utilisable. Choisissez une remplacement avant de la sauvegarder.",
     resetFilters: "Effacer les filtres",
     retryPreview: "Réessayer",
-    reviewRequired: "Dans l’historique, confirmez d’abord que l’exécution précédente a bien pris fin.",
+    unreadableTurn: "Impossible de lire l’état de ce tour. Actualiser relit son état sans relancer la tâche.",
+    reviewRequired: "Vérifiez l’exécution précédente dans l’historique. Si son état est indisponible, actualisez la page.",
     reviewRun: "Confirmer que cette exécution est terminée",
     reviewed: "Revu",
     rule: "Répéter",

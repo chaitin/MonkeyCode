@@ -276,6 +276,8 @@ export default {
     title: "MonkeyAI 로그인",
   },
   nav: {
+    sidebarTitle: "사이드바",
+    sidebarDescription: "작업 공간과 대화를 탐색합니다.",
     hideSidebar: "사이드바 접기",
     account: "계정",
     accountMenu: "계정 메뉴",

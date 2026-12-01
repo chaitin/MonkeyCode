@@ -116,6 +116,10 @@ export interface BrowserNode {
 }
 export interface BrowserText { title: string; url: string; text: string; offset: number; total: number; truncated: boolean; nextOffset?: number }
 export type BrowserSearchEngine = 'baidu' | 'bing' | 'google'
+/** 图标只能是小尺寸 PNG 快照，不能把搜索结果提供的网址作为聊天界面的图片地址。 */
+export function isSourceFavicon(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 2600 && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(value)
+}
 export const BROWSER_TEXT_LIMIT = 32 * 1024
 export interface BrowserSnapshot { snapshotId: string; frameId?: string; nodes: BrowserNode[]; truncated: boolean; omitted: number }
 export interface BrowserArtifact { id: string; kind: 'screenshot' | 'snapshot'; mimeType: string; size: number; width?: number; height?: number }

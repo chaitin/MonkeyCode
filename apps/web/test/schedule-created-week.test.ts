@@ -13,7 +13,7 @@ test('从卡片布局新建后仍留在卡片，不因运行日期切到周视�
   const root = createRoot(document.body.appendChild(document.createElement('div')))
   t.after(async () => {await act(async ()=>root.unmount()); dom.close()})
   const due = +new Date(2026, 11, 4, 19, 30)
-  const plans = [{id:'legacy',revision:1,enabled:true,next:0,name:'旧计划',prompt:'',rule:'daily'}]
+  const plans = [{id:'legacy',revision:1,enabled:true,next:Date.parse('2026-11-24T09:00:00+08:00'),name:'旧计划',prompt:'',rule:'daily',zone:'Asia/Shanghai',displayZone:'Asia/Tokyo'}]
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(), 'sonner': {toast:()=>{}},
     '@hugeicons/react': {HugeiconsIcon:()=>null}, '@hugeicons/core-free-icons': {},
@@ -24,8 +24,6 @@ test('从卡片布局新建后仍留在卡片，不因运行日期切到周视�
     '@/features/schedules/data': {
       ...scheduleData,
       blankPlan:()=>({id:'created',enabled:true,revision:0,next:due,name:'跨周提醒',prompt:'',rule:'daily'}),
-      dateText:(n:number)=>new Date(n).toISOString(),
-      nextRunText:(n:number)=>new Date(n).toISOString(),
       useScheduleData:()=>{
         const [,update]=useState(0)
         return {supported:true, refresh:async()=>update(v=>v+1), data:{plans:[...plans], runs:[], events:[]}}
@@ -37,6 +35,9 @@ test('从卡片布局新建后仍留在卡片，不因运行日期切到周视�
   function Page(){const {search}=useLocation();return h('div',{'data-query':search},h(SchedulesPage))}
   const button = (text:string) => [...document.querySelectorAll('button')].find(b=>b.textContent===text)!
   await act(async ()=>root.render(h(MemoryRouter,{initialEntries:['/schedules']},h(SidebarProvider,{defaultOpen:false},h(Page)))))
+  const pending = document.querySelector('.schedule-card footer span')!
+  assert.match(pending.textContent!, /10:00/)
+  assert.match(pending.getAttribute('title')!, /10:00.*Asia\/Tokyo/)
   await act(async ()=>button('schedule.newShort').click());await act(async ()=>button('保存测试任务').click())
   assert.equal(document.querySelector('[data-query]')?.getAttribute('data-query'),'')
   assert.equal(document.querySelector('.sw-board'), null)

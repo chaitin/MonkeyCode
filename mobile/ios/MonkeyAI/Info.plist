@@ -19,6 +19,12 @@
 		<string>en</string>
 		<string>zh-Hans</string>
 		<string>zh-Hant</string>
+		<string>zh-HK</string>
+		<string>fr</string>
+		<string>ja</string>
+		<string>ko</string>
+		<string>ru</string>
+		<string>th</string>
 	</array>
 	<key>CFBundleName</key>
 	<string>$(PRODUCT_NAME)</string>
@@ -78,6 +84,6 @@
 	  所以描述里要写清楚用途，避免用户以为 App 在后台偷偷录像。
 	-->
 	<key>NSCameraUsageDescription</key>
-	<string>用于扫描电脑上显示的配对二维码</string>
+	<string>Scan the pairing QR code shown on your computer.</string>
 </dict>
 </plist>

@@ -29,7 +29,7 @@ func steerInputDigest(input string) string {
 // kickQueue 在会话空闲时发出队首；锁外调用。
 func (m *Manager) kickQueue(s *LiveSession, sendIfPaused string) {
 	m.mu.Lock()
-	if m.deps.Closing() || s.phase == PhaseClosing || m.sessions[s.stored.ID] != s || s.submission != nil || s.cancelling != nil || m.busy(s) {
+	if m.deps.Closing() || s.phase == PhaseClosing || m.sessions[s.stored.ID] != s || s.submission != nil || s.handoff != nil || s.cancelling != nil || m.busy(s) {
 		m.mu.Unlock()
 		return
 	}
@@ -105,7 +105,7 @@ type dispatchClaim struct {
 
 // claimDispatch 校验并占住本会话的提交位，先公布准备中的条目；锁内。
 func (m *Manager) claimDispatch(s *LiveSession, id string, immediate bool) (*dispatchClaim, error) {
-	if s.submission != nil {
+	if s.submission != nil || s.handoff != nil {
 		return nil, queueError("正在提交另一条消息，请稍后再试")
 	}
 	queue, err := m.deps.Store.Queue(s.stored.ID)

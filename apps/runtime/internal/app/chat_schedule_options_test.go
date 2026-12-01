@@ -30,7 +30,7 @@ func TestChatPlanEditorParametersRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, _ := operationAppWithEngine(t, scheduleChoiceCatalog{}, engine.Options{Bin: bin}, access.SessionRead)
-	db, err := schedule.Open(t.TempDir(), "device")
+	db, err := schedule.OpenWithDeviceZone(t.TempDir(), "device", a.deviceScheduleZone)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,6 +59,80 @@ func TestChatPlanEditorParametersRoundTrip(t *testing.T) {
 		}
 		return a.chatSchedule(t.Context(), sid, "auto", "", tool, in)
 	}
+	t.Run("新任务使用设备时区，明确指定优先，已有任务不改期", func(t *testing.T) {
+		previous := a.opts.Device.Timezone
+		t.Cleanup(func() { a.opts.Device.Timezone = previous })
+		a.opts.Device.Timezone = "Asia/Shanghai"
+		args := map[string]any{"rule": "daily", "clock": "09:00", "startDate": "2099-11-27", "prompt": "整理日报"}
+		for _, zone := range []string{"Asia/Shanghai", "UTC"} {
+			wantNext := "2099-11-27T09:00:00+08:00"
+			if zone == "UTC" {
+				args["zone"] = zone
+				wantNext = "2099-11-27T09:00:00Z"
+			}
+			out, err := call("CronCreate", args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			job := out.(map[string]any)
+			if job["zone"] != zone || job["next_run_at"] != wantNext {
+				t.Fatal(job)
+			}
+		}
+		before, err := db.Plans()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := call("ScheduleWakeup", map[string]any{"delay_seconds": 60, "prompt": "检查进度"}); err == nil {
+			t.Fatal("暴露了自动跟进创建入口")
+		}
+		for _, bad := range []map[string]any{{"rule": "adaptive"}, {"stopWhen": "CI 通过"}} {
+			input := maps.Clone(args)
+			maps.Copy(input, bad)
+			if _, err := call("CronCreate", input); err == nil {
+				t.Fatal("接受了不支持的配置", bad)
+			}
+		}
+		after, err := db.Plans()
+		if err != nil || len(after) != len(before) {
+			t.Fatal("失败调用写入了任务", err)
+		}
+		interval := maps.Clone(args)
+		interval["rule"] = "interval:5m"
+		out, err := call("CronCreate", interval)
+		if err != nil {
+			t.Fatal(err)
+		}
+		job := out.(map[string]any)
+		p, err := db.Plan(job["id"].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Rule != "interval:5m" {
+			t.Fatal(p)
+		}
+		// 模拟升级前已保存的跟进任务。
+		p.ID, p.Rule, p.Zone, p.NewChat, p.At = uuid.NewString(), "adaptive", "Asia/Shanghai", false, time.Now().Add(time.Hour).UnixMilli()
+		p.StartDate = ""
+		if err := db.Save(p.ID, 0, p.Spec, true, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		a.opts.Device.Timezone = "America/New_York"
+		out, err = call("CronUpdate", map[string]any{"id": p.ID, "revision": p.Revision, "name": "再查进度"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		updated := out.(map[string]any)
+		next, err := time.Parse(time.RFC3339, updated["next_run_at"].(string))
+		if err != nil || updated["zone"] != p.Zone || updated["displayZone"] != "America/New_York" || updated["at"] != p.At || next.Unix() != p.At/1000 {
+			t.Fatal(updated)
+		}
+		delete(args, "zone")
+		newJob, err := call("CronCreate", args)
+		if err != nil || newJob.(map[string]any)["next_run_at"] != "2099-11-27T09:00:00-05:00" {
+			t.Fatal(newJob, err)
+		}
+	})
 	res, err := call("CronCreate", map[string]any{"rule": "weekdays", "clock": "09:00", "zone": "Asia/Shanghai", "name": "工作日", "prompt": "整理附件", "new_chat": true, "model": "kimi", "effort": "high", "color": "#123456", "attachments": []map[string]string{{"name": "note.txt", "uri": "workspace:note.txt"}}})
 	if err != nil {
 		t.Fatal(err)
@@ -138,33 +212,27 @@ func TestChatPlanEditorParametersRoundTrip(t *testing.T) {
 	t.Run("多步正文在保存时逐行编号", func(t *testing.T) {
 		steps := []string{"核对收件人。", "发送消息“早上好”。", "检查回执中的消息 ID。"}
 		want := "1. 核对收件人。\n2. 发送消息“早上好”。\n3. 检查回执中的消息 ID。"
-		for _, tool := range []string{"CronCreate", "ScheduleWakeup"} {
-			args := map[string]any{"steps": steps, "delay_seconds": 60}
-			if tool == "CronCreate" {
-				args = map[string]any{"steps": steps, "zone": "UTC", "rule": "daily", "clock": "09:00"}
+		out, err := call("CronCreate", map[string]any{"steps": steps, "zone": "UTC", "rule": "daily", "clock": "09:00"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		job := out.(map[string]any)
+		saved, err := db.Plan(job["id"].(string))
+		if err != nil || saved.Prompt != want || job["prompt"] != want {
+			t.Fatal(saved.Prompt, job, err)
+		}
+		for _, invalid := range []map[string]any{{"steps": steps, "prompt": "另一段正文"}, {"steps": []string{"第一步", " "}}, {"steps": []string{}}} {
+			invalid["id"], invalid["revision"] = saved.ID, saved.Revision
+			if _, err := call("CronUpdate", invalid); err == nil {
+				t.Fatalf("接受了无效步骤：%v", invalid)
 			}
-			out, err := call(tool, args)
-			if err != nil {
-				t.Fatal(err)
-			}
-			job := out.(map[string]any)
-			saved, err := db.Plan(job["id"].(string))
-			if err != nil || saved.Prompt != want || job["prompt"] != want {
-				t.Fatal(saved.Prompt, job, err)
-			}
-			for _, invalid := range []map[string]any{{"steps": steps, "prompt": "另一段正文"}, {"steps": []string{"第一步", " "}}, {"steps": []string{}}} {
-				invalid["id"], invalid["revision"] = saved.ID, saved.Revision
-				if _, err := call("CronUpdate", invalid); err == nil {
-					t.Fatalf("接受了无效步骤：%v", invalid)
-				}
-			}
-			out, err = call("CronUpdate", map[string]any{"id": saved.ID, "revision": saved.Revision, "steps": steps[:2]})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := out.(map[string]any)["prompt"]; got != strings.Join(strings.Split(want, "\n")[:2], "\n") {
-				t.Fatal(got)
-			}
+		}
+		out, err = call("CronUpdate", map[string]any{"id": saved.ID, "revision": saved.Revision, "steps": steps[:2]})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := out.(map[string]any)["prompt"]; got != strings.Join(strings.Split(want, "\n")[:2], "\n") {
+			t.Fatal(got)
 		}
 	})
 	p, err := db.Plan(id)

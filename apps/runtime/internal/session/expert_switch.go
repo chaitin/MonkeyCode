@@ -35,6 +35,8 @@ func (m *Manager) recoverExpertSwitch(ctx context.Context, s *LiveSession) error
 	patch := store.StatePatch{"pendingExpertSwitch": (*store.ExpertSwitchIntent)(nil)}
 	if *state.ExpertID == pending.TargetID && *state.ResourceRevision == pending.ResourceRevision {
 		patch["expertId"], patch["capabilities"] = pending.TargetID, pending.Capabilities
+		patch["returnExpertId"] = pending.ReturnExpertID
+		patch["taskConnectorOverrides"] = pending.TaskConnectorOverrides
 		patch["resourceRevision"], patch["resourceIds"] = pending.ResourceRevision, pending.ResourceIDs
 		patch["resourcePreferences"], patch["resourcePreferencesRevision"] = pending.Preferences, preferencesRevision(s)+1
 	} else if *state.ExpertID != pending.PreviousID || *state.ResourceRevision >= pending.ResourceRevision {
@@ -58,7 +60,7 @@ func (m *Manager) recoverExpertSwitch(ctx context.Context, s *LiveSession) error
 	s.resourceSignature = ""
 	s.resourceSnapshot = nil
 	m.resources.clearPending(s, true)
-	if *state.ExpertID == pending.PreviousID {
+	if *state.ResourceRevision != pending.ResourceRevision {
 		m.resources.library().Discard(s.stored.ID, pending.ResourceRevision)
 	}
 	return nil
@@ -106,12 +108,19 @@ func (m *Manager) ensureDesignWorkspace(ctx context.Context, s *LiveSession) err
 }
 
 func (m *Manager) SetExpert(ctx context.Context, id, target string, client Client, expectedRevision *uint64) (map[string]any, error) {
+	return m.setExpert(ctx, id, target, client, expectedRevision, nil)
+}
+
+func (m *Manager) setExpert(ctx context.Context, id, target string, client Client, expectedRevision *uint64, handoff *expertHandoff) (map[string]any, error) {
 	s, err := m.must(id)
 	if err != nil {
 		return nil, err
 	}
 	var result map[string]any
-	err = m.configureSession(ctx, s, false, expectedRevision, func() error {
+	err = m.configure(ctx, s, false, expectedRevision, handoff != nil, func() error {
+		if handoff != nil && !handoff.valid() {
+			return errors.New("专家交接已失效")
+		}
 		if err := m.deps.EnsureEngine(ctx); err != nil {
 			return err
 		}
@@ -122,7 +131,18 @@ func (m *Manager) SetExpert(ctx context.Context, id, target string, client Clien
 			return err
 		}
 		m.mu.Lock()
-		if s.stored.ExpertID == target {
+		var returnID *string
+		if handoff != nil && handoff.mode == "task" {
+			returnID = s.stored.ReturnExpertID
+			if returnID == nil && target != s.stored.ExpertID {
+				previous := s.stored.ExpertID
+				returnID = &previous
+			}
+			if returnID != nil && *returnID == target {
+				returnID = nil
+			}
+		}
+		if s.stored.ExpertID == target && (returnID == nil) == (s.stored.ReturnExpertID == nil) {
 			result = map[string]any{"expertId": target, "_meta": map[string]any{"configurationRevision": s.stored.ConfigurationRevision}}
 			m.mu.Unlock()
 			m.watch(s, client)
@@ -141,6 +161,14 @@ func (m *Manager) SetExpert(ctx context.Context, id, target string, client Clien
 		}
 		m.mu.Lock()
 		preferences := m.resources.preferences(s).Clone()
+		// 先从用户自己的选择解析新角色，不能把上一位临时专家的依赖带过去。
+		for key, explicitlyOff := range s.stored.TaskConnectorOverrides {
+			if explicitlyOff {
+				preferences.Enabled[key] = false
+			} else {
+				delete(preferences.Enabled, key)
+			}
+		}
 		model, err := m.savedSessionConfig(s.stored.Model, s.stored.Thinking)
 		active := isActive(s)
 		m.mu.Unlock()
@@ -194,10 +222,18 @@ func (m *Manager) SetExpert(ctx context.Context, id, target string, client Clien
 			return errors.New(resolved.Problem)
 		}
 		preferences.ConnectorBindings = resolved.Bindings
+		var overrides map[string]bool
 		if expert != nil {
 			for _, dependency := range expert.Definition.Connectors {
 				if dependency.Required {
-					preferences.Enabled[store.ConnectorEnabledKey(dependency.ConnectorID)] = true
+					key := store.ConnectorEnabledKey(dependency.ConnectorID)
+					if on, exists := preferences.Enabled[key]; returnID != nil && !on {
+						if overrides == nil {
+							overrides = make(map[string]bool)
+						}
+						overrides[key] = exists
+					}
+					preferences.Enabled[key] = true
 				}
 			}
 		}
@@ -246,6 +282,7 @@ func (m *Manager) SetExpert(ctx context.Context, id, target string, client Clien
 		}
 		view := viewOf(s)
 		view.Capabilities = capabilities
+		view.taskExpert = returnID != nil
 		cfg := m.resources.decorate(m.resources.library().Configuration(m.resources.nextRevision(s), m.resources.deps.apiKey(), expert, &preferences, resolved.Connectors), preferences, view.scope(), expert, m.deps.Clients.Language(client))
 		if problem := m.resources.nameProblem(cfg, expert); problem != "" {
 			m.mu.Unlock()
@@ -255,7 +292,7 @@ func (m *Manager) SetExpert(ctx context.Context, id, target string, client Clien
 			m.mu.Unlock()
 			return err
 		}
-		pending := &store.ExpertSwitchIntent{PreviousID: s.stored.ExpertID, TargetID: target, ResourceRevision: cfg.Revision, ResourceIDs: m.resources.ids(cfg), Capabilities: capabilities, Preferences: preferences}
+		pending := &store.ExpertSwitchIntent{PreviousID: s.stored.ExpertID, TargetID: target, ReturnExpertID: returnID, TaskConnectorOverrides: overrides, ResourceRevision: cfg.Revision, ResourceIDs: m.resources.ids(cfg), Capabilities: capabilities, Preferences: preferences}
 		if err := m.writeState(s, store.StatePatch{"pendingExpertSwitch": pending}, false); err != nil {
 			s.stored.PendingExpertSwitch = nil
 			m.mu.Unlock()
@@ -281,7 +318,7 @@ func (m *Manager) SetExpert(ctx context.Context, id, target string, client Clien
 			return err
 		}
 		m.mu.Lock()
-		adopted = s.stored.ExpertID == target
+		adopted = s.stored.ExpertID == target && s.stored.ResourceRevision != nil && *s.stored.ResourceRevision == cfg.Revision
 		if adopted {
 			if recovered != nil {
 				setPhase(s, PhaseReady, m.log)

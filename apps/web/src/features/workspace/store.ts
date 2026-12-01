@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 Zustand、宿主能力、WorkspaceScope、设备文件引用及会话界面偏好。
  * [OUTPUT]: 工作区状态、导航、工具能力判断及已有批注原网页的内存编辑请求，不重载页面；宿主关闭设计能力时不打开或恢复画布。只有显式打开工具才追加面板，目标工具已打开时交换位置，未打开时替换当前面板。打开目录和选择文件只改当前面板里的位置，不新开组件。排列方式按账号与会话保存，文件和目录保留来源；旧变更入口归一到文件，范围、目录开关与宽度按会话保存。外部打开文件默认显示工作区文件，树内选择保留显式筛选。
- * [POS]: workspace 页签、文件选择和导航状态；本机 HTML 浏览保留源码选择与来源，并复用浏览器面板；按账号与会话隔离内存视图。
+ * [POS]: workspace 页签、文件选择和导航状态；显式打开文件单独计次，不改变页签身份；本机 HTML 浏览保留源码选择与来源，并复用浏览器面板；按账号与会话隔离内存视图。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { create } from 'zustand'
@@ -41,6 +41,7 @@ export interface WorkspaceView {
   panels?: WorkbenchTool[]
   layout?: WorkbenchLayout
   files: FileSelection | null
+  fileOpenRevision?: number
   /** 仅保存在本窗口、当前账号和会话的内存中。 */
   fileTabs?: FileSelection[]
   /** 仅兼容迁移旧内存视图；新选择统一写入 files。 */
@@ -165,7 +166,7 @@ export const useWorkspacePanel = create<{
         ...(!existing?.navigation && panels.includes('browser') && saved.browserBackend === 'embedded' && saved.browserUrl ? { navigation: { id: 1, url: saved.browserUrl } } : {}),
       })
     },
-    selectFile: (scope, file, fileScope) => patch(scope, { tab: 'files', files: file, directoryOrigin: file.origin, fileScope: fileScope ?? 'all', deliverables: undefined }),
+    selectFile: (scope, file, fileScope) => patch(scope, { tab: 'files', files: file, fileOpenRevision: (get().views[key(scope)]?.fileOpenRevision ?? 0) + (file.position ? 0 : 1), directoryOrigin: file.origin, fileScope: fileScope ?? 'all', deliverables: undefined }),
     closeFileTab: (scope, file) => {
       const view = get().views[key(scope)], tabs = view?.fileTabs ?? [], id = fileTabKey(scope, file)
       const index = tabs.findIndex(item => fileTabKey(scope, item) === id)

@@ -146,6 +146,13 @@ export default {
     originalClosed: "La página original está cerrada. No se puede editar esta anotación."
   },
   browserControl: {
+    searchSources_one: "Ver fuentes de búsqueda ({{count}})",
+    moreSources_one: "Fuentes adicionales: {{count}}",
+    searchSources_many: "Ver fuentes de búsqueda ({{count}})",
+    moreSources_many: "Fuentes adicionales: {{count}}",
+    searchSources_other: "Ver fuentes de búsqueda ({{count}})",
+    moreSources_other: "Fuentes adicionales: {{count}}",
+    fewerSources: "Mostrar menos fuentes",
     backToPage: "Volver a la página",
     checking: "Verificando conexión…",
     cloud: "Navegador en la nube",

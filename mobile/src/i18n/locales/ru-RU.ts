@@ -472,6 +472,7 @@ export const ruRU = {
     workspaceLabel: '{type}: {name}, показать полное имя и каталог',
   },
   workspace: {
+    terminalKeys: 'Вспомогательные клавиши терминала',
     filesCount: { one: '{count} файл', few: '{count} файла', many: '{count} файлов', other: '{count} файла' },
     sessionWorkspaceParent: '{path}/рабочее пространство сеанса',
     truncated: '· ранний вывод обрезан',

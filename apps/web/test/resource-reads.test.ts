@@ -57,6 +57,21 @@ test('resource getters use the data channel and preserve complete detail and ETa
   assert.equal(seen.length, CONFIG_RESOURCE_READ_METHODS.length)
 })
 
+test('远程桌面读取内置专家走执行设备，共享账号专家仍走控制端', async t => {
+  const f = fixture(t, true, true)
+  const deviceReads: string[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: RequestInfo | URL, init?: RequestInit) => {
+    const {method, params} = JSON.parse(String(init?.body))
+    assert.equal(method, '_monkeyai/resources/experts/details'); deviceReads.push(params.id)
+    return Response.json({target:f.identity, result:{prompt:'设备角色说明'}})
+  })
+  const settings = f.store.getState()
+  assert.equal((await settings.getExpertDetails('monkeyai-design', true)).prompt, '设备角色说明')
+  await settings.getExpertDetails('shared')
+  assert.deepEqual(deviceReads, ['monkeyai-design'])
+  assert.deepEqual(f.accountReads, [{method:'_monkeyai/resources/experts/details',params:{id:'shared'}}])
+})
+
 test('桌面的账号图片、专家详情和标签可在设备数据通道断开时读取', async t => {
   const f = fixture(t, false, true)
   f.reader.detach()

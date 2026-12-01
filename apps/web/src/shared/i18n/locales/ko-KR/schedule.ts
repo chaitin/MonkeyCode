@@ -6,6 +6,7 @@
  */
 export default {
   schedule: {
+    noChatsYet: "예약된 대화가 아직 없습니다",
     account_unavailable: "실행 장치의 계정이 사용할 수 없습니다.",
     active: "활성",
     adaptive: "적응형 후속",
@@ -195,7 +196,8 @@ export default {
     replaceUnknownRule: "이 작업은 사용할 수 없는 반복 규칙을 가지고 있습니다. 저장 전에 대체 규칙을 선택하세요.",
     resetFilters: "필터 초기화",
     retryPreview: "다시 시도",
-    reviewRequired: "실행 기록에서 이전 실행이 이미 중지되었는지 먼저 확인하세요.",
+    unreadableTurn: "이번 대화 상태를 읽을 수 없습니다. 새로 고침은 상태만 다시 읽으며 작업을 다시 실행하지 않습니다.",
+    reviewRequired: "실행 기록에서 이전 실행을 확인하세요. 상태를 읽을 수 없다면 새로 고침하세요.",
     reviewRun: "이번 실행이 중지되었음을 확인",
     reviewed: "검토됨",
     rule: "반복",

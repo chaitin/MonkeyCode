@@ -636,6 +636,16 @@ func (r *ResourceSync) SkillContent(ctx context.Context, id string) (map[string]
 
 var skillBody = regexp.MustCompile(`(?s)^\x{FEFF}?---\r?\n.*?\r?\n(?:---|\.\.\.)(?:\r?\n|$)`)
 
+// ExpertPickerDirectory captures public expert and skill rows together, never after logout.
+func (r *ResourceSync) ExpertPickerDirectory() ([]ServerExpert, []ServerSkill) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.stopped {
+		return nil, nil
+	}
+	return append([]ServerExpert(nil), r.experts...), append([]ServerSkill(nil), r.skills...)
+}
+
 // ServerExperts 是服务端专家。
 func (r *ResourceSync) ServerExperts() []ServerExpert {
 	r.mu.Lock()

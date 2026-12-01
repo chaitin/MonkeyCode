@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖目标页面的 document 与 location；调用方提供分页位置、长度或搜索引擎。
- * [OUTPUT]: 导出 readPageText，返回分页正文；readSearchContent 提取搜索候选。
+ * [OUTPUT]: 返回分页正文、搜索候选和明确标为站点图标的像素或地址。
  * [POS]: 内置浏览器研究入口与共享 CDP 执行器的正文读取函数；序列化后不依赖闭包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,7 +15,7 @@ export function readPageText(offset: number, limit: number): BrowserText {
 }
 
 // -- 搜索页面只提取候选内容；URL 与长度在宿主再次校验。 --
-export function readSearchContent(engine: BrowserSearchEngine, limit: number) {
+export function readSearchContent(engine: BrowserSearchEngine, limit: number, snapshot?: typeof snapshotFavicon) {
   const input = document.querySelector<HTMLInputElement | HTMLTextAreaElement>('#kw, input[name="wd"], input[name="q"], textarea[name="q"]')
   const summary = engine === 'baidu' ? Array.from(document.querySelectorAll<HTMLElement>('div,section')).find(node => {
     const text = node.innerText || ''
@@ -26,7 +26,71 @@ export function readSearchContent(engine: BrowserSearchEngine, limit: number) {
     const card = link.closest('.b_algo, .result, .c-container') ?? link
     const snippet = card.querySelector('.b_caption p, .c-abstract, .c-span-last, .content-right_8Zs40')
     const direct = card.getAttribute('mu') || card.getAttribute('data-landurl') || link.getAttribute('data-landurl')
-    return { title: link.textContent || '', url: direct || link.href, snippet: snippet?.textContent || '' }
+    // 只取搜索结果明确标记的站点图标，不拿封面图、广告图片代替它。
+    const icon = card.querySelector<HTMLImageElement>('.b_favicon img, img.b_favicon, .XNo5Ab img, img.XNo5Ab, .c-img-source img, img.c-img-source, img[class*="source-icon"], .c-source img')
+    const favicon = icon && snapshot?.(icon)
+    const faviconUrl = icon?.currentSrc || icon?.src
+    return { title: link.textContent || '', url: direct || link.href, snippet: snippet?.textContent || '', ...(favicon ? { favicon } : faviconUrl && /^https?:/.test(faviconUrl) && faviconUrl.length <= 4096 ? { faviconUrl } : {}) }
   })
   return { pageUrl: location.href, pageQuery: input?.value || '', summary: summary?.innerText || '', hits }
+}
+
+// 这些函数会被序列化到浏览器内执行，不引用模块作用域；只把重绘过的像素带回宿主。
+export function snapshotFavicon(image: HTMLImageElement): string | undefined {
+  if (!image.complete || image.naturalWidth < 2 || image.naturalHeight < 2) return
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 20
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    const scale = 20 / Math.max(image.naturalWidth, image.naturalHeight)
+    const w = image.naturalWidth * scale, h = image.naturalHeight * scale
+    ctx.drawImage(image, (20 - w) / 2, (20 - h) / 2, w, h)
+    const data = canvas.toDataURL('image/png')
+    return data.length <= 2600 ? data : undefined
+  } catch { return undefined } // 无权读取跨域像素时不绕过浏览器限制。
+}
+
+export async function readPageFavicon(expectedURL: string, snapshot: typeof snapshotFavicon): Promise<string | undefined> {
+  if (location.href !== expectedURL || !/^https?:$/.test(location.protocol) || document.contentType !== 'text/html') return
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 900)
+  try {
+    const candidates = Array.from(document.querySelectorAll<HTMLLinkElement>('head link[rel~="icon" i]')).map(link => link.href)
+    candidates.push(new URL('/favicon.ico', location.origin).href)
+    const urls = [...new Set(candidates)].filter(value => {
+      try {
+        const u = new URL(value)
+        if (u.protocol === 'data:') return value.length < 65536 && /^data:image\/(png|x-icon|vnd[.]microsoft[.]icon);base64,/i.test(value)
+        return u.origin === location.origin && !u.username && !u.password
+      } catch { return false }
+    })
+    for (const url of urls.slice(0, 3)) {
+      if (controller.signal.aborted) break
+      let blobURL = ''
+      try {
+        const res = await fetch(url, { credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal: controller.signal })
+        if (!res.ok || !res.body || Number(res.headers.get('content-length')) > 65536) { await res.body?.cancel(); continue }
+        const reader = res.body.getReader(), chunks: ArrayBuffer[] = []
+        let total = 0
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          total += value.byteLength
+          if (total > 65536) { await reader.cancel(); break }
+          chunks.push(new Uint8Array(value).buffer)
+        }
+        if (!total || total > 65536) continue
+        blobURL = URL.createObjectURL(new Blob(chunks, {type:res.headers.get('content-type')?.split(';')[0] || 'image/x-icon'}))
+        const image = new Image(); image.src = blobURL
+        if (controller.signal.aborted) return
+        const stopDecode = () => { image.removeAttribute('src') }
+        controller.signal.addEventListener('abort', stopDecode, { once: true })
+        try { await image.decode() } finally { controller.signal.removeEventListener('abort', stopDecode) }
+        const data = snapshot(image)
+        if (data) return data
+      } catch { /* 站点图标非必需，失败不影响正文读取。 */ }
+      finally { if (blobURL) URL.revokeObjectURL(blobURL) }
+    }
+  } finally { clearTimeout(timer) }
 }

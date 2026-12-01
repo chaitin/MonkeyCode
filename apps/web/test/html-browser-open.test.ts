@@ -80,7 +80,7 @@ async function fixture(t: TestContext, options: { remote?: boolean; native?: boo
     './FileSource': { FileSource: () => React.createElement('pre', { 'data-source': true }, '源码') },
     './FileChanges': { FileChanges: () => React.createElement('pre', { 'data-diff': true }, '改动') },
     './HtmlPreview': { HtmlPreview: () => React.createElement('div', { 'data-old-html': true }, '旧预览') },
-    './MarkdownPreview': { MarkdownPreview: () => React.createElement('div', { 'data-markdown': true }) },
+    './MarkdownPreview': { MarkdownPreview: ({ content }: { content: string }) => React.createElement('div', { 'data-markdown': true }, content) },
     './OfficePreview': { OfficePreview: () => React.createElement('div', { 'data-office': true }) },
     './VideoFilePreview': { VideoFilePreview: () => React.createElement('div', { 'data-video': true }) },
     './NativeViewport': { NativeViewport: ({ active, onVisibilityChange, children }: React.PropsWithChildren<{ active?: boolean; onVisibilityChange?: (visible: boolean) => void }>) => {
@@ -166,6 +166,29 @@ test('文件树 HTML 入口同样打开浏览器，保留其他工具且可重�
   await f.click('[data-tree-path="index.html"]')
   assert.equal(f.navigations.length, 2)
   assert.deepEqual(f.view().panels, ['terminal', 'browser'])
+})
+
+test('再次打开同一文档时重新读取；较早的读取不能盖过新版', async t => {
+  const f = await fixture(t)
+  const file = { source: 'workspace', path: 'README.md', mode: 'preview' } as const
+  let content = '初稿'
+  const preview = (): SessionFilePreview => ({ path: file.path, kind: 'markdown', content })
+  const shown = () => f.mount.querySelector('[data-markdown]')?.textContent
+  f.readWith(async () => preview())
+  await f.select(file)
+  assert.equal(shown(), '初稿')
+
+  let finishOld!: (result: SessionFilePreview) => void
+  f.readWith(() => new Promise(resolve => { finishOld = resolve }))
+  await f.select(file)
+  assert.equal(shown(), undefined, '读取期间不把初稿当成新版显示')
+  content = '定稿'
+  f.readWith(async () => preview())
+  await f.click('[data-tree-path="README.md"]')
+  assert.equal(shown(), '定稿')
+  await React.act(async () => finishOld({ ...preview(), content: '过期稿' }))
+  assert.equal(shown(), '定稿')
+  assert.equal(f.view().fileTabs?.length, 1)
 })
 
 test('浏览器已打开时复用唯一实例并保留终端', async t => {

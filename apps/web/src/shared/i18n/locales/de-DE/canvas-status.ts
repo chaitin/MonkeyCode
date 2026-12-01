@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export default {
+  resultUnavailable: "Dieses Ergebnis ist ausgeblendet oder wurde entfernt und kann nicht angezeigt werden.",
   video: "Video wird generiert",
   image: "Bild wird generiert",
   deck: "Präsentation wird erstellt",

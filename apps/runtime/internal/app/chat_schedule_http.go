@@ -77,7 +77,6 @@ func chatToolCatalog(adaptive bool) []scheduleTool {
 		tool("CronList", "查询当前聊天创建的任务、ID、修订号和下次时间。", nil, nil),
 		chatPlanTool("CronUpdate"),
 		tool("CronDelete", "取消当前聊天创建的任务。使用查询到的 id 和 revision。", []string{"id", "revision"}, map[string]string{"id": "string", "revision": "integer"}),
-		withScheduleBody(tool("ScheduleWakeup", "首次检查后创建回到当前聊天的自动跟进；delay_seconds 为 60 至 3600，须提供任务正文。", []string{"delay_seconds"}, map[string]string{"delay_seconds": "integer"})),
 	}
 }
 func (a *App) ScheduleHTTP(w http.ResponseWriter, r *http.Request) {
@@ -157,11 +156,14 @@ func (a *App) ScheduleHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(reply)
 }
 func validateToolArgs(adaptive bool, name string, raw json.RawMessage) error {
+	return validateCatalogArgs(chatToolCatalog(adaptive), name, raw)
+}
+func validateCatalogArgs(catalog []scheduleTool, name string, raw json.RawMessage) error {
 	var args map[string]json.RawMessage
 	if json.Unmarshal(raw, &args) != nil || args == nil {
 		return fmt.Errorf("参数必须是对象")
 	}
-	for _, t := range chatToolCatalog(adaptive) {
+	for _, t := range catalog {
 		if t.Name != name {
 			continue
 		}
@@ -182,5 +184,5 @@ func validateToolArgs(adaptive bool, name string, raw json.RawMessage) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("未知定时工具")
+	return fmt.Errorf("未知工具：%s", name)
 }

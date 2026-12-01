@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 runtime、会话存储文件与协议金样。
- * [OUTPUT]: 验证检查点版本 10、重放格式 11 和退出重启后的历史保真。
+ * [OUTPUT]: 验证检查点版本 13、重放格式 11 和退出重启后的历史保真。
  * [POS]: 磁盘格式契约；错误详情的版本 5 恢复由 error-details.test.ts 验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -33,9 +33,9 @@ test('a finished conversation is stored as meta.json, events.jsonl and replay.js
   // 字节偏移随临时目录的路径长度变，只核对它们在
   const files = JSON.parse(JSON.stringify(n.value(sessionFiles(rt.profileDir))).replace(/"(events_offset|replay_bytes)":\d+/g, '"$1":"<bytes>"'))
   expectGolden('storage-session', files)
-  // 检查点 v12 从原始事件重建定时任务摘要；事件与重放格式不变，旧 profile 兼容性另有固定样本验证。
+  // v13 为回答补回搜索来源；旧 profile 的迁移另用冻结样本验证。
   const meta = files['<id:1>/meta.json'] as { schema_version: number; replay_version: number }
-  assert.equal(meta.schema_version, 12)
+  assert.equal(meta.schema_version, 13)
   assert.equal(meta.replay_version, 11)
   for (const line of files['<id:1>/replay.jsonl'] as { version: number }[]) assert.equal(line.version, 11)
 

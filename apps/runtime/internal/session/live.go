@@ -52,6 +52,8 @@ type PromptResponse struct {
 
 // activeTurn 是等待引擎 turn/stopped 的一轮。
 type activeTurn struct {
+	handoff         *expertHandoff // Applied only after this exact turn completes normally.
+	skillOwner      Client         // 只允许本轮直接输入的本机页面管理技能；不向后来打开会话的观察者借权。
 	adaptiveRun     string
 	unattended      bool
 	schedulePreview string
@@ -82,6 +84,7 @@ func (t *activeTurn) reject(err error) {
 
 // submission 是正在提交的一条输入。
 type submission struct {
+	skillOwner        Client
 	adaptiveRun       string
 	unattended        bool
 	onScheduleMessage func(string)
@@ -142,6 +145,7 @@ type LiveSession struct {
 	modelConfigStale bool
 	// configuring 串行化会话配置与新输入
 	expertSwitching bool
+	handoff         *expertHandoff // Reserves the idle boundary until the handoff is acknowledged.
 	configuring     sync.Mutex
 	scheduled       bool // 配置锁保护；后台执行期间不接受交互式配置变更。
 	compaction      *compactionOutcome

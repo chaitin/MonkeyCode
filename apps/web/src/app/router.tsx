@@ -7,6 +7,8 @@
 import { useSyncExternalStore, type ReactNode } from 'react'
 import { createBrowserRouter, Navigate, Outlet, useLocation, useParams } from 'react-router'
 import { AppShell } from './shell/AppShell'
+import { CreatedResourceCard } from './shell/CreatedResourceCard'
+import { CreationReceiptRenderer } from '@/features/sessions/CreatedResourceCard'
 import { useAuth } from '@/entities/account/store'
 import { AccountWorkspace } from './AccountWorkspace'
 import { SETTINGS_SECTIONS } from '@/features/settings/sections'
@@ -20,6 +22,7 @@ import { SessionRemindersPage } from '@/pages/SessionRemindersPage'
 import { onConnection } from '@/services/acp'
 import { clientSessionReads } from '@/services/acp/session-reads'
 import { useScheduleSupport } from '@/features/schedules/data'
+import { useSessions } from '@/features/sessions/store'
 import { SessionCreationPage } from '@/pages/SessionCreationPage'
 import { MediaProjectPage } from '@/pages/MediaProjectPage'
 import { KnowledgeBasePage } from '@/pages/KnowledgeBasePage'
@@ -50,9 +53,12 @@ function SchedulesRoute() {
 
 function SessionRoute() {
   const supported = useScheduleSupport(), query = new URLSearchParams(useLocation().search)
-  const { id } = useParams(), plan = supported && query.get('schedule')
-  return <SessionPage scheduledConversation={Boolean(plan && query.has('run'))}
-    runHistory={plan && id ? <ScheduleRunMenu key={plan} plan={plan} /> : undefined} />
+  const { id } = useParams()
+  const session = useSessions(s => s.sessions.find(item => item.id === id))
+  const plan = supported && (query.get('schedule') || session?.schedulePlanId)
+  const run = query.get('run') ?? (plan === session?.schedulePlanId ? session?.scheduleRunId : null) ?? null
+  return <SessionPage scheduledConversation={Boolean(plan && run)}
+    runHistory={plan && id ? <ScheduleRunMenu key={plan} plan={plan} selected={run} /> : undefined} />
 }
 
 // 兼容原来的设置链接；直接访问时在首页上打开对应分区的弹窗。
@@ -91,7 +97,7 @@ export const router = createBrowserRouter([
       { path: '/settings/:section?', element: <SettingsRedirect /> },
       {
         path: '/',
-        element: <AppShell />,
+        element: <CreationReceiptRenderer.Provider value={CreatedResourceCard}><AppShell /></CreationReceiptRenderer.Provider>,
         children: [
           { index: true, element: <HomePage />, errorElement: <RouteErrorPage /> },
           { path: 'schedules/:planId?', element: <SchedulesRoute />, errorElement: <RouteErrorPage /> },

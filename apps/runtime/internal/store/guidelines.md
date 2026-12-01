@@ -99,3 +99,4 @@
 `localconfig.go` 将对话、图片和视频默认模型分别保存在账号 `prefs.json` 的 `default_model_id`、`default_image_model_id`、`default_video_model_id`。媒体写入只修改指定用途，空字符串清除；会话快照仍由 `state.go` 保存。
 
 [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+- `search_sources.go`：从成功的联网搜索结果提取网页标题与 HTTP(S) 地址；收尾按调用顺序去重并只写入最终回答。检查点版本 13 为旧会话重建同一份来源，不从正文推断。

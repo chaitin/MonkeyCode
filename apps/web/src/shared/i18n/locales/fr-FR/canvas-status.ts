@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export default {
+  resultUnavailable: "Impossible de localiser ce résultat. Il est masqué ou a été supprimé.",
   video: "Génération de la vidéo",
   image: "Génération de l’image",
   deck: "Création de la présentation",

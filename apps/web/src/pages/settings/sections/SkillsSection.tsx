@@ -7,6 +7,10 @@
  */
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
+import { readDraftLinks, reconcileDraft } from '@/features/sessions/skill-draft-links'
+import { clientFileReferences } from '@/services/acp/file-references'
+import { useSessions } from '@/features/sessions/store'
 import { toast } from 'sonner'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { BookOpen01Icon, FileZipIcon, Folder01Icon, PencilEdit02Icon, Search01Icon } from '@hugeicons/core-free-icons'
@@ -42,7 +46,25 @@ import { ErrorCode } from '@monkeyai/protocol'
 export function SkillsSection() {
   const { canWrite } = useResourcePolicy()
   const { t } = useTranslation()
+  const navigate = useNavigate()
+  const draftScope = useAuth(s => s.account?.id || '')
+  const [links, setLinks] = useState(() => readDraftLinks(draftScope))
+  useEffect(() => {
+    const refresh = () => setLinks(readDraftLinks(draftScope))
+    refresh(); window.addEventListener('skill-draft-links', refresh); window.addEventListener('storage', refresh)
+    return () => { window.removeEventListener('skill-draft-links', refresh); window.removeEventListener('storage', refresh) }
+  }, [draftScope])
   const remote = windowTarget()?.transport === 'relay'
+  const ready = useSessions(s => s.ready)
+  useEffect(() => {
+    if (remote || !draftScope || !ready) return
+    const checks = new AbortController()
+    for (const link of readDraftLinks(draftScope)) {
+      void reconcileDraft(draftScope, link.workspace ?? '', link.session, link.dir, false,
+        (session, path, refresh) => clientFileReferences.resolveCurrent(session, path, refresh), checks.signal)
+    }
+    return () => checks.abort()
+  }, [remote, draftScope, ready])
   const userId = useAuth((s) => s.account?.user.id)
   const { config, loading, error, catalogReadOnly } = useSettingsData()
   const accountKey = useAuth((s) => [s.account?.user.id, s.account?.server?.url].join('\n'))
@@ -161,6 +183,7 @@ export function SkillsSection() {
         {RESOURCE_CATEGORIES.map(category => <TabsContent key={category} value={category}>
           {category === query.source && <div className="flex min-w-0 flex-col gap-3">
             <div ref={listRef}>
+              {category==='mine' && !remote && !query.defaultOnly && links.filter(l=>l.name.toLowerCase().includes(query.text.toLowerCase())).map(l=><button key={JSON.stringify([l.session,l.dir])} className="flex w-full items-center justify-between rounded-lg border p-3" onClick={()=>void navigate('/sessions/'+encodeURIComponent(l.session))}><strong>{l.name}</strong><span className="text-xs text-muted-foreground">{t('skillDraft.returnToChat')}</span></button>)}
               {catalogPending ? <div className="resource-empty"><SectionLoading /></div>
                 : catalogFailed ? <ResourceEmpty title={t('settings.skills.catalogLoadFailed')} actions={retryCatalog} />
                 : <ResourceList label={t('settings.sections.skills')} empty={!total}

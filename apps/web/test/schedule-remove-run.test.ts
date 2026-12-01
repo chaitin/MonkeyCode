@@ -24,7 +24,8 @@ test('同一轮运行在两个时区分属两天，切换语言后仍按打开�
   const i18n = await initTestI18n(...languages)
   const plan = { id:'tokyo', name:'東京 · القاهرة', zone:'Asia/Tokyo' }
   const due = Date.UTC(2026, 0, 2, 7, 30)
-  const run = { id:'january-run', plan:plan.id, name:plan.name, due, status:'unknown', removable:false }
+  const run = { id:'january-run', plan:plan.id, name:plan.name, due, status:'unknown', removable:false, sessionStatusUnavailable:true }
+  let reads = 0
   const q = new URLSearchParams('tab=runs')
   const writes: unknown[] = []
   const wrapper = ({children}: {children?:ReactNode}) => createElement('div', {}, children)
@@ -37,18 +38,22 @@ test('同一轮运行在两个时区分属两天，切换语言后仍按打开�
     '@/features/sessions/store': {useSessions:(select:(v:object)=>unknown)=>select({ready:true})},
     '@/services/host': {host:{},windowTarget:()=>null}, '@/services/acp': {supportsScheduleCalendar:()=>true},
     '@/features/schedules/data': {...scheduleData,
-      useScheduleData:()=>({supported:true, data:{plans:q.has('plan') ? [plan] : [], runs:[run]}, refresh:async()=>{}}),
+      useScheduleData:()=>({supported:true, data:{plans:q.has('plan') ? [plan] : [], runs:[run]}, refresh:async()=>{reads++}}),
       scheduleRequest:async (method:string, params:unknown)=>{writes.push([method,params])}},
   })
   const {SchedulesPage} = loader.load(loader.source('pages/SchedulesPage.tsx'))
   const render = () => act(async () => root.render(createElement(SchedulesPage)))
-  const review = () => document.querySelector<HTMLButtonElement>('.schedule-record-row .schedule-create')!
+  const action = (key:string) => [...document.querySelectorAll<HTMLButtonElement>('.schedule-record-row .schedule-create')].find(b=>b.textContent===i18n.t(key)) ?? null
+  const review = () => action('schedule.reviewRun')!
   const time = (lang: string, timeZone: string) => new Intl.DateTimeFormat(lang, {
     timeZone, month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZoneName:'short',
   }).format(due)
   const row = () => document.querySelector('time')!
   const dialog = () => document.querySelector('.schedule-confirm')!.parentElement!
   await render()
+  assert.ok(document.querySelector('.schedule-record-row')!.textContent!.includes(i18n.t('schedule.unreadableTurn')))
+  await act(async () => action('schedule.refresh')!.click())
+  assert.equal(reads,1); assert.deepEqual(writes,[],'重读不运行也不确认停止')
   assert.equal(row().dateTime, '2026-01-02T07:30:00.000Z')
   assert.match(row().textContent!, /Jan 1.*11:30.*PM.*PST/)
   assert.ok(review().getAttribute('aria-label')!.includes(row().textContent!))
@@ -68,6 +73,12 @@ test('同一轮运行在两个时区分属两天，切换语言后仍按打开�
   assert.deepEqual(writes, [])
   await act(async () => dialog().querySelector<HTMLButtonElement>('button:last-child')!.click())
   assert.deepEqual(writes, [['review',{id:run.id}]])
+  run.status = 'interrupted'; run.removable = true
+  run.sessionStatusUnavailable = false
+  await act(async () => { await i18n.changeLanguage('zh-CN') })
+  await render()
+  assert.equal(document.querySelector('.schedule-record [data-status="interrupted"]')?.textContent, '已中断')
+  assert.equal(review(), null, '会话已中断不应要求再确认停止')
 })
 
 test('远程删除确认随十语更新，保留目标设备、任务名称和打开时的修订', async t => {
@@ -159,7 +170,7 @@ test('周历进入对应计划详情，删记录不删安排，手动运行不�
   await act(async ()=>rows()[1]!.querySelector<HTMLButtonElement>('.sw-list-row')!.click())
   assert.equal(routes.at(-1),'/schedules/old?due='+at(25)+'&run=run-25')
   assert.equal(document.querySelector('.sd-title')?.textContent,plan.name)
-  assert.match(document.querySelector('.sd-last-run')!.textContent!,/schedule.failed/)
+  assert.match(document.querySelector('.sd-last-run')!.textContent!,/status.error/)
   assert.equal(document.querySelector('.schedule-outcome'), null)
   planId=undefined;q=new URLSearchParams('day=2026-11-23');await act(async () => render())
   assert.equal(rows().length,3)
@@ -171,7 +182,7 @@ test('周历进入对应计划详情，删记录不删安排，手动运行不�
   const before = routes.length
   await act(async ()=>history()[1]!.querySelector<HTMLButtonElement>('.schedule-record')!.click())
   assert.equal(routes.length,before)
-  assert.deepEqual(notices.at(-1),['schedule.noSession',{description:'schedule.model_unavailable defaultValue=schedule.failed'}])
+  assert.deepEqual(notices.at(-1),['schedule.noSession',{description:'schedule.model_unavailable defaultValue=schedule.noSession'}])
   await act(async ()=>history()[2]!.querySelector<HTMLButtonElement>('.schedule-record')!.click())
   assert.equal(routes.at(-1),'/sessions/chat-30?schedule=old&run=run-30')
   planId=undefined;q=new URLSearchParams('tab=runs');await act(async () => render())

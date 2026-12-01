@@ -134,7 +134,10 @@ export function ScheduleEditor({
   useEffect(() => {
     let active = true
     const requestedAt = Date.now()
-    if ((instant || legacyInstant) && draft.enabled) setResult({key:previewKey,next:draft.at && draft.at>requestedAt?draft.at:0})
+    if (plan.displayZone && plan.enabled && draft.enabled && plan.next > requestedAt && draft.rule === plan.rule && draft.clock === plan.clock && draft.zone === plan.zone && draft.at === plan.at && draft.expiresAt === plan.expiresAt && draft.startDate === plan.startDate && draft.endDate === plan.endDate && endClock === plan.endClock) {
+      // 换时区后的第一期可能不落在新钟点。只改名称等字段时，预览必须与已排定的下一期一致。
+      setResult({key:previewKey,next:plan.next})
+    } else if ((instant || legacyInstant) && draft.enabled) setResult({key:previewKey,next:draft.at && draft.at>requestedAt?draft.at:0})
     else if (draft.clock && draft.enabled && !unknownRule && !invalidInterval)
       void scheduleRequest<number>('preview', {
         rule: draft.rule,
@@ -153,7 +156,7 @@ export function ScheduleEditor({
     return () => {
       active = false
     }
-  }, [draft.clock, draft.rule, draft.zone, draft.enabled, draft.startDate, draft.endDate, draft.at,draft.expiresAt,instant,legacyInstant,endClock,fields, previewKey, invalidInterval, unknownRule])
+  }, [plan, draft.clock, draft.rule, draft.zone, draft.enabled, draft.startDate, draft.endDate, draft.at,draft.expiresAt,instant,legacyInstant,endClock,fields, previewKey, invalidInterval, unknownRule])
   useEffect(() => {
     if (!draft.enabled || typeof preview !== 'number' || preview <= 0) return
     let refreshed = false, timer: ReturnType<typeof setTimeout>
@@ -181,7 +184,7 @@ export function ScheduleEditor({
   const field = (k: keyof Plan, v: string | boolean) =>
     set((s) => ({ ...s, [k]: v }))
   const hasInput = Boolean(draft.prompt.trim() || draft.attachments?.length)
-  const displayZone = instant ? Intl.DateTimeFormat().resolvedOptions().timeZone : draft.zone
+  const displayZone = plan.displayZone || (instant ? Intl.DateTimeFormat().resolvedOptions().timeZone : draft.zone)
   const today = scheduleDayKey(Date.now(), displayZone), start = draft.startDate || today
   const earliest = plan.revision && start < today ? start : today
   // 一次性和自动跟进保存的是绝对时刻，沿用设备当地时间编辑；仅在用户改值时重算。
@@ -210,7 +213,7 @@ export function ScheduleEditor({
     setError('')
     try {
       const prompt = draft.prompt.trim()
-      const { id, enabled, revision, startDate, endDate, endClock, color, resources: savedResources, ...spec } = draft
+      const { id, enabled, revision, displayZone: _displayZone, startDate, endDate, endClock, color, resources: savedResources, ...spec } = draft
       await scheduleRequest('save', {
         id,
         enabled,

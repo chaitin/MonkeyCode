@@ -195,6 +195,7 @@ export function mergeToolCall(prev: ViewToolCall | undefined, u: ToolUpdate, met
     title: u.title ?? base.title,
     name: u.name ?? base.name,
     ...(parentToolCallId ? { parentToolCallId } : {}),
+    ...(Array.isArray(updateMeta?.searchSources) ? { searchSources: updateMeta.searchSources } : {}),
     kind: u.kind ?? base.kind,
     status: u.status ?? base.status,
     input: u.rawInput ?? base.input,
@@ -395,7 +396,7 @@ export function applyState(view: SessionView, notification: SessionStateNotifica
       const origin = update && eventSeq >= (message.originSeq ?? -1) ? { origin: update.origin, originSeq: eventSeq } : null
       // 用时只在轮次收尾时给一次，没有先后之争，直接覆盖
       const timing = messageTimings?.find(item => item.id === message.id)
-      return origin || timing ? { ...message, ...origin, ...(timing ? { startedAt: timing.startedAt, endedAt: timing.endedAt } : {}) } : message
+      return origin || timing ? { ...message, ...origin, ...(timing ? { startedAt: timing.startedAt, endedAt: timing.endedAt, ...(timing.searchSources ? { searchSources: timing.searchSources } : {}) } : {}) } : message
     }) } : {}),
     ...(queue && eventSeq >= (view.queueSeq ?? -1) ? { queue, queueSeq: eventSeq, queueError: undefined } : {}),
     ...(Object.hasOwn(state, 'goal') ? { goal: latestGoal(view.goal, state.goal ?? null) } : {}),

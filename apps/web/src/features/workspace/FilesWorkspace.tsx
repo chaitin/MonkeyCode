@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖会话文件记录、统一工作区状态、目录读取层、宿主目录打开接口、FileViewer 与 FileTreeResize。
  * [OUTPUT]: 合并目录和改动入口；左侧可收起、调宽文件树并按来源目录复制完整路径，目录随对话文件记录刷新；右侧复用内容、预览与差异，来源会话不变。
- * [POS]: WorkspacePanel 的唯一文件工具；树的显隐不卸载读取器，窄面板使用覆盖式目录。
+ * [POS]: WorkspacePanel 的唯一文件工具；重新打开文件或恢复面板时重读正文，树的显隐不卸载读取器，窄面板使用覆盖式目录。
  * 本机 HTML 从源码返回后，再点击文件树仍默认预览；显式变更筛选和远程文件保持原模式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -138,7 +138,7 @@ function FilesWorkspaceBody({ scope, cwd, files, view, active }: { scope: Worksp
       {active && treeOpen && !narrow && <FileTreeResize treeId={treeId} width={view.treeWidth} onResize={width => useWorkspacePanel.getState().setTreeWidth(scope, width)} />}
     </aside>
     <section className="files-reader" aria-label={t('files.viewMode')}>
-      {view.files ? <FileViewer key={JSON.stringify([view.files.origin, view.files.path, view.files.fileRef, view.files.source, view.files.toolCallId, view.files.messageId])} scope={scope} file={view.files} changeFile={changeFile} cwd={cwd} active={active} embedded />
+      {view.files ? active && <FileViewer key={JSON.stringify([view.fileOpenRevision, view.files.origin, view.files.path, view.files.fileRef, view.files.source, view.files.toolCallId, view.files.messageId])} scope={scope} file={view.files} changeFile={changeFile} cwd={cwd} active embedded />
         : <><div className="files-reader-empty-header">{t('workspace.tabs.files')}</div><div className="file-panel-empty"><HugeiconsIcon icon={File01Icon} size={26} /><p>{t('workspace.fileTree.select')}</p></div></>}
     </section>
   </div>

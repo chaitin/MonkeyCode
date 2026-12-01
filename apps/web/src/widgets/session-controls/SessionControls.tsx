@@ -38,10 +38,12 @@ const tokens = (value: number) => value >= 1_000_000 ? `${Math.round(value / 100
 const depthFocusSelector = '.composer-thinking-options [aria-checked="true"]:not([data-disabled]), .composer-thinking-trigger:not([data-disabled])'
 
 export function SessionControls({
-  models, modelId, thinking, planEfforts, disabled = false, viewOnly = false, media, context, onCompact, onModelChange, onThinkingChange,
+  models, modelId, inheritedModel, thinking, planEfforts, disabled = false, viewOnly = false, media, context, onCompact, onModelChange, onThinkingChange,
 }: {
   models: ModelListing[]
   modelId?: string
+  /** 点选正在回显的继承模型，也算显式选择。 */
+  inheritedModel?: boolean
   thinking: ModelThinking | null
   /** 计划菜单展示推荐强度和 default，并保留计划的显式选择。 */
   planEfforts?: readonly string[]
@@ -127,12 +129,12 @@ export function SessionControls({
     // 换模型就是选完了；调思考深度是在当前模型上微调，弹窗留着，能看到新的档位落定。
     if (source === 'model') {
       setOpen(false)
-      if (model.id === modelId) return
+      if (model.id === modelId && !inheritedModel) return
     }
     setSelecting(true)
     let applied = false
     try {
-      if (model.id !== modelId) await onModelChange(model.id, next)
+      if (model.id !== modelId || inheritedModel) await onModelChange(model.id, next)
       else if (thinking?.enabled !== next?.enabled || thinking?.effort !== next?.effort) await onThinkingChange(next)
       applied = true
       if (useAuth.getState().account?.id !== accountId) return

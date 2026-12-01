@@ -5,6 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export default {
+  resultUnavailable: "결과를 찾을 수 없습니다. 숨겨졌거나 삭제되었습니다.",
   video: "동영상 생성 중",
   image: "이미지 생성 중",
   deck: "프레젠테이션 만드는 중",

@@ -277,6 +277,8 @@ export default {
     title: "Bei MonkeyAI anmelden",
   },
   nav: {
+    sidebarTitle: "Seitenleiste",
+    sidebarDescription: "Arbeitsbereiche und Unterhaltungen durchsuchen.",
     hideSidebar: "Seitenleiste ausblenden",
     account: "Konto",
     accountMenu: "Kontomenu",

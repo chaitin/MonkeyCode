@@ -119,8 +119,7 @@ func (a *App) resourceWriteHTTP(w http.ResponseWriter, r *http.Request, auth *ac
 			detail, err = a.resourceClient.Save(ctx, kind, payload["input"], optionalText(payload["id"]), optionalText(payload["etag"]))
 		}
 		if err != nil {
-			var failure *controlplane.Error
-			if attempt.Sent() && !(errors.As(err, &failure) && failure.Status >= 400 && failure.Status < 500 && failure.Status != 408) {
+			if attempt.OutcomeUnknown(err) {
 				return nil, errors.Join(operation.ErrUnknown, err)
 			}
 			return nil, err

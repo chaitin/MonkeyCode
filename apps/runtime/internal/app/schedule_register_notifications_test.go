@@ -45,7 +45,7 @@ func TestScheduleRegistrationNoticesOnLocalPage(t *testing.T) {
 	setup("expiry", "5", "all", false)
 	register := func(at time.Time) {
 		t.Helper()
-		check(db.RegisterWithResults(at, func(r schedule.Run) {
+		check(db.RegisterWithResults(at, nil, func(r schedule.Run) {
 			rows, e := db.Runs(r.Plan)
 			check(e)
 			found := false

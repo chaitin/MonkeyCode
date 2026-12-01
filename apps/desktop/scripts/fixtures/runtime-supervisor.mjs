@@ -41,7 +41,7 @@ export function runtimeFixture(t, { platform, machineId = '20000000-0000-4000-80
     stdout = new EventEmitter()
     stderr = new EventEmitter()
     stdin = {
-      lines: [], ended: false,
+      lines: [], ended: false, writable: true,
       write: data => { this.stdin.lines.push(String(data)); return true },
       // 真实 Go runtime 收到 EOF 会退出；Windows 只走这条停止路径。
       end: () => {
