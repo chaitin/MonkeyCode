@@ -3,7 +3,7 @@
  * [OUTPUT]: 翻译 GIF 展开与序列保存的执行端原因；根据图片错误执行端原因展示降级文案； 提供错误解包、已报告标记与本地化；技能校验保留专家依赖名称及拒绝摘要，专家头像和知识库图标错误说明格式、大小、存储或服务端支持缺口。 目标控制与执行停止原因码提供可操作提示，只识别已知的行首引擎错误，不匹配正文中的码。 上游模型响应按 JSON 的 error/message 解包并保留原文，提示更换已失效的图片模型；运行时 model_unavailable 提示更换模型或刷新目录。
  * 会话决定的回执待确认与已确定的问答分别提示重发原选择。思考档位错误按当前语言列出执行端返回的选项，空列表显示「无」。
  * [POS]: 界面错误展示边界。设计素材准备失败时保留资源类型与 ID，翻译签发原因。知识库详情读取被拒时显示设备访问提示。会话通知和转录共用模型重试摘要，调用方保留诊断原文。
- * expertConnectorFailure 按目录名称解释专家必需连接器错误。内置知识库引向知识库设置。friendlyError 可用同一目录展示恢复回执。
+ * expertConnectorFailure 按目录名称解释专家必需连接器错误。专家不可用时提示改选角色，版本更新时提示刷新目录。内置知识库引向知识库设置。friendlyError 可用同一目录展示恢复回执。
  * 登录子进程的已知原因使用登录词表，未知原因按原文插入。
  * 桌面安全存储的原因码区分系统凭据存储、Linux 密钥环和 WSL 会话。
  * 更新源配置错误、安装未就绪与数据位置变更按各自原因码展示。
@@ -210,6 +210,7 @@ const CODE_KEYS: Partial<Record<ErrorCode, string>> = {
 
 /** 运行时 RPC 信封中的业务原因码也可经宿主 IPC 以错误消息传递。 */
 const REASON_KEYS: Record<string, string> = {
+  expert_version_changed: 'errors.codes.directory_changed',
   interaction_answer_pending: 'session.retryPendingAnswer',
   interaction_answer_saved: 'session.retrySavedAnswer',
   canvas_extract_start: 'videoEdit.extraction.startFailed',
@@ -414,6 +415,7 @@ export function friendlyError(error: unknown, t: TranslateError, connectors?: Co
   }
   const connector = expertConnectorFailure(message, t, connectors)
   if (connector) return connector.message
+  if (/^expert_unavailable(?::\s*\S+)?$/.test(message)) return t('settings.experts.selectionUnavailable')
   // 专家包在原因码外补充固定的依赖上下文；只识别合法技能名，并复用技能校验文案。
   const dependency = message.match(/^技能 "([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})" 预检失败: (.+)$/s)
   if (dependency) {

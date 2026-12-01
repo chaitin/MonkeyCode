@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实管理器、协议替身，以及可选的锁定引擎和本机模型服务。
-// [OUTPUT]: 验证专家删除后的活动与失活切换、失败清理、回执丢失恢复；真实引擎验证保留历史并继续对话。
+// [OUTPUT]: 验证专家删除后的切换、准备错误清理与回执丢失恢复。真实引擎验证旧配置失效时回放历史并在原会话续聊。
 // [POS]: 专家恢复回归；临时定义不得连接旧依赖或启动模型轮次，所有模型响应均来自本机替身。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -66,6 +67,7 @@ func TestDeletedExpertSwitch(t *testing.T) {
 						t.Fatal(err)
 					}
 					retireExpert(t, m, s, inactive)
+					s.skillPreparationError = "expert_unavailable"
 					cwd, id := s.stored.Cwd, s.stored.ID
 					for attempt := 0; attempt < 2; attempt++ {
 						result, err := m.SetExpert(ctx, id, target, nil, nil)
@@ -75,6 +77,9 @@ func TestDeletedExpertSwitch(t *testing.T) {
 							}
 						} else if err != nil || result["expertId"] != target || s.stored.ExpertID != target || !isActive(s) {
 							t.Fatalf("switch failed: %v, result=%v", err, result)
+						}
+						if (s.skillPreparationError == "expert_unavailable") != (mode == "reject") {
+							t.Fatalf("专家切换后保留了错误的准备状态: %q", s.skillPreparationError)
 						}
 						if s.stored.PendingExpertSwitch != nil || s.stored.Cwd != cwd || s.stored.ID != id || (*s.stored.Capabilities)["design"]["canvasId"] != "original-canvas" {
 							t.Fatal("switch lost task identity or left a pending transaction")
@@ -122,12 +127,17 @@ func TestDeletedExpertSwitch(t *testing.T) {
 
 type recoveryCatalog struct {
 	creationCatalog
-	url string
+	url       string
+	withdrawn atomic.Bool
 }
 
-func (c recoveryCatalog) Gateway() *models.Gateway { return &models.Gateway{BaseURL: c.url} }
-func (recoveryCatalog) Models() []models.AgentModel {
-	return []models.AgentModel{{ID: "fixture", Model: "fixture", Protocol: models.ChatProtocols[0], ContextWindowTokens: 128000}}
+func (c *recoveryCatalog) Gateway() *models.Gateway { return &models.Gateway{BaseURL: c.url} }
+func (c *recoveryCatalog) Models() []models.AgentModel {
+	id := "fixture"
+	if c.withdrawn.Load() {
+		id = "replacement"
+	}
+	return []models.AgentModel{{ID: id, Model: id, Protocol: models.ChatProtocols[0], ContextWindowTokens: 128000}}
 }
 
 func TestDeletedExpertRecoveryWithRealEngine(t *testing.T) {
@@ -139,9 +149,11 @@ func TestDeletedExpertRecoveryWithRealEngine(t *testing.T) {
 		t.Run("target="+target, func(t *testing.T) {
 			var mu sync.Mutex
 			var prompts []string
+			var promptModels []string
 			autonomousTurns := 0
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var request struct {
+					Model    string            `json:"model"`
 					Stream   bool              `json:"stream"`
 					Messages json.RawMessage   `json:"messages"`
 					Tools    []json.RawMessage `json:"tools"`
@@ -158,13 +170,15 @@ func TestDeletedExpertRecoveryWithRealEngine(t *testing.T) {
 				if len(request.Tools) > 0 {
 					mu.Lock()
 					prompts = append(prompts, string(request.Messages))
+					promptModels = append(promptModels, request.Model)
 					mu.Unlock()
 				}
 				w.Header().Set("Content-Type", "text/event-stream")
 				_, _ = w.Write([]byte("data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Fixture response.\"}}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2,\"total_tokens\":12}}\n\ndata: [DONE]\n\n"))
 			}))
 			defer upstream.Close()
-			m, _ := resourcesManagerWithEngine(t, &connectorSource{}, recoveryCatalog{url: upstream.URL}, engine.Options{Bin: bin, Env: map[string]string{"OHMYAGENT_DISABLE_CRON": "1"}})
+			catalog := &recoveryCatalog{url: upstream.URL}
+			m, _ := resourcesManagerWithEngine(t, &connectorSource{}, catalog, engine.Options{Bin: bin, Env: map[string]string{"OHMYAGENT_DISABLE_CRON": "1"}})
 			m.deps.Engine.Handlers().TurnStarted = append(m.deps.Engine.Handlers().TurnStarted, func(string, string) { mu.Lock(); autonomousTurns++; mu.Unlock() })
 			if _, err := SetLocalExperts(m.deps.ProfileDir, []any{recoveryExpert("reviewer")}, nil); err != nil {
 				t.Fatal(err)
@@ -187,6 +201,29 @@ func TestDeletedExpertRecoveryWithRealEngine(t *testing.T) {
 			}
 			prompt("Remember the marker before deletion.")
 			retireExpert(t, m, s, true)
+			nextModel := "fixture"
+			if target == "" {
+				catalog.withdrawn.Store(true)
+				nextModel = "replacement"
+			}
+			client, wire := testClient(t, m.deps.Clients, nil)
+			if _, err := m.LoadSession(ctx, id, client); err != nil {
+				t.Fatalf("旧配置失效时无法读取原会话历史: %v", err)
+			}
+			for found := false; !found; {
+				select {
+				case frame := <-wire.outgoing:
+					found = strings.Contains(string(frame), "Remember the marker before deletion.")
+				case <-ctx.Done():
+					t.Fatal("没有回放原会话的消息")
+				}
+			}
+			client.Close()
+			if nextModel == "replacement" {
+				if _, err := m.SetModel(ctx, id, nextModel, nil, false, nil, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if _, err := m.SetExpert(ctx, id, target, nil, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -201,6 +238,9 @@ func TestDeletedExpertRecoveryWithRealEngine(t *testing.T) {
 			defer mu.Unlock()
 			if len(prompts) != 2 || !strings.Contains(prompts[1], "Remember the marker before deletion.") || !strings.Contains(prompts[1], "Fixture response.") || !strings.Contains(prompts[1], "Continue after deletion.") {
 				t.Fatalf("history was lost or replayed: %v", prompts)
+			}
+			if promptModels[0] != "fixture" || promptModels[1] != nextModel {
+				t.Fatalf("模型请求未使用会话选择: %v", promptModels)
 			}
 			if s.stored.ID != id || s.stored.Cwd != cwd || s.stored.ExpertID != target {
 				t.Fatal("task identity changed")

@@ -1,6 +1,7 @@
 // [INPUT]: 依赖会话资源偏好、目录核验和异步技能准备任务。
 // [OUTPUT]: 校验知识库权限并撤销旧范围；保存选择、调度技能准备并移除已失效技能；专家切换未决时拒绝交叉写入，明确切换的凭证记成新会话默认。
 // [POS]: 用户选择与目录变化的写入边界，持久补丁统一递增配置版本。
+// 会话准备遇到不可用的专家时保留原因码，供客户端提示重新选择角色。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
@@ -335,6 +336,8 @@ func (r *Resources) runSkillTask(ctx context.Context, s *LiveSession, task *skil
 				s.skillPreparationError = timeout.Error()
 			case isSkill:
 				s.skillPreparationError = failure.Error()
+			case errors.Is(err, resourcesync.ErrExpertUnavailable):
+				s.skillPreparationError = resourcesync.ErrExpertUnavailable.Error()
 			case err.Error() == "skills_directory_unavailable":
 				s.skillPreparationError = "技能列表暂时无法加载，请检查网络连接后重试"
 			default:

@@ -1,6 +1,7 @@
 // [INPUT]: 依赖模型目录、会话资源与引擎配置。
 // [OUTPUT]: 先恢复未知专家提交，再串行校验观察版本和修改配置；模式与媒体选择同步到所有观察端，成功保存的媒体选择记为同账号的新会话默认值。
 // [POS]: 会话配置事务。保留显式档位，向活动引擎同步本次所需的档位表。完整配置生效时同步图片输入能力。切换模型的提示与模型设置在同一次写入提交。
+// 恢复与配置写入共用会话锁。引擎就绪后仍有活动实例才下发模型与档位，未加载的会话直接保存选择。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
@@ -120,53 +121,65 @@ func (m *Manager) stale(configuration *Configuration, thinking *engine.Thinking)
 }
 
 func (m *Manager) ensureActive(ctx context.Context, s *LiveSession) error {
-	if err := m.checkWorkspace(ctx, s); err != nil {
-		return err
-	}
-	m.mu.Lock()
-	configuration, err := m.savedSessionConfig(s.stored.Model, s.stored.Thinking)
-	m.mu.Unlock()
+	resumed, err := m.resumeIfInactive(ctx, s)
 	if err != nil {
 		return err
 	}
-	if err := m.deps.EnsureEngine(ctx); err != nil {
-		return err
+	if !resumed {
+		m.resources.queue(ctx, s)
 	}
+	m.mu.Lock()
+	problem := s.resourceError
+	apply := s.modelConfigStale && s.turn == nil && s.stored.Status != "running"
+	m.mu.Unlock()
+	if !resumed && problem != "" {
+		return errors.New(problem)
+	}
+	if apply {
+		return m.applySessionConfig(ctx, s)
+	}
+	return nil
+}
+
+// 读取已保存的模型和恢复实例共用配置锁，避免并发切换成功后又用旧模型启动。
+func (m *Manager) resumeIfInactive(ctx context.Context, s *LiveSession) (bool, error) {
 	s.configuring.Lock()
-	recoverErr := m.recoverExpertSwitch(ctx, s)
-	s.configuring.Unlock()
-	if recoverErr != nil {
-		return recoverErr
+	defer s.configuring.Unlock()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if err := m.checkWorkspace(ctx, s); err != nil {
+		return false, err
+	}
+	m.mu.Lock()
+	configuration, configErr := m.savedSessionConfig(s.stored.Model, s.stored.Thinking)
+	pendingExpert := s.stored.PendingExpertSwitch != nil
+	m.mu.Unlock()
+	if configErr != nil && !pendingExpert {
+		return false, configErr
+	}
+	if err := m.deps.EnsureEngine(ctx); err != nil {
+		return false, err
+	}
+	if err := m.recoverExpertSwitch(ctx, s); err != nil {
+		return false, err
+	}
+	if configErr != nil {
+		return false, configErr
 	}
 	m.mu.Lock()
 	active := isActive(s)
 	m.mu.Unlock()
 	if active {
-		m.resources.queue(ctx, s)
-		m.mu.Lock()
-		if s.resourceError != "" {
-			err := errors.New(s.resourceError)
-			m.mu.Unlock()
-			return err
-		}
-		apply := s.modelConfigStale && s.turn == nil && s.stored.Status != "running"
-		m.mu.Unlock()
-		if apply {
-			return m.applySessionConfig(ctx, s)
-		}
-		return nil
+		return false, nil
 	}
 	if _, err := m.resources.activate(ctx, s, configuration); err != nil {
-		return err
+		return false, err
 	}
 	m.mu.Lock()
 	s.modelConfigStale = m.stale(configuration, s.stored.Thinking)
-	stale := s.modelConfigStale
 	m.mu.Unlock()
-	if stale {
-		return m.applySessionConfig(ctx, s)
-	}
-	return nil
+	return true, nil
 }
 
 func folderAvailable(path string) bool {
@@ -177,6 +190,10 @@ func folderAvailable(path string) bool {
 // checkWorkspace：工作目录还在不在；项目被指到新文件夹时会话跟着搬。
 func (m *Manager) checkWorkspace(ctx context.Context, s *LiveSession) error {
 	m.mu.Lock()
+	if err := m.checkSessionOpen(s); err != nil {
+		m.mu.Unlock()
+		return err
+	}
 	if folderAvailable(s.stored.Cwd) {
 		s.workspaceError = ""
 		m.mu.Unlock()
@@ -226,7 +243,15 @@ func checkConfigurationRevision(s *LiveSession, expected *uint64) error {
 	return nil
 }
 
-// configureSession：会话配置与新输入串行；引擎成功后才提交该会话的设置。
+// 调用方持有管理器锁。拒绝为已关闭或重新打开的会话提交旧实例的配置。
+func (m *Manager) checkSessionOpen(s *LiveSession) error {
+	if m.sessions[s.stored.ID] != s || s.phase == PhaseClosing {
+		return jsonrpc.ResourceNotFound(s.stored.ID)
+	}
+	return nil
+}
+
+// configureSession：会话配置与恢复串行；需要更新活动引擎的操作等待回执后再提交。
 func (m *Manager) configureSession(ctx context.Context, s *LiveSession, whileRunning bool, expectedRevision *uint64, operation func() error) error {
 	return m.configure(ctx, s, whileRunning, expectedRevision, false, operation)
 }
@@ -261,9 +286,9 @@ func (m *Manager) configure(ctx context.Context, s *LiveSession, whileRunning bo
 		return err
 	}
 	m.mu.Lock()
-	if m.sessions[s.stored.ID] != s || s.phase == PhaseClosing {
+	if err := m.checkSessionOpen(s); err != nil {
 		m.mu.Unlock()
-		return jsonrpc.ResourceNotFound(s.stored.ID)
+		return err
 	}
 	if err := checkConfigurationRevision(s, expectedRevision); err != nil {
 		m.mu.Unlock()
@@ -491,28 +516,24 @@ func (m *Manager) SetModel(ctx context.Context, id, model string, thinking *engi
 		if err != nil {
 			return err
 		}
-		if err := m.deps.EnsureEngine(ctx); err != nil {
+		contextWindow := configuration.ModelConfig.ContextWindow
+		active, err := m.activeForModelChange(ctx, s)
+		if err != nil {
 			return err
 		}
-		m.mu.Lock()
-		active := isActive(s)
-		m.mu.Unlock()
-		var contextWindow int64
 		if active {
 			window, err := m.switchActiveModel(ctx, s, configuration)
 			if err != nil {
 				return err
 			}
 			contextWindow = window
-		} else {
-			created, err := m.resources.activate(ctx, s, configuration)
-			if err != nil {
-				return err
-			}
-			contextWindow = created.ContextWindow
 		}
 		m.watch(s, client)
 		m.mu.Lock()
+		if err := m.checkSessionOpen(s); err != nil {
+			m.mu.Unlock()
+			return err
+		}
 		patch := store.StatePatch{"model": model, "thinking": configuration.StoredThinking()}
 		if previousModel != "" && previousModel != model {
 			change := store.ModelSwitch{At: time.Now().UnixMilli(), From: previousModel, To: model}
@@ -540,7 +561,7 @@ func (m *Manager) SetModel(ctx context.Context, id, model string, thinking *engi
 			m.mu.Unlock()
 			return err
 		}
-		s.modelConfigStale = m.stale(configuration, configuration.StoredThinking())
+		s.modelConfigStale = active && m.stale(configuration, configuration.StoredThinking())
 		revision := s.stored.ConfigurationRevision
 		m.mu.Unlock()
 		m.rememberModel(model)
@@ -578,43 +599,21 @@ func (m *Manager) SetThinking(ctx context.Context, id string, provided bool, thi
 		if err != nil {
 			return err
 		}
-		if err := m.deps.EnsureEngine(ctx); err != nil {
+		active, err := m.activeForModelChange(ctx, s)
+		if err != nil {
 			return err
 		}
-		m.mu.Lock()
-		active, stale := isActive(s), s.modelConfigStale
-		if active && !stale {
-			// 跨出原生档位时要同步引擎的档位表，单改 thinking 不会更新它。
-			previous, _ := m.deps.Models.RuntimeConfig(configuration.Model, models.SavedThinking(s.stored.Thinking))
-			stale = previous == nil || !reflect.DeepEqual(previous.ThinkingEfforts, configuration.ModelConfig.ThinkingEfforts)
-		}
-		m.mu.Unlock()
-		if !active {
-			if _, err := m.resources.activate(ctx, s, configuration); err != nil {
+		if active {
+			if err := m.setActiveThinking(ctx, s, configuration); err != nil {
 				return err
-			}
-			m.mu.Lock()
-			s.modelConfigStale = m.stale(configuration, configuration.StoredThinking())
-			m.mu.Unlock()
-		} else if stale {
-			// 目录变化时，先让引擎采用完整配置。
-			if _, err := m.switchActiveModel(ctx, s, configuration); err != nil {
-				return err
-			}
-			m.mu.Lock()
-			s.modelConfigStale = m.stale(configuration, configuration.StoredThinking())
-			m.mu.Unlock()
-		} else {
-			applied, err := m.deps.Engine.SetThinking(ctx, s.stored.ID, *configuration.ModelConfig.Thinking)
-			if err != nil {
-				return err
-			}
-			if configuration.ModelConfig.ThinkingEfforts == nil {
-				configuration.ModelConfig.Thinking = applied
 			}
 		}
 		m.watch(s, client)
 		m.mu.Lock()
+		if err := m.checkSessionOpen(s); err != nil {
+			m.mu.Unlock()
+			return err
+		}
 		if err := m.writeState(s, store.StatePatch{"thinking": configuration.StoredThinking()}, false); err != nil {
 			m.mu.Unlock()
 			return err
@@ -628,6 +627,47 @@ func (m *Manager) SetThinking(ctx context.Context, id string, provided bool, thi
 		return nil
 	})
 	return result, err
+}
+
+// 配置锁防止并发恢复；引擎在启动检查期间仍可能重启并卸载原实例。
+func (m *Manager) activeForModelChange(ctx context.Context, s *LiveSession) (bool, error) {
+	m.mu.Lock()
+	active := isActive(s)
+	m.mu.Unlock()
+	if !active {
+		return false, nil
+	}
+	if err := m.deps.EnsureEngine(ctx); err != nil {
+		return false, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return isActive(s), m.checkSessionOpen(s)
+}
+
+func (m *Manager) setActiveThinking(ctx context.Context, s *LiveSession, configuration *Configuration) error {
+	m.mu.Lock()
+	stale := s.modelConfigStale
+	if !stale {
+		// 跨出原生档位时要同步引擎的档位表，单改 thinking 不会更新它。
+		previous, _ := m.deps.Models.RuntimeConfig(configuration.Model, models.SavedThinking(s.stored.Thinking))
+		stale = previous == nil || !reflect.DeepEqual(previous.ThinkingEfforts, configuration.ModelConfig.ThinkingEfforts)
+	}
+	m.mu.Unlock()
+	if stale {
+		if _, err := m.switchActiveModel(ctx, s, configuration); err != nil {
+			return err
+		}
+		m.mu.Lock()
+		s.modelConfigStale = m.stale(configuration, configuration.StoredThinking())
+		m.mu.Unlock()
+		return nil
+	}
+	applied, err := m.deps.Engine.SetThinking(ctx, s.stored.ID, *configuration.ModelConfig.Thinking)
+	if err == nil && configuration.ModelConfig.ThinkingEfforts == nil {
+		configuration.ModelConfig.Thinking = applied
+	}
+	return err
 }
 
 // Compact 手动压缩上下文。

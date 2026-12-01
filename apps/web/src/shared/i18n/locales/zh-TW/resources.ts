@@ -6,6 +6,7 @@
  */
 export default {
   experts: {
+    selectionUnavailable: "所選專家暫時無法使用。請再試一次，或從專家選單選擇通用助理或其他專家。",
     addLocal: "新建本機專家",
     addTitle: "手動建立專家",
     aiDescription: "描述你的需求，AI 會理解並搜尋可用的技能和聯結器，生成專屬專家包；匯入後即可使用。",

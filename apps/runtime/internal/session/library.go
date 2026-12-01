@@ -1,6 +1,7 @@
 /**
  * [INPUT]: 依赖账号资源目录、本机偏好、能力专家清单和各职责文件提供的资源编译与生命周期能力。
  * [OUTPUT]: 提供资源库、目录快照、专家查找、共用的规则投影和引擎服务名；普通规则默认关闭，保留显式选择与专家引用。
+ * 查找失败时附上专家 ID，调用方可用 ErrExpertUnavailable 识别原因。
  * [POS]: session 的资源编目入口；包读写与编译交给 library_packages，连接器解析交给 library_connectors，引擎配置交给 library_configuration，选择校验、规则落盘和版本回收沿用各自入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -504,13 +506,13 @@ func (l *Library) Expert(id string) (*CompiledExpert, error) {
 	for i := range l.Experts {
 		if l.Experts[i].ID == id {
 			if !l.Experts[i].Enabled || l.Experts[i].Error != "" {
-				return nil, errors.New("expert_unavailable: " + id)
+				break
 			}
 			copied := l.Experts[i]
 			return &copied, nil
 		}
 	}
-	return nil, errors.New("expert_unavailable: " + id)
+	return nil, fmt.Errorf("%w: %s", resourcesync.ErrExpertUnavailable, id)
 }
 
 // ruleDefault：普通规则默认关闭；没有明确选择时，仅启用当前专家引用的规则。

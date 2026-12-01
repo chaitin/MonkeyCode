@@ -1,10 +1,11 @@
 /**
  * [INPUT]: 无运行时依赖；定义专家分区的中英文静态文案。
- * [OUTPUT]: 导出 expertSettingsZh、expertSettingsEn，包含用途说明、创建、头像、导入与依赖选择。必需连接器未连通或缺失时提供设置指引。内置知识库使用选库提示。
+ * [OUTPUT]: 导出 expertSettingsZh、expertSettingsEn，包含用途说明、创建、头像、导入与依赖选择。专家不可用时提供改选指引。必需连接器未连通或缺失时提供设置指引。内置知识库使用选库提示。
  * [POS]: 设置专家词表；由两份 settings 词表合并，避免主词表持续膨胀。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 export const expertSettingsZh = {
+  selectionUnavailable: '所选专家暂不可用。请重试，或在专家菜单中选择通用助理或其他专家。',
   shareSkippedKnowledge: '专家已分享。你无权修改以下知识库的可见范围，因此它们未随专家分享：{{names}}。接收人已有的权限不受影响。',
   offlineConnector: '此专家需要的连接器「{{name}}」未能连接。请检查连接状态后重试。',
   missingConnector: '此专家需要的连接器「{{name}}」在当前会话中不可用。请刷新连接器列表后重试。',
@@ -119,6 +120,7 @@ export const expertSettingsZh = {
 }
 
 export const expertSettingsEn = {
+  selectionUnavailable: 'The selected expert is unavailable. Try again, or choose the general assistant or another expert from the expert menu.',
   shareSkippedKnowledge: 'Expert shared. These knowledge bases were not shared because you cannot change their visibility: {{names}}. Existing access is unchanged.',
   offlineConnector: 'This expert could not connect to “{{name}}”. Check the connector’s status and try again.',
   missingConnector: 'This expert requires “{{name}}”, which is unavailable in this conversation. Refresh the connector list and try again.',

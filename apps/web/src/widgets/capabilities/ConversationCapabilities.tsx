@@ -3,6 +3,7 @@
  * [OUTPUT]: 组合能力、知识库与专家菜单；多选入口显示当前勾选数量，知识库范围、资源选择和执行专家选择分别提交；草稿凭证的持久化与生命周期由页面负责。
  * [POS]: composer 的能力协调器；配置凭证不写全局开关，启用动作只写当前对话；只有没凭证可用时才在面板顶部给修复入口。
  * 会话锁定配置时，五类入口共用只读提示，可查看和搜索原列表。选择数量只决定角标。
+ * 资源错误按当前语言显示，与操作失败通知共用改选专家的指引。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useRef, useState } from 'react'
@@ -17,7 +18,7 @@ import { useConnectorSetup } from '@/features/settings/connector-setup'
 import { ExpertPanel, RulesPanel, SkillsPanel, ToolsPanel, type CapabilitySection } from './CapabilityPickers'
 import type { ToolConnection } from './capability-choices'
 import { useCapabilitySelection } from './useCapabilitySelection'
-import { errorMessage } from '@/shared/errors'
+import { errorMessage, friendlyError } from '@/shared/errors'
 import { notifyError } from '@/shared/notify-error'
 import { KnowledgePicker } from './KnowledgePicker'
 
@@ -99,7 +100,8 @@ export function ConversationCapabilities(props: CapabilityProps & ({
   }
   // 已开启却一份可用凭证都没有：顶部给修复入口。有凭证可选只是没定的，在连接器详情里就地选，不另给按钮
   const blockedConnection = tools.connections.find(connection => connection.selected && connection.credential && !connection.credential.choices.length)
-  const failure = (error || state?.error) && <div role="alert" className="flex items-center gap-2 text-xs text-destructive"><span className="min-w-0 flex-1">{error || state?.error}</span><Button size="xs" variant="ghost" onClick={refresh}>{t('session.retry')}</Button></div>
+  const reason = error || state?.error
+  const failure = reason && <div role="alert" className="flex items-center gap-2 text-xs text-destructive"><span className="min-w-0 flex-1">{friendlyError(reason, t)}</span><Button size="xs" variant="ghost" onClick={refresh}>{t('session.retry')}</Button></div>
   const feedback = (loading = common.loading) => <>
     {failure}
     {loading && <p role="status" className="capability-note">{t('session.loading')}</p>}

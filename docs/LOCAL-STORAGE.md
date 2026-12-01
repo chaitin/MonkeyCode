@@ -387,7 +387,7 @@ replay 缺失、被截短或投影检查点无效时，从原始消息顺序重�
 
 `_monkeyai/session/messages` 接受 `{sessionId, limit?, cursor?}`，返回 `{session, messages, toolCalls, eventSeq, hasMore, nextCursor}`。游标定位 replay 的 UTF-8 字节边界并包含文件代次，后续追加不会移动旧游标；重建后旧游标失效。倒读只读取本页所需记录，不扫描整个文件前缀。limit 为 2–200，默认 50；UI 每页 100 条，翻页替换当前页，可查看更早、较新和最新消息。页面的 `eventSeq` 是视图修订号（meta 中的 `view_seq`），包括原始消息和本机元信息更新；它用于衔接快照与实时通知，不等同于日志中的原始记录序号。
 
-每页另有 8MiB 的软限制；单条超大消息或当前轮次仍完整返回，因此内存也取决于最大单条消息/当前轮次的大小。标准 `session/load` 最多回放最近 100 条，在响应 `_meta.history` 返回 `hasMore/nextCursor`，较早内容用上述分页扩展读取。只读回放不会再次追加事件。
+每页另有 8MiB 的软限制；单条超大消息或当前轮次仍完整返回，因此内存也取决于最大单条消息/当前轮次的大小。标准 `session/load` 最多回放最近 100 条，在响应 `_meta.history` 返回 `hasMore/nextCursor`，较早内容用上述分页扩展读取。已存模型或专家不可用时，仍可读取原会话历史。若专家切换结果待确认，运行时先读回引擎状态；读回失败时返回错误供客户端重试。只读回放不会再次追加事件。
 
 删除会话会移除本地三文件目录：先对活动的 OhMyAgent 实例调用 `session/destroy` 释放资源，再在引擎声明 `sessionDelete` 能力时调用 `session/delete`，永久删除引擎自己的会话目录（transcript、会话技能、cron 任务和索引）。引擎不支持、未能启动或删除失败只记日志，本地数据照删；移除账号并勾选删除本机数据时随账号的引擎目录一起兜底清理。
 

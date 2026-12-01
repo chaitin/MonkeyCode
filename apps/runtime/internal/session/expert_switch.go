@@ -1,6 +1,6 @@
 // [INPUT]: 依赖显式专家选择、同会话引擎切换、资源目录和持久切换意图。
 // [OUTPUT]: 按客户端展示语言原位双向切换专家，保持画布身份，串行输入和资源更新；旧专家不可用时临时恢复后切换，失败销毁恢复实例；中断提交按引擎身份读回，不因目录删除阻塞后续选择。
-// 目标资源解析复用目录重试规则，最多同步一次并重新校验目标；成功切换启用目标专家的必需 MCP，失败保留原专家选择。
+// 目标资源解析复用目录重试规则；确认切换到可用目标后清除旧专家的准备错误并启用目标必需 MCP。
 // [POS]: 专家切换事务边界；画布属于任务，专家仅决定当前执行规则。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
@@ -12,6 +12,7 @@ import (
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
+	resourcesync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
 )
 
 const designExpertID = "monkeyai-design"
@@ -21,6 +22,10 @@ const designExpertID = "monkeyai-design"
 // identifies which side committed. No model turn is replayed here.
 func (m *Manager) recoverExpertSwitch(ctx context.Context, s *LiveSession) error {
 	m.mu.Lock()
+	if err := m.checkSessionOpen(s); err != nil {
+		m.mu.Unlock()
+		return err
+	}
 	pending := s.stored.PendingExpertSwitch
 	m.mu.Unlock()
 	if pending == nil {
@@ -32,6 +37,9 @@ func (m *Manager) recoverExpertSwitch(ctx context.Context, s *LiveSession) error
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := m.checkSessionOpen(s); err != nil {
+		return err
+	}
 	patch := store.StatePatch{"pendingExpertSwitch": (*store.ExpertSwitchIntent)(nil)}
 	if *state.ExpertID == pending.TargetID && *state.ResourceRevision == pending.ResourceRevision {
 		patch["expertId"], patch["capabilities"] = pending.TargetID, pending.Capabilities
@@ -55,6 +63,8 @@ func (m *Manager) recoverExpertSwitch(ctx context.Context, s *LiveSession) error
 		if s.resourceExpert != nil && s.resourceExpert.ID == s.stored.ExpertID {
 			expert = s.resourceExpert
 		}
+	} else if *state.ExpertID == pending.TargetID && s.skillPreparationError == resourcesync.ErrExpertUnavailable.Error() {
+		s.skillPreparationError = ""
 	}
 	s.resourceExpert = expert
 	s.resourceSignature = ""

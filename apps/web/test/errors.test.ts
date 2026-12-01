@@ -2,7 +2,7 @@
  * [INPUT]: 依赖共享错误解包、中文文案和 RPC 错误信封。
  * [OUTPUT]: 设计素材拒绝签发时保留资源 ID 并翻译原因。知识库详情 403 显示设备访问指引。验证目标内部停止不误报目标变更，业务错误展示为可操作提示，保留依赖名称和具体原因且不泄漏堆栈。 验证网关嵌套错误解包不改写服务端原文。
  * 核对执行端返回空思考档位列表时的中文提示。使用真实十语词表核对技能校验提示中的文件名、YAML 字段、边界符、编码和大小上限。
- * [POS]: 界面错误文案的集成回归。验证专家必需连接器的两种引擎错误和目录缺失时的去向。
+ * [POS]: 界面错误文案的集成回归。区分专家失效时的改选指引与版本更新时的刷新提示，以及专家必需连接器的两种引擎错误和目录缺失时的去向。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { test } from 'node:test'
@@ -88,6 +88,17 @@ test('remote size and configuration conflicts use localized actionable messages'
     assert.notEqual(displayed, code)
     assert.ok(/[\u4e00-\u9fff]/.test(displayed))
   }
+})
+
+test('历史会话的专家不可用时提示改选角色', () => {
+  const expected = zhCN.settings.experts.selectionUnavailable
+  const reason = 'expert_unavailable: 083536af-b493-4406-afe1-5380ad593d7e'
+  assert.equal(errors.friendlyError({ message: 'Internal error', data: { details: reason } }, t), expected)
+  assert.equal(errors.friendlyError('expert_unavailable', t), expected)
+  assert.equal(errors.friendlyError('expert_version_changed', t), zhCN.errors.codes.directory_changed)
+  assert.match(expected, /专家菜单.*通用助理/)
+  const unrelated = 'Model reported: ' + reason
+  assert.equal(errors.friendlyError(unrelated, t), unrelated)
 })
 
 test('设计素材签发拒绝显示准确原因，创建失败时保留资源名称', () => {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖账号资源目录、控制面专家清单、SkillPackages 和本机缓存文件。
- * [OUTPUT]: 按需准备技能及专家依赖，合并相同专家清单读取。保存成功后更新依赖缓存指纹。
+ * [OUTPUT]: 按需准备技能及专家依赖，合并相同专家清单读取。区分目录读取失败、准备取消和目录确认的专家不可用。保存成功后更新依赖缓存指纹。
  * [POS]: sync 的执行准备逻辑。资源目录提供可用依赖，技能包下载和校验由 SkillPackages 执行。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/url"
 	gosync "sync"
@@ -19,6 +20,8 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/controlplane"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
+
+var ErrExpertUnavailable = errors.New("expert_unavailable")
 
 func (r *ResourceSync) sourceLocked(skill AgentSkill, expertID string) PackageSource {
 	category := Category(skill.OwnershipType, skill.User, skill.Scope, "server", r.o.UserID)
@@ -287,7 +290,7 @@ func (r *ResourceSync) rememberManifestLocked(manifest *ExpertManifest) {
 // EnsureExpert 拉取专家清单并准备它的全部依赖包。
 func (r *ResourceSync) EnsureExpert(ctx context.Context, id string) error {
 	r.mu.Lock()
-	ready := r.published["experts"]
+	ready := r.published["experts"] && r.errors["experts"] == ""
 	r.mu.Unlock()
 	if !ready {
 		r.Refresh(ctx, "experts")
@@ -300,6 +303,10 @@ func (r *ResourceSync) EnsureExpert(ctx context.Context, id string) error {
 		return nil
 	}
 	r.mu.Lock()
+	if r.stopped {
+		r.mu.Unlock()
+		return context.Canceled
+	}
 	var row *ServerExpert
 	for i := range r.experts {
 		if r.experts[i].ID == id {
@@ -307,19 +314,29 @@ func (r *ResourceSync) EnsureExpert(ctx context.Context, id string) error {
 		}
 	}
 	if row == nil || !row.Available {
+		failure := r.errors["experts"]
 		r.mu.Unlock()
-		return errors.New("expert_unavailable: " + id)
+		if failure != "" {
+			return errors.New(failure)
+		}
+		return fmt.Errorf("%w: %s", ErrExpertUnavailable, id)
 	}
 	version := row.Version
 	manifest := row.Manifest
 	r.mu.Unlock()
-	current := func() *ServerExpert {
+	current := func() (*ServerExpert, error) {
+		if r.stopped {
+			return nil, context.Canceled
+		}
 		for i := range r.experts {
-			if r.experts[i].ID == id && r.experts[i].Version == version && r.experts[i].Available {
-				return &r.experts[i]
+			if expert := &r.experts[i]; expert.ID == id && expert.Available {
+				if expert.Version != version {
+					return nil, errors.New("expert_version_changed")
+				}
+				return expert, nil
 			}
 		}
-		return nil
+		return nil, ErrExpertUnavailable
 	}
 	if manifest == nil {
 		loaded, err := r.loadManifest(ctx, id, version)
@@ -332,11 +349,12 @@ func (r *ResourceSync) EnsureExpert(ctx context.Context, id string) error {
 		return context.Cause(ctx)
 	}
 	r.mu.Lock()
-	if r.stopped || current() == nil {
+	live, err := current()
+	if err != nil {
 		r.mu.Unlock()
-		return errors.New("expert_unavailable")
+		return err
 	}
-	current().Manifest = manifest
+	live.Manifest = manifest
 	type job struct {
 		skill  AgentSkill
 		source PackageSource
@@ -376,7 +394,9 @@ func (r *ResourceSync) EnsureExpert(ctx context.Context, id string) error {
 		}
 	}
 	r.mu.Lock()
-	if !r.stopped {
+	defer r.mu.Unlock()
+	live, err = current()
+	if live != nil {
 		// 兄弟包失败也记住已完成的依赖：重试复用它们，目录移除时仍能回收这些半成品
 		for _, pkg := range packages {
 			exists := false
@@ -391,21 +411,17 @@ func (r *ResourceSync) EnsureExpert(ctx context.Context, id string) error {
 		}
 		r.saveExpertPackagesLocked()
 	}
-	stopped := r.stopped
-	live := current()
-	r.mu.Unlock()
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
-	if stopped || live == nil {
-		return errors.New("expert_unavailable")
+	if err != nil {
+		return err
 	}
 	for _, err := range failures {
 		if err != nil {
 			return err
 		}
 	}
-	r.mu.Lock()
 	kept := []ExpertPackage{}
 	for _, pkg := range r.expertSkills {
 		if pkg.ExpertID != id {
@@ -413,11 +429,8 @@ func (r *ResourceSync) EnsureExpert(ctx context.Context, id string) error {
 		}
 	}
 	r.expertSkills = append(kept, packages...)
-	if live := current(); live != nil {
-		live.Prepared = true
-	}
+	live.Prepared = true
 	r.saveExpertPackagesLocked()
-	r.mu.Unlock()
 	return nil
 }
 
@@ -438,7 +451,7 @@ func (r *ResourceSync) loadManifest(ctx context.Context, id, version string) (*E
 		}
 		if descriptor == nil {
 			r.mu.Unlock()
-			return nil, errors.New("expert_unavailable")
+			return nil, ErrExpertUnavailable
 		}
 		path, _ := descriptor["manifest_path"].(string)
 		loading = &manifestLoad{done: make(chan struct{})}

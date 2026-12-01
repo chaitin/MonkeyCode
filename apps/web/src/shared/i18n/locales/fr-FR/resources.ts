@@ -7,6 +7,7 @@
  */
 export default {
   experts: {
+    selectionUnavailable: "L’expert sélectionné est indisponible. Réessayez ou choisissez l’assistant général ou un autre expert dans le menu des experts.",
     addLocal: "Créer un expert local",
     addTitle: "Créer un spécialiste manuellement",
     aiDescription: "Décrivez ce que vous souhaitez et l'IA recherchera dans vos compétences et connecteurs pour créer un package d'expert dédié ; importez-le pour commencer à l'utiliser.",

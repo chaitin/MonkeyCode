@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ResourceSync 和技能包 HTTP 测试夹具。
- * [OUTPUT]: 验证目录缓存、按需准备、撤权和失效描述符重试。
+ * [OUTPUT]: 验证目录缓存、按需准备、撤权和失效描述符重试。专家版本变化时丢弃在途旧清单，重试准备新版本。
  * [POS]: sync 资源目录与技能下载协作的回归测试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -42,6 +42,52 @@ func catalogReply(w http.ResponseWriter, kind string, rows []any) {
 func catalogSkill(body []byte) map[string]any {
 	source := packageSource("review", body)
 	return map[string]any{"id": "review", "name": "Review code", "description": "Review", "package_sha256": source.PackageSHA256, "download_path": source.DownloadPath, "ownership_type": "system"}
+}
+
+func TestExpertVersionChangesDuringPreparation(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	started, release := make(chan struct{}), make(chan struct{})
+	var updated atomic.Bool
+	api := packageAPI(t, func(w http.ResponseWriter, req *http.Request) {
+		version := "v1"
+		if updated.Load() {
+			version = "v2"
+		}
+		if req.URL.Path == "/api/v1/experts" {
+			row := map[string]any{"id": "reviewer", "name": "Reviewer", "version": version, "available": true, "manifest_path": "/manifest/" + version}
+			_ = json.NewEncoder(w).Encode(map[string]any{"version": version, "experts": []any{row}})
+			return
+		}
+		if req.URL.Path == "/manifest/v1" {
+			close(started)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"expert_id": "reviewer", "version": version, "prompt": "Review", "skills": []any{}})
+	})
+	r := managedResources(t, t.TempDir(), api)
+	done := make(chan error, 1)
+	go func() { done <- r.EnsureExpert(ctx, "reviewer") }()
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatalf("清单读取提前结束: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	updated.Store(true)
+	refreshResources(t, r, "experts")
+	close(release)
+	if err := <-done; err == nil || err.Error() != "expert_version_changed" || r.ExpertPrepared("reviewer") {
+		t.Fatalf("目录更新后沿用了旧清单或误报专家失效: %v", err)
+	}
+	if err := r.EnsureExpert(ctx, "reviewer"); err != nil || !r.ExpertPrepared("reviewer") {
+		t.Fatalf("新版本未能重试: %v", err)
+	}
 }
 
 func TestResourceRulesUseCompleteCachedDirectoryWhenOffline(t *testing.T) {

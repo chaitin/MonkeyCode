@@ -1,6 +1,6 @@
 // [INPUT]: 依赖会话存储、引擎、交互队列和资源释放。
 // [OUTPUT]: 按接收端身份与协商传输回放或拉取历史；附件沿用消息角色，避免助手附件回放成用户消息；关闭、删除会话并收尾全部实例；历史兼容提醒与实时通知使用同一表示。
-// [POS]: 删除预检在管理器锁外按元数据识别子会话，损坏的历史不影响身份判断。
+// [POS]: 旧模型或专家不可用时仍回放已存消息。删除预检按元数据识别子会话。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
@@ -8,9 +8,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
+
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
-	"sync"
+	resourcesync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
 )
 
 // ErrDeleteUnconfirmed 表示引擎可能已删除，但确认未到达；调用方不能当作可重放失败。
@@ -26,8 +28,13 @@ func (m *Manager) LoadSession(ctx context.Context, id string, client Client) (ma
 	}
 	m.watch(s, client)
 	if err := m.ensureActive(ctx, s); err != nil {
+		if ctx.Err() != nil {
+			return nil, context.Cause(ctx)
+		}
+		reason := errorReason(err)
 		m.mu.Lock()
-		tolerated := s.connectorError != "" || s.workspaceError != ""
+		tolerated := s.stored.PendingExpertSwitch == nil && (errors.Is(err, resourcesync.ErrExpertUnavailable) || reason == "model_unavailable" ||
+			(s.connectorError != "" && s.connectorError == err.Error()) || (s.workspaceError != "" && s.workspaceError == reason))
 		if tolerated {
 			m.resources.notify(s)
 		}

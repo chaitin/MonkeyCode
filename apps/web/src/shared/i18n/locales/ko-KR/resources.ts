@@ -7,6 +7,7 @@
  */
 export default {
   experts: {
+    selectionUnavailable: "선택한 전문가를 사용할 수 없습니다. 다시 시도하거나 전문가 메뉴에서 일반 어시스턴트 또는 다른 전문가를 선택하세요.",
     addLocal: "지역 전문가 추가",
     addTitle: "전문가 수동 생성",
     aiDescription: "필요한 내용을 설명하시면 AI가 당신의 스킬과 연결기능을 검색하여 맞춤형 전문가 패키지를 생성하고, 이를 가져오면 바로 사용할 수 있습니다.",

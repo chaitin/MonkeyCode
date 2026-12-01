@@ -1,6 +1,6 @@
 // [INPUT]: 依赖引擎接口、资源快照和管理器状态锁。
 // [OUTPUT]: 恢复时重传最新摘要生成偏好；激活会话、按客户端语言和当前定时工具归属合并热更新，保留长名称工具；专家切换期间暂停资源下发，资源引用保存失败时不下发，退出或关闭时回收资源任务。 恢复会话时同步真实目标快照并要求确认继续。
-// [POS]: 资源到引擎的生命周期边界；关闭时撤销交付与知识库会话凭据，选择存储由 resource_selection 承担。
+// [POS]: 资源到引擎的生命周期边界。关闭或被替换的实例不能进入激活阶段。关闭时撤销交付与知识库会话凭据。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package session
 
@@ -40,6 +40,10 @@ func (r *Resources) activateSession(ctx context.Context, s *LiveSession, configu
 		return nil, errors.New("Runtime is shutting down")
 	}
 	r.deps.lock()
+	if !r.deps.current(s) || s.phase == PhaseClosing {
+		r.deps.unlock()
+		return nil, errors.New("Session closed during activation")
+	}
 	setPhase(s, PhaseActivating, r.deps.log)
 	r.deps.unlock()
 	result, err := r.activateInEngine(ctx, s, configuration)
