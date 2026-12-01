@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 依赖共享协议类型与参数校验规则。
- * [OUTPUT]: 按服务器和用户登记成员资源策略查询。 登记计划写入来源与会话列表变更通知、本机引擎请求日志查询与开关、图片版本核对参数、交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑镜像等目录查询与幂等变更、设备改名与移除、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区；登记默认凭证与设备资源默认值的逐项写入入口。 登记专家 ZIP 预检和导入的受限依赖参数，进度仅推送给发起连接。 配置同步可指定单类目录。设置写入可指定后台核对目录或等首份凭证提交。
+ * [OUTPUT]: 按服务器和用户登记成员资源策略查询。 登记计划写入来源与会话列表变更通知、本机引擎请求日志查询与开关、图片版本核对参数、交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑镜像等目录查询与幂等变更、设备改名与移除、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区；登记默认凭证与设备资源默认值的逐项写入入口。 登记专家 ZIP 预检和导入的受限依赖参数，进度仅推送给发起连接。 配置同步可指定单类目录。设置写入可指定后台核对目录或等首份凭证提交。知识库账号方法区分原件读取与模型、上传、在途字节、转换和保存结果查询。
  * [POS]: 客户端和 runtime 方法契约的唯一来源；单段/多段引用互斥且限定同会话，历史支持稳定消息编号定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { GoalPreferences, SessionGoalRequest } from './goal'
-import type { KnowledgeBaseInput, KnowledgeBaseQuery, KnowledgeDocumentInput, KnowledgeDocumentQuery, KnowledgeDocumentMove, KnowledgeDocumentBatch, KnowledgeGrantInput } from './knowledge-bases'
+import type { KnowledgeBaseInput, KnowledgeBaseQuery, KnowledgeDocumentInput, KnowledgeDocumentRename, KnowledgeImportInput, KnowledgeDocumentQuery, KnowledgeDocumentMove, KnowledgeDocumentBatch, KnowledgeGrantInput } from './knowledge-bases'
 import type { CreateUserModelInput, DiscoverModelsInput, ModelTestRequest, ModelThinking, TestModelInput, UserModelInput } from './models'
 import { isMessageQuote, isMessageQuotes, messageQuotes } from './message-quotes.ts'
 import { MAX_SOURCE_SELECTIONS, isSourceSelection } from './file-selection.ts'
@@ -323,6 +323,10 @@ export const MONKEYAI_METHODS = {
   knowledgeBasesGet: request<EnvironmentScope & { id: string }>('_monkeyai/kb/get', '读取知识库详情和 ETag', shape({ serverUrl: 'string', userId: 'string', id: 'string' })),
   knowledgeBasesImage: request<EnvironmentScope & { id: string }>('_monkeyai/kb/image', '按当前账号读取知识库图标，返回 data URL 和实际路径', shape({ serverUrl: 'string', userId: 'string', id: 'string' })),
   knowledgeAssetsGet: request<EnvironmentScope & { id: string; name: string }>('_monkeyai/kb/assets/get', '按当前账号读取知识库正文图片，返回 data URL 和原始路径', shape({ serverUrl: 'string', userId: 'string', id: 'string', name: 'string' })),
+  knowledgeOriginal: request<EnvironmentScope & { id: string; documentId: string; url: string }>('_monkeyai/kb/documents/original', '按当前账号和文档资源路径读取原件', shape({ serverUrl: 'string', userId: 'string', id: 'string', documentId: 'string', url: 'string' })),
+  knowledgeImportModels: request<EnvironmentScope & { id: string }>('_monkeyai/kb/imports/models', '列出知识库可用视觉模型', shape({ serverUrl: 'string', userId: 'string', id: 'string' })),
+  knowledgeImportUpload: request<EnvironmentScope & { id: string; input: KnowledgeImportInput }>('_monkeyai/kb/imports/upload', '上传原件或使用原上下文继续导入', shape({ serverUrl: 'string', userId: 'string', id: 'string', input: 'object' })),
+  knowledgeImportQuery: request<EnvironmentScope & { id: string; kind: 'task' | 'result' | 'progress'; context: string }>('_monkeyai/kb/imports/query', '按上传键读取发送进度，或按上下文查询转换和保存结果', shape({ serverUrl: 'string', userId: 'string', id: 'string', kind: ['task', 'result', 'progress'], context: 'string' })),
   knowledgeBasesSave: request<EnvironmentScope & { id?: string; etag?: string; input: KnowledgeBaseInput }>('_monkeyai/kb/save', '创建或修改个人知识库；修改携带原 ETag', shape({ serverUrl: 'string', userId: 'string', id: 'string?', etag: 'string?', input: 'object' })),
   knowledgeBasesDelete: request<EnvironmentScope & { id: string; etag: string }>('_monkeyai/kb/delete', '按原 ETag 删除个人知识库及文档', shape({ serverUrl: 'string', userId: 'string', id: 'string', etag: 'string' })),
   knowledgePermissionsGet: request<EnvironmentScope & { id: string }>('_monkeyai/kb/permissions/list', '读取个人知识库授权与原 ETag', shape({ serverUrl: 'string', userId: 'string', id: 'string' })),
@@ -330,7 +334,7 @@ export const MONKEYAI_METHODS = {
   knowledgeDocumentsRestudy: request<EnvironmentScope & { id: string; documentId: string }>('_monkeyai/kb/documents/restudy', '将有内容写入权限的文档重新入队学习', shape({ serverUrl: 'string', userId: 'string', id: 'string', documentId: 'string' })),
   knowledgeDocumentsList: request<EnvironmentScope & KnowledgeDocumentQuery>('_monkeyai/kb/documents/list', '分页查询文档学习状态，不读取正文', shape({ serverUrl: 'string', userId: 'string', id: 'string', page: 'number', page_size: 'number', q: 'string?', status: 'string?' })),
   knowledgeDocumentsGet: request<EnvironmentScope & { id: string; documentId: string }>('_monkeyai/kb/documents/get', '读取指定知识库中的文档正文', shape({ serverUrl: 'string', userId: 'string', id: 'string', documentId: 'string' })),
-  knowledgeDocumentsSave: request<EnvironmentScope & { id: string; documentId?: string; input: KnowledgeDocumentInput }>('_monkeyai/kb/documents/save', '按内容写权限新增或按原版本修改文档并入队学习', shape({ serverUrl: 'string', userId: 'string', id: 'string', documentId: 'string?', input: 'object' })),
+  knowledgeDocumentsSave: request<EnvironmentScope & { id: string; documentId?: string; input: KnowledgeDocumentInput | KnowledgeDocumentRename }>('_monkeyai/kb/documents/save', '按内容写权限新增文档、修改正文或仅更新标题，已有文档携带读取版本', shape({ serverUrl: 'string', userId: 'string', id: 'string', documentId: 'string?', input: 'object' })),
   knowledgeDocumentsMove: request<EnvironmentScope & { id: string; documentId: string; input: KnowledgeDocumentMove }>('_monkeyai/kb/documents/move', '按原版本移动可写知识库节点并调整同级顺序', shape({ serverUrl: 'string', userId: 'string', id: 'string', documentId: 'string', input: 'object' })),
   knowledgeDocumentsBatch: request<EnvironmentScope & { id: string; input: KnowledgeDocumentBatch }>('_monkeyai/kb/documents/batch', '按节点原版本批量移动或递归删除，返回逐项结果', shape({ serverUrl: 'string', userId: 'string', id: 'string', input: 'object' })),
   knowledgeDocumentsDelete: request<EnvironmentScope & { id: string; documentId: string; expectedRevision?: number }>('_monkeyai/kb/documents/delete', '按原版本删除有内容写入权限的文档', shape({ serverUrl: 'string', userId: 'string', id: 'string', documentId: 'string', expectedRevision: 'number?' })),

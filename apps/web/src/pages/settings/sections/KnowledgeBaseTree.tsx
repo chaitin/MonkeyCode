@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖完整或保留祖先的目录树、当前选择与页面导航、批量选择和拖放回调。
+ * [INPUT]: 依赖目录树、KnowledgeNodeIcon、当前选择与页面导航、批量选择和拖放回调。
  * [OUTPUT]: 提供可展开目录、复选框、拖放反馈和随书写方向的层级导航，更新目录时保留折叠状态，新选择或移动后展开祖先并滚到可见位置。
  * [POS]: 知识库详情左栏；只读取摘要，不读取正文或发起写入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -8,10 +8,11 @@ import { useEffect, useRef, useState } from 'react'
 import { KNOWLEDGE_BATCH_LIMIT } from '@monkeyai/protocol'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowRight01Icon, File01Icon, Folder01Icon } from '@hugeicons/core-free-icons'
+import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
 import type { KnowledgeDropPosition } from '@/features/settings/knowledge-operations'
 import { Checkbox } from '@monkeyai/ui/components/checkbox'
 import { knowledgeNodePath, type KnowledgeTreeNode } from '@/features/settings/knowledge-tree'
+import { KnowledgeNodeIcon } from './KnowledgeFileMark'
 
 export function KnowledgeBaseTree({ nodes, selectedId, filtered, onSelect, selection, drag }: {
   nodes: KnowledgeTreeNode[]; selectedId: string | null; filtered: boolean; onSelect(id: string): void
@@ -90,7 +91,7 @@ export function KnowledgeBaseTree({ nodes, selectedId, filtered, onSelect, selec
           if (event.key === (rtl ? 'ArrowRight' : 'ArrowLeft')) { if (folder && expanded && !filtered) toggle(node.id); else focus(parent) }
         }}>
         <span className="knowledge-tree-chevron" data-expanded={expanded} aria-hidden="true">{folder && <HugeiconsIcon icon={ArrowRight01Icon} size={12} />}</span>
-        <HugeiconsIcon icon={folder ? Folder01Icon : File01Icon} size={16} strokeWidth={1.6} aria-hidden="true" />
+        <KnowledgeNodeIcon node={node} size={18} />
         <span className="knowledge-tree-name" dir="auto">{node.title}</span>
         {folder ? <span className="knowledge-tree-count">{node.children.length.toLocaleString(i18n.language)}</span> : <span className="knowledge-tree-status" data-status={node.status} title={t('settings.knowledgeBases.' + node.status)}><span className="sr-only">{t('settings.knowledgeBases.' + node.status)}</span></span>}
       </button></div>

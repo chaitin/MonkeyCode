@@ -1,42 +1,69 @@
 /**
- * [INPUT]: 依赖选中文档摘要、账号正文与图片读取、共享 Markdown 与知识库格式策略。
- * [OUTPUT]: 提供文档阅读（文本资料默认 Markdown，TXT 保留原文）、学习状态、失败反馈及重试；正文仅在选择后读取。
+ * [INPUT]: 依赖选中文档摘要、账号正文与图片读取、共享 Markdown、KnowledgePlainText、知识库格式策略及可选的路径栏操作位置。
+ * [OUTPUT]: 按格式选择阅读器。HTML 与 SVG 共用预览和源码入口，大文件先显示封面。长 Markdown 先展示源码，二进制原件按需展开。
  * [POS]: 知识库详情右栏；切文档隔离迟到结果，正文不继承本机文件访问能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { KnowledgeDocumentSummary } from '@monkeyai/protocol'
 import type { KnowledgeClient } from '@/services/knowledge-bases'
 import { useKnowledgeQuery } from '@/features/settings/useKnowledgeQuery'
-import { isPlainKnowledgeDocument } from '@/features/settings/knowledge-document-format'
+import { AUTO_KNOWLEDGE_PREVIEW_LENGTH, isBinaryKnowledgeDocument, isPlainKnowledgeDocument, knowledgeDocumentFormat } from '@/features/settings/knowledge-document-format'
 import { useKnowledgeImages } from '@/features/settings/KnowledgeDocumentImage'
-import { Markdown } from '@/shared/markdown/Markdown'
+import { Markdown, type MarkdownImages } from '@/shared/markdown/Markdown'
 import { KnowledgeError, KnowledgeLoading } from './KnowledgeBaseListControls'
+import { KnowledgeOriginal } from './KnowledgeOriginal'
+import { KnowledgePlainText } from './KnowledgePlainText'
+import { KnowledgeReadingFocus } from './KnowledgeFocusButton'
+import { KnowledgeMarkupReader } from './KnowledgeMarkupReader'
+
+function KnowledgeMarkdown({ text, images }: { text: string; images: MarkdownImages }) {
+  const { t } = useTranslation()
+  const [preview, setPreview] = useState(false)
+  if (text.length <= AUTO_KNOWLEDGE_PREVIEW_LENGTH) return <Markdown text={text} images={images} />
+  return <>
+    <div className="knowledge-reader-modes" role="group" aria-label={t('settings.knowledgeBases.editor.formatting')}>
+      <button type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>{t('settings.knowledgeBases.editor.source')}</button>
+      <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>{t('settings.knowledgeBases.editor.preview')}</button>
+    </div>
+    {preview ? <Markdown text={text} images={images} /> : <KnowledgePlainText text={text} />}
+  </>
+}
 
 export function KnowledgeDocumentStatus({ doc }: { doc: KnowledgeDocumentSummary }) {
   const { t } = useTranslation()
   return <span className="knowledge-status" data-status={doc.status}>{t('settings.knowledgeBases.' + doc.status, { defaultValue: doc.status })}</span>
 }
 
-export function KnowledgeDocumentPreview({ client, kbId, doc }: {
-  client: KnowledgeClient; kbId: string; doc: KnowledgeDocumentSummary
+export function KnowledgeDocumentPreview({ client, kbId, doc, toolbar }: {
+  client: KnowledgeClient; kbId: string; doc: KnowledgeDocumentSummary; toolbar?: HTMLElement | null
 }) {
   const { t } = useTranslation()
   const load = useCallback(() => client.document(kbId, doc.id), [client, kbId, doc.id, doc.revision])
   const state = useKnowledgeQuery(load)
   const images = useKnowledgeImages(client, kbId)
-  return <article className="knowledge-reader">
-    <header className="knowledge-reader-header">
-      <div className="knowledge-reader-meta"><KnowledgeDocumentStatus doc={doc} /><span>{doc.file_name || t('settings.knowledgeBases.textDocument')}</span></div>
+  const current = state.data ?? doc
+  const format = knowledgeDocumentFormat(current)
+  const markup = format === 'html' || format === 'svg'
+  const binary = isBinaryKnowledgeDocument(current)
+  const status = <KnowledgeDocumentStatus doc={doc} />
+  return <article className="knowledge-reader" data-original={binary || undefined} data-markup={markup || undefined}>
+    {toolbar && state.data && !binary && !markup && createPortal(<KnowledgeReadingFocus />, toolbar)}
+    {!binary && !markup && <header className="knowledge-reader-header">
+      <div className="knowledge-reader-meta">{status}<span>{doc.file_name || t('settings.knowledgeBases.textDocument')}</span></div>
       <h2>{doc.title}</h2>
-
-    </header>
+    </header>}
     {doc.error_message && <p className="knowledge-document-error" role="status">{doc.error_message}</p>}
     {state.loading && !state.data && <KnowledgeLoading documents />}
     {Boolean(state.error) && <KnowledgeError error={state.error} onRetry={state.refresh} />}
-    {state.data && <div className="knowledge-reader-content">{isPlainKnowledgeDocument(state.data)
-      ? <div className="whitespace-pre-wrap break-words select-text">{state.data.content}</div>
-      : <Markdown text={state.data.content} images={images} />}</div>}
+    {state.data && markup && <KnowledgeMarkupReader key={JSON.stringify([state.data.id, state.data.revision])}
+      doc={state.data} format={format} client={client} toolbar={toolbar} status={status} />}
+    {state.data && !markup && (state.data.has_original || isBinaryKnowledgeDocument(state.data)) &&
+      <KnowledgeOriginal key={JSON.stringify([state.data.id, state.data.revision, state.data.url])} client={client} doc={state.data} toolbar={toolbar} status={binary ? status : undefined} />}
+    {state.data && !markup && (!binary || state.data.content) && <div className="knowledge-reader-content">{isPlainKnowledgeDocument(state.data)
+      ? <KnowledgePlainText text={state.data.content} />
+      : <KnowledgeMarkdown key={JSON.stringify([state.data.id, state.data.revision])} text={state.data.content} images={images} />}</div>}
   </article>
 }

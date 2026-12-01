@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 对应知识库、连接器、凭据与资源目录的桌面词条和插值。
- * [OUTPUT]: 提供 fr-FR 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。
+ * [OUTPUT]: 提供 fr-FR 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。原件文案区分库内名称、上传与提取正文。 包含知识库 HTML 的脚本开关。
  * [POS]: 由上级 fr-FR.ts 聚合进该语言的离线资源包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -53,6 +53,32 @@ export default {
     valuePlaceholder: "Saisissez la valeur de l’identifiant",
   },
   knowledgeBases: {
+    chooseFile: "Choisir un fichier",
+    changeFile: "Changer de fichier",
+    dropFile: "Ou déposez un fichier ici",
+    formatDetails: "Formats acceptés · 32 Mio maximum",
+    singleFile: "Déposez un seul fichier à la fois.",
+    fileClientUnavailable: "Ce client ne dispose pas de l’interface de fichiers de la base de connaissances. Mettez MonkeyAI à jour, redémarrez l’application et rouvrez la base.",
+    importOriginal: "Importer un fichier",
+    runScripts: "Exécuter les scripts",
+    stopScripts: "Arrêter les scripts",
+    trustedScripts: "Exécutez les scripts uniquement si vous faites confiance à ce fichier HTML",
+    originalFile: "Fichier original",
+    invalidOriginal: "Choisissez un fichier compatible et non vide de 32 Mio maximum.",
+    visionModel: "Modèle de vision",
+    chooseVisionModel: "Choisir un modèle pour cette image",
+    noVisionModels: "Aucun modèle de vision disponible pour ce compte.",
+    importTitle: "Nom dans la base de connaissances",
+    readingOriginal: "Lecture du fichier…",
+    uploadingOriginal: "Envoi du fichier…",
+    processingOriginal: "En attente du traitement par le serveur…",
+    converting: "Fichier envoyé. Gardez cette fenêtre ouverte pendant l’extraction du texte et son enregistrement dans la base de connaissances.",
+    importFailed: "Échec de l’importation du fichier.",
+    restartImport: "Recommencer l’importation",
+    downloadOriginal: "Télécharger l’original",
+    closePreview: "Fermer l’aperçu",
+    noOriginalPreview: "L’aperçu de ce format est indisponible dans cet environnement.",
+    originalUnavailable: "Fichier original indisponible",
     about: "À propos de {{name}}",
     access: {
       none: "Aucun accès",
@@ -147,7 +173,7 @@ export default {
     editorView: "Vue d'édition",
     empty: "Aucune base de connaissances",
     emptyDocuments: "Aucun document",
-    emptyDocumentsHint: "Ajoutez un document ou importez un fichier Markdown ou TXT. L’assistant pourra y effectuer des recherches une fois l’indexation terminée.",
+    emptyDocumentsHint: "Créez un document ou importez un fichier. Son contenu sera consultable après indexation.",
     emptyHint: "Commencez par une référence que votre assistant peut indexer. Les nouvelles bases de connaissances sont enregistrées sous « Créé par moi ».",
     emptyReadOnlyHint: "Les documents apparaîtront ici lorsque l'éditeur les ajoute.",
     entryCount_one: "{{count, number}} élément",
@@ -202,7 +228,7 @@ export default {
     previous: "Précédent",
     queued: "Document enregistré et en attente d’indexation",
     readOnly: "Vous avez accès en lecture seule pour consulter et rechercher ce base de connaissances.",
-    renameFolder: "Renommer",
+    rename: "Renommer",
     restudy: "Réindexer",
     restudyQueued: "Document en attente de réindexation",
     search: "Rechercher des bases de connaissances",

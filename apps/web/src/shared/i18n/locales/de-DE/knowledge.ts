@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 对应知识库、连接器、凭据与资源目录的桌面词条和插值。
- * [OUTPUT]: 提供 de-DE 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。
+ * [OUTPUT]: 提供 de-DE 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。原件文案区分库内名称、上传与提取正文。 包含知识库 HTML 的脚本开关。
  * [POS]: 由上级 de-DE.ts 聚合进该语言的离线资源包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -53,6 +53,32 @@ export default {
     valuePlaceholder: "Wert der Zugangsdaten eingeben",
   },
   knowledgeBases: {
+    chooseFile: "Datei auswählen",
+    changeFile: "Datei wechseln",
+    dropFile: "Oder eine Datei hier ablegen",
+    formatDetails: "Unterstützte Formate · bis zu 32 MiB",
+    singleFile: "Bitte nur eine Datei auf einmal ablegen.",
+    fileClientUnavailable: "Die Dateischnittstelle der Wissensdatenbank ist in diesem Client nicht verfügbar. Aktualisieren Sie MonkeyAI, starten Sie die App neu und öffnen Sie die Wissensdatenbank erneut.",
+    importOriginal: "Datei importieren",
+    runScripts: "Skripte ausführen",
+    stopScripts: "Skripte stoppen",
+    trustedScripts: "Skripte nur in vertrauenswürdigen HTML-Dateien ausführen",
+    originalFile: "Originaldatei",
+    invalidOriginal: "Wählen Sie eine unterstützte, nicht leere Datei bis 32 MiB.",
+    visionModel: "Bildmodell",
+    chooseVisionModel: "Modell für dieses Bild wählen",
+    noVisionModels: "Für dieses Konto sind keine Bildmodelle verfügbar.",
+    importTitle: "Name in der Wissensdatenbank",
+    readingOriginal: "Datei wird gelesen…",
+    uploadingOriginal: "Datei wird hochgeladen…",
+    processingOriginal: "Warten auf die Verarbeitung durch den Server…",
+    converting: "Die Datei wurde hochgeladen. Lassen Sie dieses Fenster geöffnet, bis der Text extrahiert und in der Wissensdatenbank gespeichert ist.",
+    importFailed: "Dateiimport fehlgeschlagen.",
+    restartImport: "Import neu starten",
+    downloadOriginal: "Original herunterladen",
+    closePreview: "Vorschau schließen",
+    noOriginalPreview: "In dieser Umgebung ist für dieses Format keine Vorschau verfügbar.",
+    originalUnavailable: "Originaldatei nicht verfügbar",
     about: "Über {{name}}",
     access: {
       none: "Kein Zugriff",
@@ -147,7 +173,7 @@ export default {
     editorView: "Bearbeitungsansicht",
     empty: "Keine Knowledge Bases",
     emptyDocuments: "Keine Dokumente",
-    emptyDocumentsHint: "Fügen Sie ein Dokument hinzu oder importieren Sie eine Markdown- oder TXT-Datei. Nach der Indexierung kann der Assistent das Dokument durchsuchen.",
+    emptyDocumentsHint: "Erstellen Sie ein Dokument oder importieren Sie eine Datei. Nach der Indexierung ist der Inhalt durchsuchbar.",
     emptyHint: "Fangen Sie mit einer Referenz an, die von Ihrem Assistenten gesucht werden kann. Neue Knowledge Bases werden unter „Mein Erstellen“ gespeichert.",
     emptyReadOnlyHint: "Dokumente erscheinen hier, wenn ein Editor sie hinzufügt.",
     entryCount_one: "{{count, number}} Eintrag",
@@ -201,7 +227,7 @@ export default {
     previous: "Vorherige",
     queued: "Dokument gespeichert und zur Indexierung vorgemerkt",
     readOnly: "Sie haben nur Leserecht, um diesen Knowledge Base zu betrachten und zu suchen.",
-    renameFolder: "Umbenennen",
+    rename: "Umbenennen",
     restudy: "Erneut indexieren",
     restudyQueued: "Zur erneuten Indexierung vorgemerkt",
     search: "Knowledge-Basen suchen",

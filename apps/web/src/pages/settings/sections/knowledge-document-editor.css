@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖知识库布局、共享 Markdown 编辑器、主题与动作控件变量。
  * [OUTPUT]: 提供单行操作栏、统一正文列、格式栏、含可换行导入说明的视图菜单及专注模式。
- * [POS]: 知识库原地编辑样式；库简介在编辑时收起，标题、格式和正文共享边距，正文独立滚动。操作栏和正文引用使用各自的书写方向。
+ * [POS]: 知识库原地编辑样式。标题、格式和正文共享边距；页面专注布局由 knowledge-bases.css 定义。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 .knowledge-document-editor { --knowledge-editor-gutter: max(32px, calc((100% - 760px) / 2)); display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
@@ -44,8 +44,6 @@
 .knowledge-document-editor .markdown-editor-source, .knowledge-editor-plain { width: 100%; padding: 8px var(--knowledge-editor-gutter) 80px; border: 0; border-radius: 0; box-shadow: none; resize: none; font-family: var(--font-mono); font-size: 13px; line-height: 1.9; }
 .knowledge-editor-plain { flex: 1; min-height: 0; }
 .knowledge-document-editor .markdown-editor-source:focus-visible, .knowledge-editor-plain:focus-visible { box-shadow: none; }
-.knowledge-detail[data-editing] > .knowledge-detail-header, .knowledge-detail[data-focus] .knowledge-directory { display: none; }
-.knowledge-detail[data-focus] .knowledge-detail-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 @media (hover: hover) {
   .knowledge-document-editor .markdown-editor-toolbar > button:hover:not([disabled]) { color: var(--foreground); background: var(--settings-control); }
 }

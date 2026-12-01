@@ -1,5 +1,5 @@
 // [INPUT]: 依赖账号知识库客户端、当前账号身份和 ACP 参数表。
-// [OUTPUT]: 注册知识库、图标、正文图片、内容和读写授权的账号方法，保留图标上传、权限和版本错误，暴露会话范围 MCP 入口。
+// [OUTPUT]: 注册知识库、图标、正文图片、内容和读写授权的账号方法，保留图标上传、权限和版本错误，暴露会话范围 MCP 入口。账号资源客户端跨请求提供原件读取、传输进度和导入结果。
 // [POS]: 账号代理边界；写入前核对服务器与用户，远程执行通道不开放。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package app
@@ -18,9 +18,9 @@ import (
 func (a *App) KnowledgeHTTP(w http.ResponseWriter, r *http.Request) { a.knowledge.ServeHTTP(w, r) }
 
 func (a *App) registerKnowledge() {
-	for _, action := range []string{"list", "get", "image", "assets/get", "save", "delete", "permissions/list", "permissions/update", "documents/restudy", "documents/list", "documents/get", "documents/save", "documents/delete", "documents/move", "documents/batch"} {
+	for _, action := range []string{"list", "get", "image", "assets/get", "documents/original", "imports/models", "imports/upload", "imports/query", "save", "delete", "permissions/list", "permissions/update", "documents/restudy", "documents/list", "documents/get", "documents/save", "documents/delete", "documents/move", "documents/batch"} {
 		a.withParams("_monkeyai/kb/"+action, func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
-			if a.api == nil {
+			if a.resourceClient == nil {
 				return nil, jsonrpc.InvalidRequest("auth_required")
 			}
 			if !a.accountMatches(p) {
@@ -32,7 +32,7 @@ func (a *App) registerKnowledge() {
 				}
 				return a.resources.KnowledgeImage(ctx, p["id"].(string))
 			}
-			result, err := controlplane.NewResourceClient(a.api, a.opts.UserID).Knowledge(ctx, action, p)
+			result, err := a.resourceClient.Knowledge(ctx, action, p)
 			if action == "list" && controlplane.IsStatus(err, 404) {
 				return nil, jsonrpc.InvalidRequest("knowledge_unavailable")
 			}

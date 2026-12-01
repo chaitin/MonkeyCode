@@ -97,6 +97,7 @@ func TestKnowledgeListAllThroughACP(t *testing.T) {
 	api := controlplane.New(server.URL, func(context.Context) (string, error) { return "oauth", nil })
 	defer api.Stop()
 	a := &App{opts: Options{UserID: user}, api: api, router: jsonrpc.NewRouter(), clients: session.NewRegistry(nil)}
+	a.resourceClient = controlplane.NewResourceClient(api, user)
 	a.registerKnowledge()
 	wire := newRemoteTestTransport()
 	conn := a.Connect(t.Context(), wire, false)
@@ -128,6 +129,7 @@ func TestKnowledgeAccountScopeAndOldServer(t *testing.T) {
 	defer api.Stop()
 	user := uuid.NewString()
 	a := &App{opts: Options{UserID: user}, api: api, router: jsonrpc.NewRouter(), clients: session.NewRegistry(nil)}
+	a.resourceClient = controlplane.NewResourceClient(api, user)
 	a.registerKnowledge()
 	wire := newRemoteTestTransport()
 	conn := a.Connect(t.Context(), wire, false)
@@ -176,6 +178,7 @@ func TestKnowledgeCollaborationThroughACP(t *testing.T) {
 	api := controlplane.New(server.URL, func(context.Context) (string, error) { return "oauth", nil })
 	defer api.Stop()
 	a := &App{opts: Options{UserID: user}, api: api, router: jsonrpc.NewRouter(), clients: session.NewRegistry(nil)}
+	a.resourceClient = controlplane.NewResourceClient(api, user)
 	a.registerKnowledge()
 	wire := newRemoteTestTransport()
 	conn := a.Connect(t.Context(), wire, false)

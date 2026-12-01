@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 HTTP、OAuth 令牌提供器、可选前置条件信号与 JSON。
- * [OUTPUT]: 提供可取消等待的控制面请求、账号恢复状态和安全错误；网络失败记录类型、系统错误码与耗时，AfterReady 等待设备证明，Stop 同时取消认证与请求，响应体保持独立生命周期。 分页目录合并时保留读取期间保存的行，并过滤已确认删除的编号。
+ * [OUTPUT]: 提供可取消等待的控制面请求、账号恢复状态和安全错误；网络失败记录类型、系统错误码与耗时，AfterReady 等待设备证明，Stop 同时取消认证与请求，响应体保持独立生命周期。传输层可报告当前请求已读取的正文字节。 分页目录合并时保留读取期间保存的行，并过滤已确认删除的编号。
  * [POS]: 控制面传输入口；不透传服务端错误正文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -194,6 +194,23 @@ type RequestOptions struct {
 	CaptureErrorBody bool
 	// retried：401 之后换 token 重发过一次，不再重发
 	retried bool
+	// 记录本次 HTTP 发送已读取的正文字节。401 换令牌重发时从零开始。
+	onBodyRead func(int64)
+}
+
+type progressBody struct {
+	io.ReadCloser
+	sent   int64
+	report func(int64)
+}
+
+func (b *progressBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if n > 0 {
+		b.sent += int64(n)
+		b.report(b.sent)
+	}
+	return n, err
 }
 
 // tokenFailure 不把续期的网络、服务端故障当成未登录；取消仍由调用方处理，底层错误不进入界面或日志。
@@ -288,6 +305,10 @@ func (a *API) fetch(ctx context.Context, path string, options RequestOptions) (*
 	if err != nil {
 		release()
 		return nil, err
+	}
+	if options.onBodyRead != nil && request.Body != nil {
+		options.onBodyRead(0)
+		request.Body = &progressBody{ReadCloser: request.Body, report: options.onBodyRead}
 	}
 	for key, values := range options.Headers {
 		for _, value := range values {

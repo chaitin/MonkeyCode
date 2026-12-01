@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 Tiptap 编辑器、知识库表单与隔离 DOM，账号写入使用内存替身。缺省图标客户端保持隔离且不读取图片。
- * [OUTPUT]: 验证 Markdown 往返、视图切换、焦点、草稿与离开保护，以及导入中的十语错误、精确用量、保存载荷和异步入队回执。
+ * [OUTPUT]: 验证 Markdown 往返、视图切换、焦点、草稿与离开保护，以及导入中的十语错误、精确用量、保存载荷和异步入队回执。编辑器读入文件保留文档来源。文件和文件夹从更多菜单改名，文档提交打开时的版本。
  * [POS]: 知识库正文编辑回归；不连接真实账号或改写服务端文档。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -139,8 +139,8 @@ test('文件先读入草稿，切换十语后仍按原版本保存并显示当�
   }
   await React.act(async () => root.render(React.createElement(Editor, { client, id: 'kb', documentId: 'doc', versioned: true, onSaved() {}, onClose() {} })))
   await dom.settle()
-  const control = container.querySelector<HTMLInputElement>('input[type=file]')!
   async function selectFile(file: File) {
+    const control = container.querySelector<HTMLInputElement>('input[type=file]')!
     Object.defineProperty(control, 'files', { configurable: true, value: [file] })
     await React.act(async () => { control.dispatchEvent(new window.Event('change', { bubbles: true })) })
   }
@@ -172,6 +172,12 @@ test('文件先读入草稿，切换十语后仍按原版本保存并显示当�
   assert.equal(writes[1].input.content, text)
   assert.equal(writes[1].input.file_name, 'renamed.txt')
   assert.equal(messages[1], 'Document enregistré')
+  await React.act(async () => root.render(React.createElement(Editor, { key: 'new', client, id: 'kb', onSaved() {}, onClose() {} })))
+  await selectFile(new File([text], 'notes.txt'))
+  await React.act(async () => { container.querySelector('form')!.requestSubmit() })
+  assert.equal(writes[2].input.source_type, 'text')
+  assert.equal(writes[2].input.content, text)
+  await React.act(async () => finishSave({ id: 'new', status: 'pending' }))
 })
 
 test('knowledge editing freezes content while saving, preserves failed draft and confirms discard', { timeout: UI_TEST_TIMEOUT }, async () => {
@@ -328,12 +334,12 @@ test('document save and keyboard shortcuts focus missing text in editable views'
 })
 
 test('empty folder names focus the title and cannot create a node', async () => {
-  const { KnowledgeFolderDialog } = loader.load(loader.source('pages/settings/sections/KnowledgeBaseDialogs.tsx'))
+  const { KnowledgeNodeNameDialog } = loader.load(loader.source('pages/settings/sections/KnowledgeBaseDialogs.tsx'))
   const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
   const titles: string[] = []
   const client = { saveDocument: async (_id: string, input: { title: string }) => { titles.push(input.title); return { id: 'folder' } } }
   try {
-    await React.act(async () => root.render(React.createElement(KnowledgeFolderDialog, { client, id: 'kb', onSaved() {}, onClose() {} })))
+    await React.act(async () => root.render(React.createElement(KnowledgeNodeNameDialog, { client, id: 'kb', onSaved() {}, onClose() {} })))
     await click('settings.common.save')
     assert.equal(document.activeElement?.id, 'kb-folder-name')
     assert.equal(titles.length, 0)
@@ -345,4 +351,47 @@ test('empty folder names focus the title and cannot create a node', async () => 
     await click('settings.common.save')
     assert.deepEqual(titles, ['Folder'])
   } finally { await React.act(async () => root.unmount()); container.remove() }
+})
+
+test('文件和文件夹从更多菜单改名，PDF 只提交标题和打开时的版本', async t => {
+  const pages = createSourceLoader({ ...dependencies, '@/services/host': { host: { kind: 'browser' } } })
+  const { KnowledgeBaseDetails } = pages.load(pages.source('pages/settings/sections/KnowledgeBaseDetails.tsx'))
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove() })
+  const calls: unknown[][] = []
+  const kb = { id: 'kb', name: '知识库', permissions: { can_read: true, can_write_content: true } }
+  let node = { id: 'doc', kb_id: 'kb', title: '标包1.pdf', revision: 7, status: 'learned', file_type: 'pdf', content_editable: false }
+  const folder = { id: 'folder', kb_id: 'kb', node_type: 'folder', title: '归档', revision: 3 }
+  const client = {
+    directory: async () => [node, folder], document: async () => ({ ...node, content: '正文' }),
+    renameDocument: async (id: string, doc: string, title: string, revision: number) => {
+      calls.push([id, doc, title, revision])
+      node = { ...node, title, revision: revision + 1 }
+      return node
+    },
+  }
+  await React.act(async () => root.render(React.createElement(KnowledgeBaseDetails, { client, kb, userId: 'me' })))
+  async function openRename(title: string) {
+    await click(title)
+    const buttons = document.querySelectorAll<HTMLButtonElement>('.knowledge-document-actions button')
+    assert.equal(buttons.length, 1)
+    await click('settings.resources.actions name=' + title)
+    const items = document.querySelectorAll<HTMLElement>('[role=menu] [role=menuitem]')
+    assert.equal(items[0]?.textContent, 'settings.knowledgeBases.rename')
+    assert.equal(items[1]?.textContent, 'settings.knowledgeBases.move')
+    await React.act(async () => items[0]!.click())
+  }
+  await openRename(node.title)
+  const name = document.querySelector<HTMLInputElement>('#kb-document-name')!
+  assert.equal(name.value, node.title)
+  await React.act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(name, '  招标文件  ')
+    name.dispatchEvent(new window.Event('input', { bubbles: true }))
+  })
+  await click('settings.common.save')
+  assert.deepEqual(calls, [['kb', 'doc', '招标文件', 7]])
+  assert.equal(document.querySelector('.knowledge-original h2')?.textContent, '招标文件')
+  assert.equal(document.querySelector('[role=dialog]'), null)
+  await openRename(folder.title)
+  assert.equal(document.querySelector<HTMLInputElement>('#kb-folder-name')?.value, folder.title)
 })

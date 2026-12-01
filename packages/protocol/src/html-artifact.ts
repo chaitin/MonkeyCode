@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 读取 HTML 源码、文件预览和受保护的图片链接，使用 parse5 定位引用。
- * [OUTPUT]: 提供字节预算、图片资源转换、媒体展示适配，以及带路径和原因的引用错误。
+ * [OUTPUT]: 提供字节预算、图片资源转换、媒体展示适配、知识库单文件 HTML 的资源策略及引用错误。 知识库策略禁止正文设置基准地址，内嵌脚本需显式授权。
  * [POS]: 桌面预览和设计执行端截图共用同一份文档转换。界面按当前语言展示错误。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,6 +8,10 @@ import { parse, type DefaultTreeAdapterTypes } from 'parse5'
 import type { SessionFilePreview } from './sessions'
 
 export const MAX_HTML_PREVIEW_BYTES = 2 * 1024 * 1024
+/** 静态阅读禁用脚本；只有显式选择运行时允许文件内嵌脚本。 */
+export function knowledgeHtmlPolicy(runScripts = false): string {
+  return `default-src 'none'; script-src ${runScripts ? "'unsafe-inline'" : "'none'"}; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'`
+}
 // 为响应式、幻灯片适配及媒体呈现脚本预留预算；原始 HTML 与内联图片资源必须分离。
 export const HTML_PREVIEW_RESERVE_BYTES = 16 * 1024
 export const MAX_HTML_ARTIFACT_BYTES = MAX_HTML_PREVIEW_BYTES - HTML_PREVIEW_RESERVE_BYTES

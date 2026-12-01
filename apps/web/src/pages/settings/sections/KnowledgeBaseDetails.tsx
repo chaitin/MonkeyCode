@@ -1,17 +1,19 @@
 /**
- * [INPUT]: 依赖账号目录客户端、目录组树与筛选、知识库图标、共享浮层和滚动条显隐、目录、阅读与原地编辑组件。
- * [OUTPUT]: 按回执到达时的窗口语言提示索引入队与操作失败。提供整个知识库页面，目录和正文独立滚动，按权限阅读与文档及文件夹操作、拖放排序与批量移动删除；批量入口用图标，选择摘要和动作分行，超限时按钮标明选择前几项。
+ * [INPUT]: 依赖账号目录客户端、目录组树与筛选、知识库图标与文件类型图标、共享浮层和滚动条显隐、目录、阅读与原地编辑组件。
+ * [OUTPUT]: 按回执到达时的窗口语言提示索引入队与操作失败。提供整个知识库页面，目录和正文独立滚动，按权限阅读与文档及文件夹操作、拖放排序与批量移动删除；批量入口用图标，选择摘要和动作分行，超限时按钮标明选择前几项。文档均可按内容写权限重命名，按正文编辑标志展示编辑入口，按目标目录导入原件，窄窗阅读时可返回所在目录。
+ * 目录标题行承载文件夹与批量操作。固定路径栏为展开的原件预览提供操作位置，读者和作者共用。
  * [POS]: 知识库浏览边界；取得目录后才报告当前层级的条目数。单行页头按需展开简介，正文原地编辑并确认未保存离开，专注模式收起目录与页头。删除失败沿用当前窗口的错误译文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowRight01Icon, LibraryIcon, File01Icon, Folder01Icon, FolderAddIcon, LockKeyIcon, CheckListIcon, Cancel01Icon, FolderTransferIcon, Delete02Icon, InformationCircleIcon } from '@hugeicons/core-free-icons'
+import { ArrowRight01Icon, LibraryIcon, Folder01Icon, FolderAddIcon, Upload01Icon, LockKeyIcon, CheckListIcon, Cancel01Icon, FolderTransferIcon, Delete02Icon, InformationCircleIcon } from '@hugeicons/core-free-icons'
 import { KNOWLEDGE_DOCUMENT_STATUSES, KNOWLEDGE_BATCH_LIMIT } from '@monkeyai/protocol'
 import type { KnowledgeBase, KnowledgeDocumentStatus, KnowledgeDocumentSummary } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigger } from '@monkeyai/ui/components/popover'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@monkeyai/ui/components/select'
 import type { KnowledgeClient } from '@/services/knowledge-bases'
 import { observeScrollActivity } from '@/shared/scroll-activity'
@@ -25,11 +27,14 @@ import { knowledgeDrop, knowledgeSelectableIds, type KnowledgeDropPosition } fro
 import { KnowledgeBatchDialog } from './KnowledgeBatchDialog'
 import { ResourceActions, ResourceDialog } from '../ResourceEditor'
 import { ResourceCreateButton } from '../ResourceList'
-import { KnowledgeFolderDialog } from './KnowledgeBaseDialogs'
+import { KnowledgeNodeNameDialog } from './KnowledgeBaseDialogs'
 import { KnowledgeDocumentEditor, type KnowledgeDocumentEditorHandle } from './KnowledgeDocumentEditor'
 import { KnowledgeBaseTree } from './KnowledgeBaseTree'
+import { KnowledgeNodeIcon } from './KnowledgeFileMark'
 import { KnowledgeDocumentPreview, KnowledgeDocumentStatus as DocumentStatus } from './KnowledgeDocumentPreview'
 import { KnowledgeEmpty, KnowledgeError, KnowledgeLoading, KnowledgeRefresh, KnowledgeSearch } from './KnowledgeBaseListControls'
+import { canEditKnowledgeDocument, isBinaryKnowledgeDocument } from '@/features/settings/knowledge-document-format'
+import { KnowledgeImportDialog } from './KnowledgeImportDialog'
 
 const learning = (items: KnowledgeDocumentSummary[]) => items.some(item => item.node_type !== 'folder' && (item.status === 'pending' || item.status === 'learning'))
 
@@ -55,7 +60,8 @@ export function KnowledgeBaseDetails({ client, kb, userId, onRefresh, accessErro
   const parentId = selected?.node_type === 'folder' ? selected.id : selected?.parent_id ?? null
   const visibleFolder = selectedId ? knowledgeNodePath(visibleTree, selectedId).at(-1) : undefined
   const children = selected ? visibleFolder?.children ?? [] : visibleTree
-  const [editing, setEditing] = useState<{ kind: 'document' | 'folder'; node?: KnowledgeDocumentSummary; parentId?: string | null } | null>(null)
+  const [importing, setImporting] = useState<{ parentId: string | null } | null>(null)
+  const [editing, setEditing] = useState<{ kind: 'document' | 'name'; node?: KnowledgeDocumentSummary; parentId?: string | null } | null>(null)
   const localEditorRef = useRef<KnowledgeDocumentEditorHandle>(null)
   const activeEditor = editorRef ?? localEditorRef
   const [focused, setFocused] = useState(false)
@@ -76,6 +82,7 @@ export function KnowledgeBaseDetails({ client, kb, userId, onRefresh, accessErro
     setSelectedId(current => current && !existing.has(current) ? null : current)
   }, [state.data])
   const body = useRef<HTMLDivElement>(null)
+  const [previewToolbar, setPreviewToolbar] = useState<HTMLDivElement | null>(null)
   const directory = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const stopBody = body.current && observeScrollActivity(body.current)
@@ -131,7 +138,7 @@ export function KnowledgeBaseDetails({ client, kb, userId, onRefresh, accessErro
     {editing?.kind === 'document' && !editing.node && <span aria-current="page"><HugeiconsIcon icon={ArrowRight01Icon} size={12} aria-hidden="true" />{t('settings.knowledgeBases.createDocument')}</span>}
   </nav>
   return <>
-      {!readable && editing?.kind !== 'document' ? <div className="knowledge-page">{accessError ? <KnowledgeError error={accessError} onRetry={() => onRefresh?.()} /> : <p role="status">{t('settings.knowledgeBases.noAccess')}</p>}<KnowledgeRefresh loading={false} onRefresh={() => { state.refresh(); onRefresh?.() }} /></div> : <div className="knowledge-page knowledge-detail" data-focus={focused || undefined} data-editing={editing?.kind === 'document' || undefined}>
+      {!readable && editing?.kind !== 'document' ? <div className="knowledge-page">{accessError ? <KnowledgeError error={accessError} onRetry={() => onRefresh?.()} /> : <p role="status">{t('settings.knowledgeBases.noAccess')}</p>}<KnowledgeRefresh loading={false} onRefresh={() => { state.refresh(); onRefresh?.() }} /></div> : <div className="knowledge-page knowledge-detail" data-reading={selected && selected.node_type !== 'folder' && !editing && !selecting || undefined} data-focus={focused || undefined} data-editing={editing?.kind === 'document' || undefined}>
         <header className="knowledge-detail-header">
           <span className="knowledge-book" aria-hidden="true"><KnowledgeBaseIcon kb={kb} /></span>
           <div className="knowledge-detail-heading">
@@ -153,12 +160,21 @@ export function KnowledgeBaseDetails({ client, kb, userId, onRefresh, accessErro
           <aside className="knowledge-directory">
             <div className="knowledge-directory-heading">
               <h2>{t('settings.knowledgeBases.directory')}</h2>
-              {writable && <Button size="icon-sm" variant="ghost" className="knowledge-selection-toggle" disabled={!canWrite}
-                aria-label={t(selecting ? 'settings.common.cancel' : 'settings.knowledgeBases.batch')}
-                title={t(selecting ? 'settings.common.cancel' : 'settings.knowledgeBases.batch')} aria-expanded={selecting}
-                onClick={() => { setSelecting(!selecting); setChecked(new Set()) }}>
-                <HugeiconsIcon icon={selecting ? Cancel01Icon : CheckListIcon} size={16} strokeWidth={1.5} />
-              </Button>}
+              {writable && <div className="knowledge-directory-tools">
+                <Tooltip>
+                  <TooltipTrigger render={<Button type="button" size="icon-sm" variant="ghost" disabled={!canWrite}
+                    aria-label={t('settings.knowledgeBases.createFolder')} onClick={() => setEditing({ kind: 'name' })} />}>
+                    <HugeiconsIcon icon={FolderAddIcon} size={16} strokeWidth={1.5} aria-hidden="true" />
+                  </TooltipTrigger>
+                  <TooltipContent>{t('settings.knowledgeBases.createFolder')}</TooltipContent>
+                </Tooltip>
+                <Button size="icon-sm" variant="ghost" className="knowledge-selection-toggle" disabled={!canWrite}
+                  aria-label={t(selecting ? 'settings.common.cancel' : 'settings.knowledgeBases.batch')}
+                  title={t(selecting ? 'settings.common.cancel' : 'settings.knowledgeBases.batch')} aria-expanded={selecting}
+                  onClick={() => { setSelecting(!selecting); setChecked(new Set()) }}>
+                  <HugeiconsIcon icon={selecting ? Cancel01Icon : CheckListIcon} size={16} strokeWidth={1.5} />
+                </Button>
+              </div>}
             </div>
             <KnowledgeSearch label={t('settings.knowledgeBases.searchDocuments')} value={q} onChange={setQ} />
             <Select value={status || 'all'} onValueChange={value => setStatus(value === 'all' ? '' : value as KnowledgeDocumentStatus)}>
@@ -186,16 +202,23 @@ export function KnowledgeBaseDetails({ client, kb, userId, onRefresh, accessErro
               {state.data && !visibleTree.length && <p className="knowledge-directory-empty">{t(filtered ? 'settings.resources.noMatches' : 'settings.knowledgeBases.emptyDocuments')}</p>}
             </div>
             <div className="knowledge-directory-footer">{writable ? <>
-              <Button size="sm" variant="ghost" disabled={!canWrite} onClick={() => setEditing({ kind: 'folder' })}><HugeiconsIcon icon={FolderAddIcon} size={16} />{t('settings.knowledgeBases.createFolder')}</Button>
               <ResourceCreateButton disabled={!canWrite} label={t('settings.knowledgeBases.createDocument')} onClick={() => editDocument()} />
+              <Button type="button" size="sm" variant="outline" disabled={!canWrite} onClick={() => setImporting({ parentId })}>
+                <HugeiconsIcon icon={Upload01Icon} size={16} strokeWidth={1.6} aria-hidden="true" />{t('settings.knowledgeBases.importOriginal')}
+              </Button>
             </> : <p className="knowledge-readonly"><HugeiconsIcon icon={LockKeyIcon} size={14} />{t('settings.knowledgeBases.readOnly')}</p>}</div>
           </aside>
           <section className="knowledge-detail-main" aria-label={t('settings.knowledgeBases.documents')}>
             {editing?.kind === 'document' ? <KnowledgeDocumentEditor ref={activeEditor} versioned={versioned} writeAllowed={writable} onFailure={onRefresh} key={editing.node?.id ?? 'new'} client={client} id={kb.id} documentId={editing.node?.id} parentId={editing.parentId} onClose={closeEditor} onSaved={saved} navigation={navigation} focused={focused} onFocusChange={() => setFocused(value => !value)} onProtectedChange={onProtectedChange} /> : <>
-            <div className="knowledge-document-toolbar">{navigation}
+            <div className="knowledge-document-toolbar">
+              {selected && selected.node_type !== 'folder' && <Button size="sm" variant="ghost" className="knowledge-back-directory" onClick={() => select(selected.parent_id ?? null)}>
+                <HugeiconsIcon icon={LibraryIcon} size={16} aria-hidden="true" />{t('settings.knowledgeBases.directory')}
+              </Button>}{navigation}
+            <div className="knowledge-preview-slot" ref={setPreviewToolbar} />
             {selected && writable && <div className="knowledge-document-actions">
-              <Button size="sm" variant="outline" disabled={!canWrite} onClick={() => selected.node_type === 'folder' ? setEditing({ kind: 'folder', node: selected }) : editDocument(selected)}>{t(selected.node_type === 'folder' ? 'settings.knowledgeBases.renameFolder' : 'settings.common.edit')}</Button>
+              {selected.node_type !== 'folder' && canEditKnowledgeDocument(selected) && <Button size="sm" variant="outline" disabled={!canWrite} onClick={() => editDocument(selected)}>{t('settings.common.edit')}</Button>}
               {canWrite && <ResourceActions name={selected.title} onDelete={selected.node_type !== 'folder' || !selected.children.length ? () => setDeleting(selected) : undefined}>
+                <DropdownMenuItem onClick={() => setEditing({ kind: 'name', node: selected })}>{t('settings.knowledgeBases.rename')}</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setOperation({ action: 'move', ids: [selected.id] })}>{t('settings.knowledgeBases.move')}</DropdownMenuItem>
                 {versioned && selected.node_type !== 'folder' && <DropdownMenuItem onClick={() => {
                   setMoving(true)
@@ -207,19 +230,20 @@ export function KnowledgeBaseDetails({ client, kb, userId, onRefresh, accessErro
             </div>
             <div ref={body} className="knowledge-detail-scroll auto-hide-scrollbar">
               {Boolean(state.error) && <KnowledgeError error={state.error} onRetry={state.refresh} />}
-              {selected && selected.node_type !== 'folder' ? <KnowledgeDocumentPreview key={selected.id} client={client} kbId={kb.id} doc={selected} /> : <div className="knowledge-folder-view">
+              {selected && selected.node_type !== 'folder' ? <KnowledgeDocumentPreview key={selected.id} client={client} kbId={kb.id} doc={selected} toolbar={previewToolbar} /> : <div className="knowledge-folder-view">
                 <header className="knowledge-reader-header"><div className="knowledge-reader-meta"><HugeiconsIcon icon={selected ? Folder01Icon : LibraryIcon} size={18} /><span>{t(selected ? 'settings.knowledgeBases.folder' : 'settings.knowledgeBases.allMaterials')}</span></div><h2>{selected?.title ?? kb.name}</h2>
                   {state.data && <p>{t('settings.knowledgeBases.entryCount', { count: children.length })}</p>}
                 </header>
-                {state.loading && !state.data ? <KnowledgeLoading documents /> : state.data && (children.length ? <ul className="knowledge-folder-list">{children.map(node => <li key={node.id}><button type="button" onClick={() => select(node.id)}><span className="knowledge-folder-icon"><HugeiconsIcon icon={node.node_type === 'folder' ? Folder01Icon : File01Icon} size={22} strokeWidth={1.5} /></span><span className="knowledge-folder-name"><strong>{node.title}</strong><small>{node.node_type === 'folder' ? t('settings.knowledgeBases.entryCount', { count: node.children.length }) : node.file_name || t('settings.knowledgeBases.textDocument')}</small></span>{node.node_type !== 'folder' && <DocumentStatus doc={node} />}<HugeiconsIcon icon={ArrowRight01Icon} size={16} /></button></li>)}</ul> : <KnowledgeEmpty filtered={filtered} title={t(filtered ? 'settings.resources.noMatches' : 'settings.knowledgeBases.emptyDocuments')} hint={t(filtered ? 'settings.knowledgeBases.searchHint' : writable ? 'settings.knowledgeBases.emptyDocumentsHint' : 'settings.knowledgeBases.emptyReadOnlyHint')} onClear={filtered ? () => { setQ(''); setStatus('') } : undefined} />)}
+                {state.loading && !state.data ? <KnowledgeLoading documents /> : state.data && (children.length ? <ul className="knowledge-folder-list">{children.map(node => <li key={node.id}><button type="button" onClick={() => select(node.id)}><span className="knowledge-folder-icon"><KnowledgeNodeIcon node={node} size={24} /></span><span className="knowledge-folder-name"><strong>{node.title}</strong><small>{node.node_type === 'folder' ? t('settings.knowledgeBases.entryCount', { count: node.children.length }) : isBinaryKnowledgeDocument(node) ? node.file_type?.toUpperCase() : node.file_name || t('settings.knowledgeBases.textDocument')}</small></span>{node.node_type !== 'folder' && <DocumentStatus doc={node} />}<HugeiconsIcon icon={ArrowRight01Icon} size={16} /></button></li>)}</ul> : <KnowledgeEmpty filtered={filtered} title={t(filtered ? 'settings.resources.noMatches' : 'settings.knowledgeBases.emptyDocuments')} hint={t(filtered ? 'settings.knowledgeBases.searchHint' : writable ? 'settings.knowledgeBases.emptyDocumentsHint' : 'settings.knowledgeBases.emptyReadOnlyHint')} onClear={filtered ? () => { setQ(''); setStatus('') } : undefined} />)}
               </div>}
             </div>
             </>}
           </section>
         </div>
       </div>}
+      {importing && writable && <KnowledgeImportDialog client={client} kbId={kb.id} parentId={importing.parentId} destination={importing.parentId ? [kb.name, ...knowledgeNodePath(tree, importing.parentId).map(node => node.title)].join(' / ') : kb.name} onClose={() => setImporting(null)} onSaved={id => { setImporting(null); saved(id) }} />}
       {operation && <KnowledgeBatchDialog versioned={versioned} writeAllowed={writable} onFailure={onRefresh} client={client} kbId={kb.id} tree={tree} ids={operation.ids} action={operation.action} onClose={() => setOperation(null)} onResult={result => { setChecked(new Set(result.failed.map(item => item.id))); state.refresh() }} />}
-      {editing?.kind === 'folder' && <KnowledgeFolderDialog versioned={versioned} writeAllowed={writable} onFailure={onRefresh} key={editing.node?.id ?? 'folder'} client={client} id={kb.id} folder={editing.node} parentId={parentId} onClose={() => setEditing(null)} onSaved={saved} />}
+      {editing?.kind === 'name' && <KnowledgeNodeNameDialog versioned={versioned} writeAllowed={writable} onFailure={() => { state.refresh(); onRefresh?.() }} key={editing.node?.id ?? 'folder'} client={client} id={kb.id} node={editing.node} parentId={parentId} onClose={() => setEditing(null)} onSaved={saved} />}
       {deleting && <ResourceDialog title={t('settings.resources.deleteTitle', { name: deleting.title })} description={t(deleting.node_type === 'folder' ? 'settings.knowledgeBases.deleteFolderHint' : 'settings.knowledgeBases.deleteDocumentHint')} destructive valid={writable} formatFailure={knowledgeWriteError} onClose={() => setDeleting(null)} onSaved={() => { select(deleting.parent_id ?? null); state.refresh() }} onSave={() => knowledgeWrite(() => client.removeDocument(kb.id, deleting.id, versioned ? deleting.revision : undefined), onRefresh)} />}
   </>
 }

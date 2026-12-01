@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖宿主 htmlPreview 的展示、隐藏、截图接口与 NativeViewport。
  * [OUTPUT]: 提供HtmlPreviewViewport，将预览地址和翻页选项接入原生视图。
- * [POS]: workspace HTML 预览适配器；地址创建和撤销由 HtmlPreview 负责。
+ * [POS]: workspace HTML 预览适配器；NativeHtmlPreview 负责地址创建和撤销。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useState } from 'react'

@@ -1,13 +1,14 @@
 /**
- * [INPUT]: 依赖账号正文读写及图片读取、版本与权限快照、共享 Markdown 编辑器、提交校验与目录导航。
- * [OUTPUT]: 提供原地新建与编辑、专注模式、视图与导入菜单、保存及草稿离开确认。
- * [POS]: 文件仅读入草稿。按窗口语言显示导入失败原因、正文用量和入队回执，保存失败保留草稿及读取版本。
+ * [INPUT]: 依赖账号正文读写及图片读取、版本与权限快照、共享 Markdown 编辑器、专注模式按钮、提交校验与目录导航。
+ * [OUTPUT]: 提供原地新建与编辑、专注模式、视图与导入菜单、保存及草稿离开确认。按服务端格式编辑 Markdown 或源码，详情只读时禁止提交。
+ * [POS]: 文件读入草稿时保留文档来源。按窗口语言显示导入失败原因、正文用量和入队回执，保存失败保留草稿及读取版本。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowExpandIcon, ArrowShrinkIcon, Upload01Icon, MoreHorizontalIcon, CodeIcon, ViewIcon, TextFontIcon } from '@hugeicons/core-free-icons'
+import { Upload01Icon, MoreHorizontalIcon, CodeIcon, ViewIcon, TextFontIcon } from '@hugeicons/core-free-icons'
+import { KnowledgeFocusButton } from './KnowledgeFocusButton'
 import { toast } from 'sonner'
 import { KNOWLEDGE_DOCUMENT_MAX_BYTES, type KnowledgeDocumentInput } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
@@ -20,7 +21,7 @@ import { MarkdownEditor, type MarkdownEditorMode } from '@/shared/markdown/Markd
 import { KnowledgeFileError, readKnowledgeFile, type KnowledgeClient } from '@/services/knowledge-bases'
 import { useKnowledgeQuery } from '@/features/settings/useKnowledgeQuery'
 import { knowledgeWriteError } from '@/features/settings/knowledge-permissions'
-import { isPlainKnowledgeDocument } from '@/features/settings/knowledge-document-format'
+import { canEditKnowledgeDocument, isPlainKnowledgeDocument } from '@/features/settings/knowledge-document-format'
 import { useKnowledgeImages } from '@/features/settings/KnowledgeDocumentImage'
 import { KnowledgeError, KnowledgeLoading } from './KnowledgeBaseListControls'
 import './knowledge-document-editor.css'
@@ -29,7 +30,7 @@ export interface KnowledgeDocumentEditorHandle {
   requestLeave(proceed: () => void, cancel?: () => void): boolean
 }
 
-export function KnowledgeDocumentEditor({ ref, client, id, documentId, parentId, onClose, onSaved, versioned = false, writeAllowed = true, onFailure, navigation, focused = false, onFocusChange, onProtectedChange }: {
+export function KnowledgeDocumentEditor({ ref, client, id, documentId, parentId, onClose, onSaved, versioned = false, writeAllowed: scopeWritable = true, onFailure, navigation, focused = false, onFocusChange, onProtectedChange }: {
   ref?: Ref<KnowledgeDocumentEditorHandle>; client: KnowledgeClient; id: string; documentId?: string; parentId?: string | null
   onClose(): void; onSaved(id: string): void; versioned?: boolean; writeAllowed?: boolean; onFailure?(): void
   navigation?: ReactNode; focused?: boolean; onFocusChange?(): void; onProtectedChange?(value: boolean): void
@@ -72,7 +73,9 @@ export function KnowledgeDocumentEditor({ ref, client, id, documentId, parentId,
   }
   useImperativeHandle(ref, () => ({ requestLeave }))
   const bytes = new TextEncoder().encode(draft.content).length
-  const plain = isPlainKnowledgeDocument(draft)
+  const writeAllowed = scopeWritable && (!state.data || canEditKnowledgeDocument(state.data))
+  const format = state.data?.file_type
+  const plain = isPlainKnowledgeDocument({ ...draft, file_type: format })
   const usage = t('settings.knowledgeBases.bodyUsage', {
     used: bytes.toLocaleString(i18n.language),
     limit: KNOWLEDGE_DOCUMENT_MAX_BYTES.toLocaleString(i18n.language),
@@ -130,10 +133,10 @@ export function KnowledgeDocumentEditor({ ref, client, id, documentId, parentId,
               </DropdownMenuRadioGroup><DropdownMenuSeparator /></>}
               <DropdownMenuItem aria-describedby="kb-doc-import-hint" disabled={disabled || !writeAllowed} onClick={() => fileRef.current?.click()}><HugeiconsIcon icon={Upload01Icon} size={16} />{t('settings.knowledgeBases.import')}</DropdownMenuItem>
               <p id="kb-doc-import-hint" className="knowledge-editor-import-hint">{t('settings.knowledgeBases.fileHint')}</p>
-              <div className="knowledge-editor-menu-note"><span>{plain ? 'TXT' : 'Markdown'}</span><span>{usage}</span></div>
+              <div className="knowledge-editor-menu-note"><span>{plain ? format?.toUpperCase() || 'TXT' : 'Markdown'}</span><span>{usage}</span></div>
             </DropdownMenuContent>
           </DropdownMenu>
-          {onFocusChange && <Button type="button" size="icon-sm" variant="ghost" aria-label={t(focused ? 'settings.knowledgeBases.exitFocus' : 'settings.knowledgeBases.focusMode')} title={t(focused ? 'settings.knowledgeBases.exitFocus' : 'settings.knowledgeBases.focusMode')} aria-pressed={focused} onClick={onFocusChange}><HugeiconsIcon icon={focused ? ArrowShrinkIcon : ArrowExpandIcon} size={16} /></Button>}
+          {onFocusChange && <KnowledgeFocusButton focused={focused} onToggle={onFocusChange} />}
           <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => requestLeave(onClose)}>{t('settings.common.cancel')}</Button>
           <Button type="submit" size="sm" title={t(documentId ? versioned ? 'settings.knowledgeBases.documentEditHint' : 'settings.knowledgeBases.documentLegacyEditHint' : 'settings.knowledgeBases.writeHint')} disabled={saveDisabled}>{busy && <Spinner />}{t(busy ? 'settings.common.saving' : 'settings.common.save')}</Button>
         </div>
@@ -148,7 +151,9 @@ export function KnowledgeDocumentEditor({ ref, client, id, documentId, parentId,
         event.target.value = ''
         if (!file || disabled || !writeAllowed) return
         setImporting(true); setFileError(null)
-        void readKnowledgeFile(file).then(value => { if (alive.current) setDraft(value) }).catch((error: unknown) => {
+        void readKnowledgeFile(file).then(value => {
+          if (alive.current) setDraft({ ...value, source_type: original.current.source_type })
+        }).catch((error: unknown) => {
           if (alive.current) setFileError(error instanceof KnowledgeFileError ? error.reason : 'unreadable')
         }).finally(() => { if (alive.current) setImporting(false) })
       }} />

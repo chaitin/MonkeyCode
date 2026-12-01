@@ -47,6 +47,7 @@ func TestKnowledgeImageThroughAccountACP(t *testing.T) {
 	resources := configsync.NewResourceSync(configsync.ResourceOptions{API: api, UserID: user, ProfileDir: t.TempDir()})
 	defer resources.Stop()
 	a := &App{opts: Options{UserID: user}, api: api, resources: resources, router: jsonrpc.NewRouter(), clients: session.NewRegistry(nil)}
+	a.resourceClient = controlplane.NewResourceClient(api, user)
 	a.registerKnowledge()
 	wire := newRemoteTestTransport()
 	conn := a.Connect(t.Context(), wire, false)

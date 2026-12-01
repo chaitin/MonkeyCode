@@ -34,6 +34,31 @@ var methodFields = map[string][]fieldRule{
 		{Key: "id", Type: "string"},
 		{Key: "name", Type: "string"},
 	},
+	"_monkeyai/kb/documents/original": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "id", Type: "string"},
+		{Key: "documentId", Type: "string"},
+		{Key: "url", Type: "string"},
+	},
+	"_monkeyai/kb/imports/models": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "id", Type: "string"},
+	},
+	"_monkeyai/kb/imports/upload": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "id", Type: "string"},
+		{Key: "input", Type: "object"},
+	},
+	"_monkeyai/kb/imports/query": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "id", Type: "string"},
+		{Key: "kind", Enum: []string{"task", "result", "progress"}},
+		{Key: "context", Type: "string"},
+	},
 	"_monkeyai/kb/save": {
 		{Key: "serverUrl", Type: "string"},
 		{Key: "userId", Type: "string"},

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 对应知识库、连接器、凭据与资源目录的桌面词条和插值。
- * [OUTPUT]: 提供 zh-TW 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。
+ * [OUTPUT]: 提供 zh-TW 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。原件文案区分库内名称、上传与提取正文。 包含知识库 HTML 的脚本开关。
  * [POS]: 由上级 zh-TW.ts 聚合进该语言的离线资源包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -53,6 +53,32 @@ export default {
     valuePlaceholder: "輸入憑證值",
   },
   knowledgeBases: {
+    chooseFile: "選擇檔案",
+    changeFile: "更換檔案",
+    dropFile: "也可以將檔案拖曳到這裡",
+    formatDetails: "支援的格式 · 最大 32 MiB",
+    singleFile: "請每次拖入一個檔案。",
+    fileClientUnavailable: "目前的用戶端尚未載入知識庫檔案介面。請更新並重新啟動 MonkeyAI，再開啟知識庫。",
+    importOriginal: "匯入檔案",
+    runScripts: "執行指令碼",
+    stopScripts: "停止指令碼",
+    trustedScripts: "僅在信任此 HTML 檔案時執行指令碼",
+    originalFile: "原始檔案",
+    invalidOriginal: "請選擇支援的非空白檔案，大小不超過 32 MiB。",
+    visionModel: "視覺模型",
+    chooseVisionModel: "選擇辨識圖片的模型",
+    noVisionModels: "此帳號沒有可用的視覺模型。",
+    importTitle: "知識庫中的名稱",
+    readingOriginal: "正在讀取檔案…",
+    uploadingOriginal: "正在上傳檔案…",
+    processingOriginal: "正在等候伺服器處理檔案…",
+    converting: "檔案已上傳。正在擷取內文，請保持視窗開啟，完成後會自動儲存到知識庫。",
+    importFailed: "檔案匯入失敗。",
+    restartImport: "重新開始匯入",
+    downloadOriginal: "下載原始檔",
+    closePreview: "收合預覽",
+    noOriginalPreview: "目前環境無法預覽此格式。",
+    originalUnavailable: "沒有可用的原始檔案",
     about: "檢視「{{name}}」簡介",
     access: {
       none: "無許可權",
@@ -147,7 +173,7 @@ export default {
     editorView: "編輯檢視",
     empty: "目前沒有知識庫",
     emptyDocuments: "目前沒有文件",
-    emptyDocumentsHint: "新增文件或匯入 Markdown、TXT 檔案，學習完成後即可檢索。",
+    emptyDocumentsHint: "新增文件或匯入檔案，學習完成後即可檢索。",
     emptyHint: "從一份參考資料開始，為助理建立可檢索的知識。新建的知識庫會儲存在「我建立的」中。",
     emptyReadOnlyHint: "有編輯許可權的成員新增文件後，資料會顯示在這裡。",
     entryCount_other: "{{count, number}} 項資料",
@@ -200,7 +226,7 @@ export default {
     previous: "上一頁",
     queued: "文件已儲存，等待學習",
     readOnly: "你對此知識庫有隻讀許可權，可檢視和檢索文件。",
-    renameFolder: "重新命名",
+    rename: "重新命名",
     restudy: "重新學習",
     restudyQueued: "已加入學習佇列",
     search: "搜尋知識庫",

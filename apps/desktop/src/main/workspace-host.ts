@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖可信工作台 IPC、设备绑定、账号生命周期、本机 runtime、平台能力与各原生宿主。
- * [OUTPUT]: 注册批注原标签只读定位及工作区原生接口并透传截图通道、诊断标识与取消信号，PPTX 校对请求只转发受支持的语言，下载与生成分离，内部能力提供执行端字体与无弹窗导出；按工作台、会话和账号释放资源，接入页签持久化并在删除会话时清理；按用户选择清空账号浏览数据。
+ * [OUTPUT]: 注册批注原标签只读定位及工作区原生接口并透传截图通道、诊断标识与取消信号，PPTX 校对请求只转发受支持的语言，下载与生成分离，内部能力提供执行端字体与无弹窗导出；按工作台、会话和账号释放资源，接入页签持久化并在删除会话时清理；按用户选择清空账号浏览数据。知识库原件预览按窗口和账号复核后提交给本机转换器。HTML 正文直接交给账号隔离视图。 知识库 HTML 创建只接受显式布尔脚本授权。
  * [POS]: 工作区原生能力的装配层；浏览器本地预览目录由 runtime 确认，当前页面外部打开按账号和主 frame 复核，远程窗口数据由 device-session 清理。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -22,7 +22,7 @@ import { addCapabilityProvider, captureRemoteRuntime, runtimeRequest, runtimeTar
 import { renderCapability } from './capabilities/render'
 import { removeBrowserAccount } from './browser/setup'
 import { bindEmbeddedBrowser, reportEmbeddedBrowserVisibility } from './browser/research'
-import { ErrorCode, isBrowserAnnotation } from '@monkeyai/protocol'
+import { KNOWLEDGE_ORIGINAL_MAX_BYTES, ErrorCode, isBrowserAnnotation } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { listSystemFonts } from './fonts'
 import { exportSlideDeck, exportSlideDeckToWorkspace } from './pptx-export'
@@ -157,6 +157,35 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
   })
   handle('workspace:html-preview:revoke', (args): [string] => [url(args[0])], (event, target) => {
     previews.revoke(ownerOf(event), target)
+  })
+  handle('knowledge:preview-html', (args) => {
+    if (typeof args[1] !== 'string' || Buffer.byteLength(args[1], 'utf8') > KNOWLEDGE_ORIGINAL_MAX_BYTES) throw new Error(ErrorCode.invalidHtmlPreview)
+    return [record(args[0], ErrorCode.invalidRequest), args[1], args[2] === undefined ? false : flag(args[2], ErrorCode.invalidHtmlPreview)] as const
+  }, async (event, scope, content, runScripts) => {
+    const owner = ownerOf(event), account = currentAccount()
+    if (!account || account.server.url !== scope.serverUrl || account.user.id !== scope.userId) throw new Error(ErrorCode.deviceTargetChanged)
+    const frame = captureMainFrame(event.sender)
+    const url = await previews.create(owner, { accountId: account.id, runScripts }, 'document.html', content)
+    if (!mainFrameAlive(event.sender, frame) || currentAccount()?.id !== account.id) {
+      previews.revoke(owner, url)
+      throw new Error(ErrorCode.deviceTargetChanged)
+    }
+    return url
+  })
+  handle('knowledge:preview-original', (args) => {
+    const scope = record(args[0], ErrorCode.invalidRequest)
+    const format = args[1], bytes = args[2]
+    if (typeof format !== 'string' || !['docx', 'xlsx', 'pptx', 'pdf'].includes(format) || !(bytes instanceof Uint8Array) || !bytes.length || bytes.length > KNOWLEDGE_ORIGINAL_MAX_BYTES) throw new Error(ErrorCode.invalidRequest)
+    return [scope, format, bytes] as const
+  }, async (event, scope, format, bytes) => {
+    const owner = ownerOf(event), account = currentAccount()
+    if (!account || account.server.url !== scope.serverUrl || account.user.id !== scope.userId) throw new Error(ErrorCode.deviceTargetChanged)
+    if (features?.officePreview === false) throw new Error(ErrorCode.officePreviewUnavailable)
+    const frame = captureMainFrame(event.sender)
+    const assertCurrent = () => {
+      if (!mainFrameAlive(event.sender, frame) || currentAccount()?.id !== account.id) throw new Error(ErrorCode.deviceTargetChanged)
+    }
+    return office.openSource(owner, { accountId: account.id }, 'document.' + format, bytes, assertCurrent)
   })
   handle('workspace:office-preview:create', (args): [unknown, string, unknown] => [scope(args[0]), text(args[1], ErrorCode.invalidPath, 8192), args[2]], async (event, value, path, remoteLink) => {
     const owner = ownerOf(event)

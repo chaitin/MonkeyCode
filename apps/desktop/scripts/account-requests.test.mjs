@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖实际账号 IPC 注册器与可观察的本机 runtime 代理。
- * [OUTPUT]: 验证账号白名单、执行方法拒绝以及业务错误信封保留。
+ * [OUTPUT]: 验证知识库模型与上传请求通过账号白名单、执行方法拒绝以及业务错误信封保留。
  * [POS]: 远程工作台访问控制端账号业务的权限回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -29,6 +29,18 @@ test('billing and connector authorization use the controller account with the or
   assert.deepEqual(await f.call('_monkeyai/billing/account', {}), { result: { data: { balance: '100' } } })
   await f.call('_monkeyai/resources/connectors/authorize', { id: 'connector' })
   assert.deepEqual(f.calls.map(call => [call[0] === f.sender, call[1]]), [[true, '_monkeyai/billing/account'], [true, '_monkeyai/resources/connectors/authorize']])
+})
+
+test('知识库视觉模型查询与文件上传通过控制端账号 IPC', async () => {
+  const f = fixture()
+  const scope = { id: 'kb', userId: 'owner', serverUrl: 'https://server.test' }
+  const input = { file_name: 'sample.pdf', data_base64: 'UERG', upload_key: 'a'.repeat(32) }
+  await f.call('_monkeyai/kb/imports/models', scope)
+  await f.call('_monkeyai/kb/imports/upload', { ...scope, input })
+  assert.deepEqual(f.calls, [
+    [f.sender, '_monkeyai/kb/imports/models', scope],
+    [f.sender, '_monkeyai/kb/imports/upload', { ...scope, input }],
+  ])
 })
 
 test('the account proxy cannot execute sessions, read gateway secrets or administer local devices', () => {

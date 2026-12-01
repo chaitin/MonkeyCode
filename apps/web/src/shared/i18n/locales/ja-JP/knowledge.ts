@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 对应知识库、连接器、凭据与资源目录的桌面词条和插值。
- * [OUTPUT]: 提供 ja-JP 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。
+ * [OUTPUT]: 提供 ja-JP 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。原件文案区分库内名称、上传与提取正文。 包含知识库 HTML 的脚本开关。
  * [POS]: 由上级 ja-JP.ts 聚合进该语言的离线资源包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -53,6 +53,32 @@ export default {
     valuePlaceholder: "認証に使う値を入力",
   },
   knowledgeBases: {
+    chooseFile: "ファイルを選択",
+    changeFile: "ファイルを変更",
+    dropFile: "ここにファイルをドロップすることもできます",
+    formatDetails: "対応形式 · 最大 32 MiB",
+    singleFile: "ファイルを 1 つずつドロップしてください。",
+    fileClientUnavailable: "このクライアントではナレッジベースのファイル機能を利用できません。MonkeyAI を更新して再起動し、ナレッジベースを開き直してください。",
+    importOriginal: "ファイルを取り込む",
+    runScripts: "スクリプトを実行",
+    stopScripts: "スクリプトを停止",
+    trustedScripts: "信頼できる HTML ファイルの場合のみ実行してください",
+    originalFile: "元のファイル",
+    invalidOriginal: "対応形式の空でないファイル（32 MiB 以下）を選択してください。",
+    visionModel: "画像認識モデル",
+    chooseVisionModel: "画像認識モデルを選択",
+    noVisionModels: "利用できる画像認識モデルがありません。",
+    importTitle: "ナレッジベースでの名前",
+    readingOriginal: "ファイルを読み込み中…",
+    uploadingOriginal: "ファイルをアップロード中…",
+    processingOriginal: "サーバーでの処理を待っています…",
+    converting: "アップロードが完了しました。本文を抽出してナレッジベースに保存するまで、この画面を開いたままにしてください。",
+    importFailed: "取り込みに失敗しました。",
+    restartImport: "取り込みをやり直す",
+    downloadOriginal: "元のファイルをダウンロード",
+    closePreview: "プレビューを閉じる",
+    noOriginalPreview: "この環境ではこの形式をプレビューできません。",
+    originalUnavailable: "元のファイルを利用できません",
     about: "{{name}}について",
     access: {
       none: "アクセスなし",
@@ -147,7 +173,7 @@ export default {
     editorView: "編集ビュー",
     empty: "知識ベースがありません",
     emptyDocuments: "ドキュメントがありません",
-    emptyDocumentsHint: "文書を追加するか、Markdown または TXT ファイルを読み込んでください。索引の作成が完了すると、アシスタントが検索できます。",
+    emptyDocumentsHint: "文書を作成するか、ファイルを取り込んでください。索引の作成後に検索できます。",
     emptyHint: "アシスタントが検索できるように参照を追加してください。新しい知識ベースは「私の作成」の下に保存されます。",
     emptyReadOnlyHint: "編集者がドキュメントを追加すると、ここに表示されます。",
     entryCount_other: "{{count, number}}件",
@@ -200,7 +226,7 @@ export default {
     previous: "前",
     queued: "文書を保存しました。索引の作成を待っています。",
     readOnly: "この知識ベースの閲覧のみが可能で、検索と表示が可能です。",
-    renameFolder: "名前を変更",
+    rename: "名前を変更",
     restudy: "索引を再作成",
     restudyQueued: "索引の再作成を受け付けました",
     search: "ワークスペースを検索",

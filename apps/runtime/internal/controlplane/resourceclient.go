@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 API 的认证请求、store 的资源标识和技能打包。
  * [OUTPUT]: 提供资源读写的正式详情或审核单、含知识库的逐项共享回执和连接器凭证接口；输入校验、公开预览与技能上传由同包独立文件实现。
- * [POS]: 控制面资源客户端；编辑详情核对所有权，修改和删除由个人资源接口在事务中核对所有者和版本。知识库内容校验独立权限。
+ * [POS]: 控制面资源客户端；编辑详情核对所有权，修改和删除由个人资源接口在事务中核对所有者和版本。知识库内容校验独立权限，上传计数限于本账号客户端。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package controlplane
@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
@@ -76,8 +77,9 @@ func revisionHeader(etag, errorCode string) (http.Header, error) {
 
 // ResourceClient 读写账号资源；普通资源校验创建者，知识库区分内容与整库权限。
 type ResourceClient struct {
-	api    *API
-	userID string
+	importUploads sync.Map // 当前账号的在途上传，以库路径和上传键隔离。
+	api           *API
+	userID        string
 }
 
 // NewResourceClient 建客户端。

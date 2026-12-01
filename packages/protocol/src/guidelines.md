@@ -22,7 +22,7 @@
 知识库查询支持 all 权限范围；资源默认偏好保存 knowledge_base_ids，新会话继承，未配置时不启用；会话通过独立 knowledge_selection 覆盖，空数组清空。
 
 
-- `knowledge-bases.ts`：可选 avatar 草稿随元信息保存，限制 PNG/JPEG/WebP、256 KiB 和 512×512；省略保留，不支持 null 删除。可选 avatar_path 保留服务端图标版本；`_monkeyai/kb/image` 按账号和库 ID 取图；`_monkeyai/kb/assets/get` 按库 ID 和文件名读取正文图片，返回 data URL 与原始路径。有效权限分开内容写入与整库管理；授权快照带 ETag，文档修改、移动、删除及批量写入携带读取版本。权限缺省兼容旧服务端。目录节点包含父节点、类型和同级位置；缺省兼容平铺旧服务端。账号知识库、文档学习状态、分页、排序移动及批量逐项回执契约（单次最多 200 项）；内置连接器 ID 与文本导入预算由客户端共用。
+- `knowledge-bases.ts`：可选 avatar 草稿随元信息保存，限制 PNG/JPEG/WebP、256 KiB 和 512×512；省略保留，不支持 null 删除。可选 avatar_path 保留服务端图标版本；`_monkeyai/kb/image` 按账号和库 ID 取图；`_monkeyai/kb/assets/get` 按库 ID 和文件名读取正文图片，返回 data URL 与原始路径。有效权限分开内容写入与整库管理；授权快照带 ETag，文档修改、移动、删除及批量写入携带读取版本。权限缺省兼容旧服务端。目录节点包含父节点、类型和同级位置；缺省兼容平铺旧服务端。账号知识库、文档学习状态、分页、排序移动及批量逐项回执契约（单次最多 200 项）；内置连接器 ID 与文本导入预算由客户端共用。原件格式与正文可编辑性分别建模，原件导入上限为 32 MiB。 导入标题独立于原件名称，文档可单独改标题。
 
 - `environments.ts`：账号云电脑规格、系统镜像、宿主、账务、运行时与幂等变更契约。按服务端单价做整小时定点估价，兼容旧版计费开关。支持旧版创建原参数恢复。列表与详情复用生命周期判断，宿主确认当前目标前显示操作进度。
 - `goal.ts`：新目标默认 Token 预算与 null 恢复系统默认额度的语义、引擎目标快照、版本化控制和回执契约；持久版本在同一会话跨目标递增，不用流式事件序号排序。SessionGoalSummary 只保留状态、当前标记和持久版本。
@@ -47,12 +47,12 @@
 - `engine-models.json`：随锁定引擎生成的模型能力表；源码版本、容量、图像支持与思考档位和 Go runtime 同步。
 - `errors.ts`：跨进程错误码，包含网页批注的页面遮挡、目标失效与保存忙碌；fileReadTimeout 区分卡住的文件读取；pptxValidationStale 表示保存前产物已不同于校验快照；runtimeDownloadFailed、runtimeDownloadInvalid、runtimeReleaseChanged 分别表示安装包下载失败、内容与签名清单不符、确认时发行已变化。certificateUntrusted 区分证书校验失败与普通网络错误。 安全存储不可用按系统、Linux 和 WSL 返回稳定原因码，供桌面渲染层解释。 登录子进程失败携带登录专用前缀，宿主和窗口共用。 invalidUpdateSource 表示更新源地址无效，宿主不回传原地址。
 - `feedback.ts`：用户反馈：取值与上限和服务端 POST /api/v1/feedback 一致。客户端先按同样的规则拦下。
-- `html-artifact.ts`：共享原始 HTML 字节预算（2 MiB 减 16 KiB 预览加工预留）与工具超限指引；界面和截图共用基于 parse5 节点与源码位置的图片引用处理，仅改写真实图片属性、模板内容及 CSS；忽略注释、脚本和 CSS 示例字符串，不重排文档且正确转义属性；引用图片失败时返回错误类型、素材路径、原因码和原始异常，大图可回退受保护本机 /files/ 链接，CSP 图片来源限定该路径（docs/RUNTIME-ARCHITECTURE.md 第 6 节）。
+- `html-artifact.ts`：共享原始 HTML 字节预算（2 MiB 减 16 KiB 预览加工预留）与工具超限指引；界面和截图共用基于 parse5 节点与源码位置的图片引用处理，仅改写真实图片属性、模板内容及 CSS；忽略注释、脚本和 CSS 示例字符串，不重排文档且正确转义属性；引用图片失败时返回错误类型、素材路径、原因码和原始异常，大图可回退受保护本机 /files/ 链接，CSP 图片来源限定该路径（docs/RUNTIME-ARCHITECTURE.md 第 6 节）。 桌面与浏览器共用知识库单文件 HTML 的内嵌资源策略。 knowledgeHtmlPolicy 禁止正文设置基准地址，按显式授权开放内嵌脚本。
 - `files.ts`：文件链接、用途和消费边界校验；签发链接校验 origin、设备、会话、路径和用途后，统一归一到可信 httpBase 的 files/；保留服务器路径前缀，返回链接不含 ticket。
 - `index.ts`：各客户端共享的协议入口；协议公共导出。导出 SessionGoalSummary。
 - `interactions.ts`：交互正文与投递校验；答案按 Go JSON 转义规则计量，限制提交字节。
 - `mcp.ts`：实现 mcp 的模块边界；入口 MaskedMcpKeys、LocalMcpServer、LocalMcpTestFailure、LocalMcpTestTool。本机 MCP 配置包含显式 tls_insecure_skip_verify 与凭据遮蔽标记。
-- `methods.ts`：图片请求可用 expectedPath 指明期望目录版本。默认资源单项写入使用 DefaultResourceChange，知识库按 ID 增减。计划支持按源修订复制附件，通知标明是否发起写入及是否需要刷新会话列表。客户端和 runtime 方法契约的唯一来源；ACP 方法表及导出描述，设备改名与移除携带完整的服务端、账号和设备身份；包含容器提示词的独立标题生成，contentOnly 可选布尔字段请求返回独立摘要标题。媒体模型设置接受配置观察版本。默认凭证经独立方法写入，仅传连接器和凭证标识。session/workspace 可返回活动轮次已消费消息的 inputSelection；空引用与无活动轮次分别用空数组和省略字段表达。 配置同步可指定模型或一种托管资源。目录写入可通过 _meta.catalogRefresh 约定回执时机。
+- `methods.ts`：图片请求可用 expectedPath 指明期望目录版本。默认资源单项写入使用 DefaultResourceChange，知识库按 ID 增减。计划支持按源修订复制附件，通知标明是否发起写入及是否需要刷新会话列表。客户端和 runtime 方法契约的唯一来源；ACP 方法表及导出描述，设备改名与移除携带完整的服务端、账号和设备身份；包含容器提示词的独立标题生成，contentOnly 可选布尔字段请求返回独立摘要标题。媒体模型设置接受配置观察版本。默认凭证经独立方法写入，仅传连接器和凭证标识。session/workspace 可返回活动轮次已消费消息的 inputSelection；空引用与无活动轮次分别用空数组和省略字段表达。 配置同步可指定模型或一种托管资源。目录写入可通过 _meta.catalogRefresh 约定回执时机。知识库账号方法区分原件读取与模型、上传、转换和结果查询。 账号知识库进度查询按库和上传键返回发送字节。
 - `model-capabilities.ts`：实现 model-capabilities 的模块边界；入口 catalogCapabilities。
 - `model-gateway.ts`：网关调用标识。服务端目录的 model 经历过“等于资源 id”“等于上游型号”“上游型号@资源 id”三种取值。
 - `models.ts`：桌面与手机共用新建对话模型容量默认值和接入地址解析。发现、试调用与写入使用校验后的 HTTP(S) 地址。模型目录用于调用，UserModel 用于编辑；个人输入区分对话与图片/视频配置，不向媒体强加 Token 能力，model 和 model_id 的语义不同。 配置同步可选标记 connectionError 供工作台展示恢复入口。 两端共用档位校验规则。新建默认选中 low、medium、high、xhigh，默认强度为 medium。

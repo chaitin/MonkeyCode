@@ -8,12 +8,20 @@
  * 桌面安全存储的原因码区分系统凭据存储、Linux 密钥环和 WSL 会话。
  * 更新源配置错误、安装未就绪与数据位置变更按各自原因码展示。
  * 音视频分离按失败发生时的语言区分源音轨、WAV 转换和无声视频写入。
+ * 账号能力缺失仅匹配旧宿主准入错误或 RPC 方法缺失。
  * 分镜内容已变更时提示核对当前镜头清单。
  * 引用备份、批注能力和分镜确认的原因在展示时翻译。提交回答失败时保留执行端返回的详情。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { MediaExportError } from './media-export-error.ts'
 import { ErrorCode, errorCode, imageCapabilityFailure, KNOWLEDGE_BASE_CONNECTOR_ID, LOGIN_FAILURE_PREFIX } from '@monkeyai/protocol'
+
+/** 账号 RPC 缺失有两种回执：旧 runtime 返回 -32601，旧桌面宿主在 IPC 准入阶段拒绝。 */
+export function isMissingAccountMethod(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  return ('code' in error && error.code === -32601)
+    || ('message' in error && error.message === "Error invoking remote method 'account:request': Error: invalid_request")
+}
 
 /** Unwrap ACP's generic envelope and Electron's IPC prefix without showing stacks. */
 export function errorMessage(error: unknown): string {

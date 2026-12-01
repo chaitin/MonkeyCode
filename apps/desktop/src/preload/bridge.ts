@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron IPC、注入的文件路径函数、登录浏览器的平台能力、宿主能力与 HostApi 契约。
- * [OUTPUT]: 暴露 window.monkeyai，包含按请求隔离的临时登录链接与取消、读取与 ACP 超时诊断、Linux 分架构发行版本查询、安装下载、设备改名与移除、手机配对、独立 PPTX 另存、本机目录打开、知识库独立窗口、工作台、账号、偏好、浏览器权限、Blob 分块暂存和上传订阅，以及当前浏览器页面的受限外部打开。
+ * [OUTPUT]: 暴露 window.monkeyai，包含按请求隔离的临时登录链接与取消、读取与 ACP 超时诊断、Linux 分架构发行版本查询、安装下载、设备改名与移除、手机配对、独立 PPTX 另存、本机目录打开、知识库独立窗口、工作台、账号、偏好、浏览器权限、Blob 分块暂存和上传订阅，以及当前浏览器页面的受限外部打开。officePreview.createOriginal 传递账号和原件字节。htmlPreview.createKnowledge 传递账号和 HTML 正文。 知识库脚本授权缺省为 false。
  * [POS]: 隔离渲染进程与主进程；持续批注转交显式草稿请求与回执，所有参数由主进程校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -168,6 +168,7 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
     setHotkeys: (combos: string[]) => ipcRenderer.invoke('hotkeys:set', combos),
     onHotkey: listener => subscribe('app:hotkey', listener),
     htmlPreview: {
+      createKnowledge: (scope, content, runScripts = false) => ipcRenderer.invoke('knowledge:preview-html', scope, content, runScripts),
       create: (scope, path, content) => ipcRenderer.invoke('workspace:html-preview:create', scope, path, content),
       show: (url, bounds, pageTurns) => ipcRenderer.invoke('workspace:html-preview:show', url, bounds, pageTurns),
       hide: url => ipcRenderer.invoke('workspace:html-preview:hide', url),
@@ -177,6 +178,7 @@ export function exposeHostApi(getPathForFile: (file: File) => string, features?:
       onPageTurn: listener => subscribe('workspace:html-preview:turn', listener),
     },
     officePreview: {
+      createOriginal: (scope, format, bytes) => ipcRenderer.invoke('knowledge:preview-original', scope, format, bytes),
       create: (scope, path, remoteLink) => ipcRenderer.invoke('workspace:office-preview:create', scope, path, remoteLink),
       show: (url, bounds) => ipcRenderer.invoke('workspace:office-preview:show', url, bounds),
       hide: url => ipcRenderer.invoke('workspace:office-preview:hide', url),

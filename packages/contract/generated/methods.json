@@ -117,6 +117,101 @@
       }
     },
     {
+      "name": "_monkeyai/kb/documents/original",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "按当前账号和文档资源路径读取原件",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "documentId": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/kb/imports/models",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "列出知识库可用视觉模型",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/kb/imports/upload",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "上传原件或使用原上下文继续导入",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/kb/imports/query",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "按上传键读取发送进度，或按上下文查询转换和保存结果",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "task",
+              "result",
+              "progress"
+            ]
+          },
+          "context": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
       "name": "_monkeyai/kb/save",
       "direction": "client→runtime",
       "kind": "request",
@@ -290,7 +385,7 @@
       "name": "_monkeyai/kb/documents/save",
       "direction": "client→runtime",
       "kind": "request",
-      "summary": "按内容写权限新增或按原版本修改文档并入队学习",
+      "summary": "按内容写权限新增文档、修改正文或仅更新标题，已有文档携带读取版本",
       "params": {
         "fields": {
           "serverUrl": {

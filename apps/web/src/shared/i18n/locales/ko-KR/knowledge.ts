@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 对应知识库、连接器、凭据与资源目录的桌面词条和插值。
- * [OUTPUT]: 提供 ko-KR 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。
+ * [OUTPUT]: 提供 ko-KR 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。原件文案区分库内名称、上传与提取正文。 包含知识库 HTML 的脚本开关。
  * [POS]: 由上级 ko-KR.ts 聚合进该语言的离线资源包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -53,6 +53,32 @@ export default {
     valuePlaceholder: "인증에 사용할 값 입력",
   },
   knowledgeBases: {
+    chooseFile: "파일 선택",
+    changeFile: "파일 변경",
+    dropFile: "또는 여기에 파일을 놓으세요",
+    formatDetails: "지원 형식 · 최대 32 MiB",
+    singleFile: "한 번에 파일 하나만 놓으세요.",
+    fileClientUnavailable: "현재 클라이언트에서 지식 베이스 파일 기능을 사용할 수 없습니다. MonkeyAI를 업데이트하고 다시 시작한 뒤 지식 베이스를 다시 여세요.",
+    importOriginal: "파일 가져오기",
+    runScripts: "스크립트 실행",
+    stopScripts: "스크립트 중지",
+    trustedScripts: "신뢰하는 HTML 파일의 스크립트만 실행하세요",
+    originalFile: "원본 파일",
+    invalidOriginal: "지원되는 형식의 비어 있지 않은 파일을 선택하세요(최대 32 MiB).",
+    visionModel: "비전 모델",
+    chooseVisionModel: "이미지 인식 모델 선택",
+    noVisionModels: "사용 가능한 비전 모델이 없습니다.",
+    importTitle: "지식 베이스에 표시할 이름",
+    readingOriginal: "파일 읽는 중…",
+    uploadingOriginal: "파일 업로드 중…",
+    processingOriginal: "서버에서 파일을 처리할 때까지 기다리는 중…",
+    converting: "업로드가 완료되었습니다. 본문을 추출해 지식 베이스에 저장할 때까지 이 창을 열어 두세요.",
+    importFailed: "파일을 가져오지 못했습니다.",
+    restartImport: "가져오기 다시 시작",
+    downloadOriginal: "원본 다운로드",
+    closePreview: "미리 보기 닫기",
+    noOriginalPreview: "이 환경에서는 이 형식을 미리 볼 수 없습니다.",
+    originalUnavailable: "원본 파일을 사용할 수 없습니다",
     about: "{{name}}에 대한 정보",
     access: {
       none: "접근 없음",
@@ -147,7 +173,7 @@ export default {
     editorView: "편집 보기",
     empty: "지식 베이스 없음",
     emptyDocuments: "문서 없음",
-    emptyDocumentsHint: "문서를 추가하거나 Markdown 또는 TXT 파일을 가져오세요. 색인이 생성되면 어시스턴트가 문서를 검색할 수 있습니다.",
+    emptyDocumentsHint: "문서를 만들거나 파일을 가져오세요. 색인 생성이 완료되면 검색할 수 있습니다.",
     emptyHint: "아이지스가 검색할 수 있는 참조를 시작하세요. 새 지식 베이스는 \"내가 생성함\" 아래에 저장됩니다.",
     emptyReadOnlyHint: "편집자가 문서를 추가하면 여기에 나타납니다.",
     entryCount_other: "항목 {{count, number}}개",
@@ -200,7 +226,7 @@ export default {
     previous: "이전",
     queued: "문서를 저장했습니다. 색인 생성을 기다리는 중입니다.",
     readOnly: "이 지식 기반에 읽기 전용 접근 권한이 있습니다. 확인 및 검색이 가능합니다.",
-    renameFolder: "이름 바꾸기",
+    rename: "이름 바꾸기",
     restudy: "색인 다시 생성",
     restudyQueued: "색인 재생성을 요청했습니다",
     search: "지식 베이스 검색",

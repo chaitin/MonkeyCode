@@ -1,12 +1,13 @@
 /**
  * [INPUT]: 依赖 Office 预览宿主源码、Electron 视图替身与文件传输替身；界面缩放控制器在独立测试与真实内核烟测覆盖。
- * [OUTPUT]: 验证缓存和上传、视图隔离、撤销、当前预览热切语言、主题与数量上限。
+ * [OUTPUT]: 验证缓存和上传、视图隔离、撤销、当前预览热切语言、主题与数量上限。覆盖知识库内存原件预览和窗口重载回收。
  * [POS]: 桌面 Office 预览的宿主边界回归；子进程监督由独立测试覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { modernPlatformFixture } from './modern-platform-fixture.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
 import { Readable, Writable } from 'node:stream'
 import { createRequire } from 'node:module'
 import { readFileSync, mkdtempSync, writeFileSync } from 'node:fs'
@@ -142,26 +143,25 @@ function fixture() {
     'node:https': http.client,
   })
   const owner = () => {
-    const added = [], removed = [], listeners = {}
-    const webContents = {
+    const added = [], removed = []
+    const webContents = Object.assign(new EventEmitter(), {
       focused: true,
       getZoomFactor: () => 1,
       isFocused() { return this.focused },
       focus() { if (window.focused) this.focused = true; window.focusCalls++ },
-    }
-    const window = {
+    })
+    const window = Object.assign(new EventEmitter(), {
       id: 1, added, removed, focused: true, focusCalls: 0, webContents,
       contentView: { addChildView(view) { added.push(view); view.owner = window }, removeChildView: view => removed.push(view) },
       isDestroyed: () => false,
       isFocused() { return this.focused },
-      on(name, listener) { (listeners[name] ??= []).push(listener) },
       setFocused(value) {
         this.focused = value
         this.webContents.focused = value
-        for (const listener of listeners[value ? 'focus' : 'blur'] ?? []) listener()
+        this.emit(value ? 'focus' : 'blur')
       },
       getContentSize: () => [1200, 800],
-    }
+    })
     return platform.registerWindow(window)
   }
   const srcFile = () => { const path = join(dir, 'cached.bin'); writeFileSync(path, 'cached-bytes'); return path }
@@ -371,4 +371,17 @@ test('a window keeps at most the per-owner limit and evicts the oldest hidden vi
   await host.create(owner, scope, '/extra.docx')
   assert.equal(f.views.length, limit + 1)
   assert.equal(f.views[0].destroyed, true, 'the oldest hidden preview is evicted')
+})
+
+test('知识库原件从内存送入转换器，窗口重载释放视图', async () => {
+  const f = fixture(), owner = f.owner(), host = new f.module.OfficePreviewHost()
+  const bytes = Buffer.from('original file')
+  const { url } = await host.openSource(owner, { accountId: scope.accountId }, 'document.docx', bytes, () => {})
+  await settle()
+  assert.deepEqual(f.runtimeCalls, [])
+  assert.equal(f.http.posts.length, 1)
+  assert.deepEqual(Buffer.concat(f.http.posts[0].request.chunks), bytes)
+  owner.webContents.emit('did-navigate')
+  assert.deepEqual(f.http.deletes, [url])
+  assert.equal(f.views[0].destroyed, true)
 })

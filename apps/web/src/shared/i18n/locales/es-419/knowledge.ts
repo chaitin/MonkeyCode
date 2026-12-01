@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 对应知识库、连接器、凭据与资源目录的桌面词条和插值。
- * [OUTPUT]: 提供 es-419 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。
+ * [OUTPUT]: 提供 es-419 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。原件文案区分库内名称、上传与提取正文。 包含知识库 HTML 的脚本开关。
  * [POS]: 由上级 es-419.ts 聚合进该语言的离线资源包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -53,6 +53,32 @@ export default {
     valuePlaceholder: "Ingresa el valor de la credencial",
   },
   knowledgeBases: {
+    chooseFile: "Elegir archivo",
+    changeFile: "Cambiar archivo",
+    dropFile: "O arrastra un archivo aquí",
+    formatDetails: "Formatos admitidos · hasta 32 MiB",
+    singleFile: "Arrastra un solo archivo a la vez.",
+    fileClientUnavailable: "Este cliente no tiene disponible la interfaz de archivos de la base de conocimientos. Actualiza y reinicia MonkeyAI, y vuelve a abrir la base.",
+    importOriginal: "Importar archivo",
+    runScripts: "Ejecutar scripts",
+    stopScripts: "Detener scripts",
+    trustedScripts: "Ejecuta scripts solo si confías en este archivo HTML",
+    originalFile: "Archivo original",
+    invalidOriginal: "Selecciona un archivo compatible que no esté vacío y no supere los 32 MiB.",
+    visionModel: "Modelo de visión",
+    chooseVisionModel: "Elige un modelo para la imagen",
+    noVisionModels: "No hay modelos de visión disponibles para esta cuenta.",
+    importTitle: "Nombre en la base de conocimientos",
+    readingOriginal: "Leyendo el archivo…",
+    uploadingOriginal: "Subiendo el archivo…",
+    processingOriginal: "Esperando a que el servidor procese el archivo…",
+    converting: "El archivo se subió. Mantén esta ventana abierta hasta que se extraiga el texto y se guarde en la base de conocimientos.",
+    importFailed: "No se pudo importar el archivo.",
+    restartImport: "Reiniciar la importación",
+    downloadOriginal: "Descargar original",
+    closePreview: "Cerrar vista previa",
+    noOriginalPreview: "La vista previa de este formato no está disponible en este entorno.",
+    originalUnavailable: "Archivo original no disponible",
     about: "Sobre {{name}}",
     access: {
       none: "Sin acceso",
@@ -147,7 +173,7 @@ export default {
     editorView: "Vista de editor",
     empty: "No hay espacios de conocimiento",
     emptyDocuments: "No hay documentos",
-    emptyDocumentsHint: "Agrega un documento o importa un archivo Markdown o TXT. El asistente podrá buscar en él cuando termine la indexación.",
+    emptyDocumentsHint: "Crea un documento o importa un archivo. Podrás buscar su contenido una vez indexado.",
     emptyHint: "Comienza con una referencia que pueda buscar tu asistente. Los nuevos espacios de conocimiento se guardan bajo Creado por mí.",
     emptyReadOnlyHint: "Los documentos aparecerán aquí cuando un editor los agregue.",
     entryCount_one: "{{count, number}} elemento",
@@ -202,7 +228,7 @@ export default {
     previous: "Anterior",
     queued: "Documento guardado y en cola para indexación",
     readOnly: "Tienes acceso de solo lectura para ver y buscar este conocimiento base.",
-    renameFolder: "Renombrar",
+    rename: "Renombrar",
     restudy: "Volver a indexar",
     restudyQueued: "En cola para volver a indexar",
     search: "Buscar bases de conocimiento",

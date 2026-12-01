@@ -1,8 +1,8 @@
 /**
  * [INPUT]: 依赖知识库客户端、查询生命周期、共享头像、必填字段与资源弹窗。
- * [OUTPUT]: 提供知识库元信息、图标草稿与文件夹表单；图标随元信息保存，文档正文交给原地编辑器。
+ * [OUTPUT]: 提供知识库元信息、图标草稿、文件夹表单与文档重命名；图标随元信息保存，文档正文交给原地编辑器。
  * 目录行含有效版本时用该版本填表，冲突后重读。
- * [POS]: 知识库表单边界；保留读取时的 ETag/文件夹版本，冲突与权限撤回不覆盖草稿，保存回传节点 ID。文件夹写入失败的原因随界面语言显示。
+ * [POS]: 知识库表单边界；保留读取时的 ETag 或目录节点版本，冲突与权限撤回不覆盖草稿，保存回传节点 ID。文件夹写入失败的原因随界面语言显示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -57,13 +57,21 @@ export function KnowledgeBaseDialog({ client, id, initial, remove = false, onClo
   </ResourceDialog>
 }
 
-export function KnowledgeFolderDialog({ client, id, folder, parentId, onClose, onSaved, versioned = false, writeAllowed = true, onFailure }: DialogProps & ContentAccess & { id: string; folder?: KnowledgeDocumentSummary; parentId?: string | null }) {
+export function KnowledgeNodeNameDialog({ client, id, node, parentId, onClose, onSaved, versioned = false, writeAllowed = true, onFailure }: DialogProps & ContentAccess & { id: string; node?: KnowledgeDocumentSummary; parentId?: string | null }) {
   const { t } = useTranslation()
-  const [title, setTitle] = useState(folder?.title ?? '')
+  const [title, setTitle] = useState(node?.title ?? '')
   const savedId = useRef<string | undefined>(undefined)
-  return <ResourceDialog title={t(folder ? 'settings.knowledgeBases.renameFolder' : 'settings.knowledgeBases.createFolder')} onClose={onClose} onSaved={() => onSaved(savedId.current)} formatFailure={knowledgeWriteError} validateFields valid={writeAllowed}
-    onSave={async () => { savedId.current = (await knowledgeWrite(() => client.saveDocument(id, { title: title.trim(), node_type: 'folder', source_type: 'text', content: '', ...(!folder ? { parent_id: parentId ?? null } : versioned ? { expected_revision: folder.revision } : {}) }, folder?.id), onFailure)).id }}>
+  const folder = !node || node.node_type === 'folder'
+  async function save() {
+    const name = title.trim()
+    const revision = versioned ? node?.revision : undefined
+    const result = await knowledgeWrite(() => node && !folder
+      ? client.renameDocument(id, node.id, name, revision)
+      : client.saveDocument(id, { title: name, node_type: 'folder', source_type: 'text', content: '', ...(!node ? { parent_id: parentId ?? null } : { expected_revision: revision }) }, node?.id), onFailure)
+    savedId.current = result.id
+  }
+  return <ResourceDialog title={t(node ? 'settings.knowledgeBases.rename' : 'settings.knowledgeBases.createFolder')} onClose={onClose} onSaved={() => onSaved(savedId.current)} formatFailure={knowledgeWriteError} validateFields valid={writeAllowed && (!node || title.trim() !== node.title)} onSave={save}>
     {!writeAllowed && <p role="alert" className="text-sm text-destructive">{t('settings.knowledgeBases.editPermissionRequired')}</p>}
-    <ResourceTextField id="kb-folder-name" label={t('settings.knowledgeBases.folderName')} value={title} maxLength={200} onChange={event => setTitle(event.target.value)} />
+    <ResourceTextField id={folder ? 'kb-folder-name' : 'kb-document-name'} label={t(folder ? 'settings.knowledgeBases.folderName' : 'settings.knowledgeBases.importTitle')} value={title} maxLength={200} onChange={event => setTitle(event.target.value)} />
   </ResourceDialog>
 }

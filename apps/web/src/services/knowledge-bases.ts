@@ -1,16 +1,16 @@
 /**
  * [INPUT]: 依赖账号请求代理、调用方注入的身份守卫和知识库协议。
- * [OUTPUT]: 提供绑定账号的知识库、图标、正文图片与文档客户端。目录分页可中止，文本导入按后缀、字节上限、正文和编码报告具体原因。整库保存和授权更新可返回审核单。
+ * [OUTPUT]: 提供绑定账号的知识库、图标、正文图片与文档客户端。目录分页可中止，文本导入按后缀、字节上限、正文和编码报告具体原因。整库保存和授权更新可返回审核单。按账号上传原件、查询传输进度和转换结果；文档可按读取版本单独改名。
  * [POS]: 设置页到账号控制面的接缝；请求前后核对身份，不重放写操作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { KNOWLEDGE_DIRECTORY_PAGE_SIZE, KNOWLEDGE_DOCUMENT_MAX_BYTES } from '@monkeyai/protocol'
-import type { EnvironmentScope, KnowledgeBaseDetail, KnowledgeBaseInput, KnowledgeBasePage, KnowledgeBaseQuery, KnowledgeDocument, KnowledgeDocumentInput, KnowledgeDocumentPage, KnowledgeDocumentQuery, KnowledgeDocumentSummary, KnowledgeDocumentMove, KnowledgeDocumentBatch, KnowledgeDocumentBatchResult, KnowledgeGrantInput, KnowledgeGrantsDetail, ResourceApprovalReceipt, ResourceShareResult, ResourceImage } from '@monkeyai/protocol'
+import type { KnowledgeImportResult, KnowledgeImportInput, EnvironmentScope, KnowledgeBaseDetail, KnowledgeBaseInput, KnowledgeBasePage, KnowledgeBaseQuery, KnowledgeDocument, KnowledgeDocumentInput, KnowledgeDocumentPage, KnowledgeDocumentQuery, KnowledgeDocumentSummary, KnowledgeDocumentMove, KnowledgeDocumentBatch, KnowledgeDocumentBatchResult, KnowledgeGrantInput, KnowledgeGrantsDetail, ResourceApprovalReceipt, ResourceShareResult, ResourceImage } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { requestAccount } from './account'
 
 export function knowledgeClient(scope: EnvironmentScope, isCurrent: () => boolean) {
-  const owner = { ...scope }
+  const owner = Object.freeze({ ...scope })
   function assertAccount() {
     if (!isCurrent()) throw new Error('account_changed')
   }
@@ -21,6 +21,19 @@ export function knowledgeClient(scope: EnvironmentScope, isCurrent: () => boolea
     return result
   }
   return {
+    scope: owner,
+    original: async (id: string, documentId: string, url: string) => {
+      const result = await request<{ data_base64: string }>(M.knowledgeOriginal.name, { id, documentId, url })
+      const binary = atob(result.data_base64)
+      const bytes = new Uint8Array(binary.length)
+      for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index)
+      return bytes
+    },
+    importModels: (id: string) => request<{ items: { id: string; display_name: string }[] }>(M.knowledgeImportModels.name, { id }),
+    importFile: (id: string, input: KnowledgeImportInput) => request<KnowledgeImportResult>(M.knowledgeImportUpload.name, { id, input }),
+    importProgress: (id: string, key: string) => request<{ sent: number; total: number }>(M.knowledgeImportQuery.name, { id, kind: 'progress', context: key }),
+    importStatus: (id: string, task_context: string) => request<KnowledgeImportResult>(M.knowledgeImportQuery.name, { id, kind: 'task', context: task_context }),
+    importResult: (id: string, import_context: string) => request<{ exists: boolean; document_id?: string }>(M.knowledgeImportQuery.name, { id, kind: 'result', context: import_context }),
     list: (query: KnowledgeBaseQuery) => request<KnowledgeBasePage>(M.knowledgeBasesList.name, query),
     get: (id: string) => request<KnowledgeBaseDetail>(M.knowledgeBasesGet.name, { id }),
     image: (id: string) => request<ResourceImage>(M.knowledgeBasesImage.name, { id }),
@@ -44,6 +57,7 @@ export function knowledgeClient(scope: EnvironmentScope, isCurrent: () => boolea
     },
     document: (id: string, documentId: string) => request<KnowledgeDocument>(M.knowledgeDocumentsGet.name, { id, documentId }),
     saveDocument: (id: string, input: KnowledgeDocumentInput, documentId?: string) => request<KnowledgeDocument>(M.knowledgeDocumentsSave.name, { id, input, documentId }),
+    renameDocument: (id: string, documentId: string, title: string, revision?: number) => request<KnowledgeDocument>(M.knowledgeDocumentsSave.name, { id, documentId, input: { title, ...(revision !== undefined ? { expected_revision: revision } : {}) } }),
     moveDocument: (id: string, documentId: string, input: KnowledgeDocumentMove) => request<KnowledgeDocumentBatchResult>(M.knowledgeDocumentsMove.name, { id, documentId, input }),
     batchDocuments: (id: string, input: KnowledgeDocumentBatch) => request<KnowledgeDocumentBatchResult>(M.knowledgeDocumentsBatch.name, { id, input }),
     removeDocument: (id: string, documentId: string, expectedRevision?: number) => request<KnowledgeDocumentBatchResult>(M.knowledgeDocumentsDelete.name, { id, documentId, ...(expectedRevision !== undefined ? { expectedRevision } : {}) }),

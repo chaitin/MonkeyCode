@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖宿主 htmlPreview、HTML 媒体转换与共享文档约束。
- * [OUTPUT]: 提供HtmlPreview，创建和撤销桌面预览地址，浏览器端使用受限 iframe。
+ * [OUTPUT]: 提供工作区 HtmlPreview 与原生视图 NativeHtmlPreview。创建方决定文档来源，视图负责回收地址。
  * [POS]: workspace HTML 资源生命周期；原生展示交给 HtmlPreviewViewport。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
 import { Spinner } from '@monkeyai/ui/components/spinner'
@@ -22,32 +22,31 @@ interface Props {
 
 export function HtmlPreview({ scope, path, content, pageTurns = false }: Props) {
   const previewContent = useMemo(() => presentPrototypeMedia(content), [content])
+  const create = useCallback(async () => host.htmlPreview.create(scope, path, previewContent), [scope.accountId, scope.sessionId, path, previewContent])
+  if (host.kind === 'electron') return <NativeHtmlPreview create={create} pageTurns={pageTurns} />
+  const title = path.split(/[\\/]/).at(-1)
+  return <iframe title={title} sandbox="allow-scripts" allow="autoplay" referrerPolicy="no-referrer" srcDoc={htmlPreviewDocument(previewContent)} />
+}
+
+export function NativeHtmlPreview({ create, pageTurns = false }: { create(): Promise<string>; pageTurns?: boolean }) {
   const { t } = useTranslation()
-  const [page, setPage] = useState<(Props & { url?: string; error?: boolean }) | null>(null)
+  const [page, setPage] = useState<{ create: typeof create; url?: string; error?: boolean } | null>(null)
   useEffect(() => {
-    if (host.kind !== 'electron') return
-    if (!host.htmlPreview) {
-      setPage({ scope, path, content, error: true })
-      return
-    }
     let current = true, url: string | undefined
     const revoke = (value: string) => { void host.htmlPreview.revoke(value).catch(() => {}) }
-    void host.htmlPreview.create(scope, path, previewContent).then(value => {
+    void create().then(value => {
       if (!current) return revoke(value)
       url = value
-      setPage({ scope, path, content, url })
+      setPage({ create, url })
     }).catch(() => {
-      if (current) setPage({ scope, path, content, error: true })
+      if (current) setPage({ create, error: true })
     })
     return () => {
       current = false
       if (url) revoke(url)
     }
-  }, [scope.accountId, scope.sessionId, path, previewContent])
-  const title = path.split(/[\\/]/).at(-1)
-  if (host.kind !== 'electron')
-    return <iframe title={title} sandbox="allow-scripts" allow="autoplay" referrerPolicy="no-referrer" srcDoc={htmlPreviewDocument(previewContent)} />
-  const current = page?.scope.accountId === scope.accountId && page?.scope.sessionId === scope.sessionId && page.path === path && page.content === content ? page : null
+  }, [create])
+  const current = page?.create === create ? page : null
   if (current?.error) return <div className="file-panel-empty" role="alert">{t('files.loadError')}</div>
   if (!current?.url) return <div className="file-panel-empty" role="status"><Spinner className="size-4" />{t('session.loading')}</div>
   return <HtmlPreviewViewport key={current.url} url={current.url} pageTurns={pageTurns} />

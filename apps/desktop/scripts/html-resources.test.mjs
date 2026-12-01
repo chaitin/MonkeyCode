@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 HTML 资源范围与真实页面注册表。
- * [OUTPUT]: 验证目录限制、编码拒绝、来源隔离和页面关闭取消。
+ * [OUTPUT]: 验证目录限制、编码拒绝、来源隔离、账号知识库的独立页面及页面关闭取消。 区分默认 CSP 与用户授权后的内嵌脚本策略。
  * [POS]: 原生 HTML 相对资源边界回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -36,4 +36,28 @@ test('relative URLs stay in a version prefix and cannot read another artifact or
   pages.revoke(1, first)
   assert.equal(signal.aborted, true)
   assert.equal((await pages.response(new Request(css), 'account')).status, 404)
+})
+
+test('知识库正文只对当前账号可见，每次打开分配新来源且仅允许内嵌资源', async () => {
+  const pages = new HtmlPreviewPages(), scope = { accountId: 'account' }
+  assert.throws(() => pages.create(1, scope, 'document.html', '', undefined, async () => new Response('workspace asset')))
+  const page = pages.create(1, scope, 'document.html', '<h1>报价</h1>')
+  const second = pages.create(1, scope, 'document.html', 'second')
+  assert.notEqual(new URL(page).host, new URL(second).host)
+  assert.equal((await pages.response(new Request(page), scope.accountId)).status, 404)
+  const work = pages.create(1, { ...scope, sessionId: 'work' }, 'file.html', 'workspace')
+  assert.equal((await pages.response(new Request(work), scope.accountId, true)).status, 404)
+  const result = await pages.response(new Request(page), scope.accountId, true)
+  assert.equal(await result.text(), '<h1>报价</h1>')
+  const policy = result.headers.get('Content-Security-Policy')
+  assert.match(policy, /^sandbox;.*script-src 'none';/)
+  const active = pages.create(1, { ...scope, runScripts: true }, 'document.html', 'quote')
+  const activePolicy = (await pages.response(new Request(active), scope.accountId, true)).headers.get('Content-Security-Policy')
+  assert.match(activePolicy, /^sandbox allow-scripts;.*script-src 'unsafe-inline';/)
+  assert.match(policy, /img-src data:;/)
+  assert.match(policy, /connect-src 'none'/)
+  assert.equal((await pages.response(new Request(page), 'another-account', true)).status, 404)
+  assert.equal((await pages.response(new Request(new URL('photo.jpg', page)), scope.accountId, true)).status, 404)
+  pages.revoke(1, page)
+  assert.equal((await pages.response(new Request(page), scope.accountId, true)).status, 404)
 })

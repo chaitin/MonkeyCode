@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 Electron、共享 CSP、现代平台源码及 esbuild/Vite 资源适配。
- * [OUTPUT]: 验证原生视图、资源、存储来源、输入与权限隔离。
+ * [OUTPUT]: 验证工作区资源与存储隔离，另用账号 HTML 报价表验证内嵌样式和实时计算。 检查缺省静态报价与显式启用的交互报价。
  * [POS]: 桌面原生烟测；安装现代平台后加载业务源码。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -75,10 +75,35 @@ app.whenReady().then(async () => {
   assert.equal(await owner.webContents.executeJavaScript('window.inlineHostRan'), undefined, 'host still blocks inline scripts');
   async function load(account = scope, path = '/game.html', content = html, resources) {
     const url = await host.create(owner, account, path, content, resources);
-    const view = owner.contentView.children.find(view => view.webContents?.getURL() === url);
-    assert.ok(view, 'native preview exists');
-    return { url, view, contents: view.webContents };
+    function pageContents(view) {
+      if (view.webContents?.getURL() === url) return view.webContents;
+      for (const child of view.children) {
+        const contents = pageContents(child);
+        if (contents) return contents;
+      }
+    }
+    for (const view of owner.contentView.children) {
+      const contents = pageContents(view);
+      if (contents) return { url, view, contents };
+    }
+    assert.fail('native preview exists');
   }
+  phase = 'knowledge HTML quote';
+  const staticPage = await load({ accountId: scope.accountId }, 'document.html', '<title>静态报价</title><script>document.title="已计算"</script>');
+  assert.equal(staticPage.contents.getTitle(), '静态报价');
+  assert.equal(staticPage.contents.session.isPersistent(), false);
+  assert.notEqual(staticPage.contents.session, owner.webContents.session);
+  const blocked = await staticPage.contents.session.fetch('http://127.0.0.1:' + server.address().port + '/quote.css').then(() => false, () => true);
+  assert.equal(blocked, true);
+  assert.equal(requests, 0);
+  host.revoke(owner, staticPage.url);
+  const quote = await load({ accountId: scope.accountId, runScripts: true }, 'document.html',
+    '<!doctype html><style>output{color:rgb(30,90,60)}</style><input value="3"><output></output><script>const n=document.querySelector("input");n.oninput=()=>document.querySelector("output").textContent=n.value*60;n.oninput()</script>');
+  assert.equal(await quote.contents.executeJavaScript('document.querySelector("output").textContent'), '180');
+  assert.equal(await quote.contents.executeJavaScript('getComputedStyle(document.querySelector("output")).color'), 'rgb(30, 90, 60)');
+  assert.equal(await quote.contents.executeJavaScript('const n2=document.querySelector("input");n2.value=8;n2.dispatchEvent(new Event("input"));document.querySelector("output").textContent'), '480');
+  assert.equal(await quote.contents.executeJavaScript('window.origin'), 'null');
+  host.revoke(owner, quote.url);
   let preview = await load();
   phase = 'relative resources';
   const device = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003' };
@@ -207,7 +232,7 @@ app.whenReady().then(async () => {
     assert.equal(await game.contents.executeJavaScript('document.getElementById("overlay").classList.contains("hidden")'), true);
     assert.equal(await game.contents.executeJavaScript('const event=new KeyboardEvent("keydown", {key:"ArrowRight",cancelable:true}); window.dispatchEvent(event); event.defaultPrevented'), true);
   }
-  console.log(JSON.stringify({ relativeResources: true, moduleImports: true, deviceStorage: true, inlineScript: true, canvas: true, keyboard: true, bounds: true, refreshStorage: true, isolatedStorage: true, hostCsp: true, hostIsolation: true, blockedNetwork: true, protectedImages: true, blockedNavigation: true, clearAccountStorage: true, developmentHost: true, reportedGame: input.game ? true : 'not provided' }));
+  console.log(JSON.stringify({ knowledgeQuote: true, relativeResources: true, moduleImports: true, deviceStorage: true, inlineScript: true, canvas: true, keyboard: true, bounds: true, refreshStorage: true, isolatedStorage: true, hostCsp: true, hostIsolation: true, blockedNetwork: true, protectedImages: true, blockedNavigation: true, clearAccountStorage: true, developmentHost: true, reportedGame: input.game ? true : 'not provided' }));
 }).catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   host.release();
   if (owner && !owner.isDestroyed()) owner.destroy();
@@ -218,7 +243,13 @@ setTimeout(() => { console.error('HTML preview check timed out during ' + phase)
 `)
 let timer
 try {
-  await build({ entryPoints: [join(directory, 'entry.cjs')], outfile: join(directory, 'main.cjs'), bundle: true, platform: 'node', format: 'cjs', external: ['electron', 'playwright-core'], plugins: [viteAssets()], logLevel: 'warning' })
+  // ---- 为独立 Node 入口提供与 electron-vite 相同的已构建模块路径 ----
+  const bootstrap = join(directory, 'native-worker.cjs')
+  await build({ entryPoints: [fileURLToPath(new URL('../src/native-worker.ts', import.meta.url))], outfile: bootstrap, bundle: true, platform: 'node', format: 'cjs' })
+  const workerEntry = { name: 'native-worker-path', setup(plugin) {
+    plugin.onResolve({ filter: /native-worker\.ts\?modulePath$/ }, () => ({ path: bootstrap, namespace: 'vite-asset' }))
+  } }
+  await build({ entryPoints: [join(directory, 'entry.cjs')], outfile: join(directory, 'main.cjs'), bundle: true, platform: 'node', format: 'cjs', external: ['electron', 'playwright-core'], plugins: [workerEntry, viteAssets()], logLevel: 'warning' })
   const proc = spawn(require('electron'), [join(directory, 'main.cjs')], { env: electronEnvironment(), stdio: ['ignore', 'pipe', 'pipe'] })
   let stdout = '', stderr = ''
   proc.stdout.on('data', data => { stdout += data })

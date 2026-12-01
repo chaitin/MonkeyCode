@@ -1,6 +1,6 @@
 // [INPUT]: 依赖真实 HTTP 替身、账号知识库客户端和版本冲突。
-// [OUTPUT]: 验证分页、只读权限、原 ETag、文档归属、父节点、文件夹输入、新版移动删除路由及批量部分失败。
-// [POS]: 知识库控制面契约回归；不连接真实账号或提交真实文档。
+// [OUTPUT]: 验证分页、只读权限、原 ETag、文档归属、父节点、文件夹输入、仅改标题及大正文回执、新版移动删除路由及批量部分失败。
+// [POS]: 知识库控制面契约回归，覆盖文档读取遇到重定向时保留原响应状态。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
 
@@ -51,6 +51,13 @@ func TestKnowledgeOwnershipRevisionAndLearning(t *testing.T) {
 			}
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["title"] == "新标题" {
+				if r.Method != http.MethodPut || len(body) != 2 || body["expected_revision"] != float64(7) {
+					t.Errorf("unexpected rename payload: %#v", body)
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"id": docID, "kb_id": id, "content": strings.Repeat("x", knowledgeJSONMaxBytes+1)})
+				return
+			}
 			if body["content"] != "# 原文\n正文" || body["source_type"] != "text" {
 				t.Errorf("changed content: %#v", body)
 			}
@@ -112,6 +119,14 @@ func TestKnowledgeOwnershipRevisionAndLearning(t *testing.T) {
 	if _, err := client.Knowledge(t.Context(), "documents/save", doc); err != nil {
 		t.Fatal(err)
 	}
+	rename := map[string]any{"id": id, "input": map[string]any{"title": "新标题", "expected_revision": float64(7)}}
+	if _, err := client.Knowledge(t.Context(), "documents/save", rename); err != ErrKnowledgeInput {
+		t.Fatal("title alone must not create a document", err)
+	}
+	rename["documentId"] = docID
+	if _, err := client.Knowledge(t.Context(), "documents/save", rename); err != nil {
+		t.Fatal("rename failed", err)
+	}
 	if _, err := client.Knowledge(t.Context(), "documents/delete", doc); err != nil {
 		t.Fatal(err)
 	}
@@ -131,6 +146,25 @@ func TestKnowledgeOwnershipRevisionAndLearning(t *testing.T) {
 	doc["id"] = "../other"
 	if _, err := client.Knowledge(t.Context(), "documents/save", doc); err == nil || gets != before {
 		t.Fatal("invalid ID reached HTTP")
+	}
+}
+
+func TestKnowledgeDocumentRejectsRedirect(t *testing.T) {
+	id, doc := uuid.NewString(), uuid.NewString()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/kb/"+id+"/documents/"+doc {
+			t.Errorf("unexpected request: %s", r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		http.Redirect(w, r, "/moved", http.StatusTemporaryRedirect)
+	}))
+	defer server.Close()
+	api := New(server.URL, func(context.Context) (string, error) { return "oauth", nil })
+	defer api.Stop()
+	_, err := NewResourceClient(api, uuid.NewString()).Knowledge(t.Context(), "documents/get", map[string]any{"id": id, "documentId": doc})
+	if !IsStatus(err, http.StatusTemporaryRedirect) {
+		t.Fatalf("expected original redirect status, got %v", err)
 	}
 }
 
@@ -195,7 +229,7 @@ func TestKnowledgeFolderAndParentContract(t *testing.T) {
 		{"title": "子文档", "content": "正文", "source_type": "text", "parent_id": parent},
 		{"title": "网址资料", "content": "提取的正文", "source_type": "url"},
 	} {
-		got, err := knowledgeInput(input, true)
+		got, err := knowledgeInput(input, true, "")
 		if err != nil || got["parent_id"] != input["parent_id"] || got["node_type"] != input["node_type"] {
 			t.Fatalf("directory input not preserved: %#v, %v", got, err)
 		}
@@ -208,7 +242,7 @@ func TestKnowledgeFolderAndParentContract(t *testing.T) {
 		{"title": "文件夹来源", "node_type": "folder", "content": "", "source_type": "file"},
 		{"title": "空文档", "node_type": "document", "content": "", "source_type": "text"},
 	} {
-		if _, err := knowledgeInput(input, true); err == nil {
+		if _, err := knowledgeInput(input, true, ""); err == nil {
 			t.Fatalf("invalid directory input accepted: %#v", input)
 		}
 	}

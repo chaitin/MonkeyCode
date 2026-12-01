@@ -1,6 +1,6 @@
 // [INPUT]: 依赖账号 API、知识库权限、强 ETag 校验和图标表单编码。
-// [OUTPUT]: 提供知识库及目录节点的分页读取和按权限写入；图标随元信息保存，正文图片委托账号读取，保留原 ETag、文档版本和父节点。整库保存区分正式版本与待审草稿。
-// [POS]: 知识库控制面适配；移动、删除和重学委托 knowledge_operations，写入不自动重放。
+// [OUTPUT]: 提供知识库及目录节点的分页读取和按权限写入；图标随元信息保存，正文图片委托账号读取，保留原 ETag、文档版本和父节点。整库保存区分正式版本与待审草稿。重命名只提交标题和读取版本。原件读取和文件导入交给 knowledge_files。
+// [POS]: 知识库控制面适配。JSON 请求固定访问原路径，移动、删除和重学委托 knowledge_operations。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
 
@@ -19,7 +19,12 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
-const knowledgeDocumentMaxBytes = 1 << 20
+const (
+	knowledgeDocumentMaxBytes = 1 << 20
+	knowledgeJSONMaxBytes     = 8 << 20
+	// 服务端提取的正文最多 16 MiB，每个字节最多可编码为六字节 JSON 转义。
+	knowledgeImportedDocumentJSONMaxBytes = 6*(16<<20) + (1 << 20)
+)
 
 var ErrKnowledgeInput = errors.New("invalid_knowledge_input")
 
@@ -84,7 +89,7 @@ func knowledgeQuery(p map[string]any, documents bool) (string, error) {
 	return "?" + query.Encode(), nil
 }
 
-func knowledgeInput(input any, document bool) (map[string]any, error) {
+func knowledgeInput(input any, document bool, documentID string) (map[string]any, error) {
 	values, ok := input.(map[string]any)
 	if !ok {
 		return nil, ErrKnowledgeInput
@@ -128,6 +133,9 @@ func knowledgeInput(input any, document bool) (map[string]any, error) {
 	if strings.TrimSpace(name) == "" || utf8.RuneCountInString(name) > 200 {
 		return nil, ErrKnowledgeInput
 	}
+	if document && documentID != "" && (len(values) == 1 || (len(values) == 2 && values["expected_revision"] != nil)) {
+		return values, nil
+	}
 	if document {
 		content, _ := values["content"].(string)
 		source, _ := values["source_type"].(string)
@@ -148,6 +156,10 @@ func knowledgeInput(input any, document bool) (map[string]any, error) {
 
 // knowledgeJSON 保留原响应 ETag；读取预算覆盖文档正文的 JSON 转义。
 func (c *ResourceClient) knowledgeJSON(ctx context.Context, path string, options RequestOptions) (map[string]any, *http.Response, error) {
+	return c.readKnowledgeJSON(ctx, path, options, knowledgeJSONMaxBytes)
+}
+
+func (c *ResourceClient) readKnowledgeJSON(ctx context.Context, path string, options RequestOptions, max int64) (map[string]any, *http.Response, error) {
 	options.NoRedirect = true
 	response, err := c.fetchDetail(ctx, path, options)
 	if err != nil {
@@ -157,10 +169,9 @@ func (c *ResourceClient) knowledgeJSON(ctx context.Context, path string, options
 	if response.StatusCode == http.StatusNoContent {
 		return map[string]any{}, response, nil
 	}
-	const max = 8 << 20
 	data, err := io.ReadAll(io.LimitReader(response.Body, max+1))
 	var out map[string]any
-	if err != nil || len(data) > max || json.Unmarshal(data, &out) != nil || out == nil {
+	if err != nil || int64(len(data)) > max || json.Unmarshal(data, &out) != nil || out == nil {
 		return nil, nil, errors.New("invalid_knowledge_response")
 	}
 	return out, response, nil
@@ -204,6 +215,13 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 	path, err := knowledgePath(id, documentID)
 	if err != nil {
 		return nil, err
+	}
+	if action == "documents/original" {
+		rawURL, _ := p["url"].(string)
+		return c.knowledgeOriginal(ctx, id, documentID, rawURL)
+	}
+	if strings.HasPrefix(action, "imports/") {
+		return c.knowledgeImport(ctx, path, action, p)
 	}
 	if action == "assets/get" {
 		name, _ := p["name"].(string)
@@ -249,7 +267,7 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 	}
 	options := RequestOptions{Method: http.MethodGet}
 	if strings.HasSuffix(action, "save") {
-		input, err := knowledgeInput(p["input"], documents)
+		input, err := knowledgeInput(p["input"], documents, documentID)
 		if err != nil {
 			return nil, err
 		}
@@ -301,7 +319,11 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 	if action == "save" {
 		return c.knowledgeDetail(ctx, id, options)
 	}
-	out, _, err := c.knowledgeJSON(ctx, path, options)
+	limit := int64(knowledgeJSONMaxBytes)
+	if documents && documentID != "" {
+		limit = knowledgeImportedDocumentJSONMaxBytes
+	}
+	out, _, err := c.readKnowledgeJSON(ctx, path, options, limit)
 	if err == nil && documents && (out["kb_id"] != id || (documentID != "" && out["id"] != documentID)) {
 		return nil, errors.New("invalid_knowledge_response")
 	}

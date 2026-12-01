@@ -10,7 +10,7 @@
 
 成员清单：
 
-- `knowledge-document-format.ts`：阅读与编辑共用格式判断；Markdown 扩展名优先，TXT 保持纯文本，兼容历史 MIME。
+- `knowledge-document-format.ts`：目录、阅读与编辑共用知识库格式判断。优先使用服务端类型；旧资料按文件扩展名、来源和 MIME 识别。TXT 和 CSV 显示原文。HTML、SVG 与 Markdown 共用自动预览长度上限。服务端 file_type 和 content_editable 决定正文展示与编辑资格，缺省字段兼容旧版。 服务端返回转换正文文件名时，还原原件保存名。 二进制文件改标题后仍优先使用原有文件名的主名。
 
 - `resource-groups.ts`：通用资源共享与知识库授权共用分组树；按父节点组树、同级按名称排序，缺失父节点或循环降为顶层；识别旧服务端拒绝空关键词的错误。
 

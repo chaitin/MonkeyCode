@@ -51,7 +51,7 @@
 
 - `device-workbenches.test.mjs`：工作台切换及含裁切层的原生预览复用、页面移动、普通激活与应用设置返回的区分、通知定位、账号清理及 IPC 来源隔离。
 - `device-workbenches-smoke.mjs`：真实 Electron 验证本机设置、远程设置往返、页面移动、存储恢复及 IPC 隔离；macOS 可启用原生鼠标点击，捕捉原生视图遮挡。
-- `account-requests.test.mjs`：账号代理白名单、执行方法拒绝和业务错误信封。
+- `account-requests.test.mjs`：账号代理白名单、执行方法拒绝和业务错误信封。 验证视觉模型查询和文件上传原样通过 IPC。
 
 - `branding.test.mjs`：验证公开品牌与 PNG 路径、部署别名和前缀、版本更新、无凭据读取、超时、有界读取、图片独立回退及证书错误透传；按语言的默认品牌与产品名留空时的兜底。
 - `branding-http-smoke.mjs`：真实 Electron 网络回归；验证名称与 Logo 刷新、PNG 解码、删除回退、Cookie 隔离与错误响应取消，仅使用临时 profile。
@@ -69,7 +69,7 @@
 - `remote-files.test.mjs`：HTTP/HTTPS 签发链接归一到可信设备代理；验证 ticket 轮换、拒绝向外部地址发送凭据、范围与大小、下载原子替换、关闭中断及诊断脱敏；多图预览复用资源队列，保持 8 路并发上限。
 - `remote-files-smoke.mjs`：真实 Electron 文件网络回归；服务只开放带 ticket 的 /api/v1 代理，验证中文路径、预览、下载、HEAD、Range、Cookie 隔离、拒绝重定向及失败诊断。
 - `file-link-requests.test.mjs`：原生预览链接请求的关联、容量、超时、取消与窗口失效回归。
-- `html-resources.test.mjs`：产物目录、编码路径、资源类型、来源与预览关闭的边界回归。
+- `html-resources.test.mjs`：产物目录、编码路径、资源类型、来源与预览关闭的边界回归。 覆盖知识库页面的独立来源、账号隔离与内嵌资源策略。 区分默认 CSP 与用户授权后的内嵌脚本策略。
 - `browser-agent.test.mjs`：真引擎 + Go 运行时 + main 验证父子代理共享页面授权，默认代码模式用真实 ToolSearch 发现完整截图 Schema 再在程序里调用，图片进入模型、回执及产物独立且宿主凭据不落盘；可指定测试引擎二进制。
 - `browser-capability.test.mjs`：补充截图服务启停、并发排队、失败释放与日志隐私验证；验证注入的 WebSocket 构造器实际参与连接；main 作为能力进程连真实的 runtime（Go 内核 + 假引擎）：经 WebSocket 注册浏览器能力，界面经 runtime 的 /cap 读浏览器状态并收通知；。
 - `browser-appimage-extension.test.mjs`：验证 AppImage 扩展复制到用户数据目录、版本刷新和目标目录归属。
@@ -120,7 +120,7 @@
 - `browser-preview.test.mjs`：驱动替身验证浏览器选择、沙箱/临时资料、单次软件重试、清理失败不重试、预取消/启动迟到/执行取消与挂起超时；有本机 Chrome/Edge 时真实核验尺寸、透明/半透明、进程退出、无限循环页面取消后恢复、srcdoc 字体及缺字拒绝，不可用时明确跳过真实内核用例。
 - `render-timeout.test.mjs`：真实 HTTP 验证排队/总超时、排队及执行中断连取消、服务关闭、并发上限和后续恢复。
 - `html-preview-host.test.mjs`：覆盖原生取图/字体挂起后销毁、后续截图恢复，CDP 各阶段及备用截图挂起时的有界回退、错误阶段与调试器脱离、取消、会话释放、账号切换、进程退出及构造失败撤销文档；补充截图阶段关联、回退、加载/字体失败及进程状态诊断验证；覆盖预览视图生命周期与窗口上限；窗口隐藏、最小化和视图隐藏均拒绝原生截图，等待绘制期间隐藏也须复查，重新显示后复用原页面；预览空图重试有上限且保留失败原因；验证 DPR 1/2 下正常截图及各回退路径的目标尺寸，完全不透明结果为 JPEG，透明及半透明结果为 PNG。
-- `html-preview-smoke.mjs`：真实 Electron 验证相对资源、模块与跨设备存储；打包当前宿主源码及 Vite 资源语法（playwright-core 留在外部，由宿主按需加载），页面响应头使用共享 CSP；翻页保留完整按键周期，受保护 /files/ 图片可读，其余本机请求仍由 CSP 拒绝。
+- `html-preview-smoke.mjs`：真实 Electron 验证相对资源、模块与跨设备存储；打包当前宿主源码及 Vite 资源语法（playwright-core 留在外部，由宿主按需加载），页面响应头使用共享 CSP；翻页保留完整按键周期，受保护 /files/ 图片可读，其余本机请求仍由 CSP 拒绝。 在真实原生视图中核对知识库报价表的样式和内嵌计算。 检查缺省静态报价与显式启用的交互报价。
 - `html-preview.test.mjs`：验证隔离预览地址、存储来源、大小边界及 CSP 本机图片权限仅限 /files/ 路径。
 - `installer-fixtures.test.mjs`：守护 Windows 夹具的编码和退出码；标准版和兼容版按实际提示核对十语词条及变量，共享品牌宏覆盖 electron-builder 的全部语言，两版安装器分别传入中英文显示名，快捷方式与卸载条目引用同一 LangString，安装标识保持独立；安装扩展挂靠的上游钩子、宏、变量与安装段顺序仍在（customInit 在 initMultiUser 之后，旧版卸载程序由 ExecWait 启动），customCheckAppRunning 不落在安装器专用块里；卸载程序运行失败才中止并照上游弹窗（不带 /SD、带退出码），编译期脚本拿到 exe 文件名；核对通过后、标记已校验之前只追加安装目录的 S-1-15-2-2 可继承读取与执行（不重置、不删除、不加 /T，失败不中止）；两版安装器更新时在 customInit 换临时目录、customInstall 先还原，共享脚本只在安装器里展开，按卷 GUID 比较、守住 MAX_PATH、只收拾 NSIS 命名的条目，烟测开关只跳过同卷判断。
 - `installer-ui-probe.test.mjs`：PowerShell 执行真实按钮确认函数，覆盖实际 ID/完整句柄、歧义和禁用拒绝及发送失败；窗口 API 替身执行完整探针并验证关闭确认。Windows 另跑真实 MessageBox；非 Windows 可通过 MONKEYAI_TEST_POWERSHELL 指定本机 PowerShell 运行逻辑回归，不替代原生 UI 验证。
@@ -129,7 +129,7 @@
 - `ipc.test.mjs`：拒绝未知窗口、子视图与子 frame 请求；验证 Electron 22 存活筛选、空 URL、销毁与恢复，以及 frame 对象复用后的编号失效。
 - `logging.test.mjs`：验证日志回显、轮转及视口、读取和 ACP 超时诊断经 preload 落盘；诊断重建白名单字段并拒绝非法标识与耗时。隔离控制台故障并通过真实子进程断管验证持续落盘和正常退出，覆盖同步与异步失败及磁盘故障。使用真实协议导出核对字段脱敏，两类路径规则独立覆盖，真实权限检查仅适用于 POSIX。
 - `office-preview-cache.test.mjs`：验证源字节缓存的指纹匹配、闲置过期、LRU 淘汰与临时文件延迟删除。
-- `office-preview-host.test.mjs`：验证文件拉取、缓存与上传，核对预览首屏语言、跨窗口偏好和销毁时的监听释放，同时覆盖视图隔离、撤销和数量上限。
+- `office-preview-host.test.mjs`：验证文件拉取、缓存与上传，核对预览首屏语言、跨窗口偏好和销毁时的监听释放，同时覆盖视图隔离、撤销和数量上限。覆盖知识库内存原件预览和窗口重载回收。
 - `office-preview-locale-smoke.cjs`：在真实 Electron 中加载随包转换服务，逐语核对 PDF 页码和选区、工作表控件、损坏文件及重新加载。
 - `office-preview-server.test.mjs`：验证预览子进程就绪、崩溃退避、停止回收与随包字体配置。
 - `pptx-export.test.mjs`：验证隐藏窗口在创建后设置实际幻灯片内容尺寸。验证页面同步/异步求值、产物/报告摘要独立失效与校对后只读预览复用；报告丢失且复检提前失败仍保留 CSS/图片/字体依赖，检查期间资源变动拒绝提交，缓存未命中不继承旧摘要；覆盖错误/未完成检查阻止保存、疑似差异默认拒绝且不弹原生警告，仅接受客户端明确确认的同一摘要，旧摘要及硬错误/未完成不能绕过门禁，以及保存框期间产物替换不能交付；排版检查/报告写入异常仍保留文件与预览，拒绝越界符号链接。

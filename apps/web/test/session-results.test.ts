@@ -542,7 +542,9 @@ test('desktop HTML previews use independent URLs and revoke them on content chan
   }
   const { HtmlPreview } = f.load('features/workspace/HtmlPreview.tsx')
   const props = { scope: { accountId: 'account', sessionId: 's' }, path: file.path, content: '<h1>Game</h1>' }
-  const mounted = f.mount(HtmlPreview, props)
+  const workspace = f.mount(HtmlPreview, props)
+  const native = workspace.render()
+  const mounted = f.mount(native.type, { ...native.props })
   assert.equal(mounted.render().props.role, 'status')
   await tick()
   const frame = mounted.render()
@@ -550,6 +552,7 @@ test('desktop HTML previews use independent URLs and revoke them on content chan
   assert.equal(frame.props.url, 'monkeyai-preview://file/1.html')
   assert.deepEqual(created[0], [props.scope, file.path, '<h1>Game</h1>'])
   props.content = '<h1>Updated</h1>'
+  Object.assign(mounted.props, workspace.render().props)
   assert.equal(mounted.render().props.role, 'status')
   assert.deepEqual(revoked, ['monkeyai-preview://file/1.html'])
   await tick()
@@ -567,7 +570,8 @@ test('closing an HTML preview before its URL arrives revokes the late result', a
     htmlPreview: { create: () => new Promise(done => { resolve = done }), revoke: async (url: string) => { revoked.push(url) } },
   }
   const { HtmlPreview } = f.load('features/workspace/HtmlPreview.tsx')
-  const mounted = f.mount(HtmlPreview, { scope: { accountId: 'account', sessionId: 's' }, path: file.path, content: 'game' })
+  const native = f.mount(HtmlPreview, { scope: { accountId: 'account', sessionId: 's' }, path: file.path, content: 'game' }).render()
+  const mounted = f.mount(native.type, native.props)
   mounted.render()
   mounted.dispose()
   resolve('monkeyai-preview://file/late.html')

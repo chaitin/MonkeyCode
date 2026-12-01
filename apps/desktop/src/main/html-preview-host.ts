@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖工作台宿主、平台隔离视图、HTML 资源协议和快捷键转发。
- * [OUTPUT]: 导出 HtmlPreviewHost，预览跟随界面缩放，仅为可见预览采集缓存画面并在原生截图前复查状态；离屏截图使用独立分区，各截图路径限时回退，保留海报字体核验、全程超时/取消回收、独立浏览器备用截图与关联阶段诊断。 原生视口保留工具栏下方直角与底部圆角。
+ * [OUTPUT]: 导出 HtmlPreviewHost，预览跟随界面缩放，仅为可见预览采集缓存画面并在原生截图前复查状态；离屏截图使用独立分区，各截图路径限时回退，保留海报字体核验、全程超时/取消回收、独立浏览器备用截图与关联阶段诊断。 原生视口保留工具栏下方直角与底部圆角。知识库视图随窗口关闭或导航回收。 知识库使用账号独立的内存分区，限定主文档与内嵌资源，取消页面发起的下载。
  * [POS]: 主进程 HTML 预览宿主；离屏截图按目标像素尺寸输出，不透明图编码 JPEG，透明图保留 PNG。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -13,13 +13,13 @@ import type { BrowserBounds, WorkspaceScope } from '@monkeyai/host-bridge'
 import { forwardHotkey } from './hotkeys'
 import { followUiScale } from './ui-scale'
 import { consumePreviewPageTurn } from './preview-page-turn'
-import { HTML_PREVIEW_SCHEME, MAX_RENDER_BYTES, HtmlPreviewPages, type HtmlResourceLoader } from './html-preview'
+import { HTML_PREVIEW_SCHEME, MAX_RENDER_BYTES, HtmlPreviewPages, type HtmlPreviewScope, type HtmlResourceLoader } from './html-preview'
 import { ErrorCode } from '@monkeyai/protocol'
 import { preparePosterFonts } from './poster-fonts'
 import { loadPosterFontCss, POSTER_FONT_FAMILIES } from './poster-font-assets'
 import { visuallyBlank, isTransparent } from './preview-image'
 
-interface Preview extends WorkspaceScope {
+type Preview = HtmlPreviewScope & {
   owner: WorkspaceOwner
   ownerId: number
   view: NativeView
@@ -31,6 +31,7 @@ interface Preview extends WorkspaceScope {
 export const MAX_PREVIEWS_PER_OWNER = 4
 /** 截图前最多等页面加载、字体和图片就绪这么久 */
 const RENDER_DEADLINE_MS = 20_000
+const PARTITION_PREFIX = { workspace: 'persist:monkeyai-preview-', render: 'monkeyai-preview-render-', knowledge: 'monkeyai-knowledge-preview-' }
 const CAPTURE_ATTEMPTS = 3
 const RENDER_TIMEOUT_MS = 50_000
 /** 每种截图路径共享一个期限，防止原生截图不返回时一直占用窗口；整体期限仍由 RENDER_TIMEOUT_MS 约束。 */
@@ -139,14 +140,24 @@ export class HtmlPreviewHost {
     if (ownerFocused && (hostFocused && !preview.owner.webContents.isFocused() || !visible && previewFocused)) preview.owner.webContents.focus()
   }
 
-  private isolated(accountId: string, rendering = false) {
+  private isolated(accountId: string, purpose: keyof typeof PARTITION_PREFIX = 'workspace') {
     // Electron 22 的页面缩放按 origin/session 共享；导出使用独立分区，防止预览缩放改变产物尺寸。
-    const partition = (rendering ? 'monkeyai-preview-render-' : 'persist:monkeyai-preview-') + accountId
+    const partition = PARTITION_PREFIX[purpose] + accountId
     const isolated = session.fromPartition(partition)
     if (!this.partitions.has(partition)) {
-      desktopPlatform().registerPreviewProtocol(partition, HTML_PREVIEW_SCHEME, request => this.documents.response(request, accountId))
+      desktopPlatform().registerPreviewProtocol(partition, HTML_PREVIEW_SCHEME, request => this.documents.response(request, accountId, purpose === 'knowledge'))
       isolated.setPermissionRequestHandler((_contents, _permission, respond) => respond(false))
       isolated.setPermissionCheckHandler(() => false)
+      if (purpose === 'knowledge') {
+        // ---- 只有原生宿主创建的主页面和内嵌资源可进入知识库视图 ----
+        isolated.webRequest.onBeforeRequest((request, respond) => {
+          const allowed = request.resourceType === 'mainFrame'
+            ? request.webContentsId !== undefined && this.views.get(request.url)?.view.webContents.id === request.webContentsId
+            : request.url.startsWith('data:')
+          respond({ cancel: !allowed })
+        })
+        isolated.on('will-download', event => event.preventDefault())
+      }
       this.partitions.add(partition)
     }
     return partition
@@ -162,13 +173,24 @@ export class HtmlPreviewHost {
     }
   }
 
-  async create(owner: WorkspaceOwner, scope: WorkspaceScope, path: string, content: string, resources?: HtmlResourceLoader): Promise<string> {
+  async create(owner: WorkspaceOwner, scope: HtmlPreviewScope, path: string, content: string, resources?: HtmlResourceLoader): Promise<string> {
     this.evict(owner)
     const url = this.documents.create(owner.id, scope, path, content, undefined, resources)
-    const view = desktopPlatform().createView(owner.id, this.isolated(scope.accountId))
+    const knowledge = scope.sessionId === undefined
+    const view = desktopPlatform().createView(owner.id, this.isolated(scope.accountId, knowledge ? 'knowledge' : 'workspace'))
+    if (knowledge) view.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
     followUiScale(view.webContents)
     const preview: Preview = { ...scope, owner, ownerId: owner.id, view, visible: false, pageTurns: false }
     this.views.set(url, preview)
+    if (scope.sessionId === undefined) {
+      const revoke = () => this.revoke(owner, url)
+      owner.once('closed', revoke)
+      owner.webContents.once('did-navigate', revoke)
+      view.webContents.once('destroyed', () => {
+        owner.removeListener('closed', revoke)
+        owner.webContents.removeListener('did-navigate', revoke)
+      })
+    }
     view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     // 预览视图是独立的渲染进程，页面的全局快捷键要由宿主转交回主窗口
     view.webContents.on('before-input-event', (event, input) => {
@@ -279,7 +301,7 @@ export class HtmlPreviewHost {
           height,
           paintWhenInitiallyHidden: true,
           webPreferences: {
-            partition: this.isolated(scope.accountId, true),
+            partition: this.isolated(scope.accountId, 'render'),
             sandbox: true,
             contextIsolation: true,
             nodeIntegration: false,
@@ -420,7 +442,12 @@ export class HtmlPreviewHost {
 
   async removeAccount(accountId: string): Promise<void> {
     this.release(accountId)
-    const isolated = session.fromPartition(this.isolated(accountId))
-    await Promise.all([isolated.clearStorageData(), isolated.clearCache(), isolated.closeAllConnections()])
+    const targets = [this.isolated(accountId)]
+    const knowledge = PARTITION_PREFIX.knowledge + accountId
+    if (this.partitions.has(knowledge)) targets.push(knowledge)
+    await Promise.all(targets.map(partition => {
+      const isolated = session.fromPartition(partition)
+      return Promise.all([isolated.clearStorageData(), isolated.clearCache(), isolated.closeAllConnections()])
+    }))
   }
 }

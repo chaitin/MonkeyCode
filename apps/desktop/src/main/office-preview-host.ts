@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖工作台宿主、本机文件或获准远程源、设备偏好、Office 转换服务和平台隔离视图。
- * [OUTPUT]: 提供跟随设备语言与界面缩放的 Office 预览。切换语言时复用当前文件、转换会话和视图。
+ * [INPUT]: 依赖工作台宿主、本机文件、账号原件或获准远程源、设备偏好、Office 转换服务和平台隔离视图。
+ * [OUTPUT]: 提供跟随设备语言与界面缩放的 Office 预览。切换语言时复用当前文件、转换会话和视图。知识库原件直接从内存提交，随窗口重载、关闭或用户收起释放视图。
  * [POS]: 桌面文档预览宿主；从工作区读取获准文件，在本机服务转换并展示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -46,7 +46,8 @@ export interface OfficePreviewSource {
   assertCurrent(): void
 }
 
-interface Preview extends WorkspaceScope {
+interface Preview extends Omit<WorkspaceScope, 'sessionId'> {
+  sessionId?: string
   owner: WorkspaceOwner
   ownerId: number
   id: string
@@ -103,7 +104,7 @@ function downloadToFile(source: string, dest: string): Promise<void> {
 }
 
 /** 后台把源字节 POST 给预览服务；失败按无事发生处理（页面会用 SSE 报错）。upload 上的句柄可被 revoke 中止 */
-function streamPostToPreview(baseUrl: string, token: string, id: string, file: string, filename: string, upload: Upload): Promise<void> {
+function streamPostToPreview(baseUrl: string, token: string, id: string, file: string | Uint8Array, filename: string, upload: Upload): Promise<void> {
   return new Promise(resolve => {
     const target = new URL(`${baseUrl}/p/${id}?t=${encodeURIComponent(token)}`)
     let done = false
@@ -111,17 +112,21 @@ function streamPostToPreview(baseUrl: string, token: string, id: string, file: s
     // 文件名可能含非 ASCII（中文等）：HTTP header 只能是 ASCII，必须百分号编码，服务端再解码。
     // Content-Length 让服务端算出上传百分比，供预览页显示读取进度。
     const headers: Record<string, string> = { 'x-filename': encodeURIComponent(filename), 'content-type': 'application/octet-stream' }
-    try { headers['content-length'] = String(statSync(file).size) } catch { /* 读不到大小就让服务端按不确定进度处理 */ }
+    try { headers['content-length'] = String(typeof file === 'string' ? statSync(file).size : file.byteLength) } catch { /* 读不到大小就让服务端按不确定进度处理 */ }
     const request = clientFor(target).request(target, { method: 'POST', headers }, response => {
       console.warn(`[office-preview] upload ${id} status=${response.statusCode}`)
       response.resume()
     })
-    const source = createReadStream(file)
     upload.request = request
-    upload.source = source
-    upload.controller.signal.addEventListener('abort', () => { console.warn(`[office-preview] upload ${id} aborted`); source.destroy(); request.destroy() }, { once: true })
+    upload.controller.signal.addEventListener('abort', () => { console.warn(`[office-preview] upload ${id} aborted`); upload.source?.destroy(); request.destroy() }, { once: true })
     request.on('error', error => { console.warn(`[office-preview] upload ${id} error ${error.message}`); finish() })
     request.on('close', () => { console.warn(`[office-preview] upload ${id} closed`); finish() })
+    if (typeof file !== 'string') {
+      request.end(file)
+      return
+    }
+    const source = createReadStream(file)
+    upload.source = source
     source.on('error', error => { console.warn(`[office-preview] upload ${id} source error ${error.message}`); request.destroy(); finish() })
     source.pipe(request)
   })
@@ -183,7 +188,6 @@ export class OfficePreviewHost {
   }
 
   async create(owner: WorkspaceOwner, scope: WorkspaceScope, path: string, remoteSource?: OfficePreviewSource): Promise<{ id: string; url: string }> {
-    this.evict(owner)
     if (scope.device && !remoteSource) throw new Error(ErrorCode.remoteFilesUnavailable)
     remoteSource?.assertCurrent()
     const stat = remoteSource ? { exists: true, size: remoteSource.size, mtimeMs: 0 } : await runtimeRequest<StatInfo>(M.workspaceStat.name, { sessionId: scope.sessionId, path })
@@ -206,8 +210,13 @@ export class OfficePreviewHost {
       } catch (error) { await rm(source, { force: true }).catch(() => {}); throw error }
     }
     if (!app.isPackaged) console.log(`[office-preview] source ${cached ? 'cache' : 'download'} size=${stat.size} → ${source}`)
+    return this.openSource(owner, scope, path, source, () => remoteSource?.assertCurrent())
+  }
+
+  async openSource(owner: WorkspaceOwner, scope: Pick<Preview, 'accountId' | 'sessionId' | 'device'>, path: string, source: string | Uint8Array, assertCurrent: () => void) {
     const { baseUrl, token } = await ensureOfficePreview()
-    remoteSource?.assertCurrent()
+    assertCurrent()
+    this.evict(owner)
     const id = randomUUID().replace(/-/g, '')
     const url = `${baseUrl}/p/${id}?t=${token}`
     // 开发版打一行预览页地址：端口与 token 固定，可直接在浏览器里打开调试
@@ -230,6 +239,16 @@ export class OfficePreviewHost {
     contents.once('destroyed', unsubscribe)
     const preview: Preview = { ...scope, owner, ownerId: owner.id, id, view, visible: false }
     this.views.set(url, preview)
+    if (!scope.sessionId) {
+      // 知识库窗口独立于工作区，重载或关闭时释放其转换会话。
+      const revoke = () => this.revoke(owner, url)
+      owner.once('closed', revoke)
+      owner.webContents.once('did-navigate', revoke)
+      contents.once('destroyed', () => {
+        owner.removeListener('closed', revoke)
+        owner.webContents.removeListener('did-navigate', revoke)
+      })
+    }
     applyColorScheme(view)
     view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     view.webContents.on('before-input-event', (event, input) => { if (forwardHotkey(owner, input)) event.preventDefault() })
@@ -243,7 +262,7 @@ export class OfficePreviewHost {
     })
     try {
       await contents.loadURL(url + '#' + currentLocale())
-      remoteSource?.assertCurrent()
+      assertCurrent()
       return { id, url }
     } catch (error) {
       this.revoke(owner, url)

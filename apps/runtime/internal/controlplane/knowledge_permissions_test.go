@@ -195,7 +195,7 @@ func TestKnowledgePermissionSnapshotAndValidation(t *testing.T) {
 func TestKnowledgeExpectedRevisionInput(t *testing.T) {
 	id := uuid.NewString()
 	for _, bad := range []any{nil, "7", float64(0), float64(-1), 1.5} {
-		if _, err := knowledgeInput(map[string]any{"title": "a", "content": "b", "source_type": "text", "expected_revision": bad}, true); err == nil {
+		if _, err := knowledgeInput(map[string]any{"title": "a", "content": "b", "source_type": "text", "expected_revision": bad}, true, ""); err == nil {
 			t.Fatal("invalid revision accepted", bad)
 		}
 		if _, err := knowledgeOperationInput(map[string]any{"parent_id": nil, "expected_revision": bad}, false); err == nil {
