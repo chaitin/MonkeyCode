@@ -19,6 +19,7 @@ type historyCursor struct {
 	Session    string `json:"session"`
 	Generation string `json:"generation"`
 	Offset     int64  `json:"offset"`
+	Pending    string `json:"pending,omitempty"`
 }
 
 // [before,end) 是已查过的连续字节区间，只保存其中正常结束的轮次。
@@ -103,18 +104,22 @@ func decodeReplay(line Line) (*ReplayRecord, error) {
 }
 
 func encodeCursor(id, generation string, offset int64) *string {
-	data, _ := marshal(historyCursor{Session: id, Generation: generation, Offset: offset})
+	return (historyCursor{Session: id, Generation: generation, Offset: offset}).encode()
+}
+func (c historyCursor) encode() *string {
+	data, _ := marshal(c)
 	cursor := base64.RawURLEncoding.EncodeToString(data)
 	return &cursor
 }
 
 // PageOptions 是 _monkeyai/session/messages 的参数。
 type PageOptions struct {
-	RecentTurns int // 仅用于无游标的首次阅读；字节和消息数仍然有界。
-	Limit       *float64
-	Cursor      string
-	Direction   string
-	MessageID   string
+	StrictOlderLimit bool // Bot 老消息分页：生成中的消息也计入每页上限。
+	RecentTurns      int  // 仅用于无游标的首次阅读；字节和消息数仍然有界。
+	Limit            *float64
+	Cursor           string
+	Direction        string
+	MessageID        string
 }
 
 // Page 读一页历史。游标是 replay 里的记录边界（字节位置）：older 从边界往回读，newer 从边界往后读。
@@ -139,7 +144,7 @@ func (s *Store) pageFromState(id string, st *state, options PageOptions) (*Histo
 	limit := 50
 	if options.Limit != nil {
 		limit = int(*options.Limit)
-		if limit < 2 {
+		if limit < 2 && !(options.StrictOlderLimit && limit == 1) {
 			limit = 2
 		}
 		if limit > 200 {
@@ -155,6 +160,7 @@ func (s *Store) pageFromState(id string, st *state, options PageOptions) (*Histo
 	}
 	generation := st.checkpoint.ReplayGeneration
 	boundary := st.replayBytes
+	var pendingAnchor string
 	if options.Cursor != "" {
 		data, err := base64.RawURLEncoding.DecodeString(options.Cursor)
 		var cursor historyCursor
@@ -165,6 +171,10 @@ func (s *Store) pageFromState(id string, st *state, options PageOptions) (*Histo
 			return nil, errors.New("Invalid or expired history cursor")
 		}
 		boundary = cursor.Offset
+		pendingAnchor = cursor.Pending
+		if pendingAnchor != "" && (!options.StrictOlderLimit || direction != "older") {
+			return nil, errors.New("Invalid pending history cursor")
+		}
 	}
 	replay := filepath.Join(st.path, "replay.jsonl")
 	replayBytes, eventBytes, seq := st.replayBytes, st.eventBytes, st.viewSeq
@@ -176,7 +186,7 @@ func (s *Store) pageFromState(id string, st *state, options PageOptions) (*Histo
 	info, deliveries := st.info.Clone(), st.deliveries
 	var pendingMessages []*Message
 	pendingTools := map[string]*ToolCall{}
-	if st.pending != nil && (options.Cursor == "" || direction == "newer") {
+	if st.pending != nil && (options.Cursor == "" || direction == "newer" || pendingAnchor != "") {
 		for _, m := range st.pending.messages {
 			pendingMessages = append(pendingMessages, cloneMessage(m))
 		}
@@ -250,7 +260,46 @@ func (s *Store) pageFromState(id string, st *state, options PageOptions) (*Histo
 	}
 	if direction == "older" {
 		latest := options.Cursor == ""
-		if latest {
+		if pendingAnchor != "" {
+			found := false
+			for i, m := range pendingMessages {
+				if m.ID == pendingAnchor {
+					pendingMessages = pendingMessages[:i+1]
+					found = true
+					break
+				}
+			}
+			if !found {
+				// 两次请求之间轮次可能已经结束；从当时的回放末尾定位同一条消息。
+				pendingMessages = nil
+				_, err := readLinesUntil(replay, boundary, replayBytes, func(line Line) error {
+					r, e := decodeReplay(line)
+					if e != nil {
+						return e
+					}
+					if r.Message.ID == pendingAnchor {
+						boundary = line.End
+						found = true
+						return errStop
+					}
+					return nil
+				})
+				if err != nil && !errors.Is(err, errStop) {
+					return nil, err
+				}
+				if !found {
+					return nil, errors.New("Expired pending history cursor")
+				}
+			}
+		}
+		if latest || pendingAnchor != "" {
+			if options.StrictOlderLimit && len(pendingMessages) > limit {
+				start := len(pendingMessages) - limit
+				next := historyCursor{Session: id, Generation: generation, Offset: boundary, Pending: pendingMessages[start-1].ID}
+				pendingMessages = pendingMessages[start:]
+				includePending()
+				return result(next.encode(), nil)
+			}
 			includePending()
 		}
 		turns := 0

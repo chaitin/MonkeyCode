@@ -279,6 +279,7 @@ type Origin struct {
 }
 
 type Message struct {
+	ExecutionID    string          `json:"executionId,omitempty"`
 	ForkBlocked    bool            `json:"forkBlocked,omitempty"`
 	Forkable       bool            `json:"forkable,omitempty"`
 	SearchSources  []SearchSource  `json:"searchSources,omitempty"` // 仅轮末助手消息持有，可独立分页。

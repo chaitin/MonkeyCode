@@ -56,6 +56,7 @@ type Options struct {
 	Knowledge http.Handler
 	Schedules http.Handler
 	Skills    http.Handler
+	Bot       http.Handler
 	Terminal  func(http.ResponseWriter, *http.Request)
 	// Origins 是放行的页面来源，如 app://monkeyai
 	Origins []string
@@ -179,6 +180,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := r.URL.Path
+	if path == "/bot/mcp" && h.opts.Bot != nil {
+		h.opts.Bot.ServeHTTP(w, r)
+		return
+	}
 	if path == "/skills/mcp" && h.opts.Skills != nil {
 		h.opts.Skills.ServeHTTP(w, r)
 		return

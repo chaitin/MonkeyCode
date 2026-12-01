@@ -272,3 +272,21 @@ func (s *Service) stream(ctx context.Context) (func(), error) {
 		return nil, ErrBusy
 	}
 }
+
+// SourceSession identifies a completed chat upload only for its bound device and account.
+func (s *Service) SourceSession(target device.Identity, id string) (string, error) {
+	item, e := s.lookup(id)
+	if e != nil {
+		return "", e
+	}
+	item.mu.Lock()
+	defer item.mu.Unlock()
+	sid := item.record.SessionID
+	if e = s.check(item, target, sid); e != nil {
+		return "", e
+	}
+	if item.record.Purpose != "" {
+		return "", ErrInvalid
+	}
+	return sid, nil
+}

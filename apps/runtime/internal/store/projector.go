@@ -17,6 +17,7 @@ import (
 // 与原 TS 内核（已删除）的 packages/runtime/src/store/session-projector.ts 逐条对应。
 
 type pendingTurn struct {
+	executionID  string
 	handoffInput *HandoffInput
 	id           string
 	from         int64
@@ -301,18 +302,33 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 		return p.beginInput(event, message, previousAt)
 	}
 	if method == "session/sendMessage" && event.Direction == "in" {
+		var receipt struct {
+			ExecutionID string `json:"execution_id"`
+		}
+		_ = json.Unmarshal(message.Result, &receipt)
+		stamp := func() {
+			if receipt.ExecutionID != "" && message.Error == nil && p.pending != nil && bytes.Equal(p.pending.requestID, message.ID) {
+				p.pending.executionID = receipt.ExecutionID
+				for _, m := range p.pending.messages {
+					m.ExecutionID = receipt.ExecutionID
+				}
+			}
+		}
 		if proposed := p.pendingInput; proposed != nil && bytes.Equal(proposed.message.ID, message.ID) {
 			p.pendingInput = nil
 			if message.Error != nil {
 				return nil
 			}
-			return p.beginInput(proposed.event, proposed.message, proposed.previousAt)
+			records := p.beginInput(proposed.event, proposed.message, proposed.previousAt)
+			stamp()
+			return records
 		}
 		if message.Error != nil && p.pending != nil && p.pending.hasRequestID && bytes.Equal(p.pending.requestID, message.ID) {
 			p.pending = nil
 			p.info.Status = "error"
 			p.info.LastError = message.Error.Message
 		}
+		stamp()
 		return nil
 	}
 	if method == "session/switchMode" && event.Direction == "in" && message.Error == nil {
@@ -451,8 +467,8 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 			parts = append(parts, split.Files...)
 			seq := strconv.FormatInt(event.Seq, 10)
 			turn.messages = append(turn.messages,
-				&Message{TurnID: turn.deliveryTurnID(), ID: "u-steer-" + seq, Role: "user", At: at, Parts: parts, Quote: split.Quote, Quotes: split.Quotes, Origin: &Origin{Type: "steer", State: "received"}, QueueMessageID: event.QueueMessageID},
-				&Message{TurnID: turn.deliveryTurnID(), ID: "a-steer-" + seq, Role: "assistant", At: at, StartedAt: at, Parts: []Part{}},
+				&Message{ExecutionID: turn.executionID, TurnID: turn.deliveryTurnID(), ID: "u-steer-" + seq, Role: "user", At: at, Parts: parts, Quote: split.Quote, Quotes: split.Quotes, Origin: &Origin{Type: "steer", State: "received"}, QueueMessageID: event.QueueMessageID},
+				&Message{ExecutionID: turn.executionID, TurnID: turn.deliveryTurnID(), ID: "a-steer-" + seq, Role: "assistant", At: at, StartedAt: at, Parts: []Part{}},
 			)
 			turn.streamed = ""
 			return nil
