@@ -1,7 +1,10 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
+import { GitForkIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { Button } from '@monkeyai/ui/components/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components/tooltip'
 import { Dialog, DialogContent, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { connect } from '@/services/acp'
 import { windowTarget } from '@/services/host'
@@ -49,7 +52,12 @@ export function ChatForkButton({ source, answer }: { source: string; answer: str
     }
     finally { lock.current = false; setBusy(false); setPending(pendingModes()) }
   }
-  return <><Button type="button" size="icon-xs" variant="ghost" className="message-action" title={t('session.fork.title')} aria-label={t('session.fork.title')} onClick={() => void inspect()}><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M2 11h3c3 0 4-7 7-7h2M10 2l4 2-2 4M8 10l4 3h2" /></svg></Button>
+  return <><Tooltip>
+    <TooltipTrigger render={<Button type="button" size="icon-xs" variant="ghost" className="message-action" aria-label={t('session.fork.title')} onClick={() => void inspect()} />}>
+      <HugeiconsIcon icon={GitForkIcon} size={14} className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+    </TooltipTrigger>
+    <TooltipContent>{t('session.fork.title')}</TooltipContent>
+  </Tooltip>
     <Dialog open={open} onOpenChange={next => { if (!lock.current) setOpen(next) }}><DialogContent className="max-w-sm"><DialogTitle>{t('session.fork.title')}</DialogTitle>
       {pending.length ? pending.map(mode => <Button key={mode} className="h-auto min-h-9 min-w-0 max-w-full whitespace-normal py-2 text-start" disabled={busy} onClick={() => void fork(mode)}><span className="min-w-0 [overflow-wrap:anywhere]">{t('session.fork.confirm')} · {t('session.fork.' + mode)}</span></Button>) : destinations.map(mode => <button type="button" key={mode} className="rounded-lg border p-3 text-start focus-visible:ring-2 disabled:opacity-50" disabled={busy || (mode === 'worktree' && !git)} onClick={() => void fork(mode)}><strong>{t('session.fork.' + mode)}</strong><small className="block text-muted-foreground">{t('session.fork.' + (mode === 'worktree' && !git ? (filtered ? 'filtered' : 'unavailable') : mode + 'Hint'))}</small></button>)}
       {error && <p role="alert">{t('session.fork.' + error)}</p>}
