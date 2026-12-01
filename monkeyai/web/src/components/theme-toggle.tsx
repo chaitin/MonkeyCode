@@ -7,7 +7,8 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import type { ComponentProps } from "react"
 import { useTranslation } from "react-i18next"
 
-import { useTheme, type Theme } from "@/components/theme-provider"
+import { useTheme } from "@/components/theme-provider"
+import { themes, type Theme } from "@/lib/themes"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -18,15 +19,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 
-const themeOptions = [
-  { value: "light", labelKey: "theme.light", icon: Sun03Icon },
-  { value: "dark", labelKey: "theme.dark", icon: MoonSlowWindIcon },
-  { value: "system", labelKey: "theme.system", icon: SunMoonIcon },
-] satisfies Array<{
-  value: Theme
-  labelKey: "theme.light" | "theme.dark" | "theme.system"
-  icon: typeof Sun03Icon
-}>
+const themeIcons = {
+  system: SunMoonIcon,
+  light: Sun03Icon,
+  dark: MoonSlowWindIcon,
+  "century-blue": Sun03Icon,
+  "textured-gray": MoonSlowWindIcon,
+} satisfies Record<Theme, typeof Sun03Icon>
 
 type ThemeToggleProps = Pick<ComponentProps<typeof Button>, "variant" | "size">
 
@@ -36,8 +35,6 @@ export function ThemeToggle({
 }: ThemeToggleProps = {}) {
   const { t } = useTranslation()
   const { theme, setTheme } = useTheme()
-  const currentTheme =
-    themeOptions.find((option) => option.value === theme) ?? themeOptions[2]
 
   return (
     <DropdownMenu>
@@ -47,12 +44,12 @@ export function ThemeToggle({
             variant={variant}
             size={size}
             aria-label={t("theme.change", {
-              theme: t(currentTheme.labelKey),
+              theme: t(`theme.${theme}`),
             })}
           />
         }
       >
-        <HugeiconsIcon icon={currentTheme.icon} strokeWidth={2} />
+        <HugeiconsIcon icon={themeIcons[theme]} strokeWidth={2} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-40">
         <DropdownMenuRadioGroup
@@ -60,14 +57,14 @@ export function ThemeToggle({
           onValueChange={(value: Theme) => setTheme(value)}
         >
           <DropdownMenuLabel>{t("theme.label")}</DropdownMenuLabel>
-          {themeOptions.map((option) => (
+          {themes.map((value) => (
             <DropdownMenuRadioItem
-              key={option.value}
-              value={option.value}
+              key={value}
+              value={value}
               closeOnClick
             >
-              <HugeiconsIcon icon={option.icon} strokeWidth={2} />
-              {t(option.labelKey)}
+              <HugeiconsIcon icon={themeIcons[value]} strokeWidth={2} />
+              {t(`theme.${value}`)}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

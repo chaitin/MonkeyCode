@@ -1,0 +1,118 @@
+.dc-plan-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  margin-bottom: 6px;
+}
+.dc-plan {
+  min-width: 0;
+  flex: 1;
+  font: 400 12px/18px var(--font-sans, system-ui, sans-serif);
+  letter-spacing: normal;
+}
+.dc-plan-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 6px;
+  text-align: left;
+  cursor: pointer;
+}
+.dc-plan-trigger:hover {
+  background: color-mix(in oklab, var(--muted) 40%, transparent);
+}
+.dc-plan[data-complete] .dc-plan-trigger {
+  width: auto;
+  max-width: 100%;
+  color: var(--muted-foreground);
+}
+.dc-plan-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.dc-plan[data-complete] .dc-plan-label {
+  flex: initial;
+  font-weight: 400;
+}
+.dc-plan-count,
+.dc-plan-chevron {
+  flex: none;
+  color: var(--muted-foreground);
+}
+.dc-plan-count {
+  font-variant-numeric: tabular-nums;
+}
+.dc-plan-chevron {
+  transition: transform 120ms;
+}
+.dc-plan-trigger[aria-expanded="true"] .dc-plan-chevron {
+  transform: rotate(180deg);
+}
+.dc-plan-dot {
+  display: block;
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin: 0 4px;
+  border-radius: 50%;
+  background: var(--muted-foreground);
+  opacity: 0.45;
+}
+.dc-plan-steps {
+  margin: 0;
+  padding: 4px 6px 8px;
+  max-height: 180px;
+  overflow: auto;
+  scrollbar-width: thin;
+  list-style: none;
+}
+.dc-plan-steps li {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+}
+.dc-plan-steps [data-status="completed"] {
+  color: var(--muted-foreground);
+}
+.dc-plan-steps [data-status="in_progress"] {
+  font-weight: 500;
+}
+.dc-plan-marker {
+  display: grid;
+  place-items: center;
+  flex: none;
+  align-self: flex-start;
+  width: 13px;
+  height: 18px;
+}
+.dc-plan-running {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--color-blue-500, #2b7fff);
+  border-radius: 50%;
+}
+.dc-plan-row .dc-stop-link {
+  flex: none;
+  height: 22px;
+  margin-top: 2px;
+  padding-inline: 6px;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-plan-chevron {
+    transition: none;
+  }
+}

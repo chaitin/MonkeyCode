@@ -1233,6 +1233,8 @@ export const enUS = {
     light: "Light",
     dark: "Dark",
     system: "System",
+    "century-blue": "Glacier Blue",
+    "textured-gray": "Frosted Gray",
   },
   login: {
     sessionFailed: "Could not check your sign-in status. Please try again.",
