@@ -19,6 +19,8 @@ export interface TexSvg {
   xml: string;
   width: number;
   height: number;
+  /** SVG 底边相对数学基线 y=0 的有符号距离，单位为 1/1000 em。 */
+  depth: number;
 }
 
 type Convert = (tex: string, display: boolean) => TexSvg | null;
@@ -130,8 +132,8 @@ function normalize(html: string): TexSvg | null {
   const raw = html.slice(start, end + '</svg>'.length);
   const box = /viewBox="([^"]+)"/.exec(raw);
   if (!box) return null;
-  const [, , width, height] = box[1].trim().split(/[\s,]+/).map(Number);
-  if (!Number.isFinite(width) || !Number.isFinite(height)) return null;
+  const [, minY, width, height] = box[1].trim().split(/[\s,]+/).map(Number);
+  if (![minY, width, height].every(Number.isFinite)) return null;
   if (width <= 0 || height <= 0) return null;
   const xml = raw
     // 尺寸由调用方按字号重算：ex 单位 react-native-svg 解析不了
@@ -144,6 +146,6 @@ function normalize(html: string): TexSvg | null {
     )
     // data-* 只是 MathJax 的调试标记，SvgXml 会把未知属性透传给原生视图
     .replace(/\sdata-[a-z-]+="[^"]*"/g, '');
-  return { xml, width, height };
+  return { xml, width, height, depth: minY + height };
 }
 

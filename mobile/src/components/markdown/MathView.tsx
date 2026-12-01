@@ -6,7 +6,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import React, { memo, useEffect, useMemo, useSyncExternalStore } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View, type ColorValue } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 
 import {
@@ -21,10 +21,14 @@ import type { Theme } from '../../ui/theme';
 export const MathBlock = memo(function MathBlockContent({
   tex,
   display,
+  fontSize,
+  ink,
 }: {
   tex: string;
   /** 块级公式居中独占一行；行内公式跟着正文排 */
   display: boolean;
+  fontSize?: number;
+  ink?: ColorValue;
 }) {
   const theme = useTheme();
   const styles = useStyles(makeStyles);
@@ -44,10 +48,7 @@ export const MathBlock = memo(function MathBlockContent({
     () => (ready ? renderTexToSvg(tex, display) : null),
     [ready, tex, display],
   );
-  const xml = useMemo(
-    () => (rendered ? rendered.xml.replace(/currentColor/g, theme.color.text) : ''),
-    [rendered, theme.color.text],
-  );
+  const color = ink ?? theme.color.text;
   if (!rendered) {
     /*
       加载中与排版失败都显示源码：宁可看到 $x$，也不要一块空白。
@@ -61,15 +62,18 @@ export const MathBlock = memo(function MathBlockContent({
     );
   }
   // viewBox 的单位是 1/1000 em，乘正文字号得到像素
-  const scale = theme.typography.messageBody.fontSize / 1000;
+  const scale = (fontSize ?? theme.typography.messageBody.fontSize) / 1000;
   const size = {
     width: rendered.width * scale,
     height: rendered.height * scale,
   };
   if (!display) {
     return (
-      <View testID="markdown-math" style={styles.inline}>
-        <SvgXml xml={xml} {...size} color={theme.color.text} />
+      <View testID="markdown-math" collapsable={false}
+        // 原生文本把附件底边贴到行基线；让 SVG 内的 y=0 对齐该基线。
+        style={[size, { transform: [{ translateY: scale * rendered.depth }] }]}
+        accessibilityLabel={tex}>
+        <SvgXml xml={rendered.xml} {...size} color={color} />
       </View>
     );
   }
@@ -80,7 +84,7 @@ export const MathBlock = memo(function MathBlockContent({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.displayContent}
       >
-        <SvgXml xml={xml} {...size} color={theme.color.text} />
+        <SvgXml xml={rendered.xml} {...size} color={color} />
       </ScrollView>
     </View>
   );
@@ -88,8 +92,6 @@ export const MathBlock = memo(function MathBlockContent({
 
 const makeStyles = (theme: Theme) =>
   StyleSheet.create({
-    // 行内公式跟着段落的行布局走，只保证不被相邻文字挤窄
-    inline: { flexShrink: 0 },
     display: { alignSelf: 'stretch', marginVertical: theme.space.xs },
     // 比容器窄时居中，宽了才横向滚动，不会把公式挤在左边
     displayContent: {

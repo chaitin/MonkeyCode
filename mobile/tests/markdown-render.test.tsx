@@ -142,6 +142,12 @@ function render(
 }
 
 describe('公式渲染', () => {
+  it.each([String.raw`### 4. 为什么场方程右边是 $8\pi G/c^4$`, String.raw`**4. 为什么场方程右边是 $8\pi G/c^4$**`])('小标题公式排成图形：%s', source => {
+    const rendered = render(<Markdown text={source} />);
+    expect(contentText(rendered)).toContain('为什么场方程右边是');
+    expect(contentText(rendered)).not.toContain('$8');
+    expect(rendered.root.findAllByType(Path).length).toBeGreaterThan(0);
+  });
   it('行内公式排成 SVG，不再显示 $ 源码', () => {
     const rendered = render(<Markdown text={'设 $x^2$ 为变量'} />);
     expect(found(rendered, 'markdown-math')).toHaveLength(1);

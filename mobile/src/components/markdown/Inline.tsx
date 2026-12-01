@@ -1,4 +1,4 @@
-/** Inline formatting stays native; paragraph images and math are lifted out of text attachments. */
+/** Inline formatting stays native; paragraph images are lifted out of text attachments. */
 import React from 'react';
 import { Linking, Text, View, StyleSheet, type TextStyle } from 'react-native';
 import { useTheme } from '../../ui/ThemeProvider';
@@ -11,8 +11,7 @@ import { MathBlock } from './MathView';
 import { t } from '../../i18n';
 
 type ImageToken = Extract<InlineToken, { type: 'image' }>;
-type MathToken = Extract<InlineToken, { type: 'math' }>;
-type Segment = { spans: InlineToken[] } | { image: ImageToken } | { math: MathToken };
+type Segment = { spans: InlineToken[] } | { image: ImageToken };
 export function splitParagraphImages(tokens: InlineToken[]): Segment[] {
   const result: Segment[] = [];
   const append = (segment: Segment) => {
@@ -23,13 +22,10 @@ export function splitParagraphImages(tokens: InlineToken[]): Segment[] {
   };
   for (const token of tokens) {
     if (token.type === 'image') append({ image: token });
-    else if (token.type === 'math') append({ math: token });
     else if ('children' in token) {
       for (const segment of splitParagraphImages(token.children)) {
         append(
           'image' in segment
-            ? segment
-            : 'math' in segment
             ? segment
             : { spans: [{ ...token, children: segment.spans }] },
         );
@@ -53,11 +49,9 @@ export function InlineContent({
       {tokens.map((token, index) => {
         if (token.type === 'text') return token.text;
         if (token.type === 'image') return token.alt;
-        /*
-          标题、表格单元格这些只能放 Text 的地方，公式退回源码显示。
-          段落走 ParagraphContent，那里的公式是真正的 SVG。
-        */
-        if (token.type === 'math') return `$${token.tex}$`;
+        if (token.type === 'math') return (
+          <MathBlock key={index} tex={token.tex} display={false} fontSize={textStyle.fontSize} ink={textStyle.color} />
+        );
         if (token.type === 'code')
           return (
             <InlineCode
@@ -113,31 +107,12 @@ export function ParagraphContent({
   serverUrl?: string;
 }) {
   const segments = splitParagraphImages(tokens);
-  /*
-    含公式的段落换成可换行的行布局。
-
-    react-native-svg 画出来的是原生视图，塞不进 <Text>，公式只能和文字做
-    兄弟节点。行布局让短前缀（"设 "）和公式待在同一行，长文本才会各自换行；
-    纯文本段落保持原来的列布局，不受影响。
-  */
-  const flow = segments.some(segment => 'math' in segment);
   return (
-    <View style={flow ? styles.mathParagraph : styles.paragraph}>
+    <View style={styles.paragraph}>
       {segments.map((segment, index) => {
-        if ('math' in segment) {
-          return (
-            <MathBlock
-              key={`math:${index}`}
-              tex={segment.math.tex}
-              display={false}
-            />
-          );
-        }
         if ('image' in segment) {
           return (
-            <View key={`image:${index}`} style={flow && styles.blockItem}>
-              <MarkdownImage {...segment.image} serverUrl={serverUrl} />
-            </View>
+            <MarkdownImage key={`image:${index}`} {...segment.image} serverUrl={serverUrl} />
           );
         }
         return (
@@ -155,16 +130,4 @@ export function ParagraphContent({
 }
 const styles = StyleSheet.create({
   paragraph: { minWidth: 0, alignSelf: 'stretch', gap: 4 },
-  // 行布局只在含公式时用：短文本能和公式同排，长文本各自换行
-  mathParagraph: {
-    minWidth: 0,
-    alignSelf: 'stretch',
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    columnGap: 2,
-    rowGap: 4,
-  },
-  // 图片在行布局里独占一行，宽度不跟着公式挤
-  blockItem: { flexBasis: '100%' },
 });
