@@ -837,6 +837,27 @@
 
 /* 设置页是近白阅读面。外壳那档中灰在细笔画旁会铺出一圈差不多宽的浅灰，看起来像重影。
    正文和说明压深，仍不带蓝，浅灰边才收成细线。侧栏不跟随，避免任务标题看成加粗。 */
+:root[data-theme='century-blue'] [data-creation-receipt='expert'] {
+  border-color: var(--workspace-divider);
+}
+
+:root[data-theme='century-blue'] [data-creation-receipt='expert'] [data-slot='button'][aria-haspopup='dialog'],
+:root[data-theme='century-blue'] [data-creation-receipt='expert'] [data-slot='button'][aria-haspopup='dialog']:active:not(:disabled) {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme='century-blue'] [data-creation-receipt='expert'] [data-slot='button'][aria-haspopup='dialog']:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* 会话入口也使用设置阅读面的细分隔线，不改变弹窗外的控件。 */
+:root[data-theme='century-blue'] .expert-edit-dialog[data-slot='dialog-content'] {
+  --border: oklch(0.9 0.006 250);
+}
+
+:root[data-theme='century-blue'] .expert-edit-dialog[data-slot='dialog-content'],
 :root[data-theme='century-blue'][data-settings-open] :is([data-slot='dialog-content'], [data-slot='alert-dialog-content'], [data-slot='dropdown-menu-content'], [data-slot='dropdown-menu-sub-content'], [data-slot='popover-content'], [data-slot='select-content']) {
   --emboss-ink: oklch(0.22 0 0);
   --emboss-ink-soft: oklch(0.32 0 0);
@@ -2200,10 +2221,11 @@
    外框仍用弹窗浮雕。打开设置时根节点带 data-settings-open，门户到 body 的编辑弹窗、确认框和筛选浮层也去掉内部浮雕。
    悬停铺实色，不用 muted，也不用 oklab 混色，否则 Windows 上从透明过渡会停住。
    左侧选中项使用中性浅底。次级按钮与下拉框取消硬边，主操作保留实心主题色，不再收成胶囊。 */
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) :is(
   [data-slot='button'],
   [data-slot='input'],
@@ -2217,10 +2239,11 @@
   [data-search-field],
   input[type='search']
 ),
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) :is(
   [data-slot='button'],
   [data-slot='input'],
@@ -2236,28 +2259,31 @@
   box-shadow: none;
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) [data-slot='button']{
   border-radius: min(var(--radius-md), 10px);
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) [data-slot='button'].border-border{
   border-color: transparent;
   background: var(--emboss-control);
   color: var(--emboss-ink);
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) [data-slot='button']:not(.bg-primary):not([aria-current='page']):not(.underline-offset-4):not([class*='bg-destructive']):not(:disabled):is(:hover, [aria-expanded='true']){
   background-color: var(--emboss-hover);
   color: var(--emboss-ink);
@@ -2265,10 +2291,11 @@
   transition-duration: 0s;
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) button:is(
   [data-slot='dropdown-menu-trigger'],
   [data-slot='popover-trigger'],
@@ -2281,15 +2308,17 @@
   box-shadow: none;
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) [data-slot='button'].bg-primary,
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) [data-slot='button'].bg-primary:is(:hover, :active, :focus-visible, [aria-pressed='true']){
   border-color: transparent;
   background: var(--primary);
@@ -2297,20 +2326,22 @@
   box-shadow: none;
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) [data-slot='button'].bg-primary:hover:not(:disabled){
   background: var(--primary-hover);
   color: var(--primary-foreground);
   box-shadow: none;
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) [data-slot='button'].bg-primary:disabled{
   background: var(--primary);
   color: var(--primary-foreground);
@@ -2318,15 +2349,17 @@
   opacity: 0.5;
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) :is([data-slot='input'], [data-slot='textarea'], [data-search-field], input[type='search']),
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) [data-slot='input-group']:not([data-search-field]){
   border-color: var(--border);
   border-radius: min(var(--radius-md), 10px);
@@ -2335,10 +2368,11 @@
   box-shadow: none;
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) [data-slot='select-trigger']:not([aria-invalid='true']){
   border-color: transparent;
   background: var(--emboss-control);
@@ -2346,10 +2380,11 @@
   box-shadow: none;
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) [data-search-field] :is(input, [data-slot='input'], [data-slot='input-group-control']){
   border: 0;
   border-radius: 0;
@@ -2359,20 +2394,23 @@
   outline: none;
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) :is([data-slot='input'], [data-slot='textarea'], [data-slot='select-trigger'], input[type='search']):not([data-search-field] *):is(:focus, :focus-visible),
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) [data-slot='input-group']:not([data-search-field]):focus-within,
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) [data-search-field]:is(:focus-within, :focus-visible){
   border-color: var(--ring);
   outline: 2px solid var(--ring);
@@ -2380,28 +2418,31 @@
   box-shadow: none;
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) [data-slot='switch']{
   background: var(--emboss-well);
   box-shadow: none;
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) [data-slot='switch'][data-checked]{
   background: var(--primary);
   box-shadow: none;
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) [data-slot='switch-thumb']{
   background: var(--emboss-control);
   box-shadow: none;
@@ -2412,10 +2453,11 @@
   background: var(--primary-foreground);
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) [data-slot='tabs-list']:not([data-variant='line']){
   border: 1px solid var(--border);
   border-radius: min(var(--radius-md), 10px);
@@ -2423,29 +2465,32 @@
   box-shadow: none;
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) [data-slot='tabs-list']:not([data-variant='line']) [data-slot='tabs-trigger'][data-active]{
   background: var(--emboss-hover);
   color: var(--emboss-ink);
   box-shadow: none;
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) [data-slot='tabs-list'][data-sliding] [data-slot='tabs-trigger'][data-active]{
   background: transparent;
   box-shadow: none;
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) [data-slot='tabs-list'][data-sliding] [data-sliding-indicator]{
   border-color: transparent;
   background: var(--emboss-hover);
@@ -2456,27 +2501,30 @@
    标签筛选里「未标记」前面的空框就是这样，16px 的方框糊进白底。
    未勾选改成不带蓝的实色细线，去掉阴影。勾上后仍填主题色，不要把边刷回灰线。
    单选框是同一条边，存储页的空心圆也看不见。选择器不能再写一层 html。 */
-:root[data-theme='century-blue'][data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root[data-theme='century-blue'] :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) :is([data-slot='checkbox'], [data-slot='radio-group-item']){
   box-shadow: none;
 }
 
-:root[data-theme='century-blue'][data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root[data-theme='century-blue'] :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) :is([data-slot='checkbox'], [data-slot='radio-group-item']):not([data-checked]){
   border-color: oklch(0.55 0 0);
   background: var(--emboss-paper);
 }
 
-:root:is([data-theme='century-blue'], [data-theme='textured-gray'])[data-settings-open] :is(
-  [data-slot='dialog-content'],
-  [data-slot='alert-dialog-content'],
-  [data-slot='popover-content']
+:root:is([data-theme='century-blue'], [data-theme='textured-gray']) :is(
+  [data-settings-open] [data-slot='dialog-content'],
+  [data-settings-open] [data-slot='alert-dialog-content'],
+  [data-settings-open] [data-slot='popover-content'],
+  [data-theme='century-blue'] .expert-edit-dialog
 ) :is([data-slot='button'], [data-slot='switch'], [data-slot='checkbox'], [data-slot='radio-group-item'], [data-slot='tabs-trigger']):focus-visible{
   outline: 2px solid var(--ring);
   outline-offset: var(--emboss-focus-offset, 2px);
