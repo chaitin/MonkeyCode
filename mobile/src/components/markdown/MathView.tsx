@@ -21,13 +21,13 @@ import type { Theme } from '../../ui/theme';
 export const MathBlock = memo(function MathBlockContent({
   tex,
   display,
-  fontSize,
+  emSize,
   ink,
 }: {
   tex: string;
   /** 块级公式居中独占一行；行内公式跟着正文排 */
   display: boolean;
-  fontSize?: number;
+  emSize?: number;
   ink?: ColorValue;
 }) {
   const theme = useTheme();
@@ -62,7 +62,7 @@ export const MathBlock = memo(function MathBlockContent({
     );
   }
   // viewBox 的单位是 1/1000 em，乘正文字号得到像素
-  const scale = (fontSize ?? theme.typography.messageBody.fontSize) / 1000;
+  const scale = (emSize ?? theme.typography.messageBody.fontSize) / 1000;
   const size = {
     width: rendered.width * scale,
     height: rendered.height * scale,

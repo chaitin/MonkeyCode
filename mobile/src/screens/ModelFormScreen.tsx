@@ -191,7 +191,7 @@ export function ModelFormScreen({
     return () => {
       cancelled = true;
     };
-  }, [modelId]);
+  }, [modelId, t]);
 
   const [validationAttempted, setValidationAttempted] = useState(false);
   const draft = useMemo<ModelDraft>(
@@ -253,7 +253,7 @@ export function ModelFormScreen({
     } finally {
       setSaving(false);
     }
-  }, [canSave, creating, draft, modelId, onDone, savedModel]);
+  }, [canSave, creating, draft, modelId, onDone, savedModel, t]);
 
   const confirmDelete = useCallback(() => {
     if (!modelId || saving || deleting) return;
@@ -281,7 +281,7 @@ export function ModelFormScreen({
         },
       ],
     );
-  }, [deleting, modelId, onDone, saving]);
+  }, [deleting, modelId, onDone, saving, t]);
 
   return (
     <SettingsPage

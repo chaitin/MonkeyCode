@@ -50,7 +50,7 @@ export function InlineContent({
         if (token.type === 'text') return token.text;
         if (token.type === 'image') return token.alt;
         if (token.type === 'math') return (
-          <MathBlock key={index} tex={token.tex} display={false} fontSize={textStyle.fontSize} ink={textStyle.color} />
+          <MathBlock key={index} tex={token.tex} display={false} emSize={textStyle.fontSize} ink={textStyle.color} />
         );
         if (token.type === 'code')
           return (
