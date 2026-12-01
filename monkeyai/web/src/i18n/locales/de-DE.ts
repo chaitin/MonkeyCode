@@ -724,7 +724,7 @@ export const deDE = {
     granted: "Unterstützt",
     notGranted: "Nicht unterstützt",
     cloudLocked: "Derzeit können keine Cloud-Computer erstellt werden.",
-    brandingLocked: "Eigenes Branding ist derzeit nicht verfügbar.",
+    brandingLocked: "Für diese Funktion ist eine gültige Lizenzdatei erforderlich.",
   },
   accountSettings: {
     loadingProfile: "Wird geladen",

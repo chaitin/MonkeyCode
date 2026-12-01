@@ -385,7 +385,7 @@ export const enUS = {
     granted: "Supported",
     notGranted: "Not supported",
     cloudLocked: "Creating cloud computers is currently unavailable.",
-    brandingLocked: "Custom branding is currently unavailable.",
+    brandingLocked: "A valid license file is required to use this feature.",
   },
   kbPermissions: {
     noAccess: "No access",

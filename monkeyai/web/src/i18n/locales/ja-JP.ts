@@ -724,7 +724,7 @@ export const jaJP = {
     granted: "対応",
     notGranted: "非対応",
     cloudLocked: "現在、クラウド PC は作成できません。",
-    brandingLocked: "現在、ブランドをカスタマイズできません。",
+    brandingLocked: "この機能を使用するには、有効なライセンスファイルが必要です。",
   },
   accountSettings: {
     loadingProfile: "読み込み中",

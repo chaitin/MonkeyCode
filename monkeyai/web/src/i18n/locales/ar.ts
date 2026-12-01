@@ -724,7 +724,7 @@ export const ar = {
     granted: "مدعوم",
     notGranted: "غير مدعوم",
     cloudLocked: "إنشاء أجهزة كمبيوتر سحابية غير متاح حاليًا.",
-    brandingLocked: "تخصيص العلامة التجارية غير متاح حاليًا.",
+    brandingLocked: "يلزم ملف ترخيص صالح لاستخدام هذه الميزة.",
   },
   accountSettings: {
     loadingProfile: "جارٍ التحميل",

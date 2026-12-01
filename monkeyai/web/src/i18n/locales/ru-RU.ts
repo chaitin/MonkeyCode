@@ -724,7 +724,7 @@ export const ruRU = {
     granted: "Поддерживается",
     notGranted: "Не поддерживается",
     cloudLocked: "Создание облачных компьютеров сейчас недоступно.",
-    brandingLocked: "Настройка бренда сейчас недоступна.",
+    brandingLocked: "Для использования этой функции требуется действительный файл лицензии.",
   },
   accountSettings: {
     loadingProfile: "Загрузка",

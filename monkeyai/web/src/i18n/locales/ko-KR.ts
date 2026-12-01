@@ -724,7 +724,7 @@ export const koKR = {
     granted: "지원",
     notGranted: "미지원",
     cloudLocked: "현재 새 클라우드 컴퓨터를 만들 수 없습니다.",
-    brandingLocked: "현재 브랜드를 변경할 수 없습니다.",
+    brandingLocked: "이 기능을 사용하려면 유효한 라이선스 파일이 필요합니다.",
   },
   accountSettings: {
     loadingProfile: "불러오는 중",

@@ -24,6 +24,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { useAppToast } from "@/components/animated-toast-provider"
+import { LockedFeatureOverlay } from "@/components/locked-feature-overlay"
 import { LocalizedMessage } from "@/components/localized-message"
 import { translateMessage, type UiMessage } from "@/lib/ui-message"
 import { Badge } from "@/components/ui/badge"
@@ -779,7 +780,7 @@ export function OtherSettingsPage() {
   return (
     <section className="flex flex-1 flex-col gap-4 p-4 pt-0">
       <ProxySettings />
-      <Card>
+      <Card className="relative isolate">
         <CardHeader>
           <CardTitle>{t("pages.otherSettings.brandInfo.title")}</CardTitle>
           <CardDescription>
@@ -847,11 +848,6 @@ export function OtherSettingsPage() {
           )}
         </CardHeader>
         <CardContent>
-          {capabilities && !canCustomizeBranding && (
-            <p className="text-sm text-muted-foreground" role="status">
-              {t("licenseCapabilities.brandingLocked")}
-            </p>
-          )}
           <FieldGroup className="grid gap-4 md:grid-cols-2">
             <Field>
               <FieldLabel htmlFor="team-name">
@@ -885,6 +881,9 @@ export function OtherSettingsPage() {
             </div>
           </FieldGroup>
         </CardContent>
+        {capabilities && !canCustomizeBranding && (
+          <LockedFeatureOverlay message={t("licenseCapabilities.brandingLocked")} />
+        )}
       </Card>
 
       <Card className="order-3">

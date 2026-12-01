@@ -724,7 +724,7 @@ export const zhTW = {
     granted: "支援",
     notGranted: "不支援",
     cloudLocked: "目前無法建立雲端電腦。",
-    brandingLocked: "目前無法編輯自訂品牌。",
+    brandingLocked: "缺少有效的授權檔案，無法使用此功能。",
   },
   accountSettings: {
     loadingProfile: "正在載入",

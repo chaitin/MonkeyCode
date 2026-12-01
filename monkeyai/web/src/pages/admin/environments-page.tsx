@@ -121,7 +121,8 @@ type EnvironmentColumn = (typeof columns)[number]
 const pageSizeOptions = ["20", "50", "100"] as const
 export function EnvironmentsPage({
   hostRevision = 0,
-}: { hostRevision?: number } = {}) {
+  locked = false,
+}: { hostRevision?: number; locked?: boolean } = {}) {
   const { t, i18n } = useTranslation()
   const [params, setParams] = useSearchParams()
   const [visibleColumns, setVisibleColumns] = useState<Set<EnvironmentColumn>>(
@@ -673,7 +674,7 @@ export function EnvironmentsPage({
           onClose={() => setAccountUserID(null)}
         />
       )}
-      {selected && (
+      {!locked && selected && (
         <EnvironmentDetail
           key={selected}
           id={selected}

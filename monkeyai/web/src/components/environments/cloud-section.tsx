@@ -27,7 +27,7 @@ export function CloudSection({
   return (
     <Collapsible
       defaultOpen
-      className="overflow-hidden rounded-lg border bg-card"
+      className="overflow-hidden rounded-xl bg-card shadow-xs ring-1 ring-foreground/10"
     >
       <div className="relative flex min-h-[3.25rem] flex-wrap items-center gap-3 py-2 pe-12 ps-4">
         <CollapsibleTrigger

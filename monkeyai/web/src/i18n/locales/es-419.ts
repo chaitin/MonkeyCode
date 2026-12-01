@@ -724,7 +724,7 @@ export const es419 = {
     granted: "Compatible",
     notGranted: "No compatible",
     cloudLocked: "Por ahora no se pueden crear computadoras en la nube.",
-    brandingLocked: "La personalización de la marca no está disponible.",
+    brandingLocked: "Se requiere un archivo de licencia válido para usar esta función.",
   },
   accountSettings: {
     loadingProfile: "Cargando",

@@ -385,7 +385,7 @@ export const zhCN = {
     granted: "支持",
     notGranted: "不支持",
     cloudLocked: "当前无法新建云电脑。",
-    brandingLocked: "当前无法编辑自定义品牌。",
+    brandingLocked: "缺少合法的授权文件，该功能暂时无法使用",
   },
   kbPermissions: {
     noAccess: "未授权",

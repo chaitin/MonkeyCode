@@ -724,7 +724,7 @@ export const frFR = {
     granted: "Pris en charge",
     notGranted: "Non pris en charge",
     cloudLocked: "La création d’ordinateurs cloud est actuellement indisponible.",
-    brandingLocked: "La personnalisation de la marque est actuellement indisponible.",
+    brandingLocked: "Un fichier de licence valide est nécessaire pour utiliser cette fonctionnalité.",
   },
   accountSettings: {
     loadingProfile: "Chargement",
