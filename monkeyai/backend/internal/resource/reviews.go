@@ -46,7 +46,7 @@ func effectiveMemberPolicy(ctx context.Context, q Queryer, actor string) (member
 	if err != nil {
 		return nil, err
 	}
-	return memberpolicy.Effective(v.Role, v.Policy)
+	return memberpolicy.Effective(v)
 }
 
 func MemberMode(ctx context.Context, q Queryer, actor, kind, action string) (string, error) {

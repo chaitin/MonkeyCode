@@ -32,7 +32,7 @@ type catalogPage struct {
 	TotalCount  int64
 }
 
-func (r *Resources) page(ctx context.Context, q resource.Queryer, user, kind string, filter resource.CatalogFilter, tags []string, page, size int) (catalogPage, error) {
+func (r *Resources) page(ctx context.Context, q resource.Queryer, user, kind string, filter resource.CatalogFilter, tags []string, page, size int, draftIDs ...string) (catalogPage, error) {
 	system, err := resource.CanUseSystem(ctx, q, user)
 	if err != nil {
 		return catalogPage{}, err
@@ -52,7 +52,7 @@ func (r *Resources) page(ctx context.Context, q resource.Queryer, user, kind str
 	args := sqlc.CatalogRulesPageParams{
 		ResourceType: resourceType, SystemAccess: system, UserID: user, GrantedIds: ids,
 		OwnerFilter: filter.Owner, SearchQuery: strings.ToLower(filter.Query), TagIds: tags,
-		PageOffset: int32((page - 1) * size), PageSize: int32(size),
+		PageOffset: int32((page - 1) * size), PageSize: int32(size), DraftIds: draftIDs,
 	}
 	switch kind {
 	case "rules":
@@ -72,7 +72,7 @@ func (r *Resources) page(ctx context.Context, q resource.Queryer, user, kind str
 		row, err := queries.CatalogConnectorsPage(ctx, sqlc.CatalogConnectorsPageParams{
 			ResourceType: args.ResourceType, SystemAccess: args.SystemAccess,
 			UserID: args.UserID, GrantedIds: args.GrantedIds, OwnerFilter: args.OwnerFilter,
-			SearchQuery: args.SearchQuery, TagIds: args.TagIds,
+			SearchQuery: args.SearchQuery, TagIds: args.TagIds, DraftIds: args.DraftIds,
 			PageOffset: args.PageOffset, PageSize: args.PageSize, BuiltinConnector: builtin,
 		})
 		return catalogPage(row), err

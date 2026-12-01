@@ -43,11 +43,12 @@ paths:
         '403': {description: 非超级管理员}
   /api/admin/v1/settings/member_resource_policy:
     get:
-      summary: 获取六类成员资源的添加修改与分享策略，未配置时全部允许
+      summary: 获取六类资源的客户端添加、修改与分享策略，未配置时全部允许
+      description: 客户端入口统一执行策略，不区分账号角色；不改变管理后台操作权限。
       responses:
         '200': {description: 包含 value 和 schema_version 的设置记录}
     patch:
-      summary: 原子更新一个成员策略项（仅超级管理员），保留其他策略
+      summary: 原子更新一个客户端策略项（仅超级管理员），保留其他策略
       requestBody:
         required: true
         content:

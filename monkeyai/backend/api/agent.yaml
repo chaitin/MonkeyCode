@@ -2685,7 +2685,7 @@ paths:
   /api/v1/models:
     get:
       summary: 读取 Agent 模型目录
-      description: 仅包含启用的系统授权模型、自有模型和收到分享的模型，同时返回模型代理地址与鉴权方式。版本只覆盖模型目录和代理信息。
+      description: 仅包含启用的系统授权模型、自有模型和收到分享的模型，同时返回模型代理地址与鉴权方式。版本只覆盖模型目录和代理信息。客户端在原请求上读取审核状态，无需额外参数。仅作者看到首版未发布条目；更新待审只标记原行，显示和使用的仍是正式版。筛选、计数和分页包含匹配的首版条目，审核状态变化会更新列表版本。
       parameters:
       - $ref: '#/components/parameters/IfNoneMatch'
       - $ref: '#/components/parameters/AgentSearch'
@@ -2727,7 +2727,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ApprovalReceipt'}
-        '403': {description: 成员安全策略禁止此操作}
+        '403': {description: 客户端资源策略禁止此操作}
         '201':
           description: 创建成功，密钥原文不返回。
           content:
@@ -2759,7 +2759,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/UserModel'
+                allOf:
+                - anyOf:
+                  - {$ref: '#/components/schemas/UserModel'}
+                  - {$ref: '#/components/schemas/ClientUnpublishedEdit'}
+                - {$ref: '#/components/schemas/ClientReviewState'}
+                - type: object
+                  properties:
+                    draft: {$ref: '#/components/schemas/UserModelEditFields'}
         '400':
           $ref: '#/components/responses/ResourceError400'
         '401':
@@ -2770,7 +2777,7 @@ paths:
           $ref: '#/components/responses/ResourceError500'
     put:
       summary: 修改自己的模型
-      description: 完整替换可编辑配置。api_key 省略或为空时保留原密钥；已有分享、启用状态和积分倍率保持不变。
+      description: 省略的字段保留最近的草稿值，无草稿时保留正式值；显式空值按字段规则校验。api_key 省略或为空时保留原密钥；已有分享、启用状态和积分倍率保持不变。
       requestBody:
         required: true
         content:
@@ -2783,7 +2790,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ApprovalReceipt'}
-        '403': {description: 成员安全策略禁止此操作}
+        '403': {description: 客户端资源策略禁止此操作}
         '200':
           description: 修改成功。
           content:
@@ -2841,7 +2848,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ApprovalReceipt'}
-        '403': {description: 成员安全策略禁止此操作}
+        '403': {description: 客户端资源策略禁止此操作}
         '204':
           description: 全部目标均已生效且未要求逐项回执，无响应体。
         '200':
@@ -2880,7 +2887,7 @@ paths:
   /api/v1/settings/member_resource_policy:
     get:
       summary: 读取当前账号生效的六类个人资源操作策略
-      description: 以 Bearer 令牌识别账号，不接受目标用户参数。普通成员和分组主管使用成员策略；超级管理员或策略未配置时六类均为 allow。write 表示添加或修改，share 表示新增或扩大分享，不限制撤销或降权。此结果不代表对具体资源的授权，实际操作仍由服务端校验。
+      description: 以 Bearer 令牌识别账号，不接受目标用户参数。所有账号（含超级管理员）通过客户端操作时执行同一策略；仅未配置时六类均为 allow。管理后台操作不受该客户端策略影响。write 表示添加或修改，share 表示新增或扩大分享，不限制撤销或降权。此结果不代表对具体资源的授权，实际操作仍由服务端校验。
       responses:
         '200':
           description: 完整策略，只读，不缓存。
@@ -2931,7 +2938,7 @@ paths:
   /api/v1/rules:
     get:
       summary: 读取 Agent 规则
-      description: 仅返回系统授权规则、当前用户创建及分享给当前用户的个人规则；共享的个人规则不能强制应用。独立计算版本，每次请求重新检查当前用户身份和资源权限。
+      description: 仅返回系统授权规则、当前用户创建及分享给当前用户的个人规则；共享的个人规则不能强制应用。独立计算版本，每次请求重新检查当前用户身份和资源权限。客户端在原请求上读取审核状态，无需额外参数。仅作者看到首版未发布条目；更新待审只标记原行，显示和使用的仍是正式版。筛选、计数和分页包含匹配的首版条目，审核状态变化会更新列表版本。
       parameters:
       - $ref: '#/components/parameters/IfNoneMatch'
       - $ref: '#/components/parameters/AgentSearch'
@@ -2970,7 +2977,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ApprovalReceipt'}
-        '403': {description: 成员安全策略禁止此操作}
+        '403': {description: 客户端资源策略禁止此操作}
         '201':
           description: 资源详情；仅资源所有者可编辑。
           headers:
@@ -3006,7 +3013,7 @@ paths:
   /api/v1/skills:
     get:
       summary: 读取 Agent 技能
-      description: 只返回此类资源，独立计算版本；每次请求重新检查当前用户身份和资源权限。
+      description: 只返回此类资源，独立计算版本；每次请求重新检查当前用户身份和资源权限。客户端在原请求上读取审核状态，无需额外参数。仅作者看到首版未发布条目；更新待审只标记原行，显示和使用的仍是正式版。筛选、计数和分页包含匹配的首版条目，审核状态变化会更新列表版本。
       parameters:
       - $ref: '#/components/parameters/IfNoneMatch'
       - $ref: '#/components/parameters/AgentSearch'
@@ -3057,7 +3064,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ApprovalReceipt'}
-        '403': {description: 成员安全策略禁止此操作}
+        '403': {description: 客户端资源策略禁止此操作}
         '201':
           description: 资源详情；仅资源所有者可编辑。
           headers:
@@ -3129,7 +3136,7 @@ paths:
   /api/v1/experts:
     get:
       summary: 读取 Agent 专家
-      description: 返回启用的系统授权专家、自有专家及收到分享的个人专家；包含归属与修订号，所有者可查看 shared_users。独立计算版本，每次请求重新检查身份和资源权限。
+      description: 返回启用的系统授权专家、自有专家及收到分享的个人专家；包含归属与修订号，所有者可查看 shared_users。独立计算版本，每次请求重新检查身份和资源权限。客户端在原请求上读取审核状态，无需额外参数。仅作者看到首版未发布条目；更新待审只标记原行，显示和使用的仍是正式版。筛选、计数和分页包含匹配的首版条目，审核状态变化会更新列表版本。
       parameters:
       - $ref: '#/components/parameters/IfNoneMatch'
       - $ref: '#/components/parameters/AgentSearch'
@@ -3173,7 +3180,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ApprovalReceipt'}
-        '403': {description: 成员安全策略禁止此操作}
+        '403': {description: 客户端资源策略禁止此操作}
         '201':
           description: 资源详情；仅资源所有者可编辑。
           headers:
@@ -3215,7 +3222,7 @@ paths:
   /api/v1/connectors:
     get:
       summary: 读取 Agent 连接器
-      description: 只返回连接及凭证元数据，保留空 tools 数组及对应 tools_version（独立认证在内嵌凭证下返回），不发起远端工具查询（含内置知识库）；ETag 不随远端工具变化。每次请求重新检查当前用户身份和资源权限。
+      description: 只返回连接及凭证元数据，保留空 tools 数组及对应 tools_version（独立认证在内嵌凭证下返回），不发起远端工具查询（含内置知识库）；ETag 不随远端工具变化。每次请求重新检查当前用户身份和资源权限。客户端在原请求上读取审核状态，无需额外参数。仅作者看到首版未发布条目；更新待审只标记原行，显示和使用的仍是正式版。筛选、计数和分页包含匹配的首版条目，审核状态变化会更新列表版本。
       parameters:
       - $ref: '#/components/parameters/IfNoneMatch'
       - $ref: '#/components/parameters/AgentSearch'
@@ -3261,7 +3268,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ApprovalReceipt'}
-        '403': {description: 成员安全策略禁止此操作}
+        '403': {description: 客户端资源策略禁止此操作}
         '201':
           description: 资源详情；仅资源所有者可编辑。
           headers:
@@ -3793,7 +3800,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ApprovalReceipt'}
-        '403': {description: 成员安全策略禁止此操作}
+        '403': {description: 客户端资源策略禁止此操作}
         '400':
           $ref: '#/components/responses/ResourceError400'
         '401':
@@ -3822,7 +3829,7 @@ paths:
       description: 替换完整技能包，名称和描述以新 ZIP 的 SKILL.md 为准；保留既有分享和启用状态。
       parameters:
       - $ref: '#/components/parameters/ResourceID'
-      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/ClientContentIfMatch'
   /api/v1/experts/{id}/avatar:
     get:
       summary: 读取有权访问的专家头像
@@ -3859,7 +3866,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ExpertResource'
+                allOf:
+                - anyOf:
+                  - {$ref: '#/components/schemas/ExpertResource'}
+                  - {$ref: '#/components/schemas/ClientUnpublishedEdit'}
+                - {$ref: '#/components/schemas/ClientReviewState'}
+                - type: object
+                  properties:
+                    draft: {$ref: '#/components/schemas/ExpertResourceEditFields'}
         '400':
           $ref: '#/components/responses/ResourceError400'
         '401':
@@ -3872,20 +3886,20 @@ paths:
       summary: 编辑自己的个人专家
       parameters:
       - $ref: '#/components/parameters/ResourceID'
-      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/ClientContentIfMatch'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UserExpertInput'
+              $ref: '#/components/schemas/UpdateUserExpertInput'
       responses:
         '202':
           description: 已受理但尚未生效，不要提示创建或分享成功；保留返回的资源 ID 及审核单 ID。
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ApprovalReceipt'}
-        '403': {description: 成员安全策略禁止此操作}
+        '403': {description: 客户端资源策略禁止此操作}
         '200':
           description: 资源详情；仅资源所有者可编辑。
           headers:
@@ -3917,7 +3931,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ResourceError'
-      description: name 必填。仅更新输入声明的业务字段；不能修改归属、启用状态或分享关系。avatar 省略保留原图、null 移除、data URL 替换，与正文使用同一次事务和 revision。必须携带最近详情响应的 ETag 作为 If-Match，分享变更也会递增 revision。
+      description: 仅更新输入声明的业务字段；不能修改归属、启用状态或分享关系。avatar 省略保留原图、null 移除、data URL 替换，与正文使用同一次事务和 revision。修改正式资源时必须携带最近详情响应的 ETag 作为 If-Match，分享变更也会递增 revision。省略字段保留最近一次草稿值，没有草稿时保留正式值。显式空值按字段规则校验。
     delete:
       summary: 删除自己的个人专家
       parameters:
@@ -3956,7 +3970,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/RuleResource'
+                allOf:
+                - anyOf:
+                  - {$ref: '#/components/schemas/RuleResource'}
+                  - {$ref: '#/components/schemas/ClientUnpublishedEdit'}
+                - {$ref: '#/components/schemas/ClientReviewState'}
+                - type: object
+                  properties:
+                    draft: {$ref: '#/components/schemas/RuleResourceEditFields'}
         '400':
           $ref: '#/components/responses/ResourceError400'
         '401':
@@ -3969,20 +3990,20 @@ paths:
       summary: 编辑自己的个人规则
       parameters:
       - $ref: '#/components/parameters/ResourceID'
-      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/ClientContentIfMatch'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UserRuleInput'
+              $ref: '#/components/schemas/UpdateUserRuleInput'
       responses:
         '202':
           description: 已受理但尚未生效，不要提示创建或分享成功；保留返回的资源 ID 及审核单 ID。
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ApprovalReceipt'}
-        '403': {description: 成员安全策略禁止此操作}
+        '403': {description: 客户端资源策略禁止此操作}
         '200':
           description: 资源详情；仅资源所有者可编辑。
           headers:
@@ -4008,7 +4029,7 @@ paths:
           $ref: '#/components/responses/ResourceError428'
         '500':
           $ref: '#/components/responses/ResourceError500'
-      description: name、content 必填。仅创建者可修改规则名称和正文，不能修改归属或授权。必须携带最近详情响应的 ETag 作为 If-Match。
+      description: 仅创建者可修改规则名称和正文，不能修改归属或授权。修改正式资源时必须携带最近详情响应的 ETag 作为 If-Match。省略字段保留最近一次草稿值，没有草稿时保留正式值。显式空值按字段规则校验。
     delete:
       summary: 删除自己的个人规则
       parameters:
@@ -4047,7 +4068,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SkillResource'
+                allOf:
+                - anyOf:
+                  - {$ref: '#/components/schemas/SkillResource'}
+                  - {$ref: '#/components/schemas/ClientUnpublishedEdit'}
+                - {$ref: '#/components/schemas/ClientReviewState'}
+                - type: object
+                  properties:
+                    draft: {$ref: '#/components/schemas/SkillResourceEditFields'}
         '400':
           $ref: '#/components/responses/ResourceError400'
         '401':
@@ -4060,20 +4088,20 @@ paths:
       summary: 编辑自己的个人技能
       parameters:
       - $ref: '#/components/parameters/ResourceID'
-      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/ClientContentIfMatch'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UserSkillInput'
+              $ref: '#/components/schemas/UpdateUserSkillInput'
       responses:
         '202':
           description: 已受理但尚未生效，不要提示创建或分享成功；保留返回的资源 ID 及审核单 ID。
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ApprovalReceipt'}
-        '403': {description: 成员安全策略禁止此操作}
+        '403': {description: 客户端资源策略禁止此操作}
         '200':
           description: 资源详情；仅资源所有者可编辑。
           headers:
@@ -4099,8 +4127,7 @@ paths:
           $ref: '#/components/responses/ResourceError428'
         '500':
           $ref: '#/components/responses/ResourceError500'
-      description: name 必填。仅更新输入声明的业务字段；不能修改归属、启用状态或分享关系。必须携带最近详情响应的 ETag 作为 If-Match，分享变更也会递增 revision。 description、content
-        省略时保留原值；编辑后重写完整 ZIP，更新大小与摘要，保留附属文件。
+      description: 仅所有者可编辑。省略 name、description 或 content 时保留最近的草稿值，没有草稿时保留正式值。编辑正式资源须携带最近详情响应的修订号 ETag；首版草稿无需 If-Match。编辑会重写 ZIP 并保留附属文件，不改变归属、分享或启用状态。
     delete:
       summary: 删除自己的个人技能
       parameters:
@@ -4139,7 +4166,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ConnectorResource'
+                allOf:
+                - anyOf:
+                  - {$ref: '#/components/schemas/ConnectorResource'}
+                  - {$ref: '#/components/schemas/ClientUnpublishedEdit'}
+                - {$ref: '#/components/schemas/ClientReviewState'}
+                - type: object
+                  properties:
+                    draft: {$ref: '#/components/schemas/ConnectorResourceEditFields'}
         '400':
           $ref: '#/components/responses/ResourceError400'
         '401':
@@ -4152,20 +4186,20 @@ paths:
       summary: 编辑自己的个人 Connector
       parameters:
       - $ref: '#/components/parameters/ResourceID'
-      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/ClientContentIfMatch'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UserConnectorInput'
+              $ref: '#/components/schemas/UpdateUserConnectorInput'
       responses:
         '202':
           description: 已受理但尚未生效，不要提示创建或分享成功；保留返回的资源 ID 及审核单 ID。
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ApprovalReceipt'}
-        '403': {description: 成员安全策略禁止此操作}
+        '403': {description: 客户端资源策略禁止此操作}
         '200':
           description: 资源详情；仅资源所有者可编辑。
           headers:
@@ -4191,7 +4225,7 @@ paths:
           $ref: '#/components/responses/ResourceError428'
         '500':
           $ref: '#/components/responses/ResourceError500'
-      description: 直接编辑连接，携带连接 If-Match。关键配置变更递增 config_revision 并使旧凭证、目录和授权事务失效；Client Secret 轮换不使既有 Token 失效。
+      description: 直接编辑连接，修改正式资源时携带连接 If-Match。关键配置变更递增 config_revision 并使旧凭证、目录和授权事务失效；Client Secret 轮换不使既有 Token 失效。省略字段保留最近一次草稿值，没有草稿时保留正式值。显式空值按字段规则校验。
     delete:
       summary: 删除自己的个人 Connector
       parameters:
@@ -4230,7 +4264,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/UserSkillManifest'
+                allOf:
+                - anyOf:
+                  - {$ref: '#/components/schemas/UserSkillManifest'}
+                  - {$ref: '#/components/schemas/ClientUnpublishedEdit'}
+                - {$ref: '#/components/schemas/ClientReviewState'}
+                - type: object
+                  properties:
+                    draft: {$ref: '#/components/schemas/SkillResourceEditFields'}
         '400':
           $ref: '#/components/responses/ResourceError400'
         '401':
@@ -4713,7 +4754,7 @@ paths:
   /api/v1/kb:
     get:
       summary: 读取 Agent 知识库目录
-      description: 只返回启用且通过系统授权、用户归属或分享关系可用的知识库。支持 owner、q、标签筛选和分页；team 为系统知识库，mine 为本人创建的个人知识库，shared 为其他用户分享的个人知识库。列表返回所有者 user；共享用户和分组仅资源所有者可见。响应包含 capabilities 与 embedding_configured，能力由绑定的向量模型自动推导；未配置向量模型时仍完整支持 lexical 检索。
+      description: 只返回启用且通过系统授权、用户归属或分享关系可用的知识库。支持 owner、q、标签筛选和分页；team 为系统知识库，mine 为本人创建的个人知识库，shared 为其他用户分享的个人知识库。列表返回所有者 user；共享用户和分组仅资源所有者可见。响应包含 capabilities 与 embedding_configured，能力由绑定的向量模型自动推导；未配置向量模型时仍完整支持 lexical 检索。客户端在原请求上读取审核状态，无需额外参数。仅作者看到首版未发布条目；更新待审只标记原行，显示和使用的仍是正式版。筛选、计数和分页包含匹配的首版条目，审核状态变化会更新列表版本。
       parameters:
       - $ref: '#/components/parameters/IfNoneMatch'
       - $ref: '#/components/parameters/AgentSearch'
@@ -4767,7 +4808,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ApprovalReceipt'}
-        '403': {description: 成员安全策略禁止此操作}
+        '403': {description: 客户端资源策略禁止此操作}
         '201':
           description: 个人知识库已创建
           headers:
@@ -4870,19 +4911,27 @@ paths:
             Cache-Control: {$ref: '#/components/headers/CacheControl'}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/KbDetail'}
+              schema:
+                allOf:
+                - anyOf:
+                  - {$ref: '#/components/schemas/KbDetail'}
+                  - {$ref: '#/components/schemas/ClientUnpublishedEdit'}
+                - {$ref: '#/components/schemas/ClientReviewState'}
+                - type: object
+                  properties:
+                    draft: {$ref: '#/components/schemas/KbDetailEditFields'}
         '401': {description: 未登录，控制面错误信封}
         '404': {description: 不存在或无权访问，控制面错误信封}
     put:
       summary: 更新当前用户拥有的个人知识库
-      description: 仅知识库所有者可以更新。可修改名称、描述、标签和 fusion_config；向量能力由绑定的向量模型自动推导。变更 embedding 绑定必须使用管理端专用接口。必须携带最近详情响应的 ETag 作为 If-Match。
+      description: 仅知识库所有者可以更新。可修改名称、描述、标签和 fusion_config；向量能力由绑定的向量模型自动推导。变更 embedding 绑定必须使用管理端专用接口。修改正式资源时必须携带最近详情响应的 ETag 作为 If-Match。省略字段保留最近一次草稿值，没有草稿时保留正式值。显式空值按字段规则校验。
       parameters:
-        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/ClientContentIfMatch'
       requestBody:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/KbUserInput'}
+            schema: {$ref: '#/components/schemas/UpdateKbUserInput'}
           multipart/form-data:
             schema:
               type: object
@@ -4904,7 +4953,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ApprovalReceipt'}
-        '403': {description: 成员安全策略禁止此操作}
+        '403': {description: 客户端资源策略禁止此操作}
         '200':
           description: 更新后的知识库详情
           headers:
@@ -4969,7 +5018,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ApprovalReceipt'}
-        '403': {description: 成员安全策略禁止此操作}
+        '403': {description: 客户端资源策略禁止此操作}
         '200':
           description: 更新后的授权清单与知识库版本
           headers:
@@ -5285,7 +5334,7 @@ paths:
   /mcp/kb:
     post:
       summary: 百智办公知识库 MCP
-      description: 使用含 mcp:invoke 的全局 API Key。无状态 streamable HTTP JSON-RPC；支持 initialize、ping、tools/list、tools/call。工具为 kb_list、kb_list_documents、kb_get_document、kb_create_document、kb_update_document、kb_delete_document、kb_search。kb_list 支持 owner、q、标签和分页，返回与 GET /api/v1/kb 一致的 knowledge_bases、user、total_count、page、page_size 和 version；kb_list_documents 支持分页、标题或文件名搜索、学习状态和来源类型筛选。文档读取工具支持当前用户有权限的系统或个人知识库；文档写入允许个人库所有者或目标库的读写成员，不能管理授权或删除整个库。MCP 协作更新/删除须传 expected_revision。多格式文件使用 kb_upload_file、kb_get_file_import_status；优先在客户端以同一 MCP Key 调用 POST /mcp/kb/{id}/files/upload 上传原始字节及处理参数，pending 时按 task_context 查询；import_context 仅用于复用原件继续提交。kb_upload_file 也兼容客户端程序化注入 file_name/data_base64，但禁止模型生成或复制Base64。原文件最多32 MiB；Base64 JSON允许44,804,780字节（编码膨胀加64 KiB），其他常规请求仍最多1 MiB。转换正文不回传模型，查询完成时服务端直接保存并返回document_id；completed表示入库成功，学习仍异步。
+      description: 使用含 mcp:invoke 的全局 API Key。无状态 streamable HTTP JSON-RPC；支持 initialize、ping、tools/list、tools/call。工具为 kb_list、kb_list_documents、kb_get_document、kb_create_document、kb_update_document、kb_delete_document、kb_search。kb_list 支持 owner、q、标签和分页，不含客户端管理草稿，仅返回已生效的 knowledge_bases、user、total_count、page、page_size 和 version；kb_list_documents 支持分页、标题或文件名搜索、学习状态和来源类型筛选。文档读取工具支持当前用户有权限的系统或个人知识库；文档写入允许个人库所有者或目标库的读写成员，不能管理授权或删除整个库。MCP 协作更新/删除须传 expected_revision。多格式文件使用 kb_upload_file、kb_get_file_import_status；优先在客户端以同一 MCP Key 调用 POST /mcp/kb/{id}/files/upload 上传原始字节及处理参数，pending 时按 task_context 查询；import_context 仅用于复用原件继续提交。kb_upload_file 也兼容客户端程序化注入 file_name/data_base64，但禁止模型生成或复制Base64。原文件最多32 MiB；Base64 JSON允许44,804,780字节（编码膨胀加64 KiB），其他常规请求仍最多1 MiB。转换正文不回传模型，查询完成时服务端直接保存并返回document_id；completed表示入库成功，学习仍异步。
       security: [{InvocationKey: []}]
       parameters:
         - {name: MCP-Protocol-Version, in: header, required: false, schema: {type: string, enum: ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']}}
@@ -5382,6 +5431,11 @@ components:
       schema:
         type: string
         format: uuid
+    ClientContentIfMatch:
+      name: If-Match
+      in: header
+      description: 编辑已有正式资源时必须传其修订号 ETag；首版草稿没有正式 revision，无需传此头。
+      schema: {type: string}
     IfMatch:
       name: If-Match
       in: header
@@ -5693,10 +5747,171 @@ components:
       properties:
         total: {type: integer, minimum: 0}
         items: {type: array, items: {$ref: '#/components/schemas/MemberApproval'}}
+    UpdateUserSkillInput:
+      type: object
+      properties:
+        name: {$ref: '#/components/schemas/UserSkillInput/properties/name'}
+        description: {$ref: '#/components/schemas/UserSkillInput/properties/description'}
+        content: {$ref: '#/components/schemas/UserSkillInput/properties/content'}
+        tag_ids: {$ref: '#/components/schemas/UserSkillInput/properties/tag_ids'}
+    UpdateUserRuleInput:
+      type: object
+      properties:
+        content: {$ref: '#/components/schemas/UserRuleInput/properties/content'}
+        name: {$ref: '#/components/schemas/UserRuleInput/properties/name'}
+        description: {type: string}
+    UpdateUserExpertInput:
+      type: object
+      properties:
+        knowledge_base_ids: {$ref: '#/components/schemas/UserExpertInput/properties/knowledge_base_ids'}
+        avatar: {$ref: '#/components/schemas/UserExpertInput/properties/avatar'}
+        tag_ids: {$ref: '#/components/schemas/UserExpertInput/properties/tag_ids'}
+        description: {$ref: '#/components/schemas/UserExpertInput/properties/description'}
+        prompt: {$ref: '#/components/schemas/UserExpertInput/properties/prompt'}
+        rule_ids: {$ref: '#/components/schemas/UserExpertInput/properties/rule_ids'}
+        skill_ids: {$ref: '#/components/schemas/UserExpertInput/properties/skill_ids'}
+        name: {$ref: '#/components/schemas/UserExpertInput/properties/name'}
+        connectors: {$ref: '#/components/schemas/UserExpertInput/properties/connectors'}
+    UpdateUserConnectorInput:
+      type: object
+      properties:
+        tag_ids: {$ref: '#/components/schemas/UserConnectorInput/properties/tag_ids'}
+        description: {$ref: '#/components/schemas/UserConnectorInput/properties/description'}
+        name: {$ref: '#/components/schemas/UserConnectorInput/properties/name'}
+        url: {$ref: '#/components/schemas/UserConnectorInput/properties/url'}
+        authorization_mode: {$ref: '#/components/schemas/UserConnectorInput/properties/authorization_mode'}
+        authorization_method: {$ref: '#/components/schemas/UserConnectorInput/properties/authorization_method'}
+        oauth_config: {$ref: '#/components/schemas/UserConnectorInput/properties/oauth_config'}
+        oauth_client_secret: {$ref: '#/components/schemas/UserConnectorInput/properties/oauth_client_secret'}
+        skip_tls_verify: {type: boolean}
+    UpdateKbUserInput:
+      type: object
+      properties:
+        name: {$ref: '#/components/schemas/KbUserInput/properties/name'}
+        description: {$ref: '#/components/schemas/KbUserInput/properties/description'}
+        fusion_config: {$ref: '#/components/schemas/KbUserInput/properties/fusion_config'}
+        tag_ids: {$ref: '#/components/schemas/KbUserInput/properties/tag_ids'}
+    ClientReviewState:
+      type: object
+      description: 仅当前作者且有活动草稿时追加。已拒绝的草稿仍可在原编辑接口修改重提，不标记为待审。其他账号不返回这些字段。
+      properties:
+        pending_action: {type: string, enum: [create, update]}
+        review_status: {type: string, enum: [pending, rejected]}
+        has_effective_content: {type: boolean, description: false 表示不能下载、执行、检索、调用或作为依赖。}
+        approval_id: {type: string, format: uuid}
+        reason: {type: string, description: 审核拒绝原因。}
+    ClientUnpublishedEdit:
+      type: object
+      required: [id, has_effective_content, draft, review_status]
+      description: 尚无正式版本，无正式 revision。draft 只含可回填的编辑配置；待审或拒绝后重新打开均可取回。密钥和附件不回传；redacted 标志表示应省略原字段以保留私密值，不要提交显示用占位符。
+      properties:
+        id: {type: string, format: uuid}
+        draft: {type: object}
+        has_effective_content: {const: false}
+    ClientDraftRow:
+      allOf:
+      - {$ref: '#/components/schemas/ClientReviewState'}
+      - type: object
+        required: [id, name, ownership_type, user, has_effective_content, review_status, available]
+        description: 首版草稿仅用于管理；id 是资源管理 ID，无调用模型名、下载地址、网关或可执行内容。
+        properties:
+          id: {type: string, format: uuid}
+          name: {type: string}
+          display_name: {type: string, description: 模型的展示名。}
+          description: {type: string}
+          ownership_type: {const: user}
+          user: {$ref: '#/components/schemas/UserSummary'}
+          has_effective_content: {const: false}
+          available: {const: false}
+          enabled: {const: false}
+    PendingShares:
+      type: array
+      description: 当前资源未撤回、尚未生效的逐接收方请求；不授予权限，不替代 grants。
+      items:
+        type: object
+        required: [subject_type, subject_id, name, requested_access_level, effective_access_level, status, approval_id]
+        properties:
+          subject_type: {enum: [user, group]}
+          subject_id: {type: string, format: uuid}
+          name: {type: string}
+          requested_access_level: {enum: [read_only, read_write]}
+          effective_access_level: {enum: [read_only, read_write, null], description: 此接收方的当前直接授权；null 表示尚无直接授权。}
+          status: {enum: [pending, waiting_for_content], description: waiting_for_content 表示分享已通过，待内容首次发布。}
+          approval_id: {type: string, format: uuid}
+    UserModelEditFields:
+      type: object
+      additionalProperties: false
+      properties:
+        model_id: {$ref: '#/components/schemas/UserModelInput/properties/model_id'}
+        display_name: {$ref: '#/components/schemas/UserModelInput/properties/display_name'}
+        protocol: {$ref: '#/components/schemas/UserModelInput/properties/protocol'}
+        kind: {$ref: '#/components/schemas/UserModelInput/properties/kind'}
+        provider: {$ref: '#/components/schemas/UserModelInput/properties/provider'}
+        image_config: {type: [object, 'null']}
+        base_url: {$ref: '#/components/schemas/UserModelInput/properties/base_url'}
+        tag_ids: {$ref: '#/components/schemas/UserModelInput/properties/tag_ids'}
+        advanced_config: {type: [object, 'null']}
+        video_config: {type: [object, 'null']}
+        api_key_configured: {type: boolean}
+        base_url_redacted: {type: boolean}
+    KbDetailEditFields:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {$ref: '#/components/schemas/KbUserInput/properties/name'}
+        description: {$ref: '#/components/schemas/KbUserInput/properties/description'}
+        fusion_config: {$ref: '#/components/schemas/KbUserInput/properties/fusion_config'}
+        tag_ids: {$ref: '#/components/schemas/KbUserInput/properties/tag_ids'}
+        avatar_configured: {type: boolean}
+    SkillResourceEditFields:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {$ref: '#/components/schemas/UserSkillInput/properties/name'}
+        description: {$ref: '#/components/schemas/UserSkillInput/properties/description'}
+        content: {$ref: '#/components/schemas/UserSkillInput/properties/content'}
+        tag_ids: {$ref: '#/components/schemas/UserSkillInput/properties/tag_ids'}
+    RuleResourceEditFields:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {$ref: '#/components/schemas/UserRuleInput/properties/name'}
+        description: {type: string}
+        content: {$ref: '#/components/schemas/UserRuleInput/properties/content'}
+    ExpertResourceEditFields:
+      type: object
+      additionalProperties: false
+      properties:
+        knowledge_base_ids: {$ref: '#/components/schemas/UserExpertInput/properties/knowledge_base_ids'}
+        tag_ids: {$ref: '#/components/schemas/UserExpertInput/properties/tag_ids'}
+        description: {$ref: '#/components/schemas/UserExpertInput/properties/description'}
+        prompt: {$ref: '#/components/schemas/UserExpertInput/properties/prompt'}
+        rule_ids: {$ref: '#/components/schemas/UserExpertInput/properties/rule_ids'}
+        skill_ids: {$ref: '#/components/schemas/UserExpertInput/properties/skill_ids'}
+        name: {$ref: '#/components/schemas/UserExpertInput/properties/name'}
+        connectors: {$ref: '#/components/schemas/UserExpertInput/properties/connectors'}
+        avatar_configured: {type: boolean}
+    ConnectorResourceEditFields:
+      type: object
+      additionalProperties: false
+      properties:
+        tag_ids: {$ref: '#/components/schemas/UserConnectorInput/properties/tag_ids'}
+        description: {$ref: '#/components/schemas/UserConnectorInput/properties/description'}
+        name: {$ref: '#/components/schemas/UserConnectorInput/properties/name'}
+        url: {$ref: '#/components/schemas/UserConnectorInput/properties/url'}
+        authorization_mode: {$ref: '#/components/schemas/UserConnectorInput/properties/authorization_mode'}
+        authorization_method: {type: [string, 'null']}
+        oauth_config: {type: [object, 'null']}
+        skip_tls_verify: {type: boolean}
+        oauth_client_secret_configured: {type: boolean}
+        url_redacted: {type: boolean}
+        oauth_config_redacted: {type: boolean}
+        icon_configured: {type: boolean}
     MemberShareState:
       type: object
-      required: [grants, requests]
+      required: [grants, requests, pending_shares]
       properties:
+        pending_shares: {$ref: '#/components/schemas/PendingShares'}
         grants: {type: array, items: {$ref: '#/components/schemas/ResourceGrant'}, description: 当前已生效的授权。}
         requests: {type: array, items: {$ref: '#/components/schemas/MemberApproval'}, description: 申请及处理记录；已批准的历史申请不代表授权仍未被撤回。}
     PairingError:
@@ -6662,16 +6877,15 @@ components:
           type: array
           description: 当前用户可用的资源，空集合返回 []。
           items:
-            $ref: '#/components/schemas/AgentModel'
+            oneOf:
+            - allOf:
+              - {$ref: '#/components/schemas/AgentModel'}
+              - {$ref: '#/components/schemas/ClientReviewState'}
+            - {$ref: '#/components/schemas/ClientDraftRow'}
         model_gateway:
           $ref: '#/components/schemas/ModelGateway'
     UserModelInput:
       type: object
-      required:
-      - model_id
-      - display_name
-      - protocol
-      - base_url
       properties:
         model_id: &id001
           type: string
@@ -6747,8 +6961,7 @@ components:
       allOf:
       - $ref: '#/components/schemas/UserModelInput'
       - type: object
-        required:
-        - api_key
+        required: [model_id, display_name, protocol, base_url, api_key]
         properties:
           api_key:
             type: string
@@ -6926,7 +7139,11 @@ components:
           type: array
           description: 当前用户可用的资源，空集合返回 []。
           items:
-            $ref: '#/components/schemas/AgentRule'
+            oneOf:
+            - allOf:
+              - {$ref: '#/components/schemas/AgentRule'}
+              - {$ref: '#/components/schemas/ClientReviewState'}
+            - {$ref: '#/components/schemas/ClientDraftRow'}
     AgentSkillsResponse:
       type: object
       required:
@@ -6946,7 +7163,11 @@ components:
           type: array
           description: 当前用户可用的资源，空集合返回 []。
           items:
-            $ref: '#/components/schemas/AgentSkill'
+            oneOf:
+            - allOf:
+              - {$ref: '#/components/schemas/AgentSkill'}
+              - {$ref: '#/components/schemas/ClientReviewState'}
+            - {$ref: '#/components/schemas/ClientDraftRow'}
     AgentExpertsResponse:
       type: object
       required:
@@ -6966,7 +7187,11 @@ components:
           type: array
           description: 当前用户可用的资源，空集合返回 []。
           items:
-            $ref: '#/components/schemas/AgentExpert'
+            oneOf:
+            - allOf:
+              - {$ref: '#/components/schemas/AgentExpert'}
+              - {$ref: '#/components/schemas/ClientReviewState'}
+            - {$ref: '#/components/schemas/ClientDraftRow'}
     AgentConnectorsResponse:
       type: object
       required:
@@ -6986,7 +7211,11 @@ components:
           type: array
           description: 当前用户可用的资源，空集合返回 []。
           items:
-            $ref: '#/components/schemas/AgentConnector'
+            oneOf:
+            - allOf:
+              - {$ref: '#/components/schemas/AgentConnector'}
+              - {$ref: '#/components/schemas/ClientReviewState'}
+            - {$ref: '#/components/schemas/ClientDraftRow'}
     AgentKnowledgeBasesResponse:
       type: object
       required:
@@ -7006,7 +7235,11 @@ components:
           type: array
           description: 当前用户可用的知识库，空集合返回 []。
           items:
-            $ref: '#/components/schemas/Kb'
+            oneOf:
+            - allOf:
+              - {$ref: '#/components/schemas/Kb'}
+              - {$ref: '#/components/schemas/ClientReviewState'}
+            - {$ref: '#/components/schemas/ClientDraftRow'}
     AgentSettings:
       type: object
       description: 按设置域组织的全局设置；只返回已配置的设置域，服务端密钥字段已移除。
@@ -8638,8 +8871,9 @@ components:
         updated_at: {type: string, format: date-time}
     KbGrantsResponse:
       type: object
-      required: [grants, revision]
+      required: [grants]
       properties:
+        pending_shares: {$ref: '#/components/schemas/PendingShares'}
         results: {$ref: '#/components/schemas/ShareResults'}
         grants: {type: array, items: {$ref: '#/components/schemas/ResourceGrant'}}
         revision: {type: integer, minimum: 1}

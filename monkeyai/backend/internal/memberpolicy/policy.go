@@ -28,8 +28,8 @@ func Default() Policy {
 	}
 	return p
 }
-func Effective(role string, stored []byte) (Policy, error) {
-	if role == "admin" || stored == nil {
+func Effective(stored []byte) (Policy, error) {
+	if stored == nil {
 		return Default(), nil
 	}
 	return Parse(stored)

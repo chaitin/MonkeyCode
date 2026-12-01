@@ -557,7 +557,13 @@ func (r *Resources) getList(w http.ResponseWriter, req *http.Request, kind strin
 		return
 	}
 	defer func() { rollbackCatalog(req.Context(), tx, "catalog_read", u.ID) }()
-	selected, err := r.page(req.Context(), tx, u.ID, kind, filter, resource.QueryTagIDs(req), page, size)
+	drafts, err := resource.ReadClientDrafts(req.Context(), tx, u.ID, strings.TrimSuffix(kind, "s"))
+	if err != nil {
+		resource.Fail(req.Context(), w, err)
+		return
+	}
+	tags := resource.QueryTagIDs(req)
+	selected, err := r.page(req.Context(), tx, u.ID, kind, filter, tags, page, size, drafts.CreateIDs(filter, tags)...)
 	items := []resource.Object{}
 	if err == nil {
 		if selected.ResourceIds == nil {
@@ -566,6 +572,8 @@ func (r *Resources) getList(w http.ResponseWriter, req *http.Request, kind strin
 		items, err = r.list(req.Context(), tx, u.ID, kind, filter, selected.ResourceIds)
 	}
 	if err == nil {
+		items = drafts.Merge(items, selected.ResourceIds)
+		resource.Stable(items)
 		err = httpapi.CachedJSON(w, req, map[string]any{kind: items, "total_count": selected.TotalCount, "page": page, "page_size": size})
 	}
 	if err != nil {

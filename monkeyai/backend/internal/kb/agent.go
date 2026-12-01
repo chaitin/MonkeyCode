@@ -10,6 +10,7 @@ import (
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/resource"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 )
 
 func (s *Service) RegisterAgent(r chi.Router) {
@@ -49,7 +50,18 @@ func (s *Service) RegisterAgent(r chi.Router) {
 			return
 		}
 		user, _ := identity.UserFromContext(r.Context())
-		payload, err := s.listKnowledgeBasePage(r.Context(), user.ID, filter, resource.QueryTagIDs(r), page, size)
+		tx, err := s.store.Pool.BeginTx(r.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+		if err != nil {
+			resource.Fail(r.Context(), w, err)
+			return
+		}
+		defer tx.Rollback(r.Context())
+		drafts, err := resource.ReadClientDrafts(r.Context(), tx, user.ID, "kb")
+		if err != nil {
+			resource.Fail(r.Context(), w, err)
+			return
+		}
+		payload, err := s.knowledgeBasePage(r.Context(), tx, user.ID, filter, resource.QueryTagIDs(r), page, size, drafts)
 		if err != nil {
 			resource.Fail(r.Context(), w, err)
 			return
@@ -117,14 +129,20 @@ func (s *Service) RegisterAgent(r chi.Router) {
 
 	r.Get("/kb/{id}", func(w http.ResponseWriter, r *http.Request) {
 		user, _ := identity.UserFromContext(r.Context())
-		item, err := s.GetAccessible(r.Context(), strings.TrimSpace(chi.URLParam(r, "id")), user.ID)
+		id := strings.TrimSpace(chi.URLParam(r, "id"))
+		out, err := s.CRUD.ClientEdit(r.Context(), id, user.ID, func(q resource.Queryer) (resource.Object, error) {
+			item, err := s.getAccessible(r.Context(), q, id, user.ID)
+			if err != nil {
+				return nil, err
+			}
+			return publicKBDetail(item, user.ID), nil
+		})
 		if err != nil {
 			resource.Fail(r.Context(), w, err)
 			return
 		}
-		out := publicKBDetail(item, user.ID)
 		resource.ETag(w, out)
-		resource.JSON(r.Context(), w, http.StatusOK, out)
+		resource.JSON(r.Context(), w, http.StatusOK, map[string]any(out))
 	})
 
 	r.Put("/kb/{id}", func(w http.ResponseWriter, r *http.Request) {

@@ -129,10 +129,13 @@ WITH candidates AS (
                     AND rt.resource_id = c.id AND t.deleted_at IS NULL
                     AND t.id::text = ANY($10::text[])
             )))
+), including_drafts AS (
+    SELECT id FROM matching
+    UNION SELECT unnest($11::uuid[])
 )
-SELECT ARRAY(SELECT id::text FROM matching ORDER BY id
+SELECT ARRAY(SELECT id::text FROM including_drafts ORDER BY id
     LIMIT $2::integer OFFSET $1::integer)::text[] AS resource_ids,
-    (SELECT count(*) FROM matching)::bigint AS total_count
+    (SELECT count(*) FROM including_drafts)::bigint AS total_count
 `
 
 type CatalogConnectorsPageParams struct {
@@ -146,6 +149,7 @@ type CatalogConnectorsPageParams struct {
 	OwnerFilter      string
 	SearchQuery      string
 	TagIds           []string
+	DraftIds         []string
 }
 
 type CatalogConnectorsPageRow struct {
@@ -165,6 +169,7 @@ func (q *Queries) CatalogConnectorsPage(ctx context.Context, arg CatalogConnecto
 		arg.OwnerFilter,
 		arg.SearchQuery,
 		arg.TagIds,
+		arg.DraftIds,
 	)
 	var i CatalogConnectorsPageRow
 	err := row.Scan(&i.ResourceIds, &i.TotalCount)
@@ -249,10 +254,13 @@ WITH candidates AS (
                     AND rt.resource_id = c.id AND t.deleted_at IS NULL
                     AND t.id::text = ANY($9::text[])
             )))
+), including_drafts AS (
+    SELECT id FROM matching
+    UNION SELECT unnest($10::uuid[])
 )
-SELECT ARRAY(SELECT id::text FROM matching ORDER BY id
+SELECT ARRAY(SELECT id::text FROM including_drafts ORDER BY id
     LIMIT $2::integer OFFSET $1::integer)::text[] AS resource_ids,
-    (SELECT count(*) FROM matching)::bigint AS total_count
+    (SELECT count(*) FROM including_drafts)::bigint AS total_count
 `
 
 type CatalogExpertsPageParams struct {
@@ -265,6 +273,7 @@ type CatalogExpertsPageParams struct {
 	OwnerFilter  string
 	SearchQuery  string
 	TagIds       []string
+	DraftIds     []string
 }
 
 type CatalogExpertsPageRow struct {
@@ -283,6 +292,7 @@ func (q *Queries) CatalogExpertsPage(ctx context.Context, arg CatalogExpertsPage
 		arg.OwnerFilter,
 		arg.SearchQuery,
 		arg.TagIds,
+		arg.DraftIds,
 	)
 	var i CatalogExpertsPageRow
 	err := row.Scan(&i.ResourceIds, &i.TotalCount)
@@ -427,10 +437,13 @@ WITH candidates AS (
                 FROM jsonb_each(c.description_i18n) WHERE jsonb_typeof(value) = 'string'
             ), '')), $8::text) > 0)
         AND COALESCE(cardinality($9::text[]), 0) = 0
+), including_drafts AS (
+    SELECT id FROM matching
+    UNION SELECT unnest($10::uuid[])
 )
-SELECT ARRAY(SELECT id::text FROM matching ORDER BY id
+SELECT ARRAY(SELECT id::text FROM including_drafts ORDER BY id
     LIMIT $2::integer OFFSET $1::integer)::text[] AS resource_ids,
-    (SELECT count(*) FROM matching)::bigint AS total_count
+    (SELECT count(*) FROM including_drafts)::bigint AS total_count
 `
 
 type CatalogRulesPageParams struct {
@@ -443,6 +456,7 @@ type CatalogRulesPageParams struct {
 	OwnerFilter  string
 	SearchQuery  string
 	TagIds       []string
+	DraftIds     []string
 }
 
 type CatalogRulesPageRow struct {
@@ -461,6 +475,7 @@ func (q *Queries) CatalogRulesPage(ctx context.Context, arg CatalogRulesPagePara
 		arg.OwnerFilter,
 		arg.SearchQuery,
 		arg.TagIds,
+		arg.DraftIds,
 	)
 	var i CatalogRulesPageRow
 	err := row.Scan(&i.ResourceIds, &i.TotalCount)
@@ -580,10 +595,13 @@ WITH candidates AS (
                     AND rt.resource_id = c.id AND t.deleted_at IS NULL
                     AND t.id::text = ANY($9::text[])
             )))
+), including_drafts AS (
+    SELECT id FROM matching
+    UNION SELECT unnest($10::uuid[])
 )
-SELECT ARRAY(SELECT id::text FROM matching ORDER BY id
+SELECT ARRAY(SELECT id::text FROM including_drafts ORDER BY id
     LIMIT $2::integer OFFSET $1::integer)::text[] AS resource_ids,
-    (SELECT count(*) FROM matching)::bigint AS total_count
+    (SELECT count(*) FROM including_drafts)::bigint AS total_count
 `
 
 type CatalogSkillsPageParams struct {
@@ -596,6 +614,7 @@ type CatalogSkillsPageParams struct {
 	OwnerFilter  string
 	SearchQuery  string
 	TagIds       []string
+	DraftIds     []string
 }
 
 type CatalogSkillsPageRow struct {
@@ -614,6 +633,7 @@ func (q *Queries) CatalogSkillsPage(ctx context.Context, arg CatalogSkillsPagePa
 		arg.OwnerFilter,
 		arg.SearchQuery,
 		arg.TagIds,
+		arg.DraftIds,
 	)
 	var i CatalogSkillsPageRow
 	err := row.Scan(&i.ResourceIds, &i.TotalCount)

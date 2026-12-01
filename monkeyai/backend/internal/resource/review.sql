@@ -1,5 +1,27 @@
+-- Only select display metadata here; payloads can contain credentials and staged packages.
+-- name: ClientCatalogDrafts :many
+SELECT jsonb_build_object('id',d.resource_id,'action',a.action,'status',a.status,'approval_id',a.id,'reason',a.reason,
+    'name',COALESCE(NULLIF(a.summary->>'display_name',''),a.summary->>'name',a.summary->>'model_id',''),
+    'description',COALESCE(a.summary->>'description',''),'tag_ids',a.summary->'tag_ids',
+    'user',jsonb_build_object('id',u.id,'name',u.name,'email',u.email))::jsonb
+FROM resource_drafts d JOIN approval_requests a ON a.id=d.approval_id JOIN users u ON u.id=d.owner_id
+WHERE d.owner_id=$1 AND d.resource_type=$2 ORDER BY d.resource_id;
+
+-- name: ClientEditDraft :one
+SELECT d.payload,a.action,a.status,a.reason,a.id AS approval_id FROM resource_drafts d JOIN approval_requests a ON a.id=d.approval_id
+WHERE d.owner_id=$1 AND d.resource_type=$2 AND d.resource_id=$3;
+
+-- name: ClientPendingShareTargets :many
+SELECT jsonb_build_object('subject_type',i.subject_type,'subject_id',i.subject_id,'name',COALESCE(u.name,g.name,''),
+    'requested_access_level',i.access_level,'approval_id',a.id,'status',CASE WHEN a.status='approved' THEN 'waiting_for_content' ELSE 'pending' END)::jsonb
+FROM approval_share_items i JOIN approval_requests a ON a.id=i.approval_id
+LEFT JOIN users u ON i.subject_type='user' AND u.id=i.subject_id LEFT JOIN groups g ON i.subject_type='group' AND g.id=i.subject_id
+WHERE i.resource_type=$1 AND i.resource_id=$2 AND a.requester_id=$3 AND i.withdrawn_at IS NULL
+AND (a.status='pending' OR (a.status='approved' AND EXISTS (SELECT 1 FROM resource_drafts d JOIN approval_requests c ON c.id=d.approval_id WHERE d.resource_type=i.resource_type AND d.resource_id=i.resource_id AND d.owner_id=a.requester_id AND c.action='create')))
+ORDER BY i.subject_type,i.subject_id,a.created_at DESC,a.id;
+
 -- name: ReviewPolicy :one
-SELECT u.role, (SELECT value FROM settings WHERE key='member_resource_policy')::jsonb AS policy FROM users u WHERE u.id=$1 AND u.status='active' AND u.deleted_at IS NULL;
+SELECT (SELECT value FROM settings WHERE key='member_resource_policy')::jsonb AS policy FROM users u WHERE u.id=$1 AND u.status='active' AND u.deleted_at IS NULL;
 -- name: DraftAction :one
 SELECT r.action FROM resource_drafts d JOIN approval_requests r ON r.id=d.approval_id WHERE d.resource_type=$1 AND d.resource_id=$2 AND d.owner_id=$3;
 -- name: AdvanceDraftMatch :exec

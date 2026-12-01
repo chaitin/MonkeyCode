@@ -15,14 +15,14 @@ func TestEffectiveMemberPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name, role string
-		stored     []byte
-		want       Policy
+		name   string
+		stored []byte
+		want   Policy
 	}{
-		{"未配置", "user", nil, defaults}, {"成员策略", "user", b, configured}, {"超管不受成员策略限制", "admin", b, defaults}, {"损坏的配置不能按允许处理", "user", []byte(`{}`), nil},
+		{"未配置", nil, defaults}, {"客户端策略", b, configured}, {"损坏的配置不能按允许处理", []byte(`{}`), nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := Effective(tc.role, tc.stored)
+			got, err := Effective(tc.stored)
 			if (err != nil) != (tc.want == nil) || !maps.Equal(got, tc.want) {
 				t.Fatal(got, err)
 			}

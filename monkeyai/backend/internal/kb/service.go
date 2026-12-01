@@ -203,7 +203,10 @@ func (s *Service) ListAccessible(ctx context.Context, userID string) ([]resource
 }
 
 func (s *Service) listKnowledgeBasePage(ctx context.Context, userID string, filter resource.CatalogFilter, tagIDs []string, page, size int) (map[string]any, error) {
-	items, err := s.listAccessible(ctx, userID, filter)
+	return s.knowledgeBasePage(ctx, s.store.Pool, userID, filter, tagIDs, page, size, nil)
+}
+func (s *Service) knowledgeBasePage(ctx context.Context, q resource.Queryer, userID string, filter resource.CatalogFilter, tagIDs []string, page, size int, drafts resource.ClientDrafts) (map[string]any, error) {
+	items, err := s.listAccessibleWith(ctx, q, userID, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -214,6 +217,9 @@ func (s *Service) listKnowledgeBasePage(ctx context.Context, userID string, filt
 		}
 	}
 	out = resource.FilterTags(out, tagIDs)
+	if len(drafts) > 0 {
+		out = drafts.Merge(out, drafts.CreateIDs(filter, tagIDs))
+	}
 	resource.StableByName(out)
 	return map[string]any{
 		"knowledge_bases": resource.PageSlice(out, page, size),
@@ -224,7 +230,10 @@ func (s *Service) listKnowledgeBasePage(ctx context.Context, userID string, filt
 }
 
 func (s *Service) listAccessible(ctx context.Context, userID string, filter resource.CatalogFilter) ([]resource.Object, error) {
-	raw, err := resource.DecodeObjects(newRepository(s.store.Pool).ListResources(ctx))
+	return s.listAccessibleWith(ctx, s.store.Pool, userID, filter)
+}
+func (s *Service) listAccessibleWith(ctx context.Context, q resource.Queryer, userID string, filter resource.CatalogFilter) ([]resource.Object, error) {
+	raw, err := resource.DecodeObjects(newRepository(q).ListResources(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -236,47 +245,46 @@ func (s *Service) listAccessible(ctx context.Context, userID string, filter reso
 		if !filter.Matches(item.String("ownership_type"), item.String("owner_user_id"), userID, item.String("name"), item.String("description")) {
 			continue
 		}
-		permission, err := resolvePermissions(ctx, s.store.Pool, item, userID)
+		permission, err := resolvePermissions(ctx, q, item, userID)
 		if err != nil {
 			return nil, err
 		}
 		if !permission.CanRead {
 			continue
 		}
-		decorated, err := s.CRUD.Get(ctx, s.store.Pool, item.String("id"))
+		decorated, err := s.CRUD.Get(ctx, q, item.String("id"))
 		if err != nil {
 			return nil, err
 		}
-		if err = s.decoratePermissions(ctx, decorated, userID); err != nil {
-			return nil, err
-		}
+		decorated["permissions"] = permission
 		out = append(out, decorated)
 	}
 	return out, nil
 }
 
 func (s *Service) GetAccessible(ctx context.Context, id, userID string) (resource.Object, error) {
-	item, err := resource.DecodeObject(newRepository(s.store.Pool).GetResource(ctx, id))
+	return s.getAccessible(ctx, s.store.Pool, id, userID)
+}
+func (s *Service) getAccessible(ctx context.Context, q resource.Queryer, id, userID string) (resource.Object, error) {
+	item, err := resource.DecodeObject(newRepository(q).GetResource(ctx, id))
 	if err != nil {
 		return nil, err
 	}
 	if !item.Bool("enabled") {
 		return nil, resource.NotFound
 	}
-	permission, err := resolvePermissions(ctx, s.store.Pool, item, userID)
+	permission, err := resolvePermissions(ctx, q, item, userID)
 	if err != nil {
 		return nil, err
 	}
 	if !permission.CanRead {
 		return nil, resource.NotFound
 	}
-	decorated, err := s.CRUD.Get(ctx, s.store.Pool, id)
+	decorated, err := s.CRUD.Get(ctx, q, id)
 	if err != nil {
 		return nil, err
 	}
-	if err = s.decoratePermissions(ctx, decorated, userID); err != nil {
-		return nil, err
-	}
+	decorated["permissions"] = permission
 	return decorated, nil
 }
 

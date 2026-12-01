@@ -33,7 +33,7 @@ func (s *Service) PublishDraft(ctx context.Context, tx pgx.Tx, a resource.Approv
 	_, e = s.applyPersonal(ctx, tx, a.RequesterID, a.ResourceID, a.Action == "create", in)
 	return e
 }
-func (s *Service) submitPersonal(ctx context.Context, p *Postgres, actor, id string, in UserInput) (Model, resource.Object, error) {
+func (s *Service) submitPersonal(ctx context.Context, p *Postgres, actor, id string, body json.RawMessage) (Model, resource.Object, error) {
 	var m Model
 	tx, e := p.pool.Begin(ctx)
 	if e != nil {
@@ -45,29 +45,28 @@ func (s *Service) submitPersonal(ctx context.Context, p *Postgres, actor, id str
 		return m, nil, e
 	}
 	id, create := save.ID, save.Create
-	if in.APIKey == "" {
-		in.APIKey = save.Draft.String("api_key")
-	}
+	old := resource.Object{}
+	var existing Model
 	if !create {
 		if e = p.LockOwned(ctx, tx, id, actor); e != nil {
 			return m, nil, e
 		}
+		existing, e = s.GetUser(database.WithSnapshot(ctx, tx), id, actor)
+		if e != nil {
+			return m, nil, e
+		}
+		old, e = resource.AsObject(existing)
+		if e != nil {
+			return m, nil, e
+		}
+		old["api_key"] = existing.APIKey
+		old["tag_ids"] = tagIDs(existing.Tags)
+	}
+	in, e := mergeModelInput(old, save.Draft, body)
+	if e != nil {
+		return m, nil, e
 	}
 	if save.Review {
-		old := resource.Object{}
-		if !create {
-			existing, err := s.GetUser(database.WithSnapshot(ctx, tx), id, actor)
-			if err != nil {
-				return m, nil, err
-			}
-			in.AdvancedConfig.preserveReasoning(existing.AdvancedConfig)
-			old, err = resource.AsObject(existing)
-			if err != nil {
-				return m, nil, err
-			}
-			old["api_key"] = existing.APIKey
-			old["tag_ids"] = tagIDs(existing.Tags)
-		}
 		item, e := userModelFromInput(in)
 		if e != nil {
 			return m, nil, e
@@ -79,6 +78,11 @@ func (s *Service) submitPersonal(ctx context.Context, p *Postgres, actor, id str
 		if e != nil {
 			return m, nil, e
 		}
+		// omitempty on UserInput is for requests; a saved snapshot must retain cleared fields.
+		if in.TagIDs != nil {
+			d["tag_ids"] = in.TagIDs
+		}
+		d["image_config"], d["video_config"] = in.ImageConfig, in.VideoConfig
 		action := "update"
 		if create {
 			action = "create"

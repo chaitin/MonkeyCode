@@ -122,11 +122,12 @@ func testReviewInteractions(t *testing.T, call reviewCall, decide func(string, s
 		if a["approval_id"] != b["approval_id"] {
 			t.Fatal(a, b)
 		}
-		if m := call("GET", p+"/manifest", "author", nil, "", 200); m["content"] == "B" {
-			t.Fatal("提前发布")
+		call("PUT", p, "author", resource.Object{"description": "third"}, tag, 202)
+		if m := call("GET", p+"/manifest", "author", nil, "", 200); m["content"] == "B" || m["draft"].(map[string]any)["content"] != "B" {
+			t.Fatal("正式正文和作者最近一次编辑未隔离", m)
 		}
 		decide(a.String("approval_id"), "approved")
-		if m := call("GET", p+"/manifest", "author", nil, "", 200); m["content"] != "B" || m["name"] != "draft-b" || m["description"] != "second" {
+		if m := call("GET", p+"/manifest", "author", nil, "", 200); m["content"] != "B" || m["name"] != "draft-b" || m["description"] != "third" || m["draft"] != nil {
 			t.Fatal(m)
 		}
 	})

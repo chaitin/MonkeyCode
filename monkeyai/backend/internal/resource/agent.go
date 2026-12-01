@@ -18,25 +18,30 @@ func owned(o Object, actor string) bool {
 
 // Check ownership before staging an upload. A first draft has an ID but no published row yet.
 func (c *CRUD) RequireOwnerOrCreateDraft(ctx context.Context, id, actor string) error {
-	q := c.Store.Pool
+	_, err := c.OwnedPublishedOrDraft(ctx, c.Store.Pool, id, actor)
+	return err
+}
+
+// Returns nil without error only for the owner's first, unpublished draft.
+func (c *CRUD) OwnedPublishedOrDraft(ctx context.Context, q Queryer, id, actor string) (Object, error) {
 	item, err := DecodeObject(c.Def.Repository(q).GetResource(ctx, id))
 	if err == nil {
 		if !owned(item, actor) {
-			return NotFound
+			return nil, NotFound
 		}
-		return nil
+		return item, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return err
+		return nil, err
 	}
 	action, err := draftAction(ctx, q, c.Def.Kind, id, actor)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if action != "create" {
-		return NotFound
+		return nil, NotFound
 	}
-	return nil
+	return nil, nil
 }
 
 func (c *CRUD) GetUser(ctx context.Context, q Queryer, id, actor string) (Object, error) {
@@ -104,13 +109,14 @@ func (c *CRUD) RegisterAgent(router chi.Router) {
 	path := c.Def.Path
 	router.Get(path+"/{id}", func(w http.ResponseWriter, r *http.Request) {
 		user, _ := identity.UserFromContext(r.Context())
-		item, err := c.GetUser(r.Context(), c.Store.Pool, chi.URLParam(r, "id"), user.ID)
+		id := chi.URLParam(r, "id")
+		item, err := c.ClientEdit(r.Context(), id, user.ID, func(q Queryer) (Object, error) { return c.GetUser(r.Context(), q, id, user.ID) })
 		if err != nil {
 			Fail(r.Context(), w, err)
 			return
 		}
 		ETag(w, item)
-		JSON(r.Context(), w, http.StatusOK, item)
+		JSON(r.Context(), w, http.StatusOK, map[string]any(item))
 	})
 	save := func(w http.ResponseWriter, r *http.Request) {
 		var input Object

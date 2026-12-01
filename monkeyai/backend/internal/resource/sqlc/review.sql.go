@@ -72,6 +72,109 @@ func (q *Queries) ClearDraft(ctx context.Context, arg ClearDraftParams) error {
 	return err
 }
 
+const clientCatalogDrafts = `-- name: ClientCatalogDrafts :many
+SELECT jsonb_build_object('id',d.resource_id,'action',a.action,'status',a.status,'approval_id',a.id,'reason',a.reason,
+    'name',COALESCE(NULLIF(a.summary->>'display_name',''),a.summary->>'name',a.summary->>'model_id',''),
+    'description',COALESCE(a.summary->>'description',''),'tag_ids',a.summary->'tag_ids',
+    'user',jsonb_build_object('id',u.id,'name',u.name,'email',u.email))::jsonb
+FROM resource_drafts d JOIN approval_requests a ON a.id=d.approval_id JOIN users u ON u.id=d.owner_id
+WHERE d.owner_id=$1 AND d.resource_type=$2 ORDER BY d.resource_id
+`
+
+type ClientCatalogDraftsParams struct {
+	OwnerID      string
+	ResourceType string
+}
+
+// Only select display metadata here; payloads can contain credentials and staged packages.
+func (q *Queries) ClientCatalogDrafts(ctx context.Context, arg ClientCatalogDraftsParams) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, clientCatalogDrafts, arg.OwnerID, arg.ResourceType)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := [][]byte{}
+	for rows.Next() {
+		var column_1 []byte
+		if err := rows.Scan(&column_1); err != nil {
+			return nil, err
+		}
+		items = append(items, column_1)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const clientEditDraft = `-- name: ClientEditDraft :one
+SELECT d.payload,a.action,a.status,a.reason,a.id AS approval_id FROM resource_drafts d JOIN approval_requests a ON a.id=d.approval_id
+WHERE d.owner_id=$1 AND d.resource_type=$2 AND d.resource_id=$3
+`
+
+type ClientEditDraftParams struct {
+	OwnerID      string
+	ResourceType string
+	ResourceID   string
+}
+
+type ClientEditDraftRow struct {
+	Payload    []byte
+	Action     string
+	Status     string
+	Reason     string
+	ApprovalID string
+}
+
+func (q *Queries) ClientEditDraft(ctx context.Context, arg ClientEditDraftParams) (ClientEditDraftRow, error) {
+	row := q.db.QueryRow(ctx, clientEditDraft, arg.OwnerID, arg.ResourceType, arg.ResourceID)
+	var i ClientEditDraftRow
+	err := row.Scan(
+		&i.Payload,
+		&i.Action,
+		&i.Status,
+		&i.Reason,
+		&i.ApprovalID,
+	)
+	return i, err
+}
+
+const clientPendingShareTargets = `-- name: ClientPendingShareTargets :many
+SELECT jsonb_build_object('subject_type',i.subject_type,'subject_id',i.subject_id,'name',COALESCE(u.name,g.name,''),
+    'requested_access_level',i.access_level,'approval_id',a.id,'status',CASE WHEN a.status='approved' THEN 'waiting_for_content' ELSE 'pending' END)::jsonb
+FROM approval_share_items i JOIN approval_requests a ON a.id=i.approval_id
+LEFT JOIN users u ON i.subject_type='user' AND u.id=i.subject_id LEFT JOIN groups g ON i.subject_type='group' AND g.id=i.subject_id
+WHERE i.resource_type=$1 AND i.resource_id=$2 AND a.requester_id=$3 AND i.withdrawn_at IS NULL
+AND (a.status='pending' OR (a.status='approved' AND EXISTS (SELECT 1 FROM resource_drafts d JOIN approval_requests c ON c.id=d.approval_id WHERE d.resource_type=i.resource_type AND d.resource_id=i.resource_id AND d.owner_id=a.requester_id AND c.action='create')))
+ORDER BY i.subject_type,i.subject_id,a.created_at DESC,a.id
+`
+
+type ClientPendingShareTargetsParams struct {
+	ResourceType string
+	ResourceID   string
+	RequesterID  string
+}
+
+func (q *Queries) ClientPendingShareTargets(ctx context.Context, arg ClientPendingShareTargetsParams) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, clientPendingShareTargets, arg.ResourceType, arg.ResourceID, arg.RequesterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := [][]byte{}
+	for rows.Next() {
+		var column_1 []byte
+		if err := rows.Scan(&column_1); err != nil {
+			return nil, err
+		}
+		items = append(items, column_1)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const closeEmptyShareRequests = `-- name: CloseEmptyShareRequests :exec
 UPDATE approval_requests a SET status='rejected', reason=$1,decided_at=now(),updated_at=now() WHERE a.status='pending' AND a.id::text=ANY($2::text[]) AND NOT EXISTS(SELECT 1 FROM approval_share_items i WHERE i.approval_id=a.id AND i.withdrawn_at IS NULL)
 `
@@ -438,19 +541,14 @@ func (q *Queries) ReviewIsAdmin(ctx context.Context, id string) (bool, error) {
 }
 
 const reviewPolicy = `-- name: ReviewPolicy :one
-SELECT u.role, (SELECT value FROM settings WHERE key='member_resource_policy')::jsonb AS policy FROM users u WHERE u.id=$1 AND u.status='active' AND u.deleted_at IS NULL
+SELECT (SELECT value FROM settings WHERE key='member_resource_policy')::jsonb AS policy FROM users u WHERE u.id=$1 AND u.status='active' AND u.deleted_at IS NULL
 `
 
-type ReviewPolicyRow struct {
-	Role   string
-	Policy []byte
-}
-
-func (q *Queries) ReviewPolicy(ctx context.Context, id string) (ReviewPolicyRow, error) {
+func (q *Queries) ReviewPolicy(ctx context.Context, id string) ([]byte, error) {
 	row := q.db.QueryRow(ctx, reviewPolicy, id)
-	var i ReviewPolicyRow
-	err := row.Scan(&i.Role, &i.Policy)
-	return i, err
+	var policy []byte
+	err := row.Scan(&policy)
+	return policy, err
 }
 
 const reviewResourceName = `-- name: ReviewResourceName :one

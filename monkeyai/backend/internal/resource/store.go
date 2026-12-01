@@ -149,7 +149,16 @@ func Decode(w http.ResponseWriter, r *http.Request, v any) error {
 	return nil
 }
 func ETag(w http.ResponseWriter, o Object) {
+	if o["revision"] == nil {
+		w.Header().Set("Cache-Control", "private, no-store")
+		return
+	}
 	w.Header().Set("ETag", fmt.Sprintf(`"%v"`, o["revision"]))
+	// Retain the published revision for If-Match, but do not cache an editable draft by it.
+	if o["review_status"] != nil {
+		w.Header().Set("Cache-Control", "private, no-store")
+		return
+	}
 	w.Header().Set("Cache-Control", "private, no-cache")
 }
 
@@ -281,6 +290,7 @@ func Audit(ctx context.Context, tx pgx.Tx, actor, kind, id, action string) error
 }
 
 type Definition struct {
+	EditDraft            func(context.Context, Object, Object) error
 	PackDraft            func(Object, Object)
 	UnpackDraft          func(context.Context, Object) error
 	Kind, Path           string
@@ -537,6 +547,15 @@ func (c *CRUD) saveTx(ctx context.Context, tx pgx.Tx, actor, id, match string, i
 				in["enabled"] = true
 				if !create {
 					in["enabled"] = old["enabled"]
+				}
+			}
+		}
+		if personal && !create {
+			for _, k := range []string{"name", "description", "content", "prompt"} {
+				if _, provided := in[k]; !provided && slices.Contains(c.Def.UserFields, k) {
+					if v, exists := old[k]; exists {
+						in[k] = v
+					}
 				}
 			}
 		}

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/agentconfig"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/expert"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/identity"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/kb"
@@ -69,6 +70,7 @@ func TestMemberReviewLifecycle(t *testing.T) {
 	experts.RegisterAgent(client)
 	books.RegisterAgent(client)
 	m.RegisterAgent(client)
+	agentconfig.NewResources(store, m, skills).RegisterAgent(client)
 	kinds := map[string]resource.Shareable{"model": repo, "rule": rules, "kb": books.CRUD, "expert": experts.CRUD, "connector": m.Connectors, "skill": skills.CRUD}
 	store.RegisterSharing(client, kinds)
 	sharePublisher := resource.SharePublisher(kinds)
@@ -140,7 +142,7 @@ func TestMemberReviewLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		check("author", mode)
-		check("reviewer", memberpolicy.Default())
+		check("reviewer", mode)
 	})
 	set("approval")
 	t.Run("两位管理员修改不同策略互不覆盖", func(t *testing.T) {
@@ -231,6 +233,37 @@ func TestMemberReviewLifecycle(t *testing.T) {
 				}
 			}
 			countEffective(0)
+			listField := strings.TrimPrefix(tc.path, "/")
+			if tc.k == "kb" {
+				listField = "knowledge_bases"
+			}
+			find := func(actor string) resource.Object {
+				t.Helper()
+				resp := call("GET", tc.path, actor, nil, "", 200)
+				var found resource.Object
+				for _, v := range resp[listField].([]any) {
+					o := resource.Object(v.(map[string]any))
+					if o.String("id") == id {
+						if found != nil {
+							t.Fatal("同一资源重复出现")
+						}
+						found = o
+					}
+				}
+				return found
+			}
+			if o := find("author"); o.String("pending_action") != "create" || o.Bool("available") || o["download_path"] != nil || o["model"] != nil || o["draft"] != nil || find("other") != nil {
+				t.Fatalf("首版草稿目录隔离错误: %v", o)
+			}
+			detail := tc.path + "/" + id
+			got := call("GET", detail, "author", nil, "", 200)
+			if got["draft"] == nil || strings.Contains(fmt.Sprint(got), "private-demo-value") {
+				t.Fatal("回填缺失或含密钥")
+			}
+			call("GET", detail, "other", nil, "", 404)
+			if tc.k == "skill" {
+				call("GET", detail+"/package", "author", nil, "", 404)
+			}
 			checkInventory := func(status any, effective bool) {
 				t.Helper()
 				list := call("GET", "/resources/mine?resource_type="+tc.k, "author", nil, "", 200)
@@ -272,7 +305,7 @@ func TestMemberReviewLifecycle(t *testing.T) {
 			}
 			checkGrant(0)
 			history := call("GET", "/resources/shares?resource_type="+tc.k+"&resource_id="+id, "author", nil, "", 200)
-			if len(history["requests"].([]any)) != 1 || len(history["grants"].([]any)) != 0 {
+			if len(history["requests"].([]any)) != 1 || len(history["grants"].([]any)) != 0 || len(history["pending_shares"].([]any)) != 1 || history["pending_shares"].([]any)[0].(map[string]any)["subject_id"] != users["other"] {
 				t.Fatal(history)
 			}
 			decide(pending.String("approval_id"), "approved")
@@ -308,9 +341,15 @@ func TestMemberReviewLifecycle(t *testing.T) {
 				edit["content"] = "Updated"
 			}
 			res := call("PUT", tc.path+"/"+id, "author", edit, match, 202)
+			if o := find("author"); o.String("pending_action") != "update" || o[field] != before {
+				t.Fatalf("待审更新替换了正式目录: %v", o)
+			}
 			checkInventory("pending", true)
 			decide(res.String("approval_id"), "rejected")
 			checkInventory("rejected", true)
+			if o := call("GET", detail, "author", nil, "", 200); o.String("review_status") != "rejected" || o["pending_action"] != nil || o["draft"] == nil {
+				t.Fatal(o)
+			}
 			if read() != before {
 				t.Fatal("拒绝不应更改现有资源")
 			}
@@ -357,6 +396,10 @@ func TestMemberReviewLifecycle(t *testing.T) {
 		}
 	}
 	viewShare(true)
+	shareState := call("GET", "/resources/shares?resource_type=rule&resource_id="+target, "author", nil, "", 200)
+	if rows := shareState["pending_shares"].([]any); len(rows) != 1 || rows[0].(map[string]any)["status"] != "waiting_for_content" || len(shareState["grants"].([]any)) != 0 {
+		t.Fatal(shareState)
+	}
 	retry := call("POST", "/resources/shares", "author", resource.Object{"resources": []resource.ShareResource{{Type: "rule", ID: target}}, "user_ids": []string{users["other"]}}, "", 202)
 	if retry["waiting_for_content"] != true || retry["approval_id"] != early["approval_id"] {
 		t.Fatalf("未发布资源的重复分享回执不一致: %v", retry)
@@ -371,7 +414,10 @@ func TestMemberReviewLifecycle(t *testing.T) {
 	if granted() != 1 {
 		t.Fatal("分享获批后应记录授权，无须等待内容发布")
 	}
-	call("GET", "/rules/"+target, "author", nil, "", 404)
+	if edit := call("GET", "/rules/"+target, "author", nil, "", 200); edit["draft"] == nil || edit["has_effective_content"] != false {
+		t.Fatal(edit)
+	}
+	call("GET", "/rules/"+target, "other", nil, "", 404)
 	if allowed, e := resource.Allowed(ctx, pool, "rule", target, users["other"]); e != nil || allowed {
 		t.Fatalf("未发布内容不应可用: %v %v", allowed, e)
 	}
@@ -413,7 +459,9 @@ func TestMemberReviewLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkDeferred(true, 1)
-	call("GET", "/models/"+modelID, "author", nil, "", 404)
+	if edit := call("GET", "/models/"+modelID, "author", nil, "", 200); edit["pending_action"] != "create" {
+		t.Fatal(edit)
+	}
 	call("PUT", "/models/"+modelID, "author", input, "", 200)
 	checkDeferred(false, 1)
 	if p := call("GET", "/approvals/"+pending, "author", nil, "", 200); p["status"] != "pending" {
@@ -426,7 +474,14 @@ func TestMemberReviewLifecycle(t *testing.T) {
 	set("deny")
 	for _, tc := range cases {
 		call("POST", tc.path, "author", tc.input, "", 403)
+		call("POST", tc.path, "reviewer", tc.input, "", 403)
 	}
+	set("approval")
+	superSkill := call("POST", "/skills", "reviewer", zipbuf.Bytes(), "", 202)
+	sid := superSkill.String("id")
+	call("GET", "/skills/"+sid+"/manifest", "reviewer", nil, "", 200)
+	call("GET", "/skills/"+sid+"/package", "reviewer", nil, "", 404)
+	call("GET", "/skills/"+sid+"/manifest", "author", nil, "", 404)
 	set("allow")
 	call("POST", "/rules", "author", resource.Object{"name": "Direct", "content": "ok"}, "", 201)
 }

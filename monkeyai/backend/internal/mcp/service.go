@@ -208,6 +208,7 @@ func (s *Service) persistConnectorChanges(ctx context.Context, tx pgx.Tx, in res
 }
 
 func (s *Service) decorateConnector(ctx context.Context, q resource.Queryer, o resource.Object) error {
+	o["oauth_client_secret_configured"] = o.String("oauth_client_secret") != ""
 	o["callback_url"], o["icon_path"] = "", ""
 	if o.String("authorization_method") == "oauth" {
 		o["callback_url"] = s.callbackURL(o.String("id"))

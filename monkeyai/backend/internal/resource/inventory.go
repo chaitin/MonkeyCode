@@ -76,7 +76,13 @@ func (s *Store) registerShareList(r chi.Router, kinds map[string]Shareable) {
 		if d == "create" {
 			grants = []Object{}
 		} // Approved recipients cannot use unpublished content.
-		JSON(ctx, w, 200, Object{"grants": grants, "requests": history})
+		pending, e := PendingShares(ctx, tx, user.ID, kind, id, grants)
+		if e != nil {
+			Fail(ctx, w, e)
+			return
+		}
+		w.Header().Set("Cache-Control", "private, no-store")
+		JSON(ctx, w, 200, Object{"grants": grants, "requests": history, "pending_shares": pending})
 	})
 }
 func resourceName(ctx context.Context, q Queryer, kind, id string) string {
@@ -85,4 +91,23 @@ func resourceName(ctx context.Context, q Queryer, kind, id string) string {
 		return id
 	}
 	return name
+}
+
+func PendingShares(ctx context.Context, q Queryer, actor, kind, id string, grants []Object) ([]Object, error) {
+	rows, err := DecodeObjects(sqlc.New(q).ClientPendingShareTargets(ctx, sqlc.ClientPendingShareTargetsParams{RequesterID: actor, ResourceType: kind, ResourceID: id}))
+	if err != nil {
+		return nil, err
+	}
+	levels := map[string]any{}
+	for _, g := range grants {
+		for _, subject := range []string{"user", "group"} {
+			if id := g.String(subject + "_id"); id != "" {
+				levels[subject+":"+id] = g["access_level"]
+			}
+		}
+	}
+	for _, r := range rows {
+		r["effective_access_level"] = levels[r.String("subject_type")+":"+r.String("subject_id")]
+	}
+	return rows, nil
 }

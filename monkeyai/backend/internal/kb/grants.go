@@ -7,19 +7,44 @@ import (
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/identity"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/resource"
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 )
 
 // Personal grant management is reserved for the owner, never content editors.
 func (s *Service) registerPersonalGrants(r chi.Router) {
 	r.Get("/kb/permissions/list", func(w http.ResponseWriter, r *http.Request) {
 		user, _ := identity.UserFromContext(r.Context())
-		item, err := s.ownedUserKB(r.Context(), user.ID, r.URL.Query().Get("kb_id"))
+		id := r.URL.Query().Get("kb_id")
+		tx, err := s.store.Pool.BeginTx(r.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 		if err != nil {
 			resource.Fail(r.Context(), w, err)
 			return
 		}
-		resource.ETag(w, item)
-		resource.JSON(r.Context(), w, 200, resource.Object{"grants": item["grants"], "revision": item["revision"]})
+		defer tx.Rollback(r.Context())
+		item, err := s.CRUD.OwnedPublishedOrDraft(r.Context(), tx, id, user.ID)
+		if err != nil {
+			resource.Fail(r.Context(), w, err)
+			return
+		}
+		out := resource.Object{}
+		grants := []resource.Object{}
+		if item != nil {
+			grants, err = resource.Grants(r.Context(), tx, "kb", id)
+			if err != nil {
+				resource.Fail(r.Context(), w, err)
+				return
+			}
+			out["revision"] = item["revision"]
+		}
+		pending, err := resource.PendingShares(r.Context(), tx, user.ID, "kb", id, grants)
+		if err != nil {
+			resource.Fail(r.Context(), w, err)
+			return
+		}
+		out["grants"], out["pending_shares"] = grants, pending
+		resource.ETag(w, out)
+		w.Header().Set("Cache-Control", "private, no-store")
+		resource.JSON(r.Context(), w, 200, out)
 	})
 	r.Put("/kb/permissions/update", func(w http.ResponseWriter, r *http.Request) {
 		var input struct {

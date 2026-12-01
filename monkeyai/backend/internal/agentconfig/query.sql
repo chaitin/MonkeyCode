@@ -220,10 +220,13 @@ WITH candidates AS (
                 FROM jsonb_each(c.description_i18n) WHERE jsonb_typeof(value) = 'string'
             ), '')), sqlc.arg(search_query)::text) > 0)
         AND COALESCE(cardinality(sqlc.arg(tag_ids)::text[]), 0) = 0
+), including_drafts AS (
+    SELECT id FROM matching
+    UNION SELECT unnest(sqlc.arg(draft_ids)::uuid[])
 )
-SELECT ARRAY(SELECT id::text FROM matching ORDER BY id
+SELECT ARRAY(SELECT id::text FROM including_drafts ORDER BY id
     LIMIT sqlc.arg(page_size)::integer OFFSET sqlc.arg(page_offset)::integer)::text[] AS resource_ids,
-    (SELECT count(*) FROM matching)::bigint AS total_count;
+    (SELECT count(*) FROM including_drafts)::bigint AS total_count;
 
 
 -- name: CatalogSkillsPage :one
@@ -258,10 +261,13 @@ WITH candidates AS (
                     AND rt.resource_id = c.id AND t.deleted_at IS NULL
                     AND t.id::text = ANY(sqlc.arg(tag_ids)::text[])
             )))
+), including_drafts AS (
+    SELECT id FROM matching
+    UNION SELECT unnest(sqlc.arg(draft_ids)::uuid[])
 )
-SELECT ARRAY(SELECT id::text FROM matching ORDER BY id
+SELECT ARRAY(SELECT id::text FROM including_drafts ORDER BY id
     LIMIT sqlc.arg(page_size)::integer OFFSET sqlc.arg(page_offset)::integer)::text[] AS resource_ids,
-    (SELECT count(*) FROM matching)::bigint AS total_count;
+    (SELECT count(*) FROM including_drafts)::bigint AS total_count;
 
 
 -- name: CatalogExpertsPage :one
@@ -296,10 +302,13 @@ WITH candidates AS (
                     AND rt.resource_id = c.id AND t.deleted_at IS NULL
                     AND t.id::text = ANY(sqlc.arg(tag_ids)::text[])
             )))
+), including_drafts AS (
+    SELECT id FROM matching
+    UNION SELECT unnest(sqlc.arg(draft_ids)::uuid[])
 )
-SELECT ARRAY(SELECT id::text FROM matching ORDER BY id
+SELECT ARRAY(SELECT id::text FROM including_drafts ORDER BY id
     LIMIT sqlc.arg(page_size)::integer OFFSET sqlc.arg(page_offset)::integer)::text[] AS resource_ids,
-    (SELECT count(*) FROM matching)::bigint AS total_count;
+    (SELECT count(*) FROM including_drafts)::bigint AS total_count;
 
 
 -- name: CatalogConnectorsPage :one
@@ -340,7 +349,10 @@ WITH candidates AS (
                     AND rt.resource_id = c.id AND t.deleted_at IS NULL
                     AND t.id::text = ANY(sqlc.arg(tag_ids)::text[])
             )))
+), including_drafts AS (
+    SELECT id FROM matching
+    UNION SELECT unnest(sqlc.arg(draft_ids)::uuid[])
 )
-SELECT ARRAY(SELECT id::text FROM matching ORDER BY id
+SELECT ARRAY(SELECT id::text FROM including_drafts ORDER BY id
     LIMIT sqlc.arg(page_size)::integer OFFSET sqlc.arg(page_offset)::integer)::text[] AS resource_ids,
-    (SELECT count(*) FROM matching)::bigint AS total_count;
+    (SELECT count(*) FROM including_drafts)::bigint AS total_count;

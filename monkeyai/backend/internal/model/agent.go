@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/logging"
 	"log/slog"
@@ -110,13 +111,11 @@ func (s *Service) RegisterAgent(router chi.Router) {
 			return
 		}
 		user, _ := identity.UserFromContext(r.Context())
-		items, err := s.AgentModels(r.Context(), user.ID)
+		items, err := s.clientModelCatalog(r.Context(), user.ID, filter, resource.QueryTagIDs(r))
 		if err != nil {
 			userModelError(r.Context(), w, err)
 			return
 		}
-		items = filterModelTags(items, resource.QueryTagIDs(r))
-		items = filterModelCatalog(items, filter, user.ID)
 		if err = httpapi.CachedJSON(w, r, map[string]any{
 			"models":      resource.PageSlice(items, page, size),
 			"total_count": len(items), "page": page, "page_size": size,
@@ -142,16 +141,17 @@ func (s *Service) RegisterAgent(router chi.Router) {
 	})
 	router.Get("/models/{modelID}", func(w http.ResponseWriter, r *http.Request) {
 		user, _ := identity.UserFromContext(r.Context())
-		item, err := s.GetUser(r.Context(), chi.URLParam(r, "modelID"), user.ID)
+		item, err := s.clientModelEdit(r.Context(), chi.URLParam(r, "modelID"), user.ID)
 		if err != nil {
 			userModelError(r.Context(), w, err)
 			return
 		}
-		modelJSON(w, http.StatusOK, presentModel(item))
+		w.Header().Set("Cache-Control", "private, no-store")
+		modelJSON(w, http.StatusOK, item)
 	})
 	save := func(w http.ResponseWriter, r *http.Request) {
-		var input UserInput
-		if err := resource.Decode(w, r, &input); err != nil {
+		var body json.RawMessage
+		if err := resource.Decode(w, r, &body); err != nil {
 			userModelError(r.Context(), w, err)
 			return
 		}
@@ -161,7 +161,7 @@ func (s *Service) RegisterAgent(router chi.Router) {
 		status := http.StatusOK
 		if p, ok := s.repository.(*Postgres); ok {
 			var pending resource.Object
-			item, pending, err = s.submitPersonal(r.Context(), p, user.ID, chi.URLParam(r, "modelID"), input)
+			item, pending, err = s.submitPersonal(r.Context(), p, user.ID, chi.URLParam(r, "modelID"), body)
 			if err == nil && pending != nil {
 				resource.JSON(r.Context(), w, http.StatusAccepted, pending)
 				return
@@ -169,11 +169,18 @@ func (s *Service) RegisterAgent(router chi.Router) {
 			if r.Method == http.MethodPost {
 				status = http.StatusCreated
 			}
-		} else if r.Method == http.MethodPost {
-			item, err = s.CreateUser(r.Context(), user.ID, input)
-			status = http.StatusCreated
 		} else {
-			item, err = s.UpdateUser(r.Context(), chi.URLParam(r, "modelID"), user.ID, input)
+			var input UserInput
+			if err = json.Unmarshal(body, &input); err != nil {
+				userModelError(r.Context(), w, resource.Invalid("模型参数格式无效"))
+				return
+			}
+			if r.Method == http.MethodPost {
+				item, err = s.CreateUser(r.Context(), user.ID, input)
+				status = http.StatusCreated
+			} else {
+				item, err = s.UpdateUser(r.Context(), chi.URLParam(r, "modelID"), user.ID, input)
+			}
 		}
 		if err != nil {
 			userModelError(r.Context(), w, err)

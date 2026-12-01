@@ -38,6 +38,18 @@ func NewService(store *resource.Store, storage resource.Storage) *Service {
 		d["name"], d["description"] = in["name"], in["description"]
 		d["_package"] = resource.Object{"package_s3_key": in["package_s3_key"], "package_sha256": in["package_sha256"], "package_size_bytes": in["package_size_bytes"]}
 	}
+	s.CRUD.Def.EditDraft = func(ctx context.Context, payload, edit resource.Object) error {
+		meta, err := resource.AsObject(payload["_package"])
+		if err != nil {
+			return err
+		}
+		p, err := s.read(ctx, meta)
+		if err != nil {
+			return err
+		}
+		edit["content"] = p.Content
+		return nil
+	}
 	s.CRUD.Def.UnpackDraft = func(ctx context.Context, d resource.Object) error {
 		if d["_package"] == nil {
 			return nil
@@ -177,17 +189,38 @@ func (s *Service) RegisterAdmin(r chi.Router) {
 	r.Get("/skills/{id}/manifest", func(w http.ResponseWriter, r *http.Request) { s.manifest(w, r, false) })
 }
 func (s *Service) manifest(w http.ResponseWriter, r *http.Request, personal bool) {
+	if personal {
+		id := chi.URLParam(r, "id")
+		u, _ := identity.UserFromContext(r.Context())
+		o, err := s.CRUD.ClientEdit(r.Context(), id, u.ID, func(q resource.Queryer) (resource.Object, error) {
+			pub, e := resource.DecodeObject(sqlc.New(q).GetSkill(r.Context(), id))
+			if e != nil {
+				return nil, e
+			}
+			if pub.String("ownership_type") != "user" || pub.String("owner_user_id") != u.ID {
+				return nil, resource.NotFound
+			}
+			if e = s.decorate(r.Context(), q, pub); e != nil {
+				return nil, e
+			}
+			p, e := s.read(r.Context(), pub)
+			if e != nil {
+				return nil, e
+			}
+			return resource.Object{"id": id, "name": p.Name, "description": p.Description, "content": p.Content, "revision": pub["revision"], "tags": pub["tags"]}, nil
+		})
+		if err != nil {
+			resource.Fail(r.Context(), w, err)
+			return
+		}
+		resource.ETag(w, o)
+		resource.JSON(r.Context(), w, 200, map[string]any(o))
+		return
+	}
 	o, err := resource.DecodeObject(sqlc.New(s.store.Pool).GetSkill(r.Context(), chi.URLParam(r, "id")))
 	if err != nil {
 		resource.Fail(r.Context(), w, err)
 		return
-	}
-	if personal {
-		user, _ := identity.UserFromContext(r.Context())
-		if o.String("ownership_type") != "user" || o.String("owner_user_id") != user.ID {
-			resource.Fail(r.Context(), w, resource.NotFound)
-			return
-		}
 	}
 	p, err := s.read(r.Context(), o)
 	if err != nil {
