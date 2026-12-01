@@ -15,7 +15,7 @@ const require = createRequire(import.meta.url)
 const ts = require('typescript')
 const desktop = fileURLToPath(new URL('../src/main/', import.meta.url))
 const BIN = '/fake-ohos-bin'
-const NATIVE = `${BIN}/netdns.node`
+const NATIVE = join(BIN, 'netdns.node')
 
 /** 平台在调用时读取，所以切换要在测试结束前一直保持，不能只包住模块加载。 */
 function load(t, { platform = 'ohos', chromium, node, native } = {}, logged = []) {

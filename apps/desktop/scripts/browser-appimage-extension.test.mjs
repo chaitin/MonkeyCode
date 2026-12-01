@@ -22,7 +22,7 @@ function fixture() {
 }
 
 test('appImageExtensionDirectory puts the copy under user data', () => {
-  assert.equal(appImageExtensionDirectory('/home/u/.config/MonkeyAI'), '/home/u/.config/MonkeyAI/browser-extension')
+  assert.equal(appImageExtensionDirectory('/home/u/.config/MonkeyAI'), join('/home/u/.config/MonkeyAI', 'browser-extension'))
 })
 
 test('publishAppImageExtension copies the whole extension and records the version', () => {

@@ -11,11 +11,11 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const desktop = fileURLToPath(new URL('../', import.meta.url))
 const require = createRequire(new URL('../package.json', import.meta.url))
-const { build } = await import(require.resolve('electron-vite'))
+const { build } = await import(pathToFileURL(require.resolve('electron-vite')).href)
 
 // 子进程执行正式 bundle；无论 require 还是 import，原生模块都由同一钩子拒绝。
 const bootstrap = String.raw`

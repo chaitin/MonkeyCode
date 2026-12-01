@@ -33,7 +33,7 @@ test('工作目录、中文空格路径和临时目录文件可预览，保留�
   for (const file of [f.page, f.asset, f.temp]) {
     const url = pathToFileURL(file).href + '?v=1#preview'
     assert.equal(browserUrl(url), url)
-    assert.equal(await browserLocalFile(url, f.workspace), realpathSync(file))
+    assert.equal(await browserLocalFile(url, f.workspace), realpathSync.native(file))
   }
 })
 
@@ -51,7 +51,7 @@ test('工作目录和临时目录的越界符号链接不能读取，合法链�
   const safe = join(f.workspace, 'safe.html'), escaped = join(f.workspace, 'escape.html'), tempEscape = join(f.temporary, 'escape.html')
   try { symlinkSync(f.page, safe); symlinkSync(f.secret, escaped); symlinkSync(f.secret, tempEscape) }
   catch (error) { if (process.platform === 'win32' && error.code === 'EPERM') { t.skip('当前 Windows 用户无符号链接权限'); return } throw error }
-  assert.equal(await browserLocalFile(pathToFileURL(safe).href, f.workspace), realpathSync(f.page))
+  assert.equal(await browserLocalFile(pathToFileURL(safe).href, f.workspace), realpathSync.native(f.page))
   await assert.rejects(browserLocalFile(pathToFileURL(escaped).href, f.workspace))
   await assert.rejects(browserLocalFile(pathToFileURL(tempEscape).href, f.workspace))
 })

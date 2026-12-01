@@ -137,7 +137,7 @@ test('running keyrings are read from process names of the current user only', t 
   process_(2, 'gnome-keyring-d')
   assert.equal(f.api.runningKeyring(proc), 'gnome-libsecret', '内核把进程名截到 15 个字符')
   process_(3, 'kwalletd6')
-  assert.equal(f.api.runningKeyring(proc, process.getuid()), 'kwallet6', '正在跑的 KWallet 优先')
+  assert.equal(f.api.runningKeyring(proc, statSync(proc).uid), 'kwallet6', '正在跑的 KWallet 优先')
   assert.equal(f.api.runningKeyring(proc, 999999), null, '别的用户的密钥库不算')
   assert.equal(f.api.runningKeyring(join(proc, 'missing')), null, '读不到进程列表时不猜')
   writeFileSync(join(proc, 'not-a-pid'), 'x')
