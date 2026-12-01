@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 依赖 Electron 的 Menu、shell 与主进程的语言、产品名。
  * [OUTPUT]: 应用菜单按界面语言命名已有菜单项，保留 Electron role 与快捷键；缩放快捷键写入设备偏好；全选先交焦点页面按正文范围处理，输入和独立网页保留原生行为。
- * [POS]: 三平台共用的应用菜单；区分缩放窗口和调整界面大小，Help 提供官网入口。
+ * [POS]: 三平台共用的应用菜单；区分缩放窗口和调整界面大小，默认品牌 Help 提供官网入口，定制版不生成 Help。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { Menu, shell, webContents, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { DEFAULT_UI_SCALE, stepUiScale } from '@monkeyai/host-bridge'
-import { productName, type Locale } from './locale'
+import { oemBrand, productName, type Locale } from './locale'
 import { readPrefs, writePrefsPatch } from './prefs'
 
 // Electron 默认菜单的 About / Hide / Quit 用 app.name 拼标签，不跟 Bundle 的本地化名走：中文系统上菜单栏标题是「百智办公」，
@@ -478,7 +478,8 @@ export function applicationMenuTemplate(locale: Locale, platform: NodeJS.Platfor
     label: text.help,
     submenu: [{ label: label(text.website), click: () => { void shell.openExternal(WEBSITE_URL) } }],
   }
-  return platform === 'darwin' ? [appMenu, ...common, helpMenu] : common
+  // 定制版不提供 Help 官网入口；默认品牌保留原菜单。
+  return platform === 'darwin' ? [appMenu, ...common, ...(oemBrand().id === 'default' ? [helpMenu] : [])] : common
 }
 
 /** 语言在设置页改了要重建；Menu.setApplicationMenu 在 ready 之后随时可调 */

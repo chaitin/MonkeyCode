@@ -95,6 +95,18 @@ test('十语菜单明确命名每个动作，文件和窗口保留各平台原�
   }
 })
 
+test('定制版不生成 Help 官网菜单', () => {
+  const custom = loadModule(join(desktop, 'app-menu.ts'), {
+    electron,
+    './locale': { productName: () => '国事通 2.0', oemBrand: () => ({ id: 'government' }) },
+    './prefs': { readPrefs: () => ({}), writePrefsPatch: () => {} },
+  })
+  assert.deepEqual(
+    custom.applicationMenuTemplate('zh-CN', 'darwin').map(item => item.role),
+    ['appMenu', 'fileMenu', 'editMenu', 'viewMenu', 'windowMenu'],
+  )
+})
+
 test('全选走当前焦点页面，不退回主窗口把对话一起选中', async () => {
   const calls = []
   const preview = { executeJavaScript: async () => false, selectAll() { calls.push('preview') }, isDestroyed: () => false }
