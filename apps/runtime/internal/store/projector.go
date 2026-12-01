@@ -111,6 +111,9 @@ func finishProjection(p *projection, seq int64, at string) []*ReplayRecord {
 	}
 	// 回复到这一刻停止接收内容；被 steer 接管的那条已经在插入时记过
 	for _, message := range turn.messages {
+		if message.Role == "assistant" && (p.info.Status == "interrupted" || p.info.Status == "error") {
+			message.ForkBlocked = true
+		}
 		if message.Role == "assistant" && message.EndedAt == nil {
 			message.EndedAt = endedAfter(message, parseMillis(at))
 		}
@@ -357,6 +360,16 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 		return nil
 	}
 	if method == "turn/stopped" {
+		if p.pending != nil && params["stop_reason"] != "complete" && params["stop_reason"] != "end_turn" {
+			if m := p.pending.last(); m != nil && m.Role == "assistant" {
+				m.ForkBlocked = true
+			}
+		}
+		if n, ok := num(params["fork_cursor"]); ok && n > 0 && params["stop_reason"] == "complete" && p.pending != nil {
+			if m := p.pending.last(); m != nil && m.Role == "assistant" {
+				m.Forkable = true
+			}
+		}
 		if used, ok := num(params["context_used"]); ok {
 			if window, ok := num(params["context_window"]); ok {
 				p.info.Context = &Context{Used: int64(used), Window: int64(window)}
@@ -382,7 +395,11 @@ func projectEvent(p *projection, event *Event) []*ReplayRecord {
 			p.info.LastError = ""
 			p.info.LastErrorInTranscript = nil
 		}
-		return finishProjection(p, event.Seq, event.At)
+		records := finishProjection(p, event.Seq, event.At)
+		for _, r := range records {
+			r.ForkStopKnown = true
+		}
+		return records
 	}
 	if method != "event/stream" {
 		return nil

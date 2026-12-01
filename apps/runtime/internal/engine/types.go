@@ -147,6 +147,11 @@ type MCPConfig struct {
 
 // CreateSessionParams 是 session/create 的输入。
 type CreateSessionParams struct {
+	ForkSource       string
+	ForkCursor       int64
+	ForkCompleted    int64
+	ForkAt           int64
+	ForkDigest       string
 	GoalMode         bool
 	SessionID        string
 	Cwd              string

@@ -353,6 +353,9 @@ type GitResult struct {
 
 // RunGit 是加固过的 git 子进程：干净环境、不跑 hooks 和 fsmonitor、10 秒超时、输出封顶；stderr 丢弃。
 func RunGit(cwd string, args []string, limit int, overrides []string) (*GitResult, error) {
+	return runGitIndex(cwd, args, limit, overrides, "", "")
+}
+func runGitIndex(cwd string, args []string, limit int, overrides []string, index, input string) (*GitResult, error) {
 	if limit <= 0 {
 		limit = defaultGitLimit
 	}
@@ -378,6 +381,12 @@ func RunGit(cwd string, args []string, limit int, overrides []string) (*GitResul
 		env = append(env, entry)
 	}
 	cmd.Env = append(env, "GIT_OPTIONAL_LOCKS=0", "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_TERMINAL_PROMPT=0")
+	if index != "" {
+		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+index)
+	}
+	if input != "" {
+		cmd.Stdin = strings.NewReader(input)
+	}
 	var stdout bytes.Buffer
 	cmd.Stdout = &limitedWriter{buffer: &stdout, limit: limit}
 	err := cmd.Run()

@@ -21,6 +21,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
+	"github.com/chaitin/MonkeyAI/runtime/internal/workspace"
 )
 
 // ---------- 生命周期 ----------
@@ -237,6 +238,51 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	if meta == nil {
 		meta = map[string]any{}
 	}
+	var forkSource string
+	var forkEnd, forkCursor int64
+	var forkAnchor store.ForkAnchor
+	var newTree string
+	var keepTree bool
+	if raw, exists := meta["chatFork"]; exists {
+		input, ok := raw.(map[string]any)
+		if !ok || client == nil || m.deps.Clients.IsCapability(client) || persistID == nil || meta["runOnce"] == true {
+			return nil, jsonrpc.InvalidParams("invalid_chat_fork")
+		}
+		forkSource, _ = input["source"].(string)
+		answer, _ := input["answer"].(string)
+		dest, _ := input["destination"].(string)
+		if forkSource == "" || answer == "" || (dest != "shared" && dest != "worktree") {
+			return nil, jsonrpc.InvalidParams("invalid_chat_fork")
+		}
+		src, err := m.deps.Store.Get(forkSource)
+		if err != nil || src == nil || src.Parent != nil {
+			return nil, jsonrpc.InvalidParams("fork_source_missing")
+		}
+		forkEnd, forkCursor, forkAnchor, err = m.deps.Store.ResolveChatFork(forkSource, answer)
+		if err != nil {
+			return nil, err
+		}
+		cwd = src.Cwd
+		meta = map[string]any{"model": src.Model, "mode": src.Mode, "profile": src.ExpertID, "thinking": src.Thinking}
+		if dest == "shared" {
+			meta["projectId"] = src.ProjectID
+		} else {
+			parent := filepath.Join(m.deps.ProfileDir, "chat-worktrees")
+			if err := os.MkdirAll(parent, 0700); err != nil {
+				return nil, err
+			}
+			newTree, err = workspace.NewChatWorktree(cwd, parent)
+			if err != nil {
+				return nil, err
+			}
+			cwd = newTree
+			defer func() {
+				if !keepTree {
+					workspace.DiscardUnusedChatWorktree(src.Cwd, newTree, parent)
+				}
+			}()
+		}
+	}
 	if meta["runOnce"] == true {
 		return m.newOneShot(ctx, cwd, meta, client)
 	}
@@ -422,7 +468,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	scope := CapabilityScope{ID: preparedID, Cwd: cwd, Capabilities: capabilities}
 	resourceConfig := m.resources.decorate(prepared.Config, prepared.Preferences, scope, prepared.Expert, m.deps.Clients.Language(client))
 	engineStarted = true
-	created, err := m.deps.Engine.CreateSession(ctx, engine.CreateSessionParams{ToolUseSummaries: boolPtr(m.deps.Local.DisplayPreferences().ToolUseSummaries), GoalMode: true, SessionID: preparedID, Cwd: cwd, Model: configuration.Model, ModelConfig: configuration.ModelConfig, PermissionMode: mode, ExpertID: expertID, ResourceConfig: resourceConfig, PreloadTools: m.resources.preloadTools(resourceConfig, scope)})
+	created, err := m.deps.Engine.CreateSession(ctx, engine.CreateSessionParams{ForkSource: forkSource, ForkCursor: forkCursor, ForkCompleted: forkAnchor.Completed, ForkDigest: forkAnchor.Digest, ForkAt: forkAnchor.At, ToolUseSummaries: boolPtr(m.deps.Local.DisplayPreferences().ToolUseSummaries), GoalMode: true, SessionID: preparedID, Cwd: cwd, Model: configuration.Model, ModelConfig: configuration.ModelConfig, PermissionMode: mode, ExpertID: expertID, ResourceConfig: resourceConfig, PreloadTools: m.resources.preloadTools(resourceConfig, scope)})
 	if err != nil {
 		abandon("")
 		return nil, err
@@ -476,12 +522,20 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 		abandon(created.SessionID)
 		return nil, err
 	}
+	if forkSource != "" {
+		if err := m.deps.Store.ImportForkHistory(forkSource, created.SessionID, forkEnd); err != nil {
+			abandon(created.SessionID)
+			_ = m.deps.Store.Delete(created.SessionID)
+			return nil, err
+		}
+	}
 	if err := m.deps.Reporting.Register(info, false); err != nil {
 		abandon(created.SessionID)
 		_ = m.deps.Store.Delete(created.SessionID)
 		return nil, err
 	}
 	stored, _ := m.deps.Store.Live(created.SessionID)
+	keepTree = true
 	m.mu.Lock()
 	live := newLiveSession(stored, PhaseReady)
 	live.capabilitySupportsImages = boolPtr(supportsImages)

@@ -17,6 +17,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const reason = (error: unknown): string => isObject(error) && isObject(error.data) && typeof error.data.reason === 'string' ? error.data.reason : error instanceof Error ? error.message : ErrorCode.outcomeUnknown
+const failedCreates = new WeakSet<object>()
+export const confirmedCreateFailure = (error: unknown) => isObject(error) && failedCreates.has(error)
 const responseError = (error: { code?: number; message: string; data?: unknown }): Error => Object.assign(new Error(isObject(error.data) && typeof error.data.reason === 'string' ? error.data.reason : error.message), { code: error.code, data: error.data })
 const cancelSlot = (params: Record<string, unknown>): string => {
   const meta = params._meta as Record<string, unknown> | undefined
@@ -228,7 +230,7 @@ export class ClientOperations {
 
   private failureReceipt(entry: ClientOperation, cause: NonNullable<ClientOperation['error']>): Error {
     const error = responseError(cause)
-    if (entry.method === 'session/new') this.results.set(error, { operationId: entry.operationId, key: entry.key })
+    if (entry.method === 'session/new') { failedCreates.add(error); this.results.set(error, { operationId: entry.operationId, key: entry.key }) }
     return error
   }
 
@@ -344,7 +346,21 @@ export async function requestWithRecovery<T>(agent: ClientContext, method: strin
   const connection = agents.get(agent)
   if ((isResourceWriteMethod(method) || method === CAPABILITY_INVOKE_METHOD) && !connection) throw new Error(ErrorCode.resourceWritesUnavailable)
   const tracked = method === 'session/new' && !(isObject(params._meta) && params._meta.runOnce === true) || method === '_monkeyai/session/queue' && (params.action === 'add' || params.action === 'sendNow') || method === '_monkeyai/session/interaction/answer' || method === 'session/delete' || method === '_monkeyai/sessions/delete' || method === 'session/cancel' || method === '_monkeyai/uploads/complete' || isResourceWriteMethod(method) || method === CAPABILITY_INVOKE_METHOD
-  if (!connection || !tracked || !connection.remote && method !== CAPABILITY_INVOKE_METHOD) return agent.request<T>(method, params)
+  if (!connection || !tracked || !connection.remote && method !== CAPABILITY_INVOKE_METHOD) {
+    const meta = params._meta
+    if (method !== 'session/new' || !isObject(meta) || !meta.chatFork || typeof meta.operationId !== 'string') return agent.request<T>(method, params)
+    try { return await agent.request<T>(method, params) } catch (cause) {
+      // A transport error alone cannot distinguish rejection from a lost success receipt.
+      const receipt = await agent.request<OperationRecord>('_monkeyai/operations/get', { operationId: meta.operationId }).catch(() => null)
+      if (receipt?.version === 1 && receipt.operationId === meta.operationId && receipt.method === method && (!connection || deviceKey(receipt.target) === deviceKey(connection.target))) {
+        if (receipt.state === 'completed' && isObject(receipt.result) && typeof receipt.sessionId === 'string' && receipt.sessionId.trim() && receipt.result.sessionId === receipt.sessionId) return receipt.result as T
+        if (receipt.state === 'failed' && typeof receipt.error?.message === 'string' && typeof receipt.error.code === 'number') {
+          const error = responseError(receipt.error); failedCreates.add(error); throw error
+        }
+      }
+      throw cause
+    }
+  }
   return await clientOperations.execute(connection, method as ClientOperation['method'], params, context, onPrepared) as T
 }
 

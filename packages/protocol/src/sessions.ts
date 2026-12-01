@@ -258,6 +258,8 @@ export interface SessionCompactResult {
 }
 
 export interface StoredMessage {
+  forkBlocked?: boolean
+  forkable?: boolean
   /** 仅在最终回答上记录本轮搜索来源，不需要同时加载搜索步骤。 */
   searchSources?: StoredToolCall['searchSources']
   deferredSteps?: number
@@ -524,7 +526,7 @@ export interface SessionStateNotification {
   /** 已有消息的来源状态变化，正文仍通过 session/update 传输。 */
   messageOrigins?: { id: string; origin: NonNullable<StoredMessage['origin']> }[]
   /** 消息结束时补用时和最终回答的搜索来源，正文不重发。 */
-  messageTimings?: { id: string; startedAt: number; endedAt: number; searchSources?: StoredMessage['searchSources'] }[]
+  messageTimings?: { id: string; startedAt: number; endedAt: number; forkable?: boolean; forkBlocked?: boolean; searchSources?: StoredMessage['searchSources'] }[]
 }
 
 export const SESSION_STATE_DETAIL_FIELDS = ['files', 'tasks', 'taskSubjects', 'modelSwitches', 'plan', 'resourceIds', 'resourcePreferences'] as const

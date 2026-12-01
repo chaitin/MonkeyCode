@@ -101,7 +101,8 @@ func (s *Store) pageFromState(id string, st *state, options PageOptions) (*Histo
 		boundary = cursor.Offset
 	}
 	replay := filepath.Join(st.path, "replay.jsonl")
-	replayBytes, seq := st.replayBytes, st.viewSeq
+	replayBytes, eventBytes, seq := st.replayBytes, st.eventBytes, st.viewSeq
+	events := filepath.Join(st.path, "events.jsonl")
 	info, deliveries := st.info.Clone(), st.deliveries
 	var pendingMessages []*Message
 	pendingTools := map[string]*ToolCall{}
@@ -155,14 +156,53 @@ func (s *Store) pageFromState(id string, st *state, options PageOptions) (*Histo
 	}
 	messages := []*Message{}
 	tools := map[string]*ToolCall{}
+	// 旧回放未区分正常完成和输出超限；只查本页缺少判定的回答，共用一次日志读取。
+	legacy := map[int64][]*Message{}
+	observe := func(r *ReplayRecord) {
+		m := r.Message
+		if m.Role == "assistant" && m.EndedAt != nil && !r.ForkStopKnown && !m.Forkable && !m.ForkBlocked {
+			legacy[r.ToSeq] = append(legacy[r.ToSeq], m)
+		}
+	}
 	includePending := func() {
 		messages = append(messages, pendingMessages...)
 		for key, tool := range pendingTools {
 			tools[key] = tool
 		}
 	}
-	result := func(older, newer *string) *HistoryPage {
-		return &HistoryPage{Deliveries: pageDeliveries(deliveries, messages), Session: info, EventSeq: seq, Messages: messages, ToolCalls: tools, OlderCursor: older, NewerCursor: newer}
+	result := func(older, newer *string) (*HistoryPage, error) {
+		if len(legacy) > 0 {
+			for _, group := range legacy {
+				for _, m := range group {
+					m.ForkBlocked = true
+				}
+			}
+			err := readLinesReverse(events, eventBytes, reverseOptions{}, func(l Line) error {
+				e, err := decodeEvent(l.Raw)
+				if err != nil {
+					return err
+				}
+				group, ok := legacy[e.Seq]
+				if !ok {
+					return nil
+				}
+				msg := e.parsed()
+				if msg.Method == "turn/stopped" && (msg.Params["session_id"] == nil || msg.Params["session_id"] == id) && (msg.Params["stop_reason"] == "complete" || msg.Params["stop_reason"] == "end_turn") {
+					for _, m := range group {
+						m.ForkBlocked = false
+					}
+				}
+				delete(legacy, e.Seq)
+				if len(legacy) == 0 {
+					return errStop
+				}
+				return nil
+			})
+			if err != nil && !errors.Is(err, errStop) {
+				return nil, err
+			}
+		}
+		return &HistoryPage{Deliveries: pageDeliveries(deliveries, messages), Session: info, EventSeq: seq, Messages: messages, ToolCalls: tools, OlderCursor: older, NewerCursor: newer}, nil
 	}
 	if direction == "older" {
 		latest := options.Cursor == ""
@@ -198,6 +238,7 @@ func (s *Store) pageFromState(id string, st *state, options PageOptions) (*Histo
 				return err
 			}
 			messages = append([]*Message{rec.Message}, messages...)
+			observe(rec)
 			for key, tool := range rec.ToolCalls {
 				if _, exists := tools[key]; !exists {
 					tools[key] = tool
@@ -221,7 +262,7 @@ func (s *Store) pageFromState(id string, st *state, options PageOptions) (*Histo
 		if !latest {
 			newer = encodeCursor(id, generation, boundary)
 		}
-		return result(older, newer), nil
+		return result(older, newer)
 	}
 	if boundary > 0 && boundary < replayBytes && !isRecordBoundary(replay, boundary) {
 		return nil, errors.New("History cursor is not a record boundary")
@@ -242,6 +283,7 @@ func (s *Store) pageFromState(id string, st *state, options PageOptions) (*Histo
 				return err
 			}
 			messages = append(messages, rec.Message)
+			observe(rec)
 			for key, tool := range rec.ToolCalls {
 				if _, exists := tools[key]; !exists {
 					tools[key] = tool
@@ -266,7 +308,7 @@ func (s *Store) pageFromState(id string, st *state, options PageOptions) (*Histo
 	if !latest {
 		newer = encodeCursor(id, generation, offset)
 	}
-	return result(older, newer), nil
+	return result(older, newer)
 }
 
 func outlineEntryOf(message *Message) OutlineEntry {

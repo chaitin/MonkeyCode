@@ -56,6 +56,7 @@ export type { SessionNotice, SessionStatus, SessionSummary, SessionView, ViewMes
 export { RECONNECT_BASE_MS, RECONNECT_MAX_MS, reconnectDelay }
 
 interface SessionsState {
+  forkChat(source: string, answer: string, destination: 'shared' | 'worktree', operationId: string): Promise<string>
   ready: boolean
   connectError: string | null
   /** 下一次自动重连的时间戳；没有排期时为 null */
@@ -792,6 +793,15 @@ export const useSessions = create<SessionsState>((set, get) => {
     designCatalog: (params = {}) => designCall<DesignCatalog>('design_catalog', { ...params }),
     designCatalogDetail: id => designCall<DesignCatalogItem>('design_catalog_detail', { id }),
 
+    forkChat: async (source, answer, destination, operationId) => {
+      const epoch = connection.epoch()
+      const agent = await connect()
+      if (!connection.current(epoch)) throw new Error('Account changed')
+      const result = await requestWithRecovery<NewSessionResponse>(agent, methods.agent.session.new, { cwd: '', mcpServers: [], _meta: { operationId, chatFork: { source, answer, destination } } })
+      if (!connection.current(epoch)) throw new Error('Account changed')
+      await acknowledgeOperation(result)
+      return result.sessionId
+    },
     create: async (cwd, text, options = {}, attachments = [], onCreated) => {
       if ((options.design || options.profile === 'monkeyai-design') && windowTarget()?.transport === 'relay' && !remoteDesignAvailable()) throw new Error(ErrorCode.remoteHostUnsupported)
       const current = connection.epoch()
