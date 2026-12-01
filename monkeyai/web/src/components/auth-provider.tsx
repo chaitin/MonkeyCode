@@ -10,7 +10,6 @@ import {
 import { clearHostCommands } from "@/lib/host-command"
 import { api } from "@/lib/api"
 import { AuthContext, type AuthUser } from "@/lib/auth-context"
-import { clearDeviceGrant, restoreDeviceGrant } from "@/lib/workspace-oauth"
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null)
@@ -29,10 +28,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }>("/api/auth/v1/session")
       if (request !== revision.current) return
       setSessionFailed(false)
-      const current = session.authenticated ? session.user : null
-      // 新账号不一定会打开设备页；在确认浏览器会话时就清理不匹配的授权。
-      restoreDeviceGrant(current?.id ?? null)
-      setUser(current)
+      setUser(session.authenticated ? session.user : null)
     } catch {
       if (request === revision.current) setSessionFailed(true)
     } finally {
@@ -49,7 +45,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const acceptLogin = useCallback((authenticated: AuthUser) => {
     revision.current++
-    restoreDeviceGrant(authenticated.id)
     setUser(authenticated)
     setSessionFailed(false)
     setIsLoading(false)
@@ -57,7 +52,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await api<void>("/api/auth/v1/logout", { method: "POST" })
-    clearDeviceGrant()
     revision.current++
     setSessionFailed(false)
     setIsLoading(false)

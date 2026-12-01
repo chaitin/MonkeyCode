@@ -1169,8 +1169,6 @@ export const es419 = {
     light: "Claro",
     dark: "Oscuro",
     system: "Sistema",
-    "century-blue": "Azul glaciar",
-    "textured-gray": "Gris esmerilado",
   },
   login: {
     "codeSent": "Si este correo cumple los requisitos, se enviará un código. Revisa tu bandeja de entrada.",
