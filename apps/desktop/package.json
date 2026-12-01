@@ -1,7 +1,7 @@
 {
   "name": "@monkeyai/desktop",
   "productName": "MonkeyAI",
-  "version": "26.1130.3",
+  "version": "26.1201.1",
   "private": true,
   "description": "MonkeyAI desktop host (Electron): window, tray, updater, runtime supervisor. UI lives in apps/web.",
   "author": "Chaitin",
