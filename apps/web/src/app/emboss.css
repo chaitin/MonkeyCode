@@ -571,6 +571,15 @@
   box-shadow: var(--emboss-inset-sm);
 }
 
+/* 只减淡创建项目的输入轮廓，保留错误状态的主题描边。 */
+:root[data-theme='century-blue'] .create-project-field:not([aria-invalid='true']):not(:has([aria-invalid='true'])) {
+  --emboss-inset-sm: inset 0 0 0 .5px var(--emboss-menu-border);
+}
+
+:root[data-theme='century-blue'] .create-project-field:not([aria-invalid='true']):not(:has([aria-invalid='true'])):is(:focus-visible, :has(:focus-visible)) {
+  --emboss-inset-sm: inset 0 0 0 1px oklch(0.82 0.012 250);
+}
+
 /* 组合框的内边距在输入和按钮上，外层再垫 14px 会把「选择」挤偏。
    创建项目这栏会自动聚焦，聚焦时也要留住凹槽，不能把边抹回弹窗底色。 */
 :root[data-theme='century-blue'] [data-slot='input-group']:not(.composer-surface):not([data-search-field]),
