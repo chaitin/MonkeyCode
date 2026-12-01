@@ -11,7 +11,7 @@ desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI �
 
 完整 build 调用 runtime.yml 的双架构矩阵，不再由 tag 触发第二次 runtime 构建。tag 构建并验收签名 runtime；仅通用版发布到原 runtime 上传根。分支仍构建与验收 development runtime，但没有签名 latest.json，不作为可分发 target。手动仅鸿蒙模式不触发 runtime 或资源包。
 
-末尾 resource-package 等待本次所有 job（允许有意跳过，不放行失败或取消），从共享 WebDAV 的 builds/.resource-input/<run_id>/ 读取各 job 最后写入的交接清单，流式下载并复核大小及 SHA-256；复用已上传安装包，不使用 GitHub Artifact。六个桌面目标和 Android 为必需，tag 还要求两个 runtime。Android 清单用于离线导入，不改变正式 OTA 的签名门禁；通用 tag 另读取该 tag 的 WebDAV 商店发布标记，有真实发布记录才收录对应的 iOS、鸿蒙清单，不含 IPA/HAP，不向 OEM 混入通用版的链接。ZIP 解压上限 5 GiB，顶层只有 manifest.json、client-dist-objects/。WebDAV 写 release/__packages__/<tag>.zip 或 <ProfileID>-<tag>.zip；无 tag 时用 v<客户端版本>-build-<run_id> 避免覆盖发行包。
+末尾 resource-package 等待本次所有 job（允许有意跳过，不放行失败或取消），从共享 WebDAV 的 builds/.resource-input/<run_id>/ 读取各 job 最后写入的交接清单，流式下载并复核大小及 SHA-256；复用已上传安装包，不使用 GitHub Artifact。六个桌面目标和 Android 为必需，tag 还要求两个 runtime。Android 清单用于离线导入，不改变正式 OTA 的签名门禁；通用 tag 另读取该 tag 的 WebDAV 商店发布标记，有真实发布记录才收录对应的 iOS、鸿蒙清单，不含 IPA/HAP，不向 OEM 混入通用版的链接。ZIP 解压上限 5 GiB，顶层只有 manifest.json、client-dist-objects/。最终 ZIP 不写 WebDAV。用 Actions Secret ARTIFACTS_OSSURL_API（完整 HTTPS /oss-url 地址，以 URL 用户名和密码携带服务账号及密钥，特殊字符需百分号编码）按组包时的 MONKEYAI_OEM_PROFILE 申请写链接：未指定 profile 用 release-default，指定 profile 用 release-cust，再流式 PUT。目标根由服务端映射，path 只传 <tag>.zip 或 <ProfileID>-<tag>.zip；无 tag 时用 v<客户端版本>-build-<run_id> 避免覆盖发行包。
 
 移动端 APP_RELEASE_URL Variable 使用公开 HTTPS 目录地址（如 `https://download.example.com/mobile/`），不带 release.json 或 release-<platform>.json 文件名；Babel 补末尾斜杠。Android/iOS 分别读取 release-android.json/release-ios.json，单文件内嵌版本详情；更改地址或协议需重编安装包。
 

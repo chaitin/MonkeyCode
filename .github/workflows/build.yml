@@ -1,6 +1,6 @@
 # [INPUT]: main/tag 源码与手动触发（可覆盖 npm/rustup/cargo 镜像）、self-hosted Linux/macOS/Windows runner、Android SDK、鸿蒙构建镜像与 WebDAV 配置。
 # [OUTPUT]: ARM64 prod/release APK、桌面和手机 release HAP（鸿蒙 tag 自动构建；手动勾选 build-ohos 时只出鸿蒙包）、双端未签名 .app、macOS arm64/x64、Windows x64、Linux x64/arm64 与 Win7 桌面安装包及 SHA256 清单；平台派发时另把 OEM profile 原件归档到 builds/oem/<profile>/<任务号>/.oem-profile/。
-# [POS]: 日常测试包与 tag 发行入口；完整构建在各端与 runtime 结束后汇总本次产物到 release/__packages__/。
+# [POS]: 日常测试包与 tag 发行入口；各端产物经 WebDAV 交接，最终资源包通过签发链接直传 OSS。
 # [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 name: build
 run-name: ${{ inputs.build-job-id && format('OEM {0}', inputs.build-job-id) || github.event.head_commit.message || github.ref_name }}
@@ -1055,15 +1055,7 @@ jobs:
         run: |
           python3 -B -m unittest discover -s .github/scripts -p test_resource_package.py
           python3 .github/scripts/resource_package.py
-      - name: 上传完整 ZIP 到 WebDAV
+      - name: 获取写入链接并将资源包直传 OSS
         env:
-          ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
-          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
-        run: |
-          node --input-type=module <<'NODE'
-          import { basename } from 'node:path'
-          import { webdavConfiguration, uploadWebdavFiles } from './scripts/artifact-webdav.mjs'
-          const config = webdavConfiguration(), path = process.env.RESOURCE_ZIP
-          await uploadWebdavFiles(config, new URL('release/__packages__/', config.base).href,
-            [{path, relative: [basename(path)]}])
-          NODE
+          ARTIFACTS_OSSURL_API: ${{ secrets.ARTIFACTS_OSSURL_API }}
+        run: node scripts/upload-resource-oss.mjs
