@@ -8,7 +8,10 @@ import { ResourceAvatar } from '@/features/settings/ResourceAvatar'
 import { ExpertAvatarFallback } from '@/features/settings/ExpertAvatarFallback'
 import { FileReference, MarkdownFileContext } from '@/shared/markdown/MarkdownFile'
 import { CreatedExpertActions } from './CreatedExpertActions'
-import { isCreationCall } from '@/features/sessions/CreatedResourceCard'
+import { isCreationCall, scheduleCreate } from '@/features/sessions/CreatedResourceCard'
+import { SchedulesPage } from '@/pages/SchedulesPage'
+import { ruleText } from '@/features/schedules/rule-text'
+import { wallTimeText } from '@/features/schedules/time-text'
 
 const expert = 'mcp__desktop_skills__ExpertCreate'
 const skill = 'mcp__desktop_skills__SkillCreate'
@@ -39,6 +42,34 @@ function ExpertIdentity({ id, name }: { id: string; name: string }) {
   </header>
 }
 
+
+function receiptTiming(plan: {rule: string; clock?: string; startDate?: string; endDate?: string}, language: string, t: Parameters<typeof ruleText>[2]) {
+  const singleDay = plan.startDate && plan.startDate === plan.endDate
+  const interval = plan.rule.startsWith('interval:')
+  const frequency = ruleText(singleDay && !interval ? 'once' : plan.rule, language, t)
+  const clock = typeof plan.clock === 'string' && !plan.rule.startsWith('cron:') && wallTimeText(plan.clock, language, singleDay || interval ? plan.startDate : undefined)
+  return [frequency, interval && clock ? t('schedule.dayFrom', {time: clock}) : clock].filter(Boolean).join(' · ')
+}
+
+function ScheduleReceipt({output}: {output?: string}) {
+  const { t, i18n } = useTranslation()
+  const [open, setOpen] = useState(false)
+  if (!output) return null
+  let plan
+  try { plan = JSON.parse(output) } catch { return null }
+  if (!plan || typeof plan.id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(plan.id) || typeof plan.name !== 'string' || !plan.name.trim() || typeof plan.rule !== 'string') return null
+  return <section data-creation-receipt="schedule" className="my-2 flex max-w-lg flex-col gap-2 rounded-xl border border-border bg-card px-4 py-3 text-card-foreground">
+    <span className="text-xs text-muted-foreground">{t('schedule.title')}</span>
+    <strong dir="auto" className="break-words text-sm">{plan.name}</strong>
+    {plan.enabled === false && <span className="text-xs text-muted-foreground">{t('schedule.pausedAtCreation')}</span>}
+    {typeof plan.prompt === 'string' && plan.prompt !== plan.name && <span dir="auto" className="line-clamp-2 break-words text-sm text-muted-foreground">{plan.prompt}</span>}
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-xs"><span className="text-muted-foreground">{[receiptTiming(plan, i18n.language, t), plan.zone].filter(Boolean).join(' · ')}</span>
+      <button type="button" aria-haspopup="dialog" className="rounded-md border border-border px-3 py-1 hover:bg-muted" aria-label={t('schedule.viewReceipt') + ' · ' + plan.name} onClick={() => setOpen(true)}>{t('schedule.viewReceipt')}</button>
+      {open && <SchedulesPage chatDetail={{id:plan.id, close:() => setOpen(false)}}/>}
+    </div>
+  </section>
+}
+
 function ExpertLibraryLink() {
   const { t } = useTranslation()
   const settings = useSettingsDialog()
@@ -56,8 +87,10 @@ export function CreatedResourceCard({call, sessionId}: {call: ToolCallView; sess
     void fetchToolOutput(sessionId, call.id).then(output => { if (active) setDetail({session: sessionId, id: call.id, output}) }, () => {})
     return () => { active = false }
   }, [sessionId, call.id, call.outputTruncated])
-  const result = receipt(call, call.outputTruncated ? (detail?.session === sessionId && detail.id === call.id ? detail.output : undefined) : call.output)
+  const output = call.outputTruncated ? (detail?.session === sessionId && detail.id === call.id ? detail.output : undefined) : call.output
+  const result = call.name === scheduleCreate ? undefined : receipt(call, output)
   const listed = useSettings(s => call.name === expert ? s.config?.server.experts.find(item => item.id === result?.id) : undefined)
+  if (call.name === scheduleCreate && isCreationCall(call)) return <ScheduleReceipt output={output} />
   if (!result) return null
   const inputDescription = call.name === expert && call.input && typeof call.input === 'object' && 'description' in call.input ? call.input.description : undefined
   const name = listed?.name ?? result.name

@@ -170,6 +170,8 @@ export default {
     originalChat: "استخدم نفس المحادثة دائمًا",
     pastSlot: "مجدول",
     paused: "مُجمَّدة",
+    pausedAtCreation: "متوقفة مؤقتًا عند الإنشاء",
+    viewReceipt: "عرض",
     pendingOccurrence: "لم يتم تسجيل تنفيذ لهذا الحدث بعد.",
     placeholder: "أعد وصفًا لما يجب فعله كل مرة، على سبيل المثال: تلخيص التحديثات الخاصة بمشروع هذا الأسبوع.",
     planDetail: "عرض تفاصيل الخطة",

@@ -123,7 +123,7 @@ func readingHistory(ctx context.Context, source *store.HistoryPage, mode, messag
 			tool := source.ToolCalls[p.ToolCallID]
 			sources := store.SearchSourcePreview(tool)
 			// 创建回执显示在消息中；角色设定与草稿全文仍留给按需读取的工具详情。
-			created := tool != nil && tool.Status == "completed" && tool.Output != nil && (tool.IsError == nil || !*tool.IsError) && (tool.Name == "mcp__desktop_skills__ExpertCreate" || tool.Name == "mcp__desktop_skills__SkillCreate" || tool.Name == "mcp__desktop_skills__ExpertWorkflowUpdate" || (tool.Name == "mcp__desktop_skills__expertSearch" || tool.Name == "mcp__desktop_skills__ExpertFind" || tool.Name == "mcp__desktop_skills__ExpertGet") && expertDetailReceipt(*tool.Output))
+			created := tool != nil && tool.Status == "completed" && tool.Output != nil && (tool.IsError == nil || !*tool.IsError) && (tool.Name == "mcp__desktop_schedules__CronCreate" || tool.Name == "mcp__desktop_skills__ExpertCreate" || tool.Name == "mcp__desktop_skills__SkillCreate" || tool.Name == "mcp__desktop_skills__ExpertWorkflowUpdate" || (tool.Name == "mcp__desktop_skills__expertSearch" || tool.Name == "mcp__desktop_skills__ExpertFind" || tool.Name == "mcp__desktop_skills__ExpertGet") && expertDetailReceipt(*tool.Output))
 			if fold && j < lastText && (p.Type == "thought" || p.Type == "text" || p.Type == "tool_call" && !created && len(sources) == 0 && (tool == nil || !inlineCall(tool.Name))) {
 				m.DeferredSteps++
 				continue

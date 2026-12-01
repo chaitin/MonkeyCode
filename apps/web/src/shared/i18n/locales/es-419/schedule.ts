@@ -169,6 +169,8 @@ export default {
     originalChat: "Usar siempre el mismo chat",
     pastSlot: "Programado",
     paused: "Pausado",
+    pausedAtCreation: "En pausa al crearse",
+    viewReceipt: "Ver",
     pendingOccurrence: "Aún no se ha registrado una ejecución para este momento.",
     placeholder: "Describe lo que hacer cada vez, por ejemplo: resumir las actualizaciones de este proyecto esta semana.",
     planDetail: "Ver detalles del plan",
