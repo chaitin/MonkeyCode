@@ -250,11 +250,14 @@ html:root[data-custom-background] .app-shell :is(
   border-color: transparent;
 }
 
-/* 对话和工具共用平面细线轮廓，不占位，也不以内外阴影制造不同层级。 */
+/* 对话保留壁纸轮廓；工具面板仅在浅色壁纸模式下绘制轮廓。 */
 html:root[data-custom-background] .app-shell .session-workspace .session-workspace-chat,
 html:root[data-custom-background] .app-shell .workbench-pane:not([hidden]) {
   background-color: var(--theme-surface-veil);
   box-shadow: none;
+}
+html:root[data-custom-background] .app-shell .session-workspace .session-workspace-chat,
+html:root:not(.dark)[data-custom-background] .app-shell .workbench-pane:not([hidden]) {
   outline: 1px solid color-mix(in oklab, var(--foreground) 6%, transparent);
   outline-offset: -1px;
 }

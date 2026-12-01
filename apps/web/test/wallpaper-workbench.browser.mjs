@@ -120,6 +120,11 @@ try {
         const pane = await select(tool)
         await checkCorners(page, pane, '22px', theme + '/' + phase + '/' + labels[tool])
         const colors = await read(pane)
+        const dark = await page.locator('html').evaluate(node => node.classList.contains('dark'))
+        if (dark) {
+          assert.equal(await pane.evaluate(node => getComputedStyle(node).borderTopWidth), '0px', labels[tool] + '无外框')
+          assert.equal(colors.outline.style, 'none', labels[tool] + '无外轮廓')
+        }
         if (phase === 'plain') plain[tool] = colors
         else if (phase === 'restored') assert.deepEqual(colors, plain[tool], theme + '：关闭壁纸恢复原主题 ' + labels[tool])
         else {
@@ -136,11 +141,11 @@ try {
           assert.deepEqual(colors.size, plain[tool].size, '轮廓不挤压内容或改变面板尺寸')
           assert.equal(colors.shadow, 'none', '工具外框不投影')
           assert.equal(colors.edgeShadow, 'none', '工具不再另叠模糊内阴影')
-          assert.deepEqual(colors.outline, chat.outline, '对话和四工具共用同一套平面轮廓')
-          assert.equal(colors.outline.width, '1px', '只保留一像素细轮廓')
-          assert.equal(colors.outline.style, 'solid')
-          assert.equal(colors.outline.offset, '-1px', '轮廓向内收，不占间隙')
-          assert.ok(alpha(colors.outline.color) > .03 && alpha(colors.outline.color) <= .08, '轮廓保持低透明度，不形成实色硬框')
+          if (!dark) assert.deepEqual(colors.outline, chat.outline, '浅色壁纸保留统一轮廓')
+          assert.equal(chat.outline.width, '1px', '对话保留一像素细轮廓')
+          assert.equal(chat.outline.style, 'solid')
+          assert.equal(chat.outline.offset, '-1px', '轮廓向内收，不占间隙')
+          assert.ok(alpha(chat.outline.color) > .03 && alpha(chat.outline.color) <= .08, '轮廓保持低透明度')
           assert.equal(alpha(colors.header), 0, '面板页头不重复铺底')
           for (const key of ['content', 'workspace', 'tabBody', 'surface', 'tree', 'gutter', 'browser', 'tabs', 'nav', 'canvas', 'terminal', 'viewport']) if (colors[key] !== null) assert.equal(alpha(colors[key]), 0, theme + '：内部 ' + key + ' 不重复叠底')
           assert.ok(colors.images.every(image => image === 'none'), '全部内容容器均不再铺渐变或纹理底，画布点阵除外')
@@ -186,13 +191,13 @@ try {
             const bounds = await pane.boundingBox()
             const clip = { x: Math.floor(bounds.x), y: Math.floor(bounds.y + bounds.height - 32), width: 32, height: 32 }
             const withEdge = await page.screenshot({ clip, animations: 'disabled' })
-            const hideEdge = await page.addStyleTag({ content: '.workbench-pane { outline: none !important; }' })
+            const hideEdge = await page.addStyleTag({ content: dark ? '.workbench-pane { outline: 1px solid white !important; outline-offset: -1px; }' : '.workbench-pane { outline: none !important; }' })
             let withoutEdge
             try { withoutEdge = await page.screenshot({ clip, animations: 'disabled' }) }
             finally { await hideEdge.evaluate(node => node.remove()) }
             const actual = await sharp(withEdge).ensureAlpha().raw().toBuffer()
             const reference = await sharp(withoutEdge).ensureAlpha().raw().toBuffer()
-            assert.ok(actual.some((value, index) => Math.abs(value - reference[index]) > 2), '不透明画布底色上仍能实际看见平面圆角轮廓')
+            assert.ok(actual.some((value, index) => Math.abs(value - reference[index]) > 2), '切换描边后画布圆角的实际像素发生变化')
             await viewport.evaluate(node => node.style.removeProperty('--canvas-bg'))
           }
           if (tool === 'browser') {
