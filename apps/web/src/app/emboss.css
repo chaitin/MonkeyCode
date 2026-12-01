@@ -10,6 +10,7 @@
  * 底色页签、素材视图、水印分段和生成方式的选中浮起改由滑板承担，选中按钮本身保持透明；设置弹窗里的页签滑板用平面悬停色。
  * 冰川蓝普通与设计对话输入卡片同步首页的微白底色、4% 黑色细描边和柔和阴影，内层透明，不重复铺底；壁纸仍沿用专用承托样式。
  * [POS]: app 的命名主题覆盖层；工作区圆角仅用于外层面板，工作台内部内容沿用直角；在共享样式后加载，保留画布节点装饰。
+ * 冰川蓝创建任务输入卡片外另铺一层淡极光：暖色只露在左上，冷蓝从右侧晕开，紫灰收在右下；光晕挂在外层，避开卡片圆角与 overflow，聚焦时略增强，进入对话后的输入框和日程表单不套。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 /* 磨砂灰仍用黏土浮雕：凸起靠左上高光和右下阴影，凹槽反过来。
@@ -348,6 +349,59 @@
   border-color: transparent;
   background: transparent;
   box-shadow: none;
+}
+
+/* 创建任务输入区外的一层淡极光：暖色只露在左上，冷蓝从右侧晕开，紫灰收在右下。
+   挂在外层是为了避开 composer-frame 的 overflow: hidden 和圆角；
+   不用 box-shadow，聚焦规则会整条替换它。
+   只在无壁纸时出现；带 data-new-session 的创建任务输入才用，进入对话后的输入和日程表单不套。 */
+:root[data-theme='century-blue']:not([data-custom-background]) .conversation-composer[data-new-session] .composer-stack::before,
+:root[data-theme='century-blue']:not([data-custom-background]) .conversation-composer[data-new-session] .composer-stack::after{
+  content: '';
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.85;
+  transition: opacity 180ms ease;
+}
+
+:root[data-theme='century-blue']:not([data-custom-background]) .conversation-composer[data-new-session] .composer-stack::before{
+  inset: -18px -18px -10px;
+  border-radius: 42px;
+  background:
+    radial-gradient(50% 78% at 4% 0%, oklch(0.88 0.05 45 / 0.55), oklch(0.88 0.05 45 / 0) 72%),
+    radial-gradient(40% 72% at 0% 78%, oklch(0.88 0.055 15 / 0.34), oklch(0.88 0.055 15 / 0) 72%),
+    radial-gradient(52% 88% at 100% 16%, oklch(0.82 0.085 235 / 0.66), oklch(0.82 0.085 235 / 0) 72%),
+    radial-gradient(60% 82% at 88% 100%, oklch(0.8 0.08 285 / 0.55), oklch(0.8 0.08 285 / 0) 74%),
+    radial-gradient(44% 66% at 34% 100%, oklch(0.88 0.05 195 / 0.44), oklch(0.88 0.05 195 / 0) 72%);
+  filter: blur(28px) saturate(112%);
+}
+
+:root[data-theme='century-blue']:not([data-custom-background]) .conversation-composer[data-new-session] .composer-stack::after{
+  inset: -4px -4px -2px;
+  border-radius: 28px;
+  background:
+    linear-gradient(112deg, oklch(0.88 0.05 45 / 0.38), oklch(0.88 0.05 45 / 0) 32%),
+    linear-gradient(248deg, oklch(0.84 0.08 235 / 0.44), oklch(0.84 0.08 235 / 0) 40%),
+    linear-gradient(0deg, oklch(0.83 0.07 285 / 0.34), oklch(0.83 0.07 285 / 0) 46%);
+  filter: blur(8px);
+}
+
+:root[data-theme='century-blue']:not([data-custom-background]) .conversation-composer[data-new-session] .composer-stack:focus-within::before,
+:root[data-theme='century-blue']:not([data-custom-background]) .conversation-composer[data-new-session] .composer-stack:focus-within::after{
+  opacity: 1;
+}
+
+:root[data-theme='century-blue']:not([data-custom-background]) :is(.schedule-editor, .schedule-prompt-entry) .conversation-composer .composer-stack::before,
+:root[data-theme='century-blue']:not([data-custom-background]) :is(.schedule-editor, .schedule-prompt-entry) .conversation-composer .composer-stack::after{
+  content: none;
+}
+
+@media (prefers-reduced-motion: reduce){
+  :root[data-theme='century-blue']:not([data-custom-background]) .conversation-composer[data-new-session] .composer-stack::before,
+  :root[data-theme='century-blue']:not([data-custom-background]) .conversation-composer[data-new-session] .composer-stack::after{
+    transition: none;
+  }
 }
 
 :root[data-theme='textured-gray'] .chat-message[data-role='user'] > .bg-primary{
