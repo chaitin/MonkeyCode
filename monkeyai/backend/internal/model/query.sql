@@ -4,7 +4,7 @@ SELECT
 FROM
     models
 WHERE
-    deleted_at IS NULL
+    deleted_at IS NULL AND kind <> 'embedding'
     AND ($1::text = ''
         OR ownership_type = $1::text)
 ORDER BY
@@ -13,7 +13,7 @@ ORDER BY
 -- name: PageModels :many
 SELECT *
 FROM models
-WHERE deleted_at IS NULL
+WHERE deleted_at IS NULL AND kind <> 'embedding'
     AND (sqlc.arg(filter)::jsonb ->> 'ownership' = ''
         OR ownership_type = sqlc.arg(filter)::jsonb ->> 'ownership')
     AND (strpos(lower(display_name), lower(sqlc.arg(filter)::jsonb ->> 'search')) > 0

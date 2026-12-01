@@ -22,6 +22,7 @@ try {
     locale: "zh-CN",
   })
   const errors = []
+  let savedKnowledgeModel = null
   let batchRestudyCheck = false
   const restudyRequests = []
   let documentRequests = 0
@@ -49,6 +50,11 @@ try {
         body = { product_name: "MonkeyAI" }
       } else if (pathname.endsWith("/license/status")) {
         body = { state: "valid" }
+      } else if (pathname === "/api/admin/v1/kb-models") {
+        body = {items: []}
+      } else if (pathname === "/api/admin/v1/kb-models/embedding") {
+        savedKnowledgeModel = route.request().postDataJSON()
+        body = {...savedKnowledgeModel, api_key: undefined, id: "configured", kind: "embedding", updated_at: "2026-12-01T00:00:00Z", api_key_configured: true, embedding_config: {dimension: 3}}
       } else if (pathname.endsWith("/settings")) {
         body = { settings: [] }
       } else if (pathname.endsWith("/resources/authorization-subjects")) {
@@ -152,6 +158,17 @@ try {
   await page.goto("http://admin.test/admin/resources/kb", {
     waitUntil: "networkidle",
   })
+  await page.getByRole("button", {name: "模型配置", exact: true}).click()
+  await page.getByRole("tab", {name: "向量模型", exact: true}).click()
+  await page.locator("#kb-model-name").fill("embedding-new")
+  await page.locator("#kb-model-url").fill("https://example.test/v1")
+  await page.locator("#kb-model-key").fill("test-secret")
+  await page.getByRole("button", {name: "保存", exact: true}).click()
+  await page.getByRole("dialog").waitFor({ state: "hidden" })
+  assert.equal(savedKnowledgeModel.model_id, "embedding-new")
+  assert.equal(savedKnowledgeModel.enabled, true)
+  assert.equal("revision" in savedKnowledgeModel, false)
+  assert.equal(savedKnowledgeModel.protocol, "openai_embeddings")
   await page.getByText("测试知识库", { exact: true }).click()
   await page.waitForURL("**/kb/11111111-1111-4111-8111-111111111111")
   await page.getByRole("button", { name: "修改信息", exact: true }).waitFor()

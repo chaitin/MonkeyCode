@@ -30,7 +30,6 @@ type fileImportInput struct {
 	TaskContext   string  `json:"task_context"`
 	Title         string  `json:"title"`
 	ParentID      *string `json:"parent_id"`
-	ModelID       string  `json:"model_id"`
 }
 
 func validateImportText(b []byte) (string, error) {
@@ -484,7 +483,7 @@ func (s *Service) writeOriginal(w http.ResponseWriter, r *http.Request, doc reso
 	disposition := "attachment"
 	if preview && (doc.String("file_type") == "pdf" || imageFileType(doc.String("file_type"))) {
 		disposition = "inline"
-		kind = map[string]string{"pdf": "application/pdf", "jpg": "image/jpeg", "png": "image/png"}[doc.String("file_type")]
+		kind = map[string]string{"pdf": "application/pdf", "jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}[doc.String("file_type")]
 	}
 	f, e := storage.Get(ctx, doc.String("storage_key"))
 	if e != nil {

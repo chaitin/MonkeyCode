@@ -1511,9 +1511,6 @@ export function ModelsPage() {
                             <TabsTrigger type="button" value="video">
                               {t("pages.models.videoKind")}
                             </TabsTrigger>
-                            <TabsTrigger type="button" value="embedding">
-                              {t("pages.models.embeddingKind")}
-                            </TabsTrigger>
                           </TabsList>
                         </Tabs>
                         <FieldGroup className="gap-4">
@@ -2077,7 +2074,7 @@ export function ModelsPage() {
         }
       >
         <div className="space-y-4">
-          {(["text", "image", "video", "embedding"] as const).map((kind) => {
+          {(["text", "image", "video"] as const).map((kind) => {
             const kindModels = models.filter((model) => model.kind === kind)
             if (kindModels.length === 0) return null
 
@@ -2092,9 +2089,7 @@ export function ModelsPage() {
                     icon={
                       kind === "text"
                         ? AiChat02Icon
-                        : kind === "embedding"
-                          ? Radar03Icon
-                          : AiImageIcon
+                        : AiImageIcon
                     }
                     strokeWidth={2}
                   />

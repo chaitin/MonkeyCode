@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/identity"
@@ -18,11 +17,11 @@ import (
 
 type ImageDescriber interface {
 	ImageModels(context.Context, string) ([]resource.Object, error)
-	DescribeImage(context.Context, string, string, string, []byte) (string, error)
+	DescribeImage(context.Context, string, string, []byte) (string, error)
 }
 
 func (s *Service) WithImageDescriber(v ImageDescriber) *Service { s.vision = v; return s }
-func imageFileType(t string) bool                               { return t == "jpg" || t == "png" }
+func imageFileType(t string) bool                               { return t == "jpg" || t == "png" || t == "webp" }
 
 func (s *Service) serveImageModels(w http.ResponseWriter, r *http.Request, admin bool) {
 	actor, ok := identity.UserFromContext(r.Context())
@@ -35,7 +34,7 @@ func (s *Service) serveImageModels(w http.ResponseWriter, r *http.Request, admin
 		return
 	}
 	if s.vision == nil {
-		resource.Fail(r.Context(), w, resource.Invalid("图片解析模型未配置"))
+		resource.Fail(r.Context(), w, resource.Invalid("知识库图片解析服务不可用"))
 		return
 	}
 	items, err := s.vision.ImageModels(r.Context(), actor.ID)
@@ -46,17 +45,17 @@ func (s *Service) serveImageModels(w http.ResponseWriter, r *http.Request, admin
 	resource.JSON(r.Context(), w, 200, resource.Object{"items": items})
 }
 
-func (s *Service) parseImageImport(ctx context.Context, c importContext, modelID string) (resource.Object, error) {
-	return s.processImageImport(ctx, c, modelID, false)
+func (s *Service) parseImageImport(ctx context.Context, c importContext) (resource.Object, error) {
+	return s.processImageImport(ctx, c, false)
 }
 
 // Keep the import lock through persistence for the unified import flow.
-func (s *Service) processImageImport(ctx context.Context, c importContext, modelID string, save bool) (resource.Object, error) {
-	if !imageFileType(c.Type) || strings.TrimSpace(modelID) == "" {
-		return nil, resource.Invalid("图片解析需要 JPG/PNG 原件和 model_id")
+func (s *Service) processImageImport(ctx context.Context, c importContext, save bool) (resource.Object, error) {
+	if !imageFileType(c.Type) {
+		return nil, resource.Invalid("图片解析需要 JPG/PNG/WebP 原件")
 	}
 	if s.vision == nil {
-		return nil, resource.Invalid("图片解析模型未配置")
+		return nil, resource.Invalid("知识库图片解析服务不可用")
 	}
 	// Bound the entire operation, including lock acquisition and permission checks.
 	ctx, cancel := context.WithTimeout(ctx, 100*time.Second)
@@ -125,7 +124,7 @@ func (s *Service) processImageImport(ctx context.Context, c importContext, model
 	if typ != c.Type || kind != c.MIME {
 		return nil, resource.Invalid("图片原件与导入凭证不匹配")
 	}
-	content, err := s.vision.DescribeImage(ctx, c.Actor, modelID, kind, data)
+	content, err := s.vision.DescribeImage(ctx, c.Actor, kind, data)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +138,7 @@ func (s *Service) processImageImport(ctx context.Context, c importContext, model
 	if err = s.importAccess(ctx, c); err != nil {
 		return nil, err
 	}
-	c.Purpose, c.ModelID, c.Hash = "result", modelID, convertedHash(content)
+	c.Purpose, c.Hash = "result", convertedHash(content)
 	token, err := s.signImport(c)
 	if err != nil {
 		return nil, err
@@ -158,7 +157,7 @@ func originalImageMetadata(doc resource.Object, admin bool) resource.Object {
 		prefix = "/api/admin/v1/kb/"
 	}
 	path := prefix + doc.String("kb_id") + "/documents/" + doc.String("id") + "/file/detail"
-	return resource.Object{"kb_id": doc.String("kb_id"), "document_id": doc.String("id"), "file_type": doc.String("file_type"), "mime_type": map[string]string{"jpg": "image/jpeg", "png": "image/png"}[doc.String("file_type")], "preview_url": path + "?preview=true", "download_url": path, "read_tool": "kb_get_document_image"}
+	return resource.Object{"kb_id": doc.String("kb_id"), "document_id": doc.String("id"), "file_type": doc.String("file_type"), "mime_type": map[string]string{"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}[doc.String("file_type")], "preview_url": path + "?preview=true", "download_url": path, "read_tool": "kb_get_document_image"}
 }
 
 func (s *Service) readMCPDocumentImage(ctx context.Context, actor string, args map[string]any) (resource.Object, error) {
@@ -195,7 +194,7 @@ func (s *Service) readMCPDocumentImage(ctx context.Context, actor string, args m
 	if err != nil {
 		return nil, err
 	}
-	if kind != map[string]string{"jpg": "image/jpeg", "png": "image/png"}[doc.String("file_type")] {
+	if kind != map[string]string{"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}[doc.String("file_type")] {
 		return nil, resource.Invalid("原图格式无效")
 	}
 	if _, err = s.GetAccessible(ctx, in.KB, actor); err != nil {

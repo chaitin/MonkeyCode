@@ -1,4 +1,4 @@
-export const knowledgeFileAccept = ".txt,.md,.markdown,.html,.htm,.svg,.csv,.docx,.xls,.xlsx,.pptx,.pdf,.jpg,.jpeg,.png"
+export const knowledgeFileAccept = ".txt,.md,.markdown,.html,.htm,.svg,.csv,.docx,.xls,.xlsx,.pptx,.pdf,.jpg,.jpeg,.png,.webp"
 export type ImportStage = "uploading" | "converting" | "saving" | "completed" | "failed" | "canceled"
 type ImportReply = {
   status: "pending" | "completed" | "failed"
@@ -20,7 +20,6 @@ export type FileImport = {
   task?: string
   uploadKey?: string
   startedAt?: number
-  modelID?: string
   documentID?: string
 }
 type Request = <T>(path: string, options: RequestInit) => Promise<T>
@@ -40,14 +39,13 @@ function delay(signal: AbortSignal, milliseconds: number) {
 // No file contents or derived body pass through client JSON. Pending work lives
 // only in this page's memory; aborting stops subsequent polling and saving.
 export async function importKnowledgeFile(item: FileImport, path: string, request: Request, signal: AbortSignal, changed: () => void, interval = 3000) {
-  const image = /\.(jpe?g|png)$/i.test(item.file.name)
+  const image = /\.(jpe?g|png|webp)$/i.test(item.file.name)
   const uploadTimeout = image ? 180_000 : 15 * 60_000
   const post = <T>(action: string, body: unknown) => request<T>(`${path}/${action}`, { method: "POST", body: JSON.stringify(body), signal: AbortSignal.any([signal, AbortSignal.timeout(action === "upload" ? uploadTimeout : 120_000)]) })
   const stage = (value: ImportStage) => { item.stage = value; item.error = undefined; changed() }
   signal.throwIfAborted()
   validateKnowledgeFile(item.file)
   if (item.documentID) return
-  if (image && !item.modelID) throw new Error("imageModelRequired")
   item.startedAt ??= Date.now()
   const budget = () => {
     signal.throwIfAborted()
@@ -72,7 +70,7 @@ export async function importKnowledgeFile(item: FileImport, path: string, reques
       reply = await post<ImportReply>("query", { task_context: item.task })
     } else if (item.upload) {
       stage("converting")
-      reply = await post<ImportReply>("upload", { import_context: item.upload.import_context, title: item.file.name, parent_id: item.parentID, model_id: item.modelID })
+      reply = await post<ImportReply>("upload", { import_context: item.upload.import_context, title: item.file.name, parent_id: item.parentID })
     } else {
       stage("uploading")
       const form = new FormData()
@@ -81,7 +79,6 @@ export async function importKnowledgeFile(item: FileImport, path: string, reques
       form.append("file", item.file)
       form.append("title", item.file.name)
       if (item.parentID) form.append("parent_id", item.parentID)
-      if (item.modelID) form.append("model_id", item.modelID)
       reply = await request<ImportReply>(`${path}/upload`, { method: "POST", body: form, signal: AbortSignal.any([signal, AbortSignal.timeout(uploadTimeout)]) })
     }
     signal.throwIfAborted()

@@ -28,35 +28,30 @@ type knowledgeVision struct {
 }
 
 func (v knowledgeVision) ImageModels(ctx context.Context, actor string) ([]resource.Object, error) {
-	items, err := v.services.models.AgentModels(ctx, actor)
+	m, err := v.services.knowledgeBases.ConfiguredModel(ctx, "vision")
 	if err != nil {
 		return nil, err
 	}
-	out := []resource.Object{}
-	for _, m := range items {
-		if m.Kind == model.KindText && m.SupportsVision {
-			out = append(out, resource.Object{"id": m.ID, "display_name": m.DisplayName, "protocol": m.Protocol})
-		}
-	}
-	return out, nil
+	return []resource.Object{{"id": m.ID, "display_name": m.ModelID, "protocol": m.Protocol}}, nil
 }
 
-func (v knowledgeVision) DescribeImage(ctx context.Context, actor, id, kind string, data []byte) (string, error) {
-	// Resolve as the authenticated importing user, never as a privileged service account.
-	m, err := v.services.modelRepo.Resolve(ctx, actor, id)
+func (v knowledgeVision) DescribeImage(ctx context.Context, actor, kind string, data []byte) (string, error) {
+	// Knowledge-base access was checked by the importer; model configuration is global.
+	m, err := v.services.knowledgeBases.ConfiguredModel(ctx, "vision")
 	if err != nil {
 		return "", err
 	}
-	if m.ID != id || m.Kind != model.KindText || !m.AdvancedConfig.SupportsVision {
-		return "", resource.Invalid("请选择有权使用且支持图片输入的文本模型")
+	id := m.ID
+	if m.Kind != model.KindText || !m.AdvancedConfig.SupportsVision {
+		return "", resource.Invalid("知识库视觉模型不支持图片解析，请检查视觉模型配置")
 	}
 	requestPath, body, err := visionRequest(m, kind, data)
 	if err != nil {
 		return "", err
 	}
 	resolver := proxy.ResolverFunc(func(run context.Context, _, requested string) (proxy.Target, error) {
-		// Re-resolve immediately before the gateway bills and sends the request.
-		current, err := v.services.modelRepo.Resolve(run, actor, id)
+		// Re-read before dispatch so a changed or disabled configuration cannot be used.
+		current, err := v.services.knowledgeBases.ConfiguredModel(run, "vision")
 		if err != nil {
 			return proxy.Target{}, err
 		}
@@ -72,7 +67,8 @@ func (v knowledgeVision) DescribeImage(ctx context.Context, actor, id, kind stri
 		}
 		return proxy.Target{ModelID: current.ID, OwnershipType: current.OwnershipType, UpstreamModel: current.ModelID, Protocol: string(current.Protocol), UserID: actor, BaseURL: current.BaseURL, ProxyURL: proxyURL, APIKey: current.APIKey}, nil
 	})
-	gateway := proxy.NewProxy(resolver, v.logger).WithTransport(proxy.GatewayTransport(v.services.settings.ModelBlockedCIDRs)).WithBilling(modelBilling{service: v.services.charges}).WithUsageRecorder(modelUsageRecorder{models: v.services.modelRepo})
+	// Knowledge-base vision is unmetered: do not attach billing or usage recorders.
+	gateway := proxy.NewProxy(resolver, v.logger).WithTransport(proxy.GatewayTransport(v.services.settings.ModelBlockedCIDRs))
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, requestPath, bytes.NewReader(body))
 	if err != nil {
 		return "", err
@@ -90,7 +86,7 @@ func (v knowledgeVision) DescribeImage(ctx context.Context, actor, id, kind stri
 		return "", err
 	}
 	if response.status != http.StatusOK || response.overflow {
-		return "", resource.Invalid("图片模型调用失败或响应过大，请检查模型、额度及图片限制；重试可能再次计费")
+		return "", resource.Invalid("知识库视觉模型调用失败或响应过大，请检查视觉模型配置及图片大小限制")
 	}
 	return visionDescription(m.Protocol, response.body.Bytes())
 }
@@ -98,7 +94,7 @@ func (v knowledgeVision) DescribeImage(ctx context.Context, actor, id, kind stri
 func visionRequest(m model.Model, kind string, data []byte) (string, []byte, error) {
 	encoded := base64.StdEncoding.EncodeToString(data)
 	url := "data:" + kind + ";base64," + encoded
-	tokens := min(m.AdvancedConfig.MaxOutputTokens, int64(8192))
+	tokens := m.AdvancedConfig.MaxOutputTokens
 	if tokens <= 0 {
 		return "", nil, resource.Invalid("模型输出 Token 上限未配置")
 	}
@@ -151,7 +147,7 @@ func visionDescription(protocol model.Protocol, body []byte) (string, error) {
 	switch protocol {
 	case model.ProtocolOpenAIChat:
 		if len(response.Choices) != 1 || response.Choices[0].Finish != "stop" || response.Choices[0].Message.Refusal != "" {
-			return "", resource.Invalid("图片解析未完整完成或模型拒绝")
+			return "", resource.Invalid("知识库视觉模型未完成图片解析或拒绝了请求")
 		}
 		text = response.Choices[0].Message.Content
 	case model.ProtocolOpenAIResponses:

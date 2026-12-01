@@ -1,3 +1,4 @@
+import { KbModelSettings } from "@/components/kb-model-settings"
 import { useMemo, useState, type FormEvent } from "react"
 import {
   BookOpenTextIcon,
@@ -220,11 +221,11 @@ export function KbPage() {
         userLabel={t("pages.knowledgeBases.userKnowledgeBase")}
         actions={
           remote.type === "system" ? (
-            <Dialog open={kbDialogOpen} onOpenChange={handleKbDialogOpenChange}>
+            <div className="ms-auto flex shrink-0 items-center gap-2"><KbModelSettings/><Dialog open={kbDialogOpen} onOpenChange={handleKbDialogOpenChange}>
               <DialogTrigger
                 render={
                   <Button
-                    className="ms-auto shrink-0"
+                    className="shrink-0"
                     onClick={() => {
                       setEditingKbId(null)
                       resetKbOptions()
@@ -349,8 +350,8 @@ export function KbPage() {
                   </DialogFooter>
                 </form>
               </DialogContent>
-            </Dialog>
-          ) : null
+            </Dialog></div>
+          ) : <KbModelSettings/>
         }
       >
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">

@@ -36,7 +36,7 @@ func acquireImportSlot(ctx context.Context, slots chan struct{}) (func(), error)
 }
 
 func multipartImportInput(formValue func(string) string) fileImportInput {
-	in := fileImportInput{Title: formValue("title"), ModelID: formValue("model_id")}
+	in := fileImportInput{Title: formValue("title")}
 	if parent := formValue("parent_id"); parent != "" {
 		in.ParentID = &parent
 	}
@@ -52,7 +52,7 @@ func (s *Service) startFileImport(ctx context.Context, c importContext, in fileI
 	if existing, err := s.mcpImportExisting(ctx, c); err != nil || existing != nil {
 		return existing, err
 	}
-	// Once an attempt has started, its title, destination, model and callback
+	// Once an attempt has started, its title, destination and callback
 	// deadline stay stable across retries, including a lost create response.
 	if c.Task == "" {
 		c.ImportTitle = strings.TrimSpace(in.Title)
@@ -64,12 +64,8 @@ func (s *Service) startFileImport(ctx context.Context, c importContext, in fileI
 		if err != nil {
 			return nil, err
 		}
-		c.ModelID = strings.TrimSpace(in.ModelID)
 		c.Task = c.DocumentID
 		c.TaskExpires = min(c.Expires, time.Now().Add(30*time.Minute).Unix())
-	}
-	if imageFileType(c.Type) && strings.TrimSpace(in.ModelID) != "" {
-		c.ModelID = strings.TrimSpace(in.ModelID)
 	}
 	if c.TargetParent != nil {
 		parent, err := s.documentInKB(ctx, c.KB, *c.TargetParent)
@@ -103,7 +99,7 @@ func (s *Service) startFileImport(ctx context.Context, c importContext, in fileI
 		return base, nil
 	}
 	if imageFileType(c.Type) {
-		saved, err := s.processImageImport(ctx, c, c.ModelID, true)
+		saved, err := s.processImageImport(ctx, c, true)
 		if err != nil {
 			return fail(err)
 		}
