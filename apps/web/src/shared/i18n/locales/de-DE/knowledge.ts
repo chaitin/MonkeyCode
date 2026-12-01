@@ -117,7 +117,7 @@ export default {
     clearSelection: "Auswahl löschen",
     collapseGroup: "Zusammenfalten {{name}}",
     content: "Inhalt",
-    contentLimit: "Der Dokumentinhalt überschreitet 1 MiB.",
+    contentLimit: "Der Dokumentinhalt überschreitet {{limit}} MiB.",
     counts: "Indexierte Dokumente: {{learned, number}} von {{total, number}}",
     create: "Neue Knowledge-Base",
     createDocument: "Neues Dokument",

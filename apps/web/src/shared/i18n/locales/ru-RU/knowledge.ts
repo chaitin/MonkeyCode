@@ -117,7 +117,7 @@ export default {
     clearSelection: "Очистить выбор",
     collapseGroup: "Свернуть {{name}}",
     content: "Содержимое",
-    contentLimit: "Содержимое ограничено 1 МиБ.",
+    contentLimit: "Содержимое ограничено {{limit}} МиБ.",
     counts: "Проиндексировано: {{learned, number}} из {{total, number}}",
     create: "Новая база знаний",
     createDocument: "Новый документ",

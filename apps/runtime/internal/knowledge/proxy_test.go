@@ -22,7 +22,7 @@ import (
 
 func TestProxyCarriesFullSizeImagePayload(t *testing.T) {
 	cwd := t.TempDir()
-	pixels := make([]byte, maxImageBytes)
+	pixels := make([]byte, maxUploadBytes)
 	copy(pixels, uploadPNG(t))
 	writeUploadFile(t, filepath.Join(cwd, "large.png"), pixels)
 	encoded := base64.StdEncoding.EncodeToString(pixels)

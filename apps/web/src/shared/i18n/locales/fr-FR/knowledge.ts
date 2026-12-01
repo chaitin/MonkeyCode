@@ -117,7 +117,7 @@ export default {
     clearSelection: "Effacer la sélection",
     collapseGroup: "Réduire {{name}}",
     content: "Contenu",
-    contentLimit: "Le texte du document dépasse 1 Mio.",
+    contentLimit: "Le texte du document dépasse {{limit}} Mio.",
     counts: "Documents indexés : {{learned, number}} sur {{total, number}}",
     create: "Nouvelle base de connaissances",
     createDocument: "Nouveau document",

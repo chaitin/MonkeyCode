@@ -1,14 +1,14 @@
 /**
  * [INPUT]: 依赖账号目录客户端、目录组树与筛选、知识库图标与文件类型图标、共享浮层和滚动条显隐、目录、阅读与原地编辑组件。
  * [OUTPUT]: 按回执到达时的窗口语言提示索引入队与操作失败。提供整个知识库页面，目录和正文独立滚动，按权限阅读与文档及文件夹操作、拖放排序与批量移动删除；批量入口用图标，选择摘要和动作分行，超限时按钮标明选择前几项。文档均可按内容写权限重命名，按正文编辑标志展示编辑入口，按目标目录导入原件，窄窗阅读时可返回所在目录。
- * 目录标题行承载文件夹与批量操作。固定路径栏为展开的原件预览提供操作位置，读者和作者共用。
+ * 目录标题行承载文件夹与批量操作。固定路径栏为展开的原件预览提供操作位置。失败状态与更多菜单共用按内容写权限开放的重新学习操作。
  * [POS]: 知识库浏览边界；取得目录后才报告当前层级的条目数。单行页头按需展开简介，正文原地编辑并确认未保存离开，专注模式收起目录与页头。删除失败沿用当前窗口的错误译文。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowRight01Icon, LibraryIcon, Folder01Icon, FolderAddIcon, Upload01Icon, LockKeyIcon, CheckListIcon, Cancel01Icon, FolderTransferIcon, Delete02Icon, InformationCircleIcon } from '@hugeicons/core-free-icons'
+import { ArrowRight01Icon, LibraryIcon, Folder01Icon, FolderAddIcon, Upload01Icon, LockKeyIcon, CheckListIcon, Cancel01Icon, FolderTransferIcon, Delete02Icon, InformationCircleIcon, RefreshIcon } from '@hugeicons/core-free-icons'
 import { KNOWLEDGE_DOCUMENT_STATUSES, KNOWLEDGE_BATCH_LIMIT } from '@monkeyai/protocol'
 import type { KnowledgeBase, KnowledgeDocumentStatus, KnowledgeDocumentSummary } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
@@ -90,6 +90,33 @@ export function KnowledgeBaseDetails({ client, kb, userId, onRefresh, accessErro
     return () => { stopBody?.(); stopDirectory?.() }
   }, [readable, editing?.kind])
   const canWrite = writable && Boolean(state.data) && !state.error && !moving && !operation && !editing
+  const canRestudy = writable && versioned && selected && selected.node_type !== 'folder'
+  const restudyDisabled = !canWrite || state.loading
+  async function restudy() {
+    if (!canRestudy || restudyDisabled || movingRef.current) return
+    movingRef.current = true
+    setMoving(true)
+    try {
+      await client.restudyDocument(kb.id, selected.id)
+      if (alive.current) {
+        toast.success(i18n.t('settings.knowledgeBases.restudyQueued'))
+        state.refresh()
+      }
+    } catch (error) {
+      if (alive.current) {
+        toast.error(knowledgeWriteError(error, i18n.t))
+        onRefresh?.()
+      }
+    } finally {
+      movingRef.current = false
+      if (alive.current) setMoving(false)
+    }
+  }
+  const restudyLabel = t('settings.knowledgeBases.restudy')
+  const restudyAction = canRestudy && selected.status === 'failed' && <Button type="button" variant="secondary" size="xs"
+    className="knowledge-restudy" aria-label={restudyLabel} title={restudyLabel} disabled={restudyDisabled} onClick={() => void restudy()}>
+    <HugeiconsIcon icon={RefreshIcon} size={14} aria-hidden="true" /><span>{restudyLabel}</span>
+  </Button>
   function selectRaw(id: string | null) { setSelectedId(id); if (body.current) body.current.scrollTop = 0 }
   function closeEditor() { setEditing(null); setFocused(false) }
   function select(id: string | null) {
@@ -220,17 +247,14 @@ export function KnowledgeBaseDetails({ client, kb, userId, onRefresh, accessErro
               {canWrite && <ResourceActions name={selected.title} onDelete={selected.node_type !== 'folder' || !selected.children.length ? () => setDeleting(selected) : undefined}>
                 <DropdownMenuItem onClick={() => setEditing({ kind: 'name', node: selected })}>{t('settings.knowledgeBases.rename')}</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setOperation({ action: 'move', ids: [selected.id] })}>{t('settings.knowledgeBases.move')}</DropdownMenuItem>
-                {versioned && selected.node_type !== 'folder' && <DropdownMenuItem onClick={() => {
-                  setMoving(true)
-                  void client.restudyDocument(kb.id, selected.id).then(() => { if (alive.current) { toast.success(i18n.t('settings.knowledgeBases.restudyQueued')); state.refresh() } }).catch(error => { if (alive.current) { toast.error(knowledgeWriteError(error, i18n.t)); onRefresh?.() } }).finally(() => { if (alive.current) setMoving(false) })
-                }}>{t('settings.knowledgeBases.restudy')}</DropdownMenuItem>}
+                {canRestudy && <DropdownMenuItem disabled={restudyDisabled} onClick={() => void restudy()}>{restudyLabel}</DropdownMenuItem>}
                 {selected.node_type === 'folder' && selected.children.length > 0 && <DropdownMenuItem variant="destructive" onClick={() => setOperation({ action: 'delete', ids: [selected.id] })}>{t('settings.common.remove')}</DropdownMenuItem>}
               </ResourceActions>}
             </div>}
             </div>
             <div ref={body} className="knowledge-detail-scroll auto-hide-scrollbar">
               {Boolean(state.error) && <KnowledgeError error={state.error} onRetry={state.refresh} />}
-              {selected && selected.node_type !== 'folder' ? <KnowledgeDocumentPreview key={selected.id} client={client} kbId={kb.id} doc={selected} toolbar={previewToolbar} /> : <div className="knowledge-folder-view">
+              {selected && selected.node_type !== 'folder' ? <KnowledgeDocumentPreview key={selected.id} client={client} kbId={kb.id} doc={selected} toolbar={previewToolbar} restudyAction={restudyAction} /> : <div className="knowledge-folder-view">
                 <header className="knowledge-reader-header"><div className="knowledge-reader-meta"><HugeiconsIcon icon={selected ? Folder01Icon : LibraryIcon} size={18} /><span>{t(selected ? 'settings.knowledgeBases.folder' : 'settings.knowledgeBases.allMaterials')}</span></div><h2>{selected?.title ?? kb.name}</h2>
                   {state.data && <p>{t('settings.knowledgeBases.entryCount', { count: children.length })}</p>}
                 </header>

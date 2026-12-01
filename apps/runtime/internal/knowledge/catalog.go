@@ -1,6 +1,6 @@
 // [INPUT]: 依赖服务端 tools/list JSON、会话选库、连接器工具开关与图片路径参数适配。
-// [OUTPUT]: 从顶层 kb_id/kb_ids schema 生成范围规则；图片上传改为 source_path，保留目录分页及其他元数据。
-// [POS]: policy.go 的工具发现边界；列表、标签、创建库和图片上传采用已核对的独立规则。
+// [OUTPUT]: 从顶层 kb_id/kb_ids schema 生成范围规则；图片引用与原件导入改为 source_path，保留目录分页及其他元数据。
+// [POS]: policy.go 的工具发现边界；列表、标签、创建库和两种文件上传采用已核对的独立规则。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package knowledge
 
@@ -146,6 +146,9 @@ func (p *toolPolicy) toolRule(name string, tool map[string]json.RawMessage) (too
 		return toolRule{}, false
 	}
 	if name == imageUploadTool && (!rule.single || rule.multiple || !imageUploadSchema(tool, schema, properties, required)) {
+		return toolRule{}, false
+	}
+	if name == fileImportTool && (!rule.single || rule.multiple || !fileImportSchema(tool, schema, properties, required)) {
 		return toolRule{}, false
 	}
 	schema["properties"], _ = json.Marshal(properties)

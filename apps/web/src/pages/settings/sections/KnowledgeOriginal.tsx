@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖文档格式、账号原件读取、桌面 Office 视口、系统保存对话框及详情页的路径栏。
- * [OUTPUT]: 提供文件封面和路径栏操作。按选择读取或保存原件，受控模式由 HTML 或 SVG 阅读器展开正文。专注切换保留视口。
+ * [OUTPUT]: 提供文件封面和路径栏操作。按选择读取或保存原件，受控模式由 HTML 或 SVG 阅读器展开正文。专注切换保留视口。有原件却缺少地址时提示不可用。
  * [POS]: 知识库阅读页的原件操作；服务端地址和账号凭证不进入预览器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -97,7 +97,7 @@ export function KnowledgeOriginal({ client, doc, status, toolbar, readingControl
     {doc.url && doc.has_original ? <Button size={dock ? 'icon-sm' : 'sm'} variant={dock || preview ? 'ghost' : 'outline'} disabled={busy} aria-label={downloadLabel}
       title={dock ? [downloadLabel, sizeLabel].filter(Boolean).join(' · ') : undefined} onClick={() => void open(true)}>
       <HugeiconsIcon icon={Download04Icon} size={16} aria-hidden="true" />{!dock && downloadLabel}
-    </Button> : !readingControls && <span>{t('settings.knowledgeBases.originalUnavailable')}</span>}
+    </Button> : (doc.has_original || !readingControls) && <span>{t('settings.knowledgeBases.originalUnavailable')}</span>}
   </div>
   return <section className="knowledge-original" aria-label={doc.title} data-expanded={expanded || undefined} data-inline={inline || undefined} aria-busy={busy}>
     <header className="knowledge-original-cover">

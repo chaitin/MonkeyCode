@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖知识库目录纯函数、账号客户端、真实页面和隔离 DOM。缺省图标客户端保持隔离且不读取图片。
- * [OUTPUT]: 验证排序邻居、循环拒绝、批量祖先合并、格式兼容和部分失败重试。
+ * [OUTPUT]: 验证排序邻居、循环拒绝、批量祖先合并、格式兼容和部分失败重试。核对学习失败文档的重试权限、重复提交与入队刷新。
  * [POS]: 知识库写入与阅读回归；替换传输，不写真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -143,6 +143,60 @@ test('writable directory offers selection and moves editing into the fixed toolb
     assert.equal(container.querySelector('[draggable=true]'), null)
     assert.doesNotMatch(container.textContent!, /settings.knowledgeBases.batch/)
   } finally { await React.act(async () => root.unmount()); container.remove() }
+})
+
+test('学习失败就地重试沿用写权限；请求在途与入队刷新期间防止重复提交', async t => {
+  const { KnowledgeBaseDetails } = loader.load(loader.source('pages/settings/sections/KnowledgeBaseDetails.tsx'))
+  const doc = { id: 'doc', title: '资料.txt', file_type: 'txt', content_editable: false, status: 'failed' }
+  const calls: string[][] = []
+  let finishRequest!: () => void, rejectRequest!: (error: Error) => void
+  let finishRefresh!: () => void, refreshPermissions = 0
+  const client = {
+    directory: async () => {
+      if (calls.length === 2) await new Promise<void>(resolve => { finishRefresh = resolve })
+      return [{ ...doc }]
+    },
+    document: async () => ({ ...doc, content: '文档正文' }),
+    restudyDocument: (kbId: string, docId: string) => {
+      calls.push([kbId, docId])
+      return new Promise<void>((resolve, reject) => { finishRequest = resolve; rejectRequest = reject })
+    },
+  }
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove() })
+  const render = (canWrite?: boolean) => React.act(async () => root.render(React.createElement(KnowledgeBaseDetails, {
+    client, userId: 'me', onRefresh: () => { refreshPermissions++ },
+    kb: { id: 'kb', name: 'KB', ownership_type: 'user', user: { id: canWrite === undefined ? 'me' : 'other' },
+      permissions: canWrite === undefined ? undefined : { can_read: true, can_write_content: canWrite } },
+  })))
+  const retry = () => container.querySelector<HTMLButtonElement>('.knowledge-reader button[aria-label="settings.knowledgeBases.restudy"]')
+  await render()
+  await React.act(async () => container.querySelector<HTMLElement>('[data-node-id=doc]')!.click())
+  assert.ok(container.querySelector('.knowledge-reader-meta [data-status=failed]'))
+  assert.equal(retry(), null)
+  await render(false)
+  assert.equal(retry(), null)
+  await render(true)
+  const button = retry()!
+  assert.ok(button.previousElementSibling?.matches('[data-status=failed]'))
+  await React.act(async () => { button.click(); button.click() })
+  assert.deepEqual(calls, [['kb', 'doc']])
+  assert.ok(button.disabled)
+  await React.act(async () => rejectRequest(new Error('kb_write_forbidden')))
+  assert.equal(refreshPermissions, 1)
+  await render(false)
+  assert.equal(retry(), null)
+  await render(true)
+  assert.equal(retry()!.disabled, false)
+  await React.act(async () => retry()!.click())
+  await React.act(async () => finishRequest())
+  assert.ok(retry()!.disabled)
+  await React.act(async () => retry()!.click())
+  assert.equal(calls.length, 2)
+  doc.status = 'pending'
+  await React.act(async () => finishRefresh())
+  assert.ok(container.querySelector('.knowledge-reader-meta [data-status=pending]'))
+  assert.equal(retry(), null)
 })
 
 test('超过批量上限时标明前几项，取消一项后可改选另一项', { timeout: UI_TEST_TIMEOUT }, async () => {

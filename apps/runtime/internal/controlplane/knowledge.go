@@ -1,6 +1,6 @@
 // [INPUT]: 依赖账号 API、知识库权限、强 ETag 校验和图标表单编码。
 // [OUTPUT]: 提供知识库及目录节点的分页读取和按权限写入；图标随元信息保存，正文图片委托账号读取，保留原 ETag、文档版本和父节点。整库保存区分正式版本与待审草稿。重命名只提交标题和读取版本。原件读取和文件导入交给 knowledge_files。
-// [POS]: 知识库控制面适配。JSON 请求固定访问原路径，移动、删除和重学委托 knowledge_operations。
+// [POS]: 知识库控制面适配。正文创建、更新和读取共用 16 MiB 正文预算。JSON 请求固定访问原路径，移动、删除和重学委托 knowledge_operations。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
 
@@ -20,10 +20,11 @@ import (
 )
 
 const (
-	knowledgeDocumentMaxBytes = 1 << 20
+	knowledgeMetadataMaxBytes = 1 << 20
+	knowledgeDocumentMaxBytes = 16 << 20
 	knowledgeJSONMaxBytes     = 8 << 20
 	// 服务端提取的正文最多 16 MiB，每个字节最多可编码为六字节 JSON 转义。
-	knowledgeImportedDocumentJSONMaxBytes = 6*(16<<20) + (1 << 20)
+	knowledgeDocumentJSONMaxBytes = 6*knowledgeDocumentMaxBytes + (1 << 20)
 )
 
 var ErrKnowledgeInput = errors.New("invalid_knowledge_input")
@@ -121,8 +122,18 @@ func knowledgeInput(input any, document bool, documentID string) (map[string]any
 			if n, valid := safeInteger(value); !valid || n < 0 || n > knowledgeDocumentMaxBytes {
 				return nil, ErrKnowledgeInput
 			}
-		} else if text, valid := value.(string); !valid || !utf8.ValidString(text) || len(text) > knowledgeDocumentMaxBytes {
-			return nil, ErrKnowledgeInput
+		} else {
+			text, valid := value.(string)
+			limit := knowledgeMetadataMaxBytes
+			if key == "content" {
+				limit = knowledgeDocumentMaxBytes
+				if strings.IndexByte(text, 0) >= 0 {
+					return nil, ErrKnowledgeInput
+				}
+			}
+			if !valid || len(text) > limit || !utf8.ValidString(text) {
+				return nil, ErrKnowledgeInput
+			}
 		}
 	}
 	nameKey := "name"
@@ -320,8 +331,8 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 		return c.knowledgeDetail(ctx, id, options)
 	}
 	limit := int64(knowledgeJSONMaxBytes)
-	if documents && documentID != "" {
-		limit = knowledgeImportedDocumentJSONMaxBytes
+	if documents {
+		limit = knowledgeDocumentJSONMaxBytes
 	}
 	out, _, err := c.readKnowledgeJSON(ctx, path, options, limit)
 	if err == nil && documents && (out["kb_id"] != id || (documentID != "" && out["id"] != documentID)) {

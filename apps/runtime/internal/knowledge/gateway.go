@@ -1,4 +1,4 @@
-// [INPUT]: 依赖既有 MCP 入口、账号身份、选库预检查询、会话工作目录与显式选择。
+// [INPUT]: 依赖既有 MCP 入口、账号身份、选库预检查询、会话 ID 与工作目录与显式选择。
 // [OUTPUT]: 提供 Gateway 与知识库停用错误；签发会话凭据，撤销旧连接并代理原始 MCP 流量。
 // [POS]: 会话凭据与连接生命周期边界；范围检查交给 policy.go，业务操作和权限归服务端。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -93,6 +93,7 @@ func (g *Gateway) Bind(sessionID, cwd string, upstream engine.MCPServer, ids []s
 		ctx, cancel := context.WithCancel(context.Background())
 		policy := newToolPolicy(clean, upstream, g.userID)
 		policy.cwd = cwd
+		policy.sessionID = sessionID
 		policy.proxy = newProxy(target, maps.Clone(upstream.Headers), policy.catalogResponse)
 		entry = &scope{token: rand.Text(), fingerprint: string(fingerprint), proxy: policy, ctx: ctx, cancel: cancel}
 		g.sessions[sessionID], g.tokens[entry.token] = entry, entry

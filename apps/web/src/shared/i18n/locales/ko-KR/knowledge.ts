@@ -117,7 +117,7 @@ export default {
     clearSelection: "선택 지우기",
     collapseGroup: "그룹 {{name}} 축소",
     content: "내용",
-    contentLimit: "본문이 1 MiB를 초과합니다.",
+    contentLimit: "본문이 {{limit}} MiB를 초과합니다.",
     counts: "검색 가능한 문서: {{learned, number}} / {{total, number}}",
     create: "새 지식 베이스",
     createDocument: "새 문서",

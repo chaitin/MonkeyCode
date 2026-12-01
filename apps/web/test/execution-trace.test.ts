@@ -75,6 +75,7 @@ function fixture(extra: Record<string, unknown> = {}) {
     '@/shared/markdown/MarkdownFile': { FileReference: 'FileReference', MarkdownFileContext: { value: null, Provider: 'MarkdownFilesProvider' } },
     './message-blocks': blocks,
     './CreatedResourceCard': { isCreationCall: () => false },
+    './KnowledgeResultImage': { isKnowledgeImageCall: () => false, KnowledgeResultImage: 'KnowledgeResultImage' },
     './conversation-search-text': searchText,
     './useMessageFiles': { useMessageFiles: () => undefined },
     './ActivityViewport': { ActivityViewport: 'ActivityViewport' },
@@ -1161,6 +1162,17 @@ test('an image row pages one picture at a time and stops at either end', () => {
   assert.equal(imageRowStep(0, [0, 280], -1), undefined)
   assert.equal(imageRowStep(0, [], 1), undefined)
   assert.equal(imageRowStep(Number.NaN, [0], 1), undefined)
+})
+
+test('知识库原图入口随成功调用显示在消息中', () => {
+  const f = fixture({ './KnowledgeResultImage': {
+    isKnowledgeImageCall: (call?: { status: string }) => call?.status === 'completed', KnowledgeResultImage: 'KnowledgeResultImage',
+  } })
+  const call = { id: 'doc-image', name: 'mcp__kb__kb_get_document_image', status: 'completed' }
+  const tree = f.assistant({ sessionId: 's', parts: [{ type: 'tool_call', toolCallId: call.id }], toolCalls: { [call.id]: call }, running: false, streaming: false })
+  const images = elements(tree).filter(node => node.type === 'KnowledgeResultImage')
+  assert.equal(images.length, 1)
+  assert.deepEqual(images[0].props, { sessionId: 's', call })
 })
 
 test('generated images from separate execution steps share one gallery after the reply text', () => {

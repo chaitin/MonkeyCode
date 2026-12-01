@@ -117,7 +117,7 @@ export default {
     clearSelection: "選択をクリア",
     collapseGroup: "{{name}} を折りたたむ",
     content: "コンテンツ",
-    contentLimit: "本文のサイズが 1 MiB を超えています。",
+    contentLimit: "本文のサイズが {{limit}} MiB を超えています。",
     counts: "検索可能な文書：{{learned, number}} / {{total, number}}",
     create: "新しいワークスペース",
     createDocument: "新しいドキュメント",

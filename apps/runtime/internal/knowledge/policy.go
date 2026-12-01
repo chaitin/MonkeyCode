@@ -1,6 +1,6 @@
-// [INPUT]: 依赖会话选库、服务端工具目录、连接器工具开关、图片文件适配与 MCP 代理。
-// [OUTPUT]: 按已发现的范围规则检查调用并提示误用的范围字段；补齐 kb_ids，并将图片路径转为服务端上传参数。
-// [POS]: 本地 MCP 范围边界；catalog.go 识别规则，selection.go 聚合所选库，image_upload.go 读取会话图片。
+// [INPUT]: 依赖会话选库、服务端工具目录、连接器工具开关、图片与原件文件适配及 MCP 代理。
+// [OUTPUT]: 按已发现的范围规则检查调用并提示误用的范围字段；补齐 kb_ids，并将图片和原件路径转为服务端上传参数。
+// [POS]: 本地 MCP 范围边界；catalog.go 识别规则，selection.go 聚合所选库，文件适配在选库校验后执行。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package knowledge
 
@@ -35,6 +35,7 @@ type toolPolicy struct {
 	states     map[string]bool
 	filter     *engine.ToolFilter
 	userID     string
+	sessionID  string
 	cwd        string
 	proxy      *mcpProxy
 }
@@ -170,6 +171,12 @@ func (p *toolPolicy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			changed = true
+		} else if name == fileImportTool {
+			changed, err = p.fileImportArguments(r.Context(), args)
+			if err != nil {
+				policyReply(w, id, nil, err)
+				return
+			}
 		}
 		if changed {
 			params["arguments"], _ = json.Marshal(args)

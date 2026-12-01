@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 Tiptap 编辑器、知识库表单与隔离 DOM，账号写入使用内存替身。缺省图标客户端保持隔离且不读取图片。
- * [OUTPUT]: 验证 Markdown 往返、视图切换、焦点、草稿与离开保护，以及导入中的十语错误、精确用量、保存载荷和异步入队回执。编辑器读入文件保留文档来源。文件和文件夹从更多菜单改名，文档提交打开时的版本。
+ * [OUTPUT]: 验证 Markdown 往返、视图切换、焦点、草稿与离开保护，以及导入中的十语错误、精确用量、保存载荷和异步入队回执。编辑器读入文件保留文档来源，长 Markdown 在源码视图完整保存。文件和文件夹从更多菜单改名，文档提交打开时的版本。
  * [POS]: 知识库正文编辑回归；不连接真实账号或改写服务端文档。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -394,4 +394,26 @@ test('文件和文件夹从更多菜单改名，PDF 只提交标题和打开时�
   assert.equal(document.querySelector('[role=dialog]'), null)
   await openRename(folder.title)
   assert.equal(document.querySelector<HTMLInputElement>('#kb-folder-name')?.value, folder.title)
+})
+
+test('large saved Markdown opens in source and submits its full UTF-8 content with the original revision', { timeout: UI_TEST_TIMEOUT }, async t => {
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove() })
+  const content = '长文\n'.repeat(160_000)
+  const doc = { title: '长文', content, file_type: 'md', source_type: 'file', revision: 9, content_editable: true }
+  const writes: Record<string, unknown>[] = []
+  const client = {
+    document: async () => doc,
+    saveDocument: async (_id: string, input: Record<string, unknown>) => { writes.push(input); return { id: 'd' } },
+  }
+  await React.act(async () => root.render(React.createElement(KnowledgeDocumentEditor, {
+    client, id: 'kb', documentId: 'd', versioned: true, onSaved() {}, onClose() {},
+  })))
+  await dom.settle()
+  assert.equal(container.querySelector<HTMLTextAreaElement>('textarea#kb-doc-content')?.value, content)
+  await React.act(async () => container.querySelector('form')!.requestSubmit())
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0].content, content)
+  assert.equal(writes[0].size_bytes, Buffer.byteLength(content))
+  assert.equal(writes[0].expected_revision, 9)
 })

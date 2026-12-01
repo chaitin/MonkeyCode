@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实阅读页和导入弹窗、隔离 DOM、可观察的账号与宿主调用。
- * [OUTPUT]: 验证原件按需读取、操作归位、专注切换复用视口，以及上传进度与重试上下文。 核对大文件封面、HTML 脚本开关、SVG 图片和源码切换。
- * [POS]: 多格式知识库的交互回归，覆盖 HTML 页面与源码、目录图标、长文本分块、Markdown 按需排版、原件下载与导入重试。
+ * [OUTPUT]: 验证原件按需读取、操作归位、专注切换复用视口，以及上传进度与重试上下文。核对封面学习失败详情、HTML 脚本开关、SVG 图片和源码切换。
+ * [POS]: 聊天取图验证按需读取和回执归属。多格式知识库的交互回归，覆盖 HTML 页面与源码、目录图标、长文本分块、Markdown 按需排版、原件下载与导入重试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { after, test } from 'node:test'
@@ -98,12 +98,19 @@ test('HTML 默认静态，显式启停脚本，旧 HTM 与大文件共用阅读�
   const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
   t.after(async () => { await React.act(async () => root.unmount()); container.remove() })
   const content = '<!doctype html><html lang="zh-CN"><style>p{color:green}</style><p>团队报价</p><script>document.title="报价"</script></html>'
-  let doc = { id: 'price', title: '报价.HTM', source_type: 'file', status: 'learned', revision: 1, content, has_original: false }
+  let doc = { id: 'price', title: '报价.HTM', source_type: 'file', status: 'learned', error_message: '', revision: 1, content, has_original: false }
   const client = { document: async () => doc }
   const render = () => React.act(async () => root.render(React.createElement(KnowledgeDocumentPreview, { client, kbId: 'kb', doc })))
   await render()
   const frame = container.querySelector('iframe')!
   assert.equal(frame.title, '报价.HTM')
+  assert.doesNotMatch(container.textContent!, /originalUnavailable/)
+  doc = { ...doc, has_original: true, revision: 2 }
+  await render()
+  assert.match(container.textContent!, /originalUnavailable/)
+  assert.equal(container.querySelector(`button[aria-label="${kb}downloadOriginal"]`), null)
+  doc = { ...doc, has_original: false, revision: 3 }
+  await render()
   const policyFor = (outer: HTMLIFrameElement) => {
     const wrapper = document.createElement('template')
     wrapper.innerHTML = outer.srcdoc
@@ -129,13 +136,23 @@ test('HTML 默认静态，显式启停脚本，旧 HTM 与大文件共用阅读�
   await React.act(async () => button(kb + 'editor.source').click())
   assert.equal(container.querySelector('iframe'), null)
   assert.equal(container.querySelector('.knowledge-plain-text')?.textContent, content)
-  doc = { ...doc, id: 'large', content: content + ' '.repeat(131072) }
+  const reason = '上游返回 HTTP 402，请检查模型、地址和密钥'
+  doc = { ...doc, id: 'large', status: 'failed', error_message: reason, content: content + ' '.repeat(131072) }
   await render()
   assert.equal(container.querySelector('iframe'), null)
   assert.equal(container.querySelector('.knowledge-plain-text'), null)
   const cover = container.querySelector('.knowledge-original-cover')!
   assert.ok(cover.querySelector('.knowledge-paper-stack [data-format="html"]'))
   assert.equal(cover.querySelector('h2')?.textContent, doc.title)
+  assert.ok(!document.body.textContent?.includes(reason))
+  const failure = cover.querySelector<HTMLButtonElement>('button[data-status=failed]')!
+  await React.act(async () => failure.click())
+  assert.equal(document.querySelector('[data-slot=popover-description]')?.textContent, reason)
+  assert.equal(container.querySelector('iframe'), null)
+  doc = { ...doc, status: 'pending' }
+  await render()
+  assert.ok(!document.body.textContent?.includes(reason))
+  assert.ok(cover.querySelector('span[data-status=pending]'))
   assert.equal(button(kb + 'editor.preview').getAttribute('aria-expanded'), 'false')
   await React.act(async () => button(kb + 'editor.preview').click())
   assert.match(policyFor(container.querySelector('iframe')!), /script-src 'none'/)
@@ -413,4 +430,54 @@ test('旧宿主拒绝 PNG 模型查询、旧 runtime 拒绝 PDF 上传时提示�
   }
   const { isMissingAccountMethod } = loader.load(loader.source('shared/errors.ts'))
   assert.equal(isMissingAccountMethod(Object.assign(new Error('invalid_request'), { code: -32602 })), false)
+})
+
+test('聊天取图按需重验账号原件，收起后释放，错库回执无法取图', async t => {
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove() })
+  const requests: string[] = [], released: string[] = []
+  const account = { user: { id: 'user' }, server: { url: 'https://test.invalid' } }
+  const info = { kb_id: 'kb', document_id: 'doc', read_tool: 'kb_get_document_image', file_type: 'png', preview_url: 'https://ignored.invalid' }
+  const call = { id: 'i', status: 'completed', name: 'mcp__c123__kb_get_document_image', input: { kb_id: 'kb', document_id: 'doc' }, output: JSON.stringify(info) }
+  const client = {
+    async document(id: string, doc: string) {
+      requests.push(id, doc)
+      return { kb_id: id, id: doc, has_original: true, url: 'account-original', file_type: 'png', title: '实拍图' }
+    },
+    async original(_id: string, _doc: string, url: string) { requests.push(url); return new Uint8Array([1]) },
+  }
+  const loader = createSourceLoader({
+    'react-i18next': fakeTranslation(), '@/entities/account/store': { useAuth: (get: (state: { account: typeof account }) => unknown) => get({ account }) },
+    '@/features/settings/useKnowledgeClient': { useKnowledgeClient: () => client },
+    '@/entities/tool-call/output': { fetchToolDetail: async () => { requests.push('detail'); return call } },
+  })
+  const { KnowledgeResultImage, isKnowledgeImageCall } = loader.load(loader.source('features/sessions/KnowledgeResultImage.tsx'))
+  assert.ok(isKnowledgeImageCall(call))
+  assert.equal(isKnowledgeImageCall({ ...call, status: 'failed' }), false)
+  t.mock.method(URL, 'createObjectURL', () => 'blob:account-image')
+  t.mock.method(URL, 'revokeObjectURL', (url: string) => released.push(url))
+  const render = (current: object) => React.act(async () => root.render(React.createElement(KnowledgeResultImage, { call: current, sessionId: 's' })))
+  await render(call)
+  assert.equal(requests.length, 0)
+  await React.act(async () => button('image.open').click())
+  assert.deepEqual(requests, ['kb', 'doc', 'account-original'])
+  assert.equal(container.querySelector('img')?.alt, '实拍图')
+  await React.act(async () => button(kb + 'closePreview').click())
+  assert.deepEqual(released, ['blob:account-image'])
+  await render({ ...call, id: 'bad', output: JSON.stringify({ ...info, kb_id: 'other' }) })
+  await React.act(async () => button('image.open').click())
+  assert.equal(container.querySelector('img'), null)
+  assert.deepEqual(requests, ['kb', 'doc', 'account-original'])
+  await render({ ...call, id: 'deferred', deferredDetail: true, input: undefined, output: undefined })
+  await React.act(async () => button('image.open').click())
+  assert.deepEqual(requests.slice(3), ['detail', 'kb', 'doc', 'account-original'])
+  await render({ ...call, id: 'slow' })
+  let finish!: (doc: Awaited<ReturnType<typeof client.document>>) => void
+  t.mock.method(client, 'document', () => new Promise(resolve => { finish = resolve }))
+  await React.act(async () => button('image.open').click())
+  account.user.id = 'other-user'
+  await render({ ...call, id: 'slow' })
+  await React.act(async () => finish({ kb_id: 'kb', id: 'doc', has_original: true, url: 'old-account', file_type: 'png', title: '旧账号' }))
+  assert.equal(container.querySelector('img'), null)
+  assert.equal(requests.includes('old-account'), false)
 })

@@ -117,7 +117,7 @@ export default {
     clearSelection: "مسح الاختيار",
     collapseGroup: "إغلاق {{name}}",
     content: "المحتوى",
-    contentLimit: "يتجاوز حجم نص المستند ١ ميبيبايت.",
+    contentLimit: "يتجاوز حجم نص المستند {{limit}} ميبيبايت.",
     counts: "المستندات المفهرسة: {{learned, number}} من أصل {{total, number}}",
     create: "مكتبة معرفية جديدة",
     createDocument: "مستند جديد",

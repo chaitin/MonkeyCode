@@ -1,10 +1,10 @@
 /**
  * [INPUT]: 依赖账号正文读写及图片读取、版本与权限快照、共享 Markdown 编辑器、专注模式按钮、提交校验与目录导航。
- * [OUTPUT]: 提供原地新建与编辑、专注模式、视图与导入菜单、保存及草稿离开确认。按服务端格式编辑 Markdown 或源码，详情只读时禁止提交。
+ * [OUTPUT]: 提供原地新建与编辑、专注模式、视图与导入菜单、保存及草稿离开确认。按服务端格式编辑 Markdown 或源码，详情只读时禁止提交，长 Markdown 默认打开源码。
  * [POS]: 文件读入草稿时保留文档来源。按窗口语言显示导入失败原因、正文用量和入队回执，保存失败保留草稿及读取版本。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Upload01Icon, MoreHorizontalIcon, CodeIcon, ViewIcon, TextFontIcon } from '@hugeicons/core-free-icons'
@@ -21,7 +21,7 @@ import { MarkdownEditor, type MarkdownEditorMode } from '@/shared/markdown/Markd
 import { KnowledgeFileError, readKnowledgeFile, type KnowledgeClient } from '@/services/knowledge-bases'
 import { useKnowledgeQuery } from '@/features/settings/useKnowledgeQuery'
 import { knowledgeWriteError } from '@/features/settings/knowledge-permissions'
-import { canEditKnowledgeDocument, isPlainKnowledgeDocument } from '@/features/settings/knowledge-document-format'
+import { AUTO_KNOWLEDGE_PREVIEW_LENGTH, canEditKnowledgeDocument, isPlainKnowledgeDocument } from '@/features/settings/knowledge-document-format'
 import { useKnowledgeImages } from '@/features/settings/KnowledgeDocumentImage'
 import { KnowledgeError, KnowledgeLoading } from './KnowledgeBaseListControls'
 import './knowledge-document-editor.css'
@@ -53,9 +53,12 @@ export function KnowledgeDocumentEditor({ ref, client, id, documentId, parentId,
     if (!state.data) return
     const doc = state.data
     original.current = { title: doc.title, content: doc.content, source_type: doc.source_type, file_name: doc.file_name ?? undefined, mime_type: doc.mime_type ?? undefined }
+    if (doc.content.length > AUTO_KNOWLEDGE_PREVIEW_LENGTH) setMode('source')
     setDraft(original.current)
   }, [state.data])
-  const dirty = JSON.stringify(draft) !== JSON.stringify(original.current)
+  const saved = original.current
+  const dirty = draft.content !== saved.content || draft.title !== saved.title || draft.file_name !== saved.file_name ||
+    draft.mime_type !== saved.mime_type || draft.source_type !== saved.source_type
   const protectedDraft = dirty || busy || importing
   useEffect(() => { onProtectedChange?.(protectedDraft) }, [onProtectedChange, protectedDraft])
   useEffect(() => () => onProtectedChange?.(false), [onProtectedChange])
@@ -72,7 +75,7 @@ export function KnowledgeDocumentEditor({ ref, client, id, documentId, parentId,
     return true
   }
   useImperativeHandle(ref, () => ({ requestLeave }))
-  const bytes = new TextEncoder().encode(draft.content).length
+  const bytes = useMemo(() => new TextEncoder().encode(draft.content).length, [draft.content])
   const writeAllowed = scopeWritable && (!state.data || canEditKnowledgeDocument(state.data))
   const format = state.data?.file_type
   const plain = isPlainKnowledgeDocument({ ...draft, file_type: format })
@@ -84,7 +87,7 @@ export function KnowledgeDocumentEditor({ ref, client, id, documentId, parentId,
   const { field, reportInvalid } = useFormValidation(documentId ?? id)
   const titleIssue = draft.title.trim() ? undefined : t('settings.resources.fieldRequired', { field: t('settings.knowledgeBases.title') })
   const oversized = bytes > KNOWLEDGE_DOCUMENT_MAX_BYTES
-  const contentIssue = oversized ? t('settings.knowledgeBases.contentLimit') : !draft.content.trim() ? t('settings.resources.fieldRequired', { field: t('settings.knowledgeBases.content') }) : undefined
+  const contentIssue = oversized ? t('settings.knowledgeBases.contentLimit', { limit: (KNOWLEDGE_DOCUMENT_MAX_BYTES / 1024 ** 2).toLocaleString(i18n.language) }) : !draft.content.trim() ? t('settings.resources.fieldRequired', { field: t('settings.knowledgeBases.content') }) : undefined
   const titleField = field('kb-doc-title', titleIssue)
   const contentField = field('kb-doc-content', contentIssue, oversized)
   const contentDescription = [contentField.props['aria-describedby'], 'kb-doc-usage'].filter(Boolean).join(' ')
@@ -152,7 +155,9 @@ export function KnowledgeDocumentEditor({ ref, client, id, documentId, parentId,
         if (!file || disabled || !writeAllowed) return
         setImporting(true); setFileError(null)
         void readKnowledgeFile(file).then(value => {
-          if (alive.current) setDraft({ ...value, source_type: original.current.source_type })
+          if (!alive.current) return
+          if (value.content.length > AUTO_KNOWLEDGE_PREVIEW_LENGTH) setMode('source')
+          setDraft({ ...value, source_type: original.current.source_type })
         }).catch((error: unknown) => {
           if (alive.current) setFileError(error instanceof KnowledgeFileError ? error.reason : 'unreadable')
         }).finally(() => { if (alive.current) setImporting(false) })

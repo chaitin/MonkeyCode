@@ -57,7 +57,7 @@ test('knowledge import preserves UTF-8 Markdown and rejects binary, oversized an
       assert.equal(imported.content, content)
     }
   }
-  const limit = protocol.KNOWLEDGE_DOCUMENT_MAX_BYTES
+  const limit = protocol.KNOWLEDGE_DRAFT_FILE_MAX_BYTES
   const boundary = new File(['é'.repeat(limit / 2)], 'guide.MARKDOWN')
   assert.equal((await readKnowledgeFile(boundary)).size_bytes, limit)
   const unreadable = new File(['valid'], 'closed.txt')

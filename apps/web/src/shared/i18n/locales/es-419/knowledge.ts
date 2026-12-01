@@ -117,7 +117,7 @@ export default {
     clearSelection: "Borrar selección",
     collapseGroup: "Colapsar {{name}}",
     content: "Contenido",
-    contentLimit: "El contenido del documento supera 1 MiB.",
+    contentLimit: "El contenido del documento supera {{limit}} MiB.",
     counts: "Documentos indexados: {{learned, number}} de {{total, number}}",
     create: "Nueva base de conocimiento",
     createDocument: "Nuevo documento",

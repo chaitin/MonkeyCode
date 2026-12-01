@@ -135,7 +135,7 @@ func TestImageUploadRejectsInvalidFilesAndArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := large.Truncate(maxImageBytes + 1); err != nil {
+	if err := large.Truncate(maxUploadBytes + 1); err != nil {
 		_ = large.Close()
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestImageUploadRejectsInvalidFilesAndArguments(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := (&toolPolicy{cwd: cwd}).readImage(ctx, "image.png"); !errors.Is(err, context.Canceled) {
+	if _, _, err := (&toolPolicy{cwd: cwd}).readUploadFile(ctx, "image.png"); !errors.Is(err, context.Canceled) {
 		t.Fatal("cancelled file read accepted", err)
 	}
 }

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 HTTP 替身、账号知识库客户端和版本冲突。
-// [OUTPUT]: 验证分页、只读权限、原 ETag、文档归属、父节点、文件夹输入、仅改标题及大正文回执、新版移动删除路由及批量部分失败。
+// [OUTPUT]: 验证分页、只读权限、原 ETag、文档归属、父节点、文件夹输入、仅改标题及16 MiB 正文写入与回执、新版移动删除路由及批量部分失败。
 // [POS]: 知识库控制面契约回归，覆盖文档读取遇到重定向时保留原响应状态。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -323,5 +323,44 @@ func TestKnowledgeMoveAndBatch(t *testing.T) {
 	}
 	if _, err := knowledgeOperationInput(map[string]any{"action": "delete", "ids": ids}, true); err == nil {
 		t.Fatal("batch limit not enforced")
+	}
+}
+
+func TestKnowledgeDocumentContentBudget(t *testing.T) {
+	user, id, docID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	content := strings.Repeat("é", (16<<20)/2)
+	input := map[string]any{"title": "长文", "content": content, "size_bytes": float64(len(content)), "source_type": "text"}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/kb/"+id {
+			w.Header().Set("ETag", `"1"`)
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "revision": 1, "ownership_type": "user", "user": map[string]string{"id": user}})
+			return
+		}
+		var received map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&received); err != nil || received["content"] != content {
+			t.Error("document body truncated", err)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": docID, "kb_id": id, "content": content})
+	}))
+	defer server.Close()
+	api := New(server.URL, func(context.Context) (string, error) { return "oauth", nil })
+	defer api.Stop()
+	client := NewResourceClient(api, user)
+	for _, target := range []string{"", docID} {
+		result, err := client.Knowledge(t.Context(), "documents/save", map[string]any{"id": id, "documentId": target, "input": input})
+		if err != nil || result.(map[string]any)["content"] != content {
+			t.Fatal("16 MiB document write or response failed", target, err)
+		}
+	}
+	for _, invalid := range []string{content + "x", "before\x00after", "\xff"} {
+		input["content"] = invalid
+		if _, err := knowledgeInput(input, true, docID); err != ErrKnowledgeInput {
+			t.Fatal("invalid content accepted")
+		}
+	}
+	input["content"] = "ok"
+	input["size_bytes"] = float64(len(content) + 1)
+	if _, err := knowledgeInput(input, true, docID); err != ErrKnowledgeInput {
+		t.Fatal("oversized declared size accepted")
 	}
 }

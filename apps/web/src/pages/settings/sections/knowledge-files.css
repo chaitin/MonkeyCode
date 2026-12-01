@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖知识库导入与阅读组件、弹窗与主题表面色。
  * [OUTPUT]: 定义文件标记与共享封面。HTML 铺满阅读区，SVG 在视口内等比显示，源码独立滚动。
- * [POS]: 知识库原件局部样式。窄屏保留文件名、操作与返回目录入口。
+ * [POS]: 知识库原件局部样式。窄屏保留文件名、学习失败原因、重新学习与返回目录入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
@@ -105,7 +105,7 @@
 .knowledge-original-caption h2 { font-size: clamp(18px, 1.65vw, 23px); font-weight: 550; line-height: 1.4; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .knowledge-original-meta, .knowledge-original-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .knowledge-original-meta, .knowledge-original-cover > p, .knowledge-original-actions > span { color: var(--muted-foreground); font-size: 12px; }
-.knowledge-original-meta > span + span { border-inline-start: 1px solid var(--settings-divider); padding-inline-start: 9px; }
+.knowledge-original-meta > :is(span, button) + :is(span, .knowledge-status) { border-inline-start: 1px solid var(--settings-divider); padding-inline-start: 9px; }
 .knowledge-original-actions button { gap: 7px; }
 .knowledge-original-cover > p { margin: 0; padding: 0 24px 14px; }
 .knowledge-original:is([data-expanded], [data-inline]) .knowledge-original-bar { padding: 0 0 16px; }
@@ -179,7 +179,6 @@
 .knowledge-html-page { display: flex; flex: 1; min-height: 0; background: white; }
 .knowledge-html-page > :is(iframe, .html-preview-viewport) { flex: 1; width: 100%; min-width: 0; min-height: 0; border: 0; }
 .knowledge-markup-source { flex: 1; min-height: 0; overflow: auto; padding: 16px clamp(12px, 2vw, 32px); font: 13px/1.65 var(--font-mono); }
-.knowledge-reader[data-markup] > .knowledge-document-error { margin: 0; }
 .knowledge-document-toolbar:has(.knowledge-preview-tools .knowledge-focus-button[aria-pressed=true]) + .knowledge-detail-scroll {
   display: flex; flex-direction: column; padding: 0;
   & .knowledge-reader { flex: 1; min-height: 0; width: 100%; }
@@ -193,7 +192,10 @@
   .knowledge-document-toolbar:has(.knowledge-preview-tools) .knowledge-breadcrumb button[aria-current=page] { max-width: 100%; }
 }
 @container knowledge-toolbar (max-width: 460px) {
-  .knowledge-preview-facts, .knowledge-preview-tools button:is([aria-expanded], [data-html-view]) > span { display: none; }
-  .knowledge-preview-tools button:is([aria-expanded], [data-html-view]) { width: 32px; padding: 0; }
+  .knowledge-preview-facts:not(:has(button)), .knowledge-preview-facts > span:not(.knowledge-status),
+  .knowledge-preview-facts .knowledge-restudy > span,
+  .knowledge-preview-tools .knowledge-original-actions button:is([aria-expanded], [data-html-view]) > span { display: none; }
+  .knowledge-preview-tools .knowledge-original-actions button:is([aria-expanded], [data-html-view]) { width: 32px; padding: 0; }
+  .knowledge-preview-facts .knowledge-restudy { width: 24px; padding: 0; }
   .knowledge-preview-tools { gap: 0; padding-inline-end: 2px; }
 }

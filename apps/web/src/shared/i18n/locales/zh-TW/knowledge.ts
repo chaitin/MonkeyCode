@@ -117,7 +117,7 @@ export default {
     clearSelection: "清空選擇",
     collapseGroup: "收起{{name}}",
     content: "正文",
-    contentLimit: "正文最多 1 MiB。",
+    contentLimit: "正文最多 {{limit}} MiB。",
     counts: "{{learned, number}} / {{total, number}} 篇已學習",
     create: "新建知識庫",
     createDocument: "新建文件",

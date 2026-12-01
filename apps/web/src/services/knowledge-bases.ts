@@ -4,7 +4,7 @@
  * [POS]: 设置页到账号控制面的接缝；请求前后核对身份，不重放写操作。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { KNOWLEDGE_DIRECTORY_PAGE_SIZE, KNOWLEDGE_DOCUMENT_MAX_BYTES } from '@monkeyai/protocol'
+import { KNOWLEDGE_DIRECTORY_PAGE_SIZE, KNOWLEDGE_DRAFT_FILE_MAX_BYTES } from '@monkeyai/protocol'
 import type { KnowledgeImportResult, KnowledgeImportInput, EnvironmentScope, KnowledgeBaseDetail, KnowledgeBaseInput, KnowledgeBasePage, KnowledgeBaseQuery, KnowledgeDocument, KnowledgeDocumentInput, KnowledgeDocumentPage, KnowledgeDocumentQuery, KnowledgeDocumentSummary, KnowledgeDocumentMove, KnowledgeDocumentBatch, KnowledgeDocumentBatchResult, KnowledgeGrantInput, KnowledgeGrantsDetail, ResourceApprovalReceipt, ResourceShareResult, ResourceImage } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
 import { requestAccount } from './account'
@@ -73,7 +73,7 @@ export class KnowledgeFileError extends Error {
 
 export async function readKnowledgeFile(file: File): Promise<KnowledgeDocumentInput> {
   if (!/\.(md|markdown|txt)$/i.test(file.name)) throw new KnowledgeFileError('extension')
-  if (file.size > KNOWLEDGE_DOCUMENT_MAX_BYTES) throw new KnowledgeFileError('size')
+  if (file.size > KNOWLEDGE_DRAFT_FILE_MAX_BYTES) throw new KnowledgeFileError('size')
   const buffer = await file.arrayBuffer().catch(() => { throw new KnowledgeFileError('unreadable') })
   let content: string
   try { content = new TextDecoder('utf-8', { fatal: true }).decode(buffer) }
