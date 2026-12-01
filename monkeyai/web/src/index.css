@@ -6,42 +6,11 @@
 @tailwind components;
 @tailwind utilities;
 
-/* 保持 body 和 Portal 定位层使用视口坐标，只缩放应用及浮层内容。 */
-#root,
-body > :not(#root) :is(
-  [data-slot="popover-content"],
-  [data-slot="tooltip-content"],
-  [data-slot="dropdown-menu-content"],
-  [data-slot="dropdown-menu-sub-content"],
-  [data-slot="select-content"],
-  [data-slot="dialog-content"]
-) {
-  zoom: var(--workspace-scale, 1);
-}
-
 @layer components {
   .account-user-link:is(:enabled, :any-link):hover,
   .account-user-link:is(:enabled, :any-link):focus-visible {
     @apply text-blue-600 dark:text-blue-400;
   }
-}
-
-.ui-fade-only {
-  transition: opacity 120ms ease-out;
-}
-.ui-fade-only[data-starting-style],
-.ui-fade-only[data-ending-style] {
-  opacity: 0;
-}
-
-/* A sidebar action dialog can mount already open, without a starting-style frame. */
-@starting-style {
-  .ui-fade-only[data-open] {
-    opacity: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ui-fade-only { transition: none; }
 }
 
 @keyframes marquee {
