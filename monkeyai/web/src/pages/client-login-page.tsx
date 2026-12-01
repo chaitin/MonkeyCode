@@ -34,7 +34,11 @@ import { Marker, MarkerContent } from "@/components/ui/marker"
 import { useAuth } from "@/hooks/use-auth"
 import { api } from "@/lib/api"
 import type { AuthUser } from "@/lib/auth-context"
-import { isLocalRedirect, isSafeClientLaunchURL } from "@/lib/client-callback"
+import {
+  isLocalRedirect,
+  isSafeClientLaunchURL,
+  webDeviceListOnCancel,
+} from "@/lib/client-callback"
 import { TABLE_DATE_TIME_OPTIONS } from "@/lib/date-time"
 
 type Provider = { id: string; provider: string; name: string }
@@ -74,6 +78,9 @@ export function ClientLoginPage() {
   const requestId = search.get("request_id") ?? ""
   const callbackError = search.get("error") ?? ""
   const [request, setRequest] = useState<ClientRequest | null>(null)
+  const returnToDevices =
+    request &&
+    webDeviceListOnCancel(request.client.client_id, request.client.redirect_uri)
   const [productName, setProductName] = useState("MonkeyAI")
   const [workspaceName, setWorkspaceName] = useState("Monkey AI")
   const [hasEmailLogin, setHasEmailLogin] = useState(false)
@@ -360,6 +367,31 @@ export function ClientLoginPage() {
                 <p className="break-all text-sm">授权后将返回本机地址：{request.client.redirect_uri}</p>
               )}
               <div className="space-y-2">
+                {request.scopes.includes("session:read") && (
+                  <p className="text-sm text-muted-foreground">
+                    本次授权允许工作台读取设备会话。
+                  </p>
+                )}
+                {request.scopes.includes("session:control") && (
+                  <p className="text-sm text-muted-foreground">
+                    本次授权允许工作台在远程设备上创建会话并发送任务。
+                  </p>
+                )}
+                {request.scopes.includes("files:read") && (
+                  <p className="text-sm text-muted-foreground">
+                    本次授权允许工作台读取获准的设备文件，用于浏览工作区目录。
+                  </p>
+                )}
+                {request.scopes.includes("files:write") && (
+                  <p className="text-sm text-muted-foreground">
+                    本次授权允许工作台向设备上传附件。
+                  </p>
+                )}
+                {request.scopes.includes("environment:manage") && (
+                  <p className="text-sm text-muted-foreground">
+                    本次授权允许工作台创建和管理你自己的云电脑。
+                  </p>
+                )}
                 <Button
                   type="submit"
                   size="lg"
@@ -369,6 +401,17 @@ export function ClientLoginPage() {
                 >
                   {t("authUi.approve")}
                 </Button>
+                {returnToDevices && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="w-full"
+                    disabled={submitting || switchingAccount}
+                    onClick={() => location.replace(returnToDevices)}
+                  >
+                    取消并返回我的设备
+                  </Button>
+                )}
                 <AlertDialog
                   open={switchDialogOpen}
                   onOpenChange={(open) => {

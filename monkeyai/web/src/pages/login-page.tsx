@@ -7,7 +7,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { Link, Navigate, useLocation } from "react-router-dom"
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom"
 
 import { useAppToast } from "@/components/animated-toast-provider"
 import { LocalizedMessage } from "@/components/localized-message"
@@ -47,6 +47,8 @@ export function LoginPage() {
   const { showToast } = useAppToast()
   const { isLoading, sessionFailed, refresh, acceptLogin, user } = useAuth()
   const location = useLocation()
+  const navigate = useNavigate()
+  const reauthenticate = location.state?.reauthenticate === true
   const [oauthSubmitting, setOauthSubmitting] = useState("")
   const [providers, setProviders] = useState<LoginProvider[]>([])
   const { branding } = useBranding()
@@ -58,7 +60,7 @@ export function LoginPage() {
   }, [branding, t])
 
   useEffect(() => {
-    if (isLoading || sessionFailed || user) return
+    if (isLoading || sessionFailed || (user && !reauthenticate)) return
     const controller = new AbortController()
     api<{ providers: LoginProvider[] }>("/api/auth/v1/providers", {
       signal: controller.signal,
@@ -72,7 +74,7 @@ export function LoginPage() {
         }
       })
     return () => controller.abort()
-  }, [isLoading, sessionFailed, user])
+  }, [isLoading, sessionFailed, user, reauthenticate])
 
   useEffect(() => {
     if (!oauthError || shownOauthError.current === oauthError) return
@@ -107,8 +109,8 @@ export function LoginPage() {
         </Button>
       </main>
     )
-  if (user?.role === "user") return <Navigate to="/client" replace />
-  if (user)
+  if (!reauthenticate && user?.role === "user") return <Navigate to="/client" replace />
+  if (!reauthenticate && user)
     return (
       <main className="grid min-h-screen place-items-center bg-muted p-4">
         <Card className="w-full max-w-lg p-0">
@@ -199,7 +201,7 @@ export function LoginPage() {
           teamName={branding.workspace_name}
           toolName={branding.product_name}
           onOAuthLogin={startOAuthLogin}
-          onAuthenticated={acceptLogin}
+          onAuthenticated={(account) => { acceptLogin(account); if (reauthenticate) navigate("/client", { replace: true }) }}
         />
       </div>
     </main>

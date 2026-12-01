@@ -1159,6 +1159,8 @@ export const zhTW = {
     light: "明亮模式",
     dark: "暗夜模式",
     system: "跟隨系統",
+    "century-blue": "冰川藍",
+    "textured-gray": "磨砂灰",
   },
   login: {
     "codeSent": "若此電子郵件符合條件，將寄送驗證碼，請查看收件匣。",
