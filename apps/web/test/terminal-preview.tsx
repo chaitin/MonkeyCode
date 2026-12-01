@@ -52,7 +52,7 @@ function Fixture() {
   const [visible, setVisible] = useState(true)
   return <ThemeProvider><TooltipProvider>
     <main style={{ height: '100vh', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-      <header style={{ padding: 8, display: 'flex', gap: 12 }}>
+      <header style={{ padding: 8, display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
         <button onClick={() => setVisible(value => !value)}>{visible ? '隐藏面板' : '显示面板'}</button>
         <button onClick={() => usePrefs.getState().update({ theme: usePrefs.getState().theme === 'dark' ? 'light' : 'dark' })}>切换主题</button>
       </header>

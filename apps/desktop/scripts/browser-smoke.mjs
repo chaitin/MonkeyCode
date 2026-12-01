@@ -354,7 +354,7 @@ try {
     await clickText('停止使用此网页'); await waitText('已停止使用此网页')
     const endedImage = await tool('browser_screenshot', { tabId: preview.id })
     writeFileSync(join(artifacts, 'browser-ended.jpg'), Buffer.from(endedImage.content.find(block => block.type === 'image').data, 'base64'))
-    await clickText('连接管理'); await clickText('断开所有浏览器'); await waitText('开始连接')
+    await clickText('连接管理'); await clickText('断开外部浏览器连接'); await waitText('开始连接')
     verified.push('desktop controls UI: enable, focus, pause, resume, revoke and success toasts')
     verified.push('desktop connection settings: disable local connection')
     // Exercise the first-run UI in a narrow workspace as well as the connected
