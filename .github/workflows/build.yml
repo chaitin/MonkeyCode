@@ -43,6 +43,9 @@ on:
       oem-snapshot-origin:
         description: '定制平台的 HTTPS origin，仅允许生产和测试平台'
         type: string
+      oem-callback-url:
+        description: '定制平台的构建回传地址（含任务 ticket），上传产物后回传下载链接'
+        type: string
       # OEM 定制包：留空即现网品牌，构建路径与接入前完全一致。
       oem-profile:
         description: 'OEM 品牌 profile：oem/ 下的目录名（留空 = 现网品牌）'
@@ -1058,4 +1061,5 @@ jobs:
       - name: 获取写入链接并将资源包直传 OSS
         env:
           ARTIFACTS_OSSURL_API: ${{ secrets.ARTIFACTS_OSSURL_API }}
+          OEM_CALLBACK_URL: ${{ inputs.oem-callback-url }}
         run: node scripts/upload-resource-oss.mjs
