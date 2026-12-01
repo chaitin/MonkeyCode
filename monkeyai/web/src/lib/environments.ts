@@ -1,5 +1,25 @@
 export const GiB = 1024 ** 3
 export const MiB = 1024 ** 2
+
+export function hostDriver(report: {
+  driver?: string
+  environment_protocol?: number
+}) {
+  if (report.driver === "firecracker") return "Firecracker"
+  if (
+    report.driver === "gvisor" ||
+    (!report.driver && [2, 3].includes(report.environment_protocol ?? 0))
+  )
+    return "gVisor"
+  return null
+}
+
+export function diskSize(value: string): number {
+  const size = units(value, GiB)
+  if (size < 64 * MiB || size > 16384 * GiB || size % 4096 !== 0)
+    throw new Error("Invalid disk size")
+  return size
+}
 export type Page<T> = { items: T[]; page: number; page_size: number }
 export type Resources = {
   cpu_millis: number
