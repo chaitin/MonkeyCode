@@ -357,6 +357,18 @@ test('命名主题局部混色的运行时规则保留本地字色和动态根�
     evaluateColor('color-mix(in srgb,#404040 25%,green)'))
 })
 
+test('同主题的并列局部选择器按独立规则转换，保留函数内逗号与运行时颜色', () => {
+  const a = ':root[data-theme=ice] .expert'
+  const b = ':root[data-theme=ice][data-settings-open] :is(.dialog,.menu)'
+  const props = '{--foreground:#404040}'
+  const build = local => transformWin7Css(':root{--foreground:red;--border:white}.dark{--border:black}'
+    + ':root[data-theme=ice]{--foreground:blue}' + local
+    + '.sample{color:color-mix(in srgb,var(--foreground) 32%,var(--border))}', { runtimeVariables: ['--border'] })
+  const grouped = build(a + ',' + b + props), separate = build(a + props + b + props)
+  assert.equal(grouped.css, separate.css)
+  assert.deepEqual(grouped.runtime, separate.runtime)
+})
+
 test('普通局部颜色依赖主题时仍拒绝猜测', () => {
   assert.throws(() => transformWin7Css(':root{--foreground:red;--border:white}.dark{--border:black}:root[data-theme=missing] .dialog{--foreground:blue}.sample{color:color-mix(in srgb,var(--foreground),var(--border))}'), /Local theme has no root definition/)
   assert.throws(() => transformWin7Css(':root{--primary:red;--background:white}.dark{--primary:blue}.local{--background:gray}.sample{color:color-mix(in srgb,var(--primary),var(--background))}'), /Local color requires explicit theme rules/)
