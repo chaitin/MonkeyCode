@@ -43,7 +43,7 @@ env:
 jobs:
   check:
     if: ${{ always() }}
-    needs: [quality, integration, ohos, windows, win7]
+    needs: [quality, integration, runtime-test, ohos, windows, win7]
     runs-on: [self-hosted, linux, x64]
     container: &linux_container
       image: chaitin-registry.cn-hangzhou.cr.aliyuncs.com/monkeyai/ubuntu-ci-runner:latest
@@ -56,16 +56,84 @@ jobs:
         env:
           QUALITY: ${{ needs.quality.result }}
           INTEGRATION: ${{ needs.integration.result }}
+          RUNTIME_TEST: ${{ needs.runtime-test.result }}
           OHOS: ${{ needs.ohos.result }}
           WINDOWS: ${{ needs.windows.result }}
           WIN7: ${{ needs.win7.result }}
         run: |
           test "$QUALITY" = success
           test "$INTEGRATION" = success
+          test "$RUNTIME_TEST" = success
           # 鸿蒙 job 默认跳过（只有手动勾选 run-ohos 才跑），跳过不算失败。
           test "$OHOS" = success || test "$OHOS" = skipped
           test "$WINDOWS" = success
           test "$WIN7" = success
+
+  runtime-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: ${{ matrix.arch == 'arm64' && 65 || 45 }}
+    env:
+      GOMODCACHE: ${{ format('{0}/../.go-mod-cache', github.workspace) }}
+      PNPM_CONFIG_STORE_DIR: ${{ format('{0}/../.pnpm-store', github.workspace) }}
+      MONKEYAI_NODE_DIST_MIRROR: https://mirrors.huaweicloud.com/nodejs/
+      RUNTIME_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.OHMYAGENT_TOKEN || github.token }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: 配置 Cargo 镜像
+        shell: bash
+        run: bash .github/scripts/setup-cargo-mirror.sh
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+        with:
+          cache: false
+          # dest 默认是 ~/setup-pnpm，而同一台机器上的多个 runner 共用一个家目录：
+          # 并发的矩阵任务会同时对它 rm -rf 再 npm ci，慢一步的那个撞上 ENOTEMPTY。
+          # runner.temp 每个 runner 各一份、每轮任务前清空，按架构再分一次，互不干扰。
+          dest: ${{ runner.temp }}/setup-pnpm-${{ matrix.arch }}
+      - name: 安装 runtime 验收依赖
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Read pinned Go toolchain
+        id: go-toolchain
+        run: |
+          node --input-type=module >> "$GITHUB_OUTPUT" <<'NODE'
+          import { pinnedGoToolchain } from './scripts/toolchains.mjs'
+          console.log('version=' + pinnedGoToolchain(process.cwd()).slice(2))
+          NODE
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: ${{ steps.go-toolchain.outputs.version }}
+          cache: false
+      - name: Check installer boundaries
+        if: matrix.arch == 'x64'
+        run: |
+          pnpm --filter @monkeyai/design-provider typecheck
+          node --test scripts/runtime-release.test.mjs scripts/publish-runtime.test.mjs scripts/runtime-licenses.test.mjs
+          go -C apps/runtime test -p 4 ./internal/bundledengine ./internal/deployment ./internal/distribution ./internal/identity ./cmd/monkeyai-runtime
+      - name: 构建本架构的开发版 runtime 供验收
+        run: node scripts/package-runtime.mjs --development --arch "$RUNTIME_ARCH"
+      - name: Enable ARM64 containers on the x64 runner
+        if: matrix.arch == 'arm64'
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+        with:
+          platforms: arm64
+          image: docker.1ms.run/tonistiigi/binfmt@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          cache-image: false
+      - name: Verify systemd installation in an isolated container
+        run: node scripts/test-runtime-install.mjs --arch "$RUNTIME_ARCH"
+      - name: Verify design from the single-file runtime
+        run: node scripts/test-cloud-design.mjs --arch "$RUNTIME_ARCH"
 
   quality:
     runs-on: [self-hosted, linux, x64]

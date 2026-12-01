@@ -9,7 +9,7 @@ desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI �
 
 成员清单：
 
-完整 build 调用 runtime.yml 的双架构矩阵，不再由 tag 触发第二次 runtime 构建。tag 构建并验收签名 runtime；仅通用版发布到原 runtime 上传根。分支仍构建与验收 development runtime，但没有签名 latest.json，不作为可分发 target。手动仅鸿蒙模式不触发 runtime 或资源包。
+完整 build 调用 runtime.yml 的双架构矩阵，不再由 tag 触发第二次 runtime 构建。tag 构建签名 runtime；仅通用版发布到原 runtime 上传根。分支构建 development runtime，没有签名 latest.json，不作为可分发 target。手动仅鸿蒙模式不触发 runtime 或资源包。
 
 末尾 resource-package 等待本次所有 job（允许有意跳过，不放行失败或取消），从共享 WebDAV 的 builds/.resource-input/<run_id>/ 读取各 job 最后写入的交接清单，流式下载并复核大小及 SHA-256；复用已上传安装包，不使用 GitHub Artifact。六个桌面目标和 Android 为必需，tag 还要求两个 runtime。Android 清单用于离线导入，不改变正式 OTA 的签名门禁；通用 tag 另读取该 tag 的 WebDAV 商店发布标记，有真实发布记录才收录对应的 iOS、鸿蒙清单，不含 IPA/HAP，不向 OEM 混入通用版的链接。ZIP 解压上限 5 GiB，顶层只有 manifest.json、client-dist-objects/。最终 ZIP 不写 WebDAV。用 Actions Secret ARTIFACTS_OSSURL_API（完整 HTTPS /oss-url 地址，以 URL 用户名和密码携带服务账号及密钥，特殊字符需百分号编码）按组包时的 MONKEYAI_OEM_PROFILE 申请写链接：未指定 profile 用 release-default，指定 profile 用 release-cust，再流式 PUT。目标根由服务端映射，path 只传 <tag>.zip 或 <ProfileID>-<tag>.zip；无 tag 时用 v<客户端版本>-build-<run_id> 避免覆盖发行包。
 
@@ -27,7 +27,7 @@ build.yml 的 desktop job 与 desktop.yml 的 build job 同源，但只保留构
 
 iOS job 与 Android 同口径：日常包不做正式签名。iOS 在「安装 Pods」之前先用 `ruby/setup-ruby` 装 Ruby 3.3 与 bundler 4.0.23（系统 Ruby 2.6 装不了锁文件要求的 4.x，CocoaPods 1.15 也要求 >= 2.7）；预编译 Ruby 的安装目录固定是 `/Users/runner/hostedtoolcache`，需要运维在 runner 上一次性建好，缺失时 job 直接报错并给出命令。`IOS_CERT_P12_BASE64` + `IOS_PROVISIONING_PROFILE_BASE64` 齐全时导入临时钥匙串、按 Profile UUID 走手动签名并导出 IPA（`vars.IOS_EXPORT_METHOD`，默认 `ad-hoc`）；缺任一项只产出未签名 archive 并打 warning，产物名带 `-unsigned`。归档后核对 `CFBundleShortVersionString` 与 `apps/desktop/package.json` 统一版本、`CFBundleVersion` 与 `versionCodeOf` 推导的 YYMMDDNN 整数一致，任一不符直接失败；pbxproj 中的 `MARKETING_VERSION` 与 `CURRENT_PROJECT_VERSION` 必须同步，避免编译成功却发出旧版本或错误 build code。签名材料与钥匙串在 `always()` 步骤里清除。
 
-- `runtime.yml`：Linux x64 与 ARM64 各构建一个内嵌设计组件的 runtime。pnpm 按 runner 临时目录和架构隔离安装，避免并发清理同一目录。pnpm、npm CLI 与随包 Node 使用华为云镜像，Go 依赖沿用默认源。离线许可测试前，setup-go 安装 runtime 的 go.mod 中 toolchain 指定的精确版本。编译前检查共享设计包类型和发行脚本。ARM64 通过 QEMU 运行安装和中转生图验收，任务时限为 65 分钟。共享 WebDAV 按 tag、main 或手动分支分目录归档，专用上传根核验公开下载。分支测试包进共享 WebDAV；tag 收包复用已发布到共享根的文件，否则在本次运行目录交接。上传目标缺失直接失败，不回退 GitHub Artifact。
+- `runtime.yml`：构建 Linux x64/arm64 runtime 并发布或归档；保留签名及公开下载校验，不运行测试套件。测试迁至 `ci.yml` 的 `runtime-test`：类型、Node 和 Go 单测只跑一次，两个架构分别构建开发包并运行 systemd 安装和设计验收，ARM64 使用 QEMU。两路结果纳入 CI 的 check，不上传 CI 测试包。
 
 - `ci-image.yml`：仅 main 分支上镜像相关文件变更时触发，在 Linux x64 self-hosted runner 上构建 CI 镜像，以 GITHUB_TOKEN 推送 GHCR 的 latest 与提交 SHA 标签；使用临时 Docker 凭据目录并在结束后清理。
 - `ci.yml`：PR 与 main 的日常校验；quality、integration、ohos、windows、win7 并行，quality 额外输出不阻断的 Win7 CSS 报告，Windows 原生执行隔离安装夹具与 Electron 文件网络回归；打包脚本与 Web 测试覆盖 Linux 与 Windows，integration 先按锁定引擎核对两份模型表，扫描依赖漏洞，并在桌面集成测试前从持久缓存或镜像准备并启动锁定版本的 Electron，ohos 预检鸿蒙工具链并编译原生组件，check 汇总全部结果。

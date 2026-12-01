@@ -56,7 +56,7 @@ test('CI 在离线打包测试和漏洞扫描前准备并导出锁定的 Go 工�
 
 test('Runtime 工作流在离线许可测试前安装发行编译器', { skip: process.platform === 'win32' }, t => {
   const { load } = createRequire(new URL('../apps/desktop/package.json', import.meta.url))('js-yaml')
-  const steps = load(readFileSync(new URL('../.github/workflows/runtime.yml', import.meta.url), 'utf8')).jobs.linux.steps
+  const steps = load(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8')).jobs['runtime-test'].steps
   const read = steps.findIndex(step => step.id === 'go-toolchain')
   const install = steps.findIndex(step => step.uses?.startsWith('actions/setup-go@'))
   const check = steps.findIndex(step => step.run?.includes('scripts/runtime-licenses.test.mjs'))
