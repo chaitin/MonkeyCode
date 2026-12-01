@@ -74,9 +74,22 @@ func TestLegacyIdleForkUsesActualStopReason(t *testing.T) {
 		replay = bytes.ReplaceAll(replay, []byte(field), bytes.Repeat([]byte(" "), len(field)))
 	}
 	f.write("replay.jsonl", replay)
-	page := f.page(f.store, PageOptions{})
-	if len(page.Messages) != 4 || page.Messages[1].ForkBlocked || !page.Messages[3].ForkBlocked {
-		t.Fatalf("incorrect availability: %+v", page.Messages)
+	limit := float64(2)
+	latest := f.page(f.store, PageOptions{Limit: &limit})
+	if len(latest.Messages) != 2 || !latest.Messages[1].ForkBlocked || latest.OlderCursor == nil {
+		t.Fatalf("latest: %+v", latest)
+	}
+	// 把测试日志中已查过的最后一行变为不可解析；重新扫描它就会导致下一页失败。
+	log := f.read("events.jsonl")
+	start := bytes.LastIndexByte(bytes.TrimSuffix(log, []byte("\n")), '\n') + 1
+	log[start] = '!'
+	f.write("events.jsonl", log)
+	older := f.page(f.store, PageOptions{Cursor: *latest.OlderCursor, Limit: &limit})
+	if len(older.Messages) != 2 || older.Messages[1].ForkBlocked {
+		t.Fatalf("older: %+v", older)
+	}
+	if again := f.page(f.store, PageOptions{Limit: &limit}); !again.Messages[1].ForkBlocked {
+		t.Fatal("重复访问丢失了原先的结束状态")
 	}
 }
 

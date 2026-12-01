@@ -92,6 +92,7 @@ type state struct {
 	lastMessageID string
 	dirty         bool
 	outline       *outlineIndex
+	forkStops     *forkStopIndex
 	flushTimer    *time.Timer
 	queue         *SessionQueue
 	deliveries    []deliveryRecord

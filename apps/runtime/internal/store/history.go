@@ -1,6 +1,6 @@
 // [INPUT]: 依赖会话投影、回放读取登记、记录边界与游标编码。
 // [OUTPUT]: 按真实轮次返回独立交付事实；提供历史分页、稳定消息编号定位和大纲读取，附带同一快照的会话元信息。
-// [POS]: 锁内固定会话修订和回放前缀，锁外读取历史。每个会话独立维护增量大纲。
+// [POS]: 锁内固定会话修订和回放前缀，锁外读取历史。大纲和旧回答结束记录按会话复用。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package store
 
@@ -12,12 +12,78 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/text"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 type historyCursor struct {
 	Session    string `json:"session"`
 	Generation string `json:"generation"`
 	Offset     int64  `json:"offset"`
+}
+
+// [before,end) 是已查过的连续字节区间，只保存其中正常结束的轮次。
+type forkStopIndex struct {
+	mu                  sync.Mutex
+	generation          string
+	before, end, lowest int64
+	complete            map[int64]bool
+}
+
+func (x *forkStopIndex) resolve(path, id string, end, lastSeq int64, legacy map[int64][]*Message) error {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.complete == nil {
+		x.before, x.end, x.lowest = end, end, lastSeq+1
+		x.complete = make(map[int64]bool)
+	}
+	record := func(l Line) (int64, error) {
+		e, err := decodeEvent(l.Raw)
+		if err != nil {
+			return 0, err
+		}
+		msg := e.parsed()
+		if msg.Method == "turn/stopped" && (msg.Params["session_id"] == nil || msg.Params["session_id"] == id) && (msg.Params["stop_reason"] == "complete" || msg.Params["stop_reason"] == "end_turn") {
+			x.complete[e.Seq] = true
+		}
+		return e.Seq, nil
+	}
+	if end > x.end {
+		_, err := readLinesUntil(path, x.end, end, func(l Line) error {
+			_, err := record(l)
+			if err == nil {
+				x.end = l.End
+			}
+			return err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	for seq := range legacy {
+		lastSeq = min(lastSeq, seq)
+	}
+	if lastSeq < x.lowest && x.before > 0 {
+		err := readLinesReverse(path, x.before, reverseOptions{}, func(l Line) error {
+			seq, err := record(l)
+			if err != nil {
+				return err
+			}
+			x.before, x.lowest = l.Start, seq
+			if seq <= lastSeq {
+				return errStop
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	for seq, group := range legacy {
+		for _, m := range group {
+			m.ForkBlocked = !x.complete[seq]
+		}
+	}
+	return nil
 }
 
 func decodeReplay(line Line) (*ReplayRecord, error) {
@@ -103,6 +169,10 @@ func (s *Store) pageFromState(id string, st *state, options PageOptions) (*Histo
 	replay := filepath.Join(st.path, "replay.jsonl")
 	replayBytes, eventBytes, seq := st.replayBytes, st.eventBytes, st.viewSeq
 	events := filepath.Join(st.path, "events.jsonl")
+	if st.forkStops == nil || st.forkStops.generation != generation {
+		st.forkStops = &forkStopIndex{generation: generation}
+	}
+	stops, lastSeq := st.forkStops, st.lastSeq
 	info, deliveries := st.info.Clone(), st.deliveries
 	var pendingMessages []*Message
 	pendingTools := map[string]*ToolCall{}
@@ -172,33 +242,7 @@ func (s *Store) pageFromState(id string, st *state, options PageOptions) (*Histo
 	}
 	result := func(older, newer *string) (*HistoryPage, error) {
 		if len(legacy) > 0 {
-			for _, group := range legacy {
-				for _, m := range group {
-					m.ForkBlocked = true
-				}
-			}
-			err := readLinesReverse(events, eventBytes, reverseOptions{}, func(l Line) error {
-				e, err := decodeEvent(l.Raw)
-				if err != nil {
-					return err
-				}
-				group, ok := legacy[e.Seq]
-				if !ok {
-					return nil
-				}
-				msg := e.parsed()
-				if msg.Method == "turn/stopped" && (msg.Params["session_id"] == nil || msg.Params["session_id"] == id) && (msg.Params["stop_reason"] == "complete" || msg.Params["stop_reason"] == "end_turn") {
-					for _, m := range group {
-						m.ForkBlocked = false
-					}
-				}
-				delete(legacy, e.Seq)
-				if len(legacy) == 0 {
-					return errStop
-				}
-				return nil
-			})
-			if err != nil && !errors.Is(err, errStop) {
+			if err := stops.resolve(events, id, eventBytes, lastSeq, legacy); err != nil {
 				return nil, err
 			}
 		}
