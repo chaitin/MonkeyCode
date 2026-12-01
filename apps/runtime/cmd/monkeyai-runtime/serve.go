@@ -95,7 +95,7 @@ func serve(args []string) int {
 		cancel()
 	}()
 	opts := app.Options{MachineID: boot.MachineID, Device: boot.Device, ScheduleZone: zone.Name, ProfileDir: *profileDir, EngineBin: *engineBin,
-		PermissionMode: *permissionMode, ServerURL: boot.ServerURL, UserID: boot.UserID, DeviceName: boot.DeviceName,
+		PermissionMode: *permissionMode, BotToken: boot.BotToken, BotProjectRoot: boot.BotProjectRoot, ServerURL: boot.ServerURL, UserID: boot.UserID, DeviceName: boot.DeviceName,
 		ClientVersion: boot.ClientVersion, Platform: boot.Platform, DataKey: dataKey, Credentials: boot.Credentials,
 		Log: func(line string) { logf("%s", line) }}
 	return runRuntime(ctx, opts, boot.Token, boot.WebOrigin, func(a *app.App, port int) error {
@@ -152,6 +152,7 @@ func runRuntime(ctx context.Context, opts app.Options, token, origin string, rea
 		Knowledge: http.HandlerFunc(a.KnowledgeHTTP),
 		Schedules: http.HandlerFunc(a.ScheduleHTTP),
 		Skills:    http.HandlerFunc(a.SkillHTTP),
+		Bot:       a.BotHandler(token),
 		Origins:   origins, Token: token, Log: func(line string) { logf("%s", line) },
 		ACP: func(ws *websocket.Conn, page bool) {
 			logf("acp connection opened (websocket)")

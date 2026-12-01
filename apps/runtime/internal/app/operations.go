@@ -15,6 +15,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/engine"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/operation"
+	"github.com/chaitin/MonkeyAI/runtime/internal/session"
 )
 
 func (a *App) operationTarget(ctx context.Context) (device.Identity, error) {
@@ -134,10 +135,14 @@ func (a *App) operationRequest(ctx context.Context, method string, p params) (*o
 }
 
 func (a *App) newSessionOperation(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
+	restrictForkDesign := false
 	if access.FromContext(ctx) != nil {
 		meta, _ := p["_meta"].(map[string]any)
 		capabilities, _ := meta["capabilities"].(map[string]any)
 		design, _ := capabilities["design"].(map[string]any)
+		if meta["chatFork"] != nil {
+			restrictForkDesign = !a.remoteDesignAllowed(ctx)
+		}
 		if (meta["profile"] == "monkeyai-design" || (design != nil && design["profile"] != "media")) && !a.remoteDesignAllowed(ctx) {
 			return nil, jsonrpc.InvalidParams("remote_host_unsupported")
 		}
@@ -155,6 +160,9 @@ func (a *App) newSessionOperation(ctx context.Context, conn *jsonrpc.Conn, p par
 		return nil, jsonrpc.InvalidParams("unsupported_operation")
 	}
 	response, err := a.operations.Execute(ctx, *request, func(task context.Context, attempt *operation.Attempt) (any, error) {
+		if restrictForkDesign {
+			task = session.WithoutDesignCreation(task)
+		}
 		mapped := false
 		created, err := a.sessions.NewSessionForOperation(task, cwd, options, conn, func(id string) error {
 			if err := attempt.BindSession(id); err != nil {

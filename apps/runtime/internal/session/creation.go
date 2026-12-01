@@ -21,6 +21,7 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	"github.com/chaitin/MonkeyAI/runtime/internal/models"
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
+	"github.com/chaitin/MonkeyAI/runtime/internal/workspace"
 )
 
 // ---------- 生命周期 ----------
@@ -225,6 +226,13 @@ func (m *Manager) NewScheduledSessionWithMode(ctx context.Context, cwd, project,
 	return m.newSession(ctx, cwd, map[string]any{"projectId": project, "profile": expert, "resourceChanges": changes, "mode": mode, "mediaModels": map[string]any{"image": imageModel, "video": videoModel}}, nil, bind, config)
 }
 
+type restrictedDesignKey struct{}
+
+// 持久任务不继承连接上下文，只传递本次请求已经确定的设计限制。
+func WithoutDesignCreation(ctx context.Context) context.Context {
+	return context.WithValue(ctx, restrictedDesignKey{}, true)
+}
+
 func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]any, client Client, persistID func(string) error, scheduledConfig *Configuration) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, newSessionTimeout)
 	defer cancel()
@@ -236,6 +244,58 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	}
 	if meta == nil {
 		meta = map[string]any{}
+	}
+	var forkSource string
+	var chatWorktree bool
+	var forkEnd, forkCursor int64
+	var forkAnchor store.ForkAnchor
+	var newTree string
+	var keepTree bool
+	if raw, exists := meta["chatFork"]; exists {
+		input, ok := raw.(map[string]any)
+		if !ok || client == nil || m.deps.Clients.IsCapability(client) || persistID == nil || meta["runOnce"] == true {
+			return nil, jsonrpc.InvalidParams("invalid_chat_fork")
+		}
+		forkSource, _ = input["source"].(string)
+		answer, _ := input["answer"].(string)
+		dest, _ := input["destination"].(string)
+		if forkSource == "" || answer == "" || (dest != "shared" && dest != "worktree") {
+			return nil, jsonrpc.InvalidParams("invalid_chat_fork")
+		}
+		src, err := m.deps.Store.Get(forkSource)
+		if err != nil || src == nil || src.Parent != nil {
+			return nil, jsonrpc.InvalidParams("fork_source_missing")
+		}
+		if ctx.Value(restrictedDesignKey{}) == true && src.ExpertID == "monkeyai-design" {
+			return nil, jsonrpc.InvalidParams("remote_host_unsupported")
+		}
+		forkEnd, forkCursor, forkAnchor, err = m.deps.Store.ResolveChatFork(forkSource, answer)
+		if err != nil {
+			return nil, err
+		}
+		cwd = src.Cwd
+		if src.ChatWorktree && !folderAvailable(cwd) {
+			return nil, jsonrpc.InvalidParams("chat_worktree_missing")
+		}
+		meta = map[string]any{"model": src.Model, "mode": src.Mode, "profile": src.ExpertID, "thinking": src.Thinking}
+		meta["projectId"] = src.ProjectID
+		chatWorktree = src.ChatWorktree || dest == "worktree"
+		if dest == "worktree" {
+			parent := filepath.Join(m.deps.ProfileDir, "chat-worktrees")
+			if err := os.MkdirAll(parent, 0700); err != nil {
+				return nil, err
+			}
+			newTree, err = workspace.NewChatWorktree(cwd, parent)
+			if err != nil {
+				return nil, err
+			}
+			cwd = newTree
+			defer func() {
+				if !keepTree {
+					workspace.DiscardUnusedChatWorktree(src.Cwd, newTree, parent)
+				}
+			}()
+		}
 	}
 	if meta["runOnce"] == true {
 		return m.newOneShot(ctx, cwd, meta, client)
@@ -256,7 +316,8 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 		if project == nil {
 			return nil, jsonrpc.ResourceNotFound(projectID)
 		}
-		if project.Cwd != cwd {
+		// 只有从服务端会话继承或由本次创建的工作树才允许使用独立目录。
+		if project.Cwd != cwd && !chatWorktree {
 			return nil, jsonrpc.InvalidParams("project_folder_mismatch")
 		}
 		if !folderAvailable(cwd) {
@@ -422,7 +483,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	scope := CapabilityScope{ID: preparedID, Cwd: cwd, Capabilities: capabilities}
 	resourceConfig := m.resources.decorate(prepared.Config, prepared.Preferences, scope, prepared.Expert, m.deps.Clients.Language(client))
 	engineStarted = true
-	created, err := m.deps.Engine.CreateSession(ctx, engine.CreateSessionParams{ToolUseSummaries: boolPtr(m.deps.Local.DisplayPreferences().ToolUseSummaries), GoalMode: true, SessionID: preparedID, Cwd: cwd, Model: configuration.Model, ModelConfig: configuration.ModelConfig, PermissionMode: mode, ExpertID: expertID, ResourceConfig: resourceConfig, PreloadTools: m.resources.preloadTools(resourceConfig, scope)})
+	created, err := m.deps.Engine.CreateSession(ctx, engine.CreateSessionParams{ForkSource: forkSource, ForkCursor: forkCursor, ForkCompleted: forkAnchor.Completed, ForkDigest: forkAnchor.Digest, ForkAt: forkAnchor.At, ToolUseSummaries: boolPtr(m.deps.Local.DisplayPreferences().ToolUseSummaries), GoalMode: true, SessionID: preparedID, Cwd: cwd, Model: configuration.Model, ModelConfig: configuration.ModelConfig, PermissionMode: mode, ExpertID: expertID, ResourceConfig: resourceConfig, PreloadTools: m.resources.preloadTools(resourceConfig, scope)})
 	if err != nil {
 		abandon("")
 		return nil, err
@@ -453,6 +514,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 		flag := true
 		info.IsDefaultWorkspace = &flag
 	}
+	info.ChatWorktree = chatWorktree
 	info.ScheduledSession = scheduledConfig != nil
 	if created.ContextWindow > 0 {
 		info.Context = &store.Context{Used: 0, Window: created.ContextWindow}
@@ -476,12 +538,20 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 		abandon(created.SessionID)
 		return nil, err
 	}
+	if forkSource != "" {
+		if err := m.deps.Store.ImportForkHistory(forkSource, created.SessionID, forkEnd); err != nil {
+			abandon(created.SessionID)
+			_ = m.deps.Store.Delete(created.SessionID)
+			return nil, err
+		}
+	}
 	if err := m.deps.Reporting.Register(info, false); err != nil {
 		abandon(created.SessionID)
 		_ = m.deps.Store.Delete(created.SessionID)
 		return nil, err
 	}
 	stored, _ := m.deps.Store.Live(created.SessionID)
+	keepTree = true
 	m.mu.Lock()
 	live := newLiveSession(stored, PhaseReady)
 	live.capabilitySupportsImages = boolPtr(supportsImages)
@@ -515,6 +585,13 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	}
 	m.resources.rememberBindings(usedBindings, true)
 	response := map[string]any{"goal": created.Goal, "goalModeAvailable": created.GoalModeAvailable, "cwd": cwd, "isDefaultWorkspace": isDefaultWorkspace, "model": modelID, "thinking": selectedThinking, "contextWindow": nil}
+	if forkSource != "" {
+		if stored.Title != nil {
+			response["title"] = *stored.Title
+		}
+		response["createdAt"] = stored.CreatedAt
+		response["updatedAt"] = stored.UpdatedAt
+	}
 	if info.MediaImageModelID != "" {
 		response["mediaImageModelId"] = info.MediaImageModelID
 	}

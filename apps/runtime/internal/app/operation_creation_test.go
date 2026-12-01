@@ -238,6 +238,9 @@ func TestOperationEngineProcess(t *testing.T) {
 	}
 	encoder, decoder := json.NewEncoder(os.Stdout), json.NewDecoder(os.Stdin)
 	capabilities := []string{"sessionResources", "session/generate_id", "sessionDelete", "session/steer"}
+	if os.Getenv("MONKEYAI_TEST_CHAT_FORK") == "1" {
+		capabilities = append(capabilities, "sessionForkPrefix", "historicalChatFork")
+	}
 	executions := map[string]string{}
 	if os.Getenv("MONKEYAI_TEST_EXECUTION_IDS") == "1" {
 		capabilities = append(capabilities, "cancelExecution")

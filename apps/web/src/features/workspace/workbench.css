@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 多面板工作台类名与现有主题变量；外框与对话共用 --workspace-panel-radius，分割线复用 --workspace-divider，调宽颜色复用侧栏的 --sidebar-rail-grip。
- * [OUTPUT]: 会话页头显示 28px 工具按钮与 16px 图标，工具菜单按最长选项收窄、左对齐，并保留两侧留白、勾选位置和 12px 图文间距，分隔线收到行内容两侧、不贴边贯穿；普通与设计工具共用可原位切换工具导航或浏览器标签的 48px 页头、对话同款底部分割线、圆角和关闭入口，浅色与冰川蓝不绘制面板外框描边；宽面板常显工具名称，窄面板保留选中项名称；工具打开态使用中性灰，面板缩放沿用左侧侧栏的居中短手柄。多个工具支持网格、左右和上下排列；各面板的工具导航不随焦点折叠。
+* [OUTPUT]: 会话页头显示 28px 工具按钮与 16px 图标，工具菜单按最长选项收窄、左对齐，并保留两侧留白、勾选位置和 12px 图文间距，分隔线收到行内容两侧、不贴边贯穿；普通与设计工具共用可原位切换工具导航或浏览器标签的 48px 页头、对话同款底部分割线、圆角和关闭入口，默认不绘制面板外框描边；宽面板常显工具名称，窄面板保留选中项名称；工具打开态使用中性灰，面板缩放沿用左侧侧栏的居中短手柄。多个工具支持网格、左右和上下排列；各面板的工具导航不随焦点折叠。
  * [POS]: WorkbenchPanels 的共享样式；页签、工具导航与正文同属圆角面板。四工具导航在左，关闭入口在右；面板交换由导航触发，不绘制拖动和前后移动控件。对话的停靠和裁切由 session-workspace.css 定义。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -48,10 +48,6 @@ html:root .workbench-tools-menu[data-slot='dropdown-menu-content'] { width: max-
 .workbench-pane { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 0; border-radius: var(--workspace-panel-radius); background: var(--background); box-shadow: none; }
 html:root:not(.dark) .workbench-pane:not([hidden]) {
   background: #fff;
-}
-/* 深色里外壳和画布几乎同色，只用细边区分，不改变轮廓。 */
-html.dark:not([data-theme='textured-gray']) .workbench-pane:not([hidden]) {
-  border: 1px solid oklch(1 0 0 / 0.16);
 }
 html.dark:not([data-theme='textured-gray']) .workbench .workspace-terminal[data-dark] {
   background: var(--background);

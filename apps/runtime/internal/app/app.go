@@ -54,6 +54,8 @@ const closeSessionsTimeout = 2500 * time.Millisecond
 
 // Options 是组合根的依赖。
 type Options struct {
+	BotToken       string
+	BotProjectRoot string
 	MachineID      string
 	Device         reporting.Device
 	ScheduleZone   func() string // 托管桌面的当前 IANA 时区。

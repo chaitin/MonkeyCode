@@ -3256,6 +3256,7 @@
   },
   "<id:1>/replay.jsonl": [
     {
+      "forkStopKnown": true,
       "turnStatus": "idle",
       "version": 11,
       "from_seq": 3,
@@ -3274,6 +3275,7 @@
       "toolCalls": {}
     },
     {
+      "forkStopKnown": true,
       "version": 11,
       "from_seq": 3,
       "to_seq": 12,
@@ -3293,6 +3295,7 @@
       "toolCalls": {}
     },
     {
+      "forkStopKnown": true,
       "turnStatus": "idle",
       "version": 11,
       "from_seq": 13,
@@ -3311,6 +3314,7 @@
       "toolCalls": {}
     },
     {
+      "forkStopKnown": true,
       "version": 11,
       "from_seq": 13,
       "to_seq": 29,
@@ -3349,6 +3353,7 @@
       }
     },
     {
+      "forkStopKnown": true,
       "turnStatus": "idle",
       "version": 11,
       "from_seq": 30,
@@ -3367,6 +3372,7 @@
       "toolCalls": {}
     },
     {
+      "forkStopKnown": true,
       "version": 11,
       "from_seq": 30,
       "to_seq": 46,
@@ -3405,6 +3411,7 @@
       }
     },
     {
+      "forkStopKnown": true,
       "turnStatus": "idle",
       "version": 11,
       "from_seq": 47,
@@ -3423,6 +3430,7 @@
       "toolCalls": {}
     },
     {
+      "forkStopKnown": true,
       "version": 11,
       "from_seq": 47,
       "to_seq": 63,
@@ -3477,6 +3485,7 @@
       }
     },
     {
+      "forkStopKnown": true,
       "turnStatus": "idle",
       "version": 11,
       "from_seq": 64,
@@ -3495,6 +3504,7 @@
       "toolCalls": {}
     },
     {
+      "forkStopKnown": true,
       "version": 11,
       "from_seq": 64,
       "to_seq": 82,
@@ -3553,6 +3563,7 @@
       }
     },
     {
+      "forkStopKnown": true,
       "turnStatus": "idle",
       "version": 11,
       "from_seq": 83,
@@ -3571,6 +3582,7 @@
       "toolCalls": {}
     },
     {
+      "forkStopKnown": true,
       "version": 11,
       "from_seq": 83,
       "to_seq": 98,
@@ -3611,6 +3623,7 @@
       }
     },
     {
+      "forkStopKnown": true,
       "turnStatus": "idle",
       "version": 11,
       "from_seq": 99,
@@ -3629,6 +3642,7 @@
       "toolCalls": {}
     },
     {
+      "forkStopKnown": true,
       "version": 11,
       "from_seq": 99,
       "to_seq": 112,
@@ -3689,6 +3703,7 @@
       "toolCalls": {}
     },
     {
+      "forkStopKnown": true,
       "version": 11,
       "from_seq": 114,
       "to_seq": 121,
@@ -3711,6 +3726,7 @@
       "toolCalls": {}
     },
     {
+      "forkStopKnown": true,
       "turnStatus": "idle",
       "version": 11,
       "from_seq": 122,
@@ -3729,6 +3745,7 @@
       "toolCalls": {}
     },
     {
+      "forkStopKnown": true,
       "version": 11,
       "from_seq": 122,
       "to_seq": 135,
@@ -3788,6 +3805,7 @@
       "toolCalls": {}
     },
     {
+      "forkStopKnown": true,
       "version": 11,
       "from_seq": 137,
       "to_seq": 143,
@@ -3810,6 +3828,7 @@
       "toolCalls": {}
     },
     {
+      "forkStopKnown": true,
       "turnStatus": "error",
       "version": 11,
       "from_seq": 144,
@@ -3828,10 +3847,12 @@
       "toolCalls": {}
     },
     {
+      "forkStopKnown": true,
       "version": 11,
       "from_seq": 144,
       "to_seq": 149,
       "message": {
+        "forkBlocked": true,
         "id": "a-turn-144",
         "role": "assistant",
         "at": "<ms>",
@@ -3848,6 +3869,7 @@
       "toolCalls": {}
     },
     {
+      "forkStopKnown": true,
       "turnStatus": "interrupted",
       "version": 11,
       "from_seq": 150,
@@ -3866,10 +3888,12 @@
       "toolCalls": {}
     },
     {
+      "forkStopKnown": true,
       "version": 11,
       "from_seq": 150,
       "to_seq": 154,
       "message": {
+        "forkBlocked": true,
         "id": "a-turn-150",
         "role": "assistant",
         "at": "<ms>",

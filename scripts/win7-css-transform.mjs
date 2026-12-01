@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 PostCSS、P1 变量来源索引、颜色求值与已审查的回退策略。
- * [OUTPUT]: 转换 Chromium 108 样式，组合默认浅色根规则、命名主题与深浅色壁纸状态，并保留命名主题内局部变量的静态与运行时混色。
+ * [OUTPUT]: 转换 Chromium 108 样式，组合默认浅色根规则、命名主题与深浅色壁纸状态，并保留命名主题内单个或并列局部选择器的静态与运行时混色。
  * [POS]: 构建后转换核心；保留根选择器优先级与变量继承，动态值采用显式默认值，未知级联仍拒绝。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,6 +15,7 @@ const mixId = expression => '--w7-mix-' + createHash('sha256').update(expression
 const globalSelector = selector => postcss.list.comma(selector).every(part => [':root', ':host'].includes(part))
 const accentName = selector => /^\[data-accent=(?:['"])?([\w-]+)(?:['"])?\]$/.exec(selector)?.[1]
 const themeName = selector => /^:root\[data-theme=(?:['"])?([\w-]+)(?:['"])?\]$/.exec(selector)?.[1]
+const scopedTheme = selector => /^(:root\[data-theme=(?:['"])?([\w-]+)(?:['"])?\](?:\[[^\]]+\])*)\s+([\s\S]+)$/.exec(selector)
 const tuple = value => /^[-+.\d]+(?:deg)?\s+[-+.\d]+%\s+[-+.\d]+%(?:\s+[\d.]+%)?$/.test(value ?? '')
 
 function declarations(rule) {
@@ -127,6 +128,13 @@ function themeContexts(root, options, rootOverrides = new Map()) {
 export function transformWin7Css(css, { file = 'input.css', legacyCss = '', knownMissing = new Set(), runtimeVariables = [], runtimeDefaults = {} } = {}) {
   const root = postcss.parse(css, { from: file })
   const fallbackChanges = applyFallbacks(root, legacyCss)
+  // 只拆顶层选择器列表，保留 :is() 参数里的逗号和各分支的主题条件。
+  root.walkRules(rule => {
+    const parts = rule.selectors
+    if (parts.length < 2 || !parts.every(scopedTheme) || !declarations(rule).size) return
+    for (const selector of parts.slice(0, -1)) rule.cloneBefore({ selector })
+    rule.selector = parts.at(-1)
+  })
   const definitions = collectCustomProperties([{ file, root }])
   for (const name of knownMissing) if (definitions.has(name)) throw new Error(`Previously absent variable now has a definition; review its fallback: ${name}`)
   for (const name of Object.keys(runtimeDefaults)) {
@@ -206,7 +214,7 @@ export function transformWin7Css(css, { file = 'input.css', legacyCss = '', know
   for (const { rule, values } of locals) {
     // 只展开明确限定命名主题的根后代；任意子树级联仍须显式适配。
     const scoped = postcss.list.comma(rule.selector).length === 1
-      ? /^(:root\[data-theme=(?:['"])?([\w-]+)(?:['"])?\](?:\[[^\]]+\])*)\s+([\s\S]+)$/.exec(rule.selector)
+      ? scopedTheme(rule.selector)
       : null
     const selectorFor = (context, runtime = false) => `${scoped[1]}:where(${runtime ? context.scope.replace(':not([data-accent])', '') : context.scope}) ${scoped[3]}`
     const overrides = new Map()

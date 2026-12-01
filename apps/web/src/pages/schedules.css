@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖工作台主题色、计划标签色和定时任务页面的布局与状态属性。
- * [OUTPUT]: 提供任务卡片、编辑器、运行记录和调度周历的布局与配色。
+ * [OUTPUT]: 提供任务卡片、编辑器、运行记录和调度周历的布局与配色；冰川蓝的页头、卡片与运行记录分割线统一用 --workspace-divider。
  * [POS]: 计划视图按卡片继承标签色。周历单独定义卡面与文字颜色，壁纸可透过周历页眉。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -178,7 +178,7 @@
   display: flex;
   flex-direction: column;
 }
-:root[data-theme='century-blue'] :is(.schedule-header, .schedule-search-field, .schedule-card, .sw-head) {
+:root[data-theme='century-blue'] :is(.schedule-header, .schedule-search-field, .schedule-card, .sw-head, .schedule-record-row) {
   border-color: var(--workspace-divider);
 }
 :root[data-theme='century-blue'] .sw-head [aria-pressed='true'] {

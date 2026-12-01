@@ -17,6 +17,15 @@
 .expert-dialog > form > div:first-child { padding: 0; }
 .expert-dialog > form > div:first-child > [role="alert"] { margin: 0; padding: 16px 32px; }
 .expert-dialog > form > div:first-child > [role="status"] { padding: 16px 32px; }
+.expert-edit-dialog > form > div:first-child { position: relative; }
+/* 表单始终占位，读取资料不参与弹窗高度计算。 */
+.expert-edit-dialog > form > div:first-child > [role="status"] {
+  position: absolute;
+  inset: 0;
+  justify-content: center;
+  margin: 0;
+}
+.expert-edit-dialog > form > div:first-child > [role="status"] + fieldset { visibility: hidden; }
 .expert-dialog [data-slot="dialog-footer"] { flex-shrink: 0; padding: 16px 24px; }
 .expert-dialog [data-slot="dialog-footer"] button { min-width: 76px; }
 .expert-dialog-layout { display: grid; grid-template-columns: minmax(0, 1fr) 332px; border-top: 1px solid var(--border); }

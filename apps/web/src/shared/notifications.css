@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 依赖全局色彩和字体 token，以及 sonner 通知标记。
- * [OUTPUT]: 会话错误卡片分行展示标题、原因、会话入口。原因最多两行，会话名单行省略。常规窗口按 Sonner 的 position 堆叠通知。
+ * [OUTPUT]: 会话错误卡片分行展示标题、原因、会话入口。原因最多两行，会话名单行省略。常规窗口按 Sonner 的 position 堆叠通知。冰川蓝提示卡改用浮层浅线而不是控件边，避免白底上勾出一圈线框。
  * [POS]: 桌面通知按窗口书写方向排列正文、操作和关闭按钮。窄屏设置避让顶部通知滚动区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -16,6 +16,11 @@
   border-radius: 10px;
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.08);
   font-family: var(--font-sans);
+}
+/* 冰川蓝的控件边比浮层深一档。提示卡借用控件边，卡片和页面又都接近纸白，
+   1px 会先被看成线框。改用菜单那档浅线，保留边线分界，仍由阴影负责浮起。 */
+:root[data-theme='century-blue'] .toaster [data-sonner-toast].cn-toast[data-styled='true'] {
+  border-color: color-mix(in oklab, var(--emboss-menu-border) 70%, transparent);
 }
 .toaster [data-sonner-toast].cn-toast[data-styled='true'] [data-content] { flex: 1; min-width: 0; gap: 2px; }
 .toaster [data-sonner-toast].cn-toast[data-styled='true'] [data-title] { font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 20px; overflow-wrap: anywhere; }

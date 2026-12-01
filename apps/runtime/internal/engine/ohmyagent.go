@@ -499,6 +499,15 @@ func (e *OhMyAgent) CreateSession(ctx context.Context, params CreateSessionParam
 		return nil, err
 	}
 	request := map[string]any{"resource_config": params.ResourceConfig, "interactive": true, "execution_mode": "interactive"}
+	if params.ForkSource != "" {
+		if !e.Info().Has("sessionForkPrefix") {
+			return nil, errors.New("fork_engine_unsupported")
+		}
+		if !e.Info().Has("historicalChatFork") {
+			return nil, errors.New("fork_engine_unsupported")
+		}
+		request["fork"] = map[string]any{"session_id": params.ForkSource, "cursor": params.ForkCursor, "completed": params.ForkCompleted, "at": params.ForkAt, "digest": params.ForkDigest}
+	}
 	e.toolSummaryMu.Lock()
 	if e.toolSummaryOverride != nil {
 		request["tool_use_summaries"] = *e.toolSummaryOverride

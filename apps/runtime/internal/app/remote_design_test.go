@@ -68,3 +68,23 @@ func TestRemoteDesignMutationsRejectedBeforeChangingSession(t *testing.T) {
 		t.Fatalf("ordinary remote configuration stopped working: %+v", reply)
 	}
 }
+
+func TestRemoteForkChecksInheritedDesignBeforeResolvingHistory(t *testing.T) {
+	a, _, _, id, wire, _ := queueOperationFixture(t)
+	if _, err := a.store.SetState(id, map[string]any{"expertId": "monkeyai-design"}, false); err != nil {
+		t.Fatal(err)
+	}
+	count := len(a.store.List())
+	for _, dest := range []string{"shared", "worktree"} {
+		raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "session/new", "params": map[string]any{"cwd": "", "_meta": map[string]any{"operationId": uuid.NewString(), "chatFork": map[string]any{"source": id, "answer": "missing", "destination": dest}}}})
+		wire.in <- raw
+		reply := operationReply(t, wire)
+		if reply.Error == nil {
+			t.Fatal("未拒绝受限分叉")
+		}
+		data, _ := reply.Error.Data.(map[string]any)
+		if data["reason"] != "remote_host_unsupported" || len(a.store.List()) != count {
+			t.Fatalf("unexpected reply: %+v", reply.Error)
+		}
+	}
+}

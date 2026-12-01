@@ -18,6 +18,7 @@ test('message copying follows only the outer process through toggles, search and
   const useSessions = create(() => ({ views: {} as Record<string, SessionView> }))
   const Passthrough = ({ children }: { children?: React.ReactNode }) => React.createElement(React.Fragment, null, children)
   const loader = createSourceLoader({
+    './ChatForkButton': { ChatForkButton: () => null },
     'react-i18next': fakeTranslation(),
     '@hugeicons/react': { HugeiconsIcon: () => null },
     '@hugeicons/core-free-icons': {},

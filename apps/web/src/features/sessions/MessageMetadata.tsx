@@ -17,6 +17,7 @@ import { completedReplyStart, groupAssistantParts } from './message-blocks'
 import { formatDuration } from './duration'
 import type { ReplyActivity } from './reply-activity'
 import './message-metadata.css'
+import { ChatForkButton } from './ChatForkButton'
 
 function messageDate(at: number | undefined): Date | null {
   if (typeof at !== 'number' || !Number.isFinite(at)) return null
@@ -155,7 +156,7 @@ function MessageTime({ date, message, continued }: { date: Date; message: ViewMe
 }
 
 /** 一轮回复只提供一个复制入口；按外层过程状态取正文，保留 Markdown 和代码，用户消息仍复制完整原文。 */
-export function MessageFooter({ message, toolCalls = {}, historyOpen = false, continued = false, onReuse, onResend, onQuote, onFeedback }: { message: ViewMessage; toolCalls?: Record<string, ViewToolCall>; historyOpen?: boolean; continued?: boolean; onReuse?: (message: ViewMessage) => void; onResend?: (message: ViewMessage) => void; onQuote?: () => void; onFeedback?: () => void }) {
+export function MessageFooter({ source, message, toolCalls = {}, historyOpen = false, continued = false, onReuse, onResend, onQuote, onFeedback }: { source?: string; message: ViewMessage; toolCalls?: Record<string, ViewToolCall>; historyOpen?: boolean; continued?: boolean; onReuse?: (message: ViewMessage) => void; onResend?: (message: ViewMessage) => void; onQuote?: () => void; onFeedback?: () => void }) {
   const { t, i18n } = useTranslation()
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const [copying, setCopying] = useState(false)
@@ -167,6 +168,7 @@ export function MessageFooter({ message, toolCalls = {}, historyOpen = false, co
   // 补充指令会结束前一段回复，但不结束任务；未收到结束时间时只显示时刻，不推断已完成。
   const reply = message.role === 'assistant'
   const date = messageDate(reply ? message.endedAt ?? message.at : message.at)
+  const canFork = source && reply && !continued && message.endedAt !== undefined && !message.forkBlocked
   const duration = replyDuration(message)
   const steer = message.origin?.type === 'steer' ? message.origin : undefined
   let copyParts = message.parts
@@ -247,12 +249,13 @@ export function MessageFooter({ message, toolCalls = {}, historyOpen = false, co
           <TooltipContent>{t('session.reuseMessage')}</TooltipContent>
         </Tooltip>
       )}
+      {canFork && source && <ChatForkButton source={source} answer={message.id} />}
     </>
   return (
     <div className={'message-footer' + (reply ? ' message-footer-reply' : '')} data-role={message.role}>
       {reply ? <>
         <div className="message-footer-info">{metadata}</div>
-        {(text || onFeedback) && <div className="message-footer-actions">{actions}</div>}
+        {(text || onFeedback || canFork) && <div className="message-footer-actions">{actions}</div>}
       </> : <>{metadata}{actions}</>}
     </div>
   )

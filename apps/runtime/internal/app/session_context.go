@@ -45,6 +45,13 @@ func (a *App) registerSessionContext() {
 			"isDefaultWorkspace": stored.IsDefaultWorkspace != nil && *stored.IsDefaultWorkspace}
 		git, branch := workspace.GitMetadata(stored.Cwd)
 		result["git"] = git
+		if p["checkForkWorktree"] == true && git {
+			if e := workspace.CheckChatWorktree(stored.Cwd); e != nil {
+				result["forkWorktreeReason"] = e.Error()
+			} else {
+				result["forkWorktree"] = true
+			}
+		}
 		if branch != "" {
 			result["branch"] = branch
 		}

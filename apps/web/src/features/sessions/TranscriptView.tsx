@@ -1153,7 +1153,7 @@ const MessageRow = memo(function MessageRow({ restoreCalls, sessionId, index, me
             </AssistantMessageBoundary>
           </div>
           {/* 页脚位固定在回复底部：结束后是时间、用时、复制和反馈；运行中的活动行由转录在卡片之后统一挂，这里不放 */}
-          {!streaming && (message.parts.length > 0 || message.files?.length) ? <MessageFooter message={message} toolCalls={toolCalls} historyOpen={historyOpen} continued={continued} onQuote={onQuote} onFeedback={onOpenFeedback} /> : null}
+          {!streaming && (message.parts.length > 0 || message.files?.length) ? <MessageFooter source={sessionId} message={message} toolCalls={toolCalls} historyOpen={historyOpen} continued={continued} onQuote={onQuote} onFeedback={onOpenFeedback} /> : null}
         </div>
       )}
     </Fragment>

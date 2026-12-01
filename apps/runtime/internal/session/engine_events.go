@@ -438,6 +438,7 @@ func (m *Manager) adoptChild(id, parentID string, params map[string]any) *LiveSe
 			}
 		}
 		info := &store.SessionInfo{ID: id, ProjectID: parent.stored.ProjectID, Cwd: parent.stored.Cwd, IsDefaultWorkspace: parent.stored.IsDefaultWorkspace, Title: title, TitleSource: "agent", Parent: &store.Parent{SessionID: parentID, ToolCallID: toolCallID}, Agent: agent, Model: parent.stored.Model, Thinking: parent.stored.Thinking, Mode: parent.stored.Mode, Status: "running", CreatedAt: now, UpdatedAt: now, Files: []store.FileChange{}}
+		info.ChatWorktree = parent.stored.ChatWorktree
 		if _, err := m.deps.Store.Create(info); err != nil {
 			m.log("child session: " + err.Error())
 			return nil

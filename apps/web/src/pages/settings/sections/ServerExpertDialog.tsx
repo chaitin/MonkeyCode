@@ -109,7 +109,7 @@ function ServerExpertForm({ id, onCreated, onClose }: ExpertDialogProps) {
 
   return (
     <ResourceDialog memberWrite
-      className="expert-dialog"
+      className={id ? 'expert-dialog expert-edit-dialog' : 'expert-dialog'}
       title={t(id ? 'settings.experts.editServer' : 'settings.experts.addTitle')}
       successText={t('settings.common.savedNextSession')}
       onClose={onClose}

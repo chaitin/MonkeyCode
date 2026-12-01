@@ -169,6 +169,8 @@ export default {
     originalChat: "항상 같은 채팅 사용",
     pastSlot: "예약됨",
     paused: "일시 중단",
+    pausedAtCreation: "생성 시 일시 중지됨",
+    viewReceipt: "보기",
     pendingOccurrence: "이 발생에 대한 실행 기록이 아직 없습니다.",
     placeholder: "각 실행 시 수행할 내용을 설명해 주세요. 예: 이번 주 프로젝트 업데이트를 요약하세요.",
     planDetail: "플랜 세부 정보 보기",

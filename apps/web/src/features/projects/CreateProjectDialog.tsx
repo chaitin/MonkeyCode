@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享错误翻译、按设备分派的目录选择、项目 store、共享弹窗与提交校验。
- * [OUTPUT]: 提供 CreateProjectDialog，创建项目后将结果交回调用方。
+ * [OUTPUT]: 提供 CreateProjectDialog，冰川蓝主题使用浅描边输入框，创建项目后将结果交回调用方。
  * [POS]: projects 的创建表单；目录变化时为未自定义的名称填入文件夹名。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -92,7 +92,7 @@ export function CreateProjectDialog({ onClose, onCreated }: { onClose(): void; o
         >
           <div className="flex min-w-0 flex-col gap-2">
             <Label htmlFor="project-folder">{t('composer.projectFolder')}</Label>
-            <InputGroup>
+            <InputGroup className="create-project-field">
               <InputGroupInput
                 {...folderField.props}
                 dir="ltr"
@@ -124,6 +124,7 @@ export function CreateProjectDialog({ onClose, onCreated }: { onClose(): void; o
             <Label htmlFor="project-name">{t('projects.name')}</Label>
             <Input
               {...nameField.props}
+              className="create-project-field"
               dir="auto"
               required
               value={name}

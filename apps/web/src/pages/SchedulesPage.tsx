@@ -273,13 +273,14 @@ function RunNotice({ message, fallback }: { message: string; fallback?: string }
   return t(fallback ? ['schedule.' + message, 'schedule.' + fallback] : 'schedule.' + message, { action: t('schedule.run') })
 }
 
-export function SchedulesPage() {
+export function SchedulesPage({ chatDetail }: { chatDetail?: {id: string; close: () => void} } = {}) {
   const { open: sidebarOpen, isMobile } = useSidebar()
   const { t, i18n } = useTranslation(),
     navigate = useNavigate(),
-    { planId } = useParams(),
+    { planId: routePlanId } = useParams(),
     [q, setQ] = useSearchParams(), location=useLocation()
   const [preferredLayout, setPreferredLayout] = useState(readLayout)
+  const planId = chatDetail?.id ?? routePlanId
   const target = windowTarget()
   const deviceName = target?.transport === 'relay' ? target.name?.trim() || target.machineId : t('nav.thisMachine')
   // 带日期的旧周历链接仍定位到当天，不改写用户偏好。
@@ -357,7 +358,10 @@ export function SchedulesPage() {
     try {
       await scheduleRequest(name, params)
       setConfirm(null)
-      if (name === 'remove' && planId) await navigate(back, {replace:true})
+      if (name === 'remove' && planId) {
+        if (chatDetail) chatDetail.close()
+        else await navigate(back, {replace:true})
+      }
       await refresh()
     } catch (e) {
       toast.error(t(scheduleWriteError(e)))
@@ -497,6 +501,80 @@ export function SchedulesPage() {
   const sidebarToggle = (isMobile || !sidebarOpen) && (
     <SidebarTrigger className="schedule-sidebar-toggle" aria-label={t('nav.showSidebar')} title={t('nav.showSidebar')} />
   )
+  const detail = (
+        <ScheduleDetail
+          plan={plan}
+          name={selected?.name}
+          status={plan && planStatus(plan)}
+          repeat={plan?.rule ? ruleText(plan.rule, i18n.language, t) : undefined}
+          toggle={plan && (toggle(plan) ?? (
+            <button type="button" className="schedule-adjust-validity" disabled={busy} onClick={() => edit(plan)}>
+              {t('schedule.adjustValidity')}
+            </button>
+          ))}
+          lastRun={latest}
+          onClose={chatDetail?.close ?? (() => navigate(back, {replace:true}))}
+          controls={plan && <>
+            <button type="button" className="schedule-create schedule-primary" onClick={() => runNow(plan)}>
+              <HugeiconsIcon icon={PlayIcon} size={15} aria-hidden="true"/>{t('schedule.run')}
+            </button>
+            {menu(plan)}
+          </>}
+        />
+  )
+  const relatedDialogs = <>
+      {editing && (
+        <ScheduleEditor
+          deviceName={deviceName}
+          mediaModelsEnabled={supportsPlanMediaModels()}
+          intervals={supportsIntervalPlans()} fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments() && windowTarget()?.transport !== 'relay'} key={editing.id}
+          plan={editing} copyFrom={editor.copyFrom}
+          close={() => edit(null)}
+          saved={() => {
+            if (editing.revision === 0) {
+              setSearch('')
+              setCreatedId(editing.id)
+              if (history) changeQuery({tab:''})
+            }
+            edit(null)
+            setFilter('all')
+            void refresh()
+            if (editing.revision > 0) toast(t('schedule.saved'))
+          }}
+        />
+      )}
+      {runActions.dialog}
+      {confirm && (
+        <Dialog
+          open
+          onOpenChange={(v) => {
+            if (!v && !busy) setConfirm(null)
+          }}
+        >
+          <DialogContent className="schedule-confirm-dialog" closeLabel={t('common.close')}>
+            <DialogTitle>{t('schedule.remove')}</DialogTitle>
+            <DialogDescription>
+              <span className="block break-words">{t('settings.devices.executionDevice')} · <bdi>{deviceName}</bdi></span>
+              {t('schedule.confirmDelete', {name: '\u2068' + confirm.name + '\u2069'})}
+            </DialogDescription>
+            <div className="schedule-confirm">
+              <button disabled={busy} onClick={() => setConfirm(null)}>
+                {t('schedule.cancel')}
+              </button>
+              <button
+                disabled={busy}
+                onClick={() => void act('remove', {id:confirm.id, revision:confirm.revision})}
+              >{t('schedule.remove')}
+              </button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+  </>
+  if (chatDetail) return <>{supported && data && !error ? detail : <Dialog open onOpenChange={open => { if (!open) chatDetail.close() }}><DialogContent closeLabel={t('common.close')} aria-describedby={undefined}>
+    <DialogTitle>{t('schedule.planDetail')}</DialogTitle><p role="status">{t(!supported && ready ? 'schedule.unsupported' : error ? 'schedule.failedRead' : 'schedule.loading')}</p>
+    {error && <button onClick={() => void refresh()}>{t('schedule.refresh')}</button>}
+  </DialogContent></Dialog>}{relatedDialogs}</>
   return (
     <main className={'schedule-page'+(weekMode?' sw-page':'')} data-schedule-list={!planId && !weekMode || undefined}>
       <header className="schedule-header">
@@ -540,25 +618,7 @@ export function SchedulesPage() {
       ) : !data ? (
         <p className="schedule-empty">{t('schedule.loading')}</p>
       ) : planId ? (
-        <ScheduleDetail
-          plan={plan}
-          name={selected?.name}
-          status={plan && planStatus(plan)}
-          repeat={plan?.rule ? ruleText(plan.rule, i18n.language, t) : undefined}
-          toggle={plan && (toggle(plan) ?? (
-            <button type="button" className="schedule-adjust-validity" disabled={busy} onClick={() => edit(plan)}>
-              {t('schedule.adjustValidity')}
-            </button>
-          ))}
-          lastRun={latest}
-          onClose={() => navigate(back, {replace:true})}
-          controls={plan && <>
-            <button type="button" className="schedule-create schedule-primary" onClick={() => runNow(plan)}>
-              <HugeiconsIcon icon={PlayIcon} size={15} aria-hidden="true"/>{t('schedule.run')}
-            </button>
-            {menu(plan)}
-          </>}
-        />
+        detail
       ) : !history && !plans.length ? (
         <>
         <p className="schedule-empty schedule-empty-plans">
@@ -644,53 +704,7 @@ export function SchedulesPage() {
         </section>
       )}
       {supported && !planId && !history && !weekMode && clientSessionReads.remindersAvailable() && <SessionRemindersPage embedded />}
-      {editing && (
-        <ScheduleEditor
-          deviceName={deviceName}
-          mediaModelsEnabled={supportsPlanMediaModels()}
-          intervals={supportsIntervalPlans()} fields={supportsPlanFields()} customColors={supportsCustomPlanColors()} attachmentsEnabled={supportsPlanAttachments() && windowTarget()?.transport !== 'relay'} key={editing.id}
-          plan={editing} copyFrom={editor.copyFrom}
-          close={() => edit(null)}
-          saved={() => {
-            if (editing.revision === 0) {
-              setSearch('')
-              setCreatedId(editing.id)
-              if (history) changeQuery({tab:''})
-            }
-            edit(null)
-            setFilter('all')
-            void refresh()
-            if (editing.revision > 0) toast(t('schedule.saved'))
-          }}
-        />
-      )}
-      {runActions.dialog}
-      {confirm && (
-        <Dialog
-          open
-          onOpenChange={(v) => {
-            if (!v && !busy) setConfirm(null)
-          }}
-        >
-          <DialogContent className="schedule-confirm-dialog" closeLabel={t('common.close')}>
-            <DialogTitle>{t('schedule.remove')}</DialogTitle>
-            <DialogDescription>
-              <span className="block break-words">{t('settings.devices.executionDevice')} · <bdi>{deviceName}</bdi></span>
-              {t('schedule.confirmDelete', {name: '\u2068' + confirm.name + '\u2069'})}
-            </DialogDescription>
-            <div className="schedule-confirm">
-              <button disabled={busy} onClick={() => setConfirm(null)}>
-                {t('schedule.cancel')}
-              </button>
-              <button
-                disabled={busy}
-                onClick={() => void act('remove', {id:confirm.id, revision:confirm.revision})}
-              >{t('schedule.remove')}
-              </button>
-            </div>
-          </DialogContent>
-        </Dialog>
-      )}
+      {relatedDialogs}
     </main>
   )
 }

@@ -370,7 +370,7 @@ try {
       copyFileSync(realUninstaller, uninstaller)
       throw error
     }
-    const inherited = readFileSync(join(installDir, 'uninstaller-temp.txt'), 'utf8').trim().replace(/\\+$/, '')
+    const inherited = readFileSync(join(installDir, 'uninstaller-temp.txt'), 'utf16le').trim().replace(/\\+$/, '')
     assert.equal(inherited.toLowerCase(), redirectDir.toLowerCase(), '旧版卸载程序的临时目录换到了安装目录旁边')
     assertStages(installLog(), [`update-temp redirected dir=${redirectDir}`, 'uninstall-old-version scope=SHELL_CONTEXT result=ok', 'update-temp restored kept=0', 'files-installed', 'identity-verified version=1.0.5.0 asar=ok', 'payload-verified'])
     assert.equal(existsSync(redirectDir), false, '还原后删掉空的临时目录')

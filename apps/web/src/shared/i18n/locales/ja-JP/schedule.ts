@@ -169,6 +169,8 @@ export default {
     originalChat: "同じチャットを使用",
     pastSlot: "スケジュール済み",
     paused: "一時停止",
+    pausedAtCreation: "作成時は一時停止",
+    viewReceipt: "表示",
     pendingOccurrence: "この実行に対して実行記録がまだありません。",
     placeholder: "各実行時に実行すべき内容を説明してください。たとえば：この週のプロジェクト更新を要約してください。",
     planDetail: "プランの詳細を表示",

@@ -169,6 +169,8 @@ export default {
     originalChat: "始終使用同一段聊天",
     pastSlot: "已排期",
     paused: "已暫停",
+    pausedAtCreation: "建立時已暫停",
+    viewReceipt: "查看",
     pendingOccurrence: "本次安排尚無執行回執。",
     placeholder: "描述每次執行要做的事，例如：彙總本週的專案進展。",
     planDetail: "檢視計劃詳情",
