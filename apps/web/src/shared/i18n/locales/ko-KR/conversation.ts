@@ -260,6 +260,7 @@ export default {
   },
   session: {
     fork: {
+      worktreeMissing: "이 대화의 워크트리를 찾을 수 없습니다. 디렉터리를 복원한 후 다시 시도하세요.",
       creating: "대화 분기를 만드는 중…",
       confirm: "다시 확인",
       unknown: "대화 분기가 생성되었는지 아직 확인되지 않았습니다. 다시 확인해도 분기가 추가로 생성되지는 않습니다.",

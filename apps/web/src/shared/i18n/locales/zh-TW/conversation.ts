@@ -260,6 +260,7 @@ export default {
   },
   session: {
     fork: {
+      worktreeMissing: "找不到目前聊天的工作樹。請先還原工作樹目錄，再試一次。",
       creating: "正在建立聊天分支…",
       confirm: "繼續確認",
       unknown: "尚未確認分支是否已建立。再次確認不會另建分支。",

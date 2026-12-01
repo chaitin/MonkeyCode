@@ -98,7 +98,7 @@ export default {
     copy: '复制',
     copyMessage: '复制消息',
     feedbackMessage: '提交反馈',
-fork: { creating: "正在创建聊天分支…", confirm: '继续确认', unknown: '尚未确认分支是否已创建。继续确认不会再建一个分支。', boundaryMissing: '无法核对这条回答对应的历史记录。原会话没有改变。', engineUpgrade: '请先更新执行设备上的会话引擎。', title: '从此处分叉对话', shared: '使用此工作空间', sharedHint: '两个聊天共用同一组文件', worktree: '创建新工作树', worktreeHint: '从当前提交创建独立目录，不带未提交的改动', filtered: '此提交包含需要外部程序处理的文件，可使用当前工作空间', unavailable: '需要有提交记录的 Git 仓库', failed: '分支创建失败。请检查目录和可用空间后重试。' },
+fork: { worktreeMissing: "找不到当前会话的工作树。请先恢复工作树目录，再试一次。", creating: "正在创建聊天分支…", confirm: '继续确认', unknown: '尚未确认分支是否已创建。继续确认不会再建一个分支。', boundaryMissing: '无法核对这条回答对应的历史记录。原会话没有改变。', engineUpgrade: '请先更新执行设备上的会话引擎。', title: '从此处分叉对话', shared: '使用此工作空间', sharedHint: '两个聊天共用同一组文件', worktree: '创建新工作树', worktreeHint: '从当前提交创建独立目录，不带未提交的改动', filtered: '此提交包含需要外部程序处理的文件，可使用当前工作空间', unavailable: '需要有提交记录的 Git 仓库', failed: '分支创建失败。请检查目录和可用空间后重试。' },
     reuseMessage: '编辑后重新发送',
     copied: '已复制',
     copyFailed: '复制失败',

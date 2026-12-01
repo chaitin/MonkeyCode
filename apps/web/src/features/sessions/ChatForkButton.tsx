@@ -48,7 +48,11 @@ export function ChatForkButton({ source, answer }: { source: string; answer: str
     }
     catch (cause) {
       if (confirmedCreateFailure(cause)) { sessionStorage.removeItem(slot); await acknowledgeOperation(cause) }
-      const reason = errorMessage(cause); setError(sessionStorage.getItem(slot) ? 'unknown' : /fork[_ ](boundary|prefix)/.test(reason) ? 'boundaryMissing' : reason.includes('fork_engine_unsupported') ? 'engineUpgrade' : 'failed')
+      const reason = errorMessage(cause)
+      if (sessionStorage.getItem(slot)) setError('unknown')
+      else if (reason === 'chat_worktree_missing') setError('worktreeMissing')
+      else if (/fork[_ ](boundary|prefix)/.test(reason)) setError('boundaryMissing')
+      else setError(reason.includes('fork_engine_unsupported') ? 'engineUpgrade' : 'failed')
     }
     finally { lock.current = false; setBusy(false); setPending(pendingModes()) }
   }

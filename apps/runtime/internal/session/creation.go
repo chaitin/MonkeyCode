@@ -246,6 +246,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 		meta = map[string]any{}
 	}
 	var forkSource string
+	var chatWorktree bool
 	var forkEnd, forkCursor int64
 	var forkAnchor store.ForkAnchor
 	var newTree string
@@ -273,10 +274,13 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 			return nil, err
 		}
 		cwd = src.Cwd
+		if src.ChatWorktree && !folderAvailable(cwd) {
+			return nil, jsonrpc.InvalidParams("chat_worktree_missing")
+		}
 		meta = map[string]any{"model": src.Model, "mode": src.Mode, "profile": src.ExpertID, "thinking": src.Thinking}
-		if dest == "shared" {
-			meta["projectId"] = src.ProjectID
-		} else {
+		meta["projectId"] = src.ProjectID
+		chatWorktree = src.ChatWorktree || dest == "worktree"
+		if dest == "worktree" {
 			parent := filepath.Join(m.deps.ProfileDir, "chat-worktrees")
 			if err := os.MkdirAll(parent, 0700); err != nil {
 				return nil, err
@@ -312,7 +316,8 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 		if project == nil {
 			return nil, jsonrpc.ResourceNotFound(projectID)
 		}
-		if project.Cwd != cwd {
+		// 只有从服务端会话继承或由本次创建的工作树才允许使用独立目录。
+		if project.Cwd != cwd && !chatWorktree {
 			return nil, jsonrpc.InvalidParams("project_folder_mismatch")
 		}
 		if !folderAvailable(cwd) {
@@ -509,6 +514,7 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 		flag := true
 		info.IsDefaultWorkspace = &flag
 	}
+	info.ChatWorktree = chatWorktree
 	info.ScheduledSession = scheduledConfig != nil
 	if created.ContextWindow > 0 {
 		info.Context = &store.Context{Used: 0, Window: created.ContextWindow}

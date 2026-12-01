@@ -266,6 +266,7 @@ export default {
   },
   session: {
     fork: {
+      worktreeMissing: "L’arbre de travail de cette discussion est introuvable. Restaurez son dossier puis réessayez.",
       creating: "Création de la branche de discussion…",
       confirm: "Vérifier à nouveau",
       unknown: "La création de la branche n’est pas encore confirmée. Une nouvelle vérification ne créera pas d’autre branche.",

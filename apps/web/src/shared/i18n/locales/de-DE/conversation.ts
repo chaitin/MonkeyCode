@@ -263,6 +263,7 @@ export default {
   },
   session: {
     fork: {
+      worktreeMissing: "Der Worktree dieses Chats wurde nicht gefunden. Stelle sein Verzeichnis wieder her und versuche es erneut.",
       creating: "Chat-Abzweigung wird erstellt…",
       confirm: "Erneut prüfen",
       unknown: "Es ist noch unklar, ob die Chat-Verzweigung erstellt wurde. Eine erneute Prüfung erstellt keine weitere Verzweigung.",

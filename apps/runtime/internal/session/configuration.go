@@ -183,7 +183,8 @@ func (m *Manager) checkWorkspace(ctx context.Context, s *LiveSession) error {
 		return nil
 	}
 	var project *store.Project
-	if s.stored.ProjectID != "" {
+	// 工作树丢失时不可回退到项目目录，否则下一次写入会修改原文件。
+	if s.stored.ProjectID != "" && !s.stored.ChatWorktree {
 		projects, _ := store.Projects(m.deps.ProfileDir)
 		for i := range projects {
 			if projects[i].ID == s.stored.ProjectID {

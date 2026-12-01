@@ -120,6 +120,7 @@ type SessionInfo struct {
 	GoalModeAvailable           bool                 `json:"goalModeAvailable"`
 	ID                          string               `json:"id"`
 	ProjectID                   string               `json:"projectId,omitempty"`
+	ChatWorktree                bool                 `json:"chatWorktree,omitempty"`
 	Cwd                         string               `json:"cwd"`
 	IsDefaultWorkspace          *bool                `json:"isDefaultWorkspace,omitempty"`
 	Title                       *string              `json:"title,omitempty"`

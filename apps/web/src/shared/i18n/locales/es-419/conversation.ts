@@ -266,6 +266,7 @@ export default {
   },
   session: {
     fork: {
+      worktreeMissing: "No se encontró el árbol de trabajo de este chat. Restaura su carpeta y vuelve a intentarlo.",
       creating: "Creando la rama del chat…",
       confirm: "Volver a comprobar",
       unknown: "Aún no se sabe si se creó la rama del chat. Volver a comprobarlo no creará otra.",
