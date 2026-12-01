@@ -316,6 +316,11 @@ export class ClientOperations {
     }
   }
 
+  linkForkReceipt(connection: Connection | undefined, id: string, result: object) {
+    const entry = this.entries.get(id)
+    if (connection && connection === this.connection && entry?.method === 'session/new') this.results.set(result, { operationId: id, key: entry.key })
+  }
+
   async recover(result: unknown): Promise<void> {
     const receipt = isObject(result) ? this.results.get(result) : undefined, connection = this.connection
     const entry = receipt ? this.entries.get(receipt.operationId) : undefined
@@ -342,6 +347,21 @@ export function attachOperations(agent: ClientContext, target: DeviceTarget | un
   agents.set(agent, clientOperations.attach(target, support, request))
 }
 
+export async function confirmChatFork<T>(agent: ClientContext, operationId: string): Promise<T> {
+  const connection = agents.get(agent)
+  const receipt = await agent.request<OperationRecord>('_monkeyai/operations/get', { operationId })
+  if (receipt?.version === 1 && receipt.operationId === operationId && receipt.method === 'session/new' && (!connection || deviceKey(receipt.target) === deviceKey(connection.target))) {
+    if (receipt.state === 'completed' && isObject(receipt.result) && typeof receipt.sessionId === 'string' && receipt.sessionId.trim() && receipt.result.sessionId === receipt.sessionId) {
+      clientOperations.linkForkReceipt(connection, operationId, receipt.result)
+      return receipt.result as T
+    }
+    if (receipt.state === 'failed' && typeof receipt.error?.message === 'string' && typeof receipt.error.code === 'number') {
+      const error = responseError(receipt.error); failedCreates.add(error); clientOperations.linkForkReceipt(connection, operationId, error); throw error
+    }
+  }
+  throw new Error(ErrorCode.outcomeUnknown)
+}
+
 export async function requestWithRecovery<T>(agent: ClientContext, method: string, params: Record<string, unknown>, context?: CreationRecovery, onPrepared?: (operationId: string) => void): Promise<T> {
   const connection = agents.get(agent)
   if ((isResourceWriteMethod(method) || method === CAPABILITY_INVOKE_METHOD) && !connection) throw new Error(ErrorCode.resourceWritesUnavailable)
@@ -349,17 +369,8 @@ export async function requestWithRecovery<T>(agent: ClientContext, method: strin
   if (!connection || !tracked || !connection.remote && method !== CAPABILITY_INVOKE_METHOD) {
     const meta = params._meta
     if (method !== 'session/new' || !isObject(meta) || !meta.chatFork || typeof meta.operationId !== 'string') return agent.request<T>(method, params)
-    try { return await agent.request<T>(method, params) } catch (cause) {
-      // A transport error alone cannot distinguish rejection from a lost success receipt.
-      const receipt = await agent.request<OperationRecord>('_monkeyai/operations/get', { operationId: meta.operationId }).catch(() => null)
-      if (receipt?.version === 1 && receipt.operationId === meta.operationId && receipt.method === method && (!connection || deviceKey(receipt.target) === deviceKey(connection.target))) {
-        if (receipt.state === 'completed' && isObject(receipt.result) && typeof receipt.sessionId === 'string' && receipt.sessionId.trim() && receipt.result.sessionId === receipt.sessionId) return receipt.result as T
-        if (receipt.state === 'failed' && typeof receipt.error?.message === 'string' && typeof receipt.error.code === 'number') {
-          const error = responseError(receipt.error); failedCreates.add(error); throw error
-        }
-      }
-      throw cause
-    }
+    onPrepared?.(meta.operationId)
+    try { return await agent.request<T>(method, params) } catch { return confirmChatFork<T>(agent, meta.operationId) }
   }
   return await clientOperations.execute(connection, method as ClientOperation['method'], params, context, onPrepared) as T
 }

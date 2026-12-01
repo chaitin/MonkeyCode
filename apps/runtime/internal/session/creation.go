@@ -226,6 +226,13 @@ func (m *Manager) NewScheduledSessionWithMode(ctx context.Context, cwd, project,
 	return m.newSession(ctx, cwd, map[string]any{"projectId": project, "profile": expert, "resourceChanges": changes, "mode": mode, "mediaModels": map[string]any{"image": imageModel, "video": videoModel}}, nil, bind, config)
 }
 
+type restrictedDesignKey struct{}
+
+// 持久任务不继承连接上下文，只传递本次请求已经确定的设计限制。
+func WithoutDesignCreation(ctx context.Context) context.Context {
+	return context.WithValue(ctx, restrictedDesignKey{}, true)
+}
+
 func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]any, client Client, persistID func(string) error, scheduledConfig *Configuration) (map[string]any, error) {
 	ctx, cancel := context.WithTimeout(ctx, newSessionTimeout)
 	defer cancel()
@@ -257,6 +264,9 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 		src, err := m.deps.Store.Get(forkSource)
 		if err != nil || src == nil || src.Parent != nil {
 			return nil, jsonrpc.InvalidParams("fork_source_missing")
+		}
+		if ctx.Value(restrictedDesignKey{}) == true && src.ExpertID == "monkeyai-design" {
+			return nil, jsonrpc.InvalidParams("remote_host_unsupported")
 		}
 		forkEnd, forkCursor, forkAnchor, err = m.deps.Store.ResolveChatFork(forkSource, answer)
 		if err != nil {

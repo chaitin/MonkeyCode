@@ -16,7 +16,7 @@ import type { SessionGoalRequest, SessionGoalResult, DraftBook, SessionCompactRe
 import type { FileAttachment, SessionNotificationScope } from '@monkeyai/host-bridge'
 import type { SessionNotification, NewSessionResponse } from '@agentclientprotocol/sdk'
 import { connect, methods, setHandlers, supportsBrowserAnnotations, supportsFileSelections, supportsMessageQuotes, type Answer } from '@/services/acp'
-import { requestWithRecovery, acknowledgeOperation, recoverOperation, cancelWithRecovery, clientOperations } from '@/services/acp/operations'
+import { requestWithRecovery, confirmChatFork, acknowledgeOperation, recoverOperation, cancelWithRecovery, clientOperations } from '@/services/acp/operations'
 import type { CreationRecovery } from '@/services/acp/operation-storage'
 import { clientUploads, type AttachmentUploadProgress } from '@/services/acp/uploads'
 import { clientSessionReads } from '@/services/acp/session-reads'
@@ -56,7 +56,7 @@ export type { SessionNotice, SessionStatus, SessionSummary, SessionView, ViewMes
 export { RECONNECT_BASE_MS, RECONNECT_MAX_MS, reconnectDelay }
 
 interface SessionsState {
-  forkChat(source: string, answer: string, destination: 'shared' | 'worktree', operationId: string): Promise<string>
+  forkChat(source: string, answer: string, destination: 'shared' | 'worktree', operationId: string, onPrepared?: (id: string) => void): Promise<string>
   ready: boolean
   connectError: string | null
   /** 下一次自动重连的时间戳；没有排期时为 null */
@@ -793,11 +793,11 @@ export const useSessions = create<SessionsState>((set, get) => {
     designCatalog: (params = {}) => designCall<DesignCatalog>('design_catalog', { ...params }),
     designCatalogDetail: id => designCall<DesignCatalogItem>('design_catalog_detail', { id }),
 
-    forkChat: async (source, answer, destination, operationId) => {
+    forkChat: async (source, answer, destination, operationId, onPrepared) => {
       const epoch = connection.epoch()
       const agent = await connect()
       if (!connection.current(epoch)) throw new Error('Account changed')
-      const result = await requestWithRecovery<NewSessionResponse>(agent, methods.agent.session.new, { cwd: '', mcpServers: [], _meta: { operationId, chatFork: { source, answer, destination } } })
+      const result = onPrepared ? await requestWithRecovery<NewSessionResponse>(agent, methods.agent.session.new, { cwd: '', mcpServers: [], _meta: { operationId, chatFork: { source, answer, destination } } }, undefined, onPrepared) : await confirmChatFork<NewSessionResponse>(agent, operationId)
       if (!connection.current(epoch)) throw new Error('Account changed')
       await acknowledgeOperation(result)
       return result.sessionId
