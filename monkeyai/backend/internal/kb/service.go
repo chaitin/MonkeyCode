@@ -18,6 +18,7 @@ import (
 )
 
 type Service struct {
+	modelClient  *model.Service
 	publicURL    string
 	anydoc       AnyDocConfig
 	CRUD         *resource.CRUD
@@ -35,7 +36,10 @@ type Embedder interface {
 }
 
 func NewService(store *resource.Store, models *model.Service) *Service {
-	s := &Service{store: store, models: models, worker: resource.ID()}
+	s := &Service{store: store, modelClient: models, worker: resource.ID()}
+	if models != nil {
+		s.models = models
+	}
 	s.CRUD = resource.NewCRUD(store, resource.Definition{
 		Kind:           "kb",
 		Path:           "/kb",

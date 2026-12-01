@@ -16,6 +16,18 @@ import (
 )
 
 func (s *Service) RegisterAdmin(router chi.Router) {
+	router = router.With(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if id := chi.URLParam(r, "modelID"); id != "" {
+				item, err := s.repository.Get(r.Context(), id)
+				if err == nil && item.Kind == KindEmbedding {
+					modelError(r.Context(), w, http.StatusBadRequest, "向量模型请在知识库模型配置中管理")
+					return
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
 	router.Get("/models", s.listModels)
 	router.Get("/models/authorization-subjects", func(w http.ResponseWriter, r *http.Request) {
 		subjects, err := s.Subjects(r.Context())
@@ -62,6 +74,10 @@ func (s *Service) createModel(w http.ResponseWriter, r *http.Request) {
 		modelError(r.Context(), w, http.StatusBadRequest, "请求格式无效")
 		return
 	}
+	if input.Kind == KindEmbedding {
+		modelError(r.Context(), w, http.StatusBadRequest, "向量模型请在知识库模型配置中管理")
+		return
+	}
 	user, _ := identity.UserFromContext(r.Context())
 	item, err := s.Create(r.Context(), user.ID, input)
 	if err != nil {
@@ -76,6 +92,10 @@ func (s *Service) updateModel(w http.ResponseWriter, r *http.Request) {
 	if err := decodeModelRequest(w, r, &input); err != nil {
 		slog.WarnContext(r.Context(), "操作失败", "module", "model", "operation", "updateModel", "error", err)
 		modelError(r.Context(), w, http.StatusBadRequest, "请求格式无效")
+		return
+	}
+	if input.Kind == KindEmbedding {
+		modelError(r.Context(), w, http.StatusBadRequest, "向量模型请在知识库模型配置中管理")
 		return
 	}
 	user, _ := identity.UserFromContext(r.Context())

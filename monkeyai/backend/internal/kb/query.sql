@@ -628,3 +628,40 @@ SELECT EXISTS(SELECT 1 FROM knowledge_base_documents WHERE storage_key=sqlc.arg(
 
 -- name: KbLockImageImport :one
 SELECT pg_try_advisory_xact_lock(hashtextextended(sqlc.arg(import_lock)::text, 0))::boolean;
+
+-- name: ListKnowledgeModels :many
+SELECT to_jsonb(m) FROM knowledge_base_models m
+UNION ALL
+SELECT to_jsonb(e) FROM (SELECT * FROM models WHERE kind='embedding' AND ownership_type='system' AND deleted_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 1) e;
+
+-- name: GetKnowledgeModel :one
+SELECT to_jsonb(m) FROM knowledge_base_models m WHERE m.kind=$1
+UNION ALL
+SELECT to_jsonb(e) FROM (SELECT source.* FROM models source WHERE $1::text='embedding' AND source.kind='embedding' AND source.ownership_type='system' AND source.deleted_at IS NULL ORDER BY source.created_at DESC,source.id DESC LIMIT 1) e;
+
+-- name: LockKnowledgeModel :exec
+SELECT pg_advisory_xact_lock(hashtextextended('knowledge-model:' || $1::text, 0));
+
+-- name: SaveKnowledgeModel :one
+INSERT INTO knowledge_base_models(id,kind,model_id,base_url,api_key,protocol,proxy_id,advanced_config,enabled)
+VALUES (($1::jsonb->>'id')::uuid,$1::jsonb->>'kind',$1::jsonb->>'model_id',$1::jsonb->>'base_url',
+ $1::jsonb->>'api_key',$1::jsonb->>'protocol',$1::jsonb->>'proxy_id',
+ $1::jsonb->'advanced_config',($1::jsonb->>'enabled')::boolean)
+ON CONFLICT(kind) DO UPDATE SET id=EXCLUDED.id,model_id=EXCLUDED.model_id,base_url=EXCLUDED.base_url,
+ api_key=EXCLUDED.api_key,protocol=EXCLUDED.protocol,proxy_id=EXCLUDED.proxy_id,
+ advanced_config=EXCLUDED.advanced_config,enabled=EXCLUDED.enabled,
+ updated_at=now()
+RETURNING to_jsonb(knowledge_base_models.*);
+
+-- name: ListKnowledgeModelAffectedBases :many
+SELECT id::text FROM knowledge_bases WHERE embedding_model_id=$1::uuid OR embedding_model_id IS NULL ORDER BY id;
+
+-- name: SaveKnowledgeEmbeddingModel :one
+INSERT INTO models(id,kind,ownership_type,owner_user_id,model_id,display_name,base_url,api_key,protocol,proxy_id,embedding_config,advanced_config,enabled)
+VALUES (($1::jsonb->>'id')::uuid,'embedding','system',($1::jsonb->>'owner_user_id')::uuid,
+ $1::jsonb->>'model_id',$1::jsonb->>'model_id',$1::jsonb->>'base_url',$1::jsonb->>'api_key',
+ 'openai_embeddings',$1::jsonb->>'proxy_id',$1::jsonb->'embedding_config','{}',($1::jsonb->>'enabled')::boolean)
+ON CONFLICT(id) DO UPDATE SET model_id=EXCLUDED.model_id,display_name=EXCLUDED.display_name,
+ base_url=EXCLUDED.base_url,api_key=EXCLUDED.api_key,proxy_id=EXCLUDED.proxy_id,
+ embedding_config=EXCLUDED.embedding_config,enabled=EXCLUDED.enabled,updated_at=now()
+RETURNING to_jsonb(models.*);

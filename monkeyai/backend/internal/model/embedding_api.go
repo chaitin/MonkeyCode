@@ -18,6 +18,11 @@ func (s *Service) EmbedText(ctx context.Context, modelID, input string) (Embeddi
 	if err != nil {
 		return EmbeddingResult{}, err
 	}
+	return s.EmbedConfiguredText(ctx, item, input)
+}
+
+// EmbedConfiguredText reuses the configured network policy without resolving a general model.
+func (s *Service) EmbedConfiguredText(ctx context.Context, item Model, input string) (EmbeddingResult, error) {
 	if !item.Enabled {
 		return EmbeddingResult{}, errors.New("向量模型已禁用")
 	}
@@ -49,4 +54,17 @@ func (s *Service) EmbedText(ctx context.Context, modelID, input string) (Embeddi
 		PromptTokens: payload.Usage.PromptTokens,
 		TotalTokens:  payload.Usage.TotalTokens,
 	}, nil
+}
+
+// ProbeConfiguredEmbedding detects the actual vector dimension before saving KB configuration.
+func (s *Service) ProbeConfiguredEmbedding(ctx context.Context, item Model) (int, error) {
+	if err := s.validateProxy(ctx, item.ProxyID); err != nil {
+		return 0, err
+	}
+	return s.resolveEmbeddingDimension(ctx, item)
+}
+
+// ValidateConfiguredProxy validates a server-managed configuration's network proxy.
+func (s *Service) ValidateConfiguredProxy(ctx context.Context, id string) error {
+	return s.validateProxy(ctx, id)
 }

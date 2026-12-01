@@ -29,7 +29,7 @@ type poolCheckingVision struct {
 	check func(context.Context) error
 }
 
-func (v *poolCheckingVision) DescribeImage(ctx context.Context, _, _, _ string, _ []byte) (string, error) {
+func (v *poolCheckingVision) DescribeImage(ctx context.Context, _, _ string, _ []byte) (string, error) {
 	if err := v.check(ctx); err != nil {
 		return "", err
 	}
@@ -73,19 +73,19 @@ func TestImageParseWithSingleBusinessConnection(t *testing.T) {
 			return err
 		}
 		// A separate service has no shared in-memory guard, like another process.
-		if _, err := other.parseImageImport(ctx, c, "vision"); err == nil || !strings.Contains(err.Error(), "图片正在解析") {
+		if _, err := other.parseImageImport(ctx, c); err == nil || !strings.Contains(err.Error(), "图片正在解析") {
 			t.Errorf("concurrent parse was not rejected: %v", err)
 		}
 		return nil
 	}
-	if _, err := s.parseImageImport(ctx, c, "vision"); err != nil {
+	if _, err := s.parseImageImport(ctx, c); err != nil {
 		t.Fatal(err)
 	}
 	if otherVision.calls != 0 {
 		t.Fatal("duplicate paid model call")
 	}
 	// The advisory lock must be released when the first request finishes.
-	if _, err := other.parseImageImport(ctx, c, "vision"); err != nil || otherVision.calls != 1 {
+	if _, err := other.parseImageImport(ctx, c); err != nil || otherVision.calls != 1 {
 		t.Fatalf("lock not released: calls=%d err=%v", otherVision.calls, err)
 	}
 }
@@ -98,15 +98,18 @@ type visionStub struct {
 func (v *visionStub) ImageModels(context.Context, string) ([]resource.Object, error) {
 	return []resource.Object{{"id": "vision", "display_name": "vision"}}, nil
 }
-func (v *visionStub) DescribeImage(_ context.Context, _, model, kind string, data []byte) (string, error) {
+func (v *visionStub) DescribeImage(_ context.Context, _, kind string, data []byte) (string, error) {
 	v.calls++
-	if model != "vision" || kind != "image/png" {
+	if kind != "image/png" && kind != "image/webp" {
 		return "", resource.Invalid("invalid model")
 	}
 	return v.content, nil
 }
 func imageBytes(t *testing.T, kind string) []byte {
 	t.Helper()
+	if kind == "webp" {
+		return avatarImage(t, "webp")
+	}
 	im := image.NewRGBA(image.Rect(0, 0, 20, 20))
 	im.Set(2, 2, color.RGBA{R: 255, A: 255})
 	var b bytes.Buffer
@@ -122,10 +125,13 @@ func imageBytes(t *testing.T, kind string) []byte {
 	return b.Bytes()
 }
 func TestImportImagesValidateRealFormat(t *testing.T) {
-	for _, name := range []string{"photo.jpeg", "photo.JPG", "photo.PNG"} {
+	for _, name := range []string{"photo.jpeg", "photo.JPG", "photo.PNG", "photo.webp"} {
 		kind := "jpg"
 		if strings.HasSuffix(name, "PNG") {
 			kind = "png"
+		}
+		if strings.HasSuffix(name, "webp") {
+			kind = "webp"
 		}
 		typ, _, err := importType(name, imageBytes(t, kind))
 		if err != nil || typ != kind {
@@ -168,7 +174,7 @@ func TestImageImportSearchOriginalIntegration(t *testing.T) {
 	if _, _, err = s.fileImportOperation(ctx, c, "list", fileImportInput{}); err == nil {
 		t.Fatal("image reached anydoc")
 	}
-	parsed, err := s.parseImageImport(ctx, c, "vision")
+	parsed, err := s.parseImageImport(ctx, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +197,7 @@ func TestImageImportSearchOriginalIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := s.callMCPFileImport(ctx, actor, "kb_upload_file", map[string]any{"kb_id": kbID, "import_context": uploaded.String("import_context"), "model_id": "vision"})
+	out, err := s.callMCPFileImport(ctx, actor, "kb_upload_file", map[string]any{"kb_id": kbID, "import_context": uploaded.String("import_context")})
 	if err != nil || out.String("status") != "completed" {
 		t.Fatalf("MCP %v %v", out, err)
 	}
@@ -282,7 +288,7 @@ func TestImageImportSearchOriginalIntegration(t *testing.T) {
 	}
 	// Existing import returns the same document without another paid parse.
 	before := vision.calls
-	repeated, err := s.parseImageImport(ctx, c, "vision")
+	repeated, err := s.parseImageImport(ctx, c)
 	if err != nil || !repeated.Bool("exists") || vision.calls != before {
 		t.Fatalf("repeat %v %v", repeated, err)
 	}
@@ -307,5 +313,18 @@ func TestImageImportSearchOriginalIntegration(t *testing.T) {
 	}
 	if _, err = s.readMCPDocumentImage(ctx, actor, map[string]any{"kb_id": kbID, "document_id": doc.String("id")}); err == nil {
 		t.Fatal("disabled actor read image")
+	}
+}
+
+func TestImportWebPRejectsMismatchedContent(t *testing.T) {
+	if _, _, err := importType("photo.webp", imageBytes(t, "png")); err == nil {
+		t.Fatal("PNG disguised as WebP accepted")
+	}
+	if _, _, err := importType("photo.png", imageBytes(t, "webp")); err == nil {
+		t.Fatal("WebP disguised as PNG accepted")
+	}
+	typ, mime, err := importType("photo.WEBP", imageBytes(t, "webp"))
+	if err != nil || typ != "webp" || mime != "image/webp" {
+		t.Fatalf("%s %s %v", typ, mime, err)
 	}
 }

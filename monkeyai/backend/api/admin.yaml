@@ -207,6 +207,59 @@ paths:
       responses:
         '200': {description: 决定已保存，包含审核人及时间}
         '409': {description: 申请已经处理}
+  /api/admin/v1/kb-models:
+    get:
+      summary: 获取知识库专用模型配置
+      description: 仅管理员。最多一个vision和一个embedding；返回api_key_configured，不返回api_key。没有标签和授权范围。
+      responses:
+        '200':
+          description: 配置列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    maxItems: 2
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string, format: uuid}
+                        kind: {type: string, enum: [vision, embedding]}
+                        model_id: {type: string}
+                        base_url: {type: string}
+                        protocol: {type: string}
+                        proxy_id: {type: string}
+                        api_key_configured: {type: boolean}
+                        enabled: {type: boolean}
+                        embedding_config: {type: object, properties: {dimension: {type: integer}}}
+                        advanced_config: {type: object, properties: {max_output_tokens: {type: integer}}}
+  /api/admin/v1/kb-models/{kind}:
+    put:
+      summary: 保存知识库模型配置
+      description: 仅管理员；同类配置串行保存，以最后成功提交为准。密钥空白保留。向量维度保存时探测，向量配置读写 models 中最新的系统向量模型，视觉配置读写 knowledge_base_models。向量空间变化清理受影响知识库索引并重新学习。视觉调用不使用通用模型授权或计费配置。
+      parameters:
+        - {name: kind, in: path, required: true, schema: {type: string, enum: [vision, embedding]}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [model_id, base_url, enabled]
+              properties:
+                model_id: {type: string, minLength: 1}
+                base_url: {type: string, format: uri}
+                api_key: {type: string, writeOnly: true, description: 首次保存必填，更新空白保留}
+                protocol: {type: string, enum: [openai_chat_completions, openai_responses, anthropic, openai_embeddings]}
+                proxy_id: {type: string}
+                max_output_tokens: {type: integer, minimum: 1, maximum: 65536, description: 视觉模型必填}
+                enabled: {type: boolean}
+      responses:
+        '200': {description: 保存后的脱敏配置}
+        '400': {description: 参数、模型探测或网络配置无效}
+
   /internal/kb/imports/images/upload:
     post:
       summary: anydoc 转换图片回调
@@ -3311,7 +3364,7 @@ paths:
   /api/admin/v1/models/{modelID}/probe:
     post:
       summary: 使用已保存配置测试系统大语言模型或向量模型
-      description: 按模型协议、Base URL、已保存密钥和网络代理向上游发送非流式请求，不缓存、不跟随重定向。大语言模型使用对应协议接口，返回提取的文本和响应有效性；向量模型将 message 作为 embedding 输入，返回维度、配置一致性、向量预览和 Token 用量。
+      description: 按模型协议、Base URL、已保存密钥和网络代理向上游发送非流式请求，不缓存、不跟随重定向。大语言模型使用对应协议接口，返回提取的文本和响应有效性；向量模型的管理入口已调整至知识库模型配置，不接受此入口。
       parameters:
         - {name: modelID, in: path, required: true, schema: {type: string, format: uuid}}
       requestBody:
@@ -3323,7 +3376,7 @@ paths:
               additionalProperties: false
               required: [message]
               properties:
-                message: {type: string, minLength: 1, maxLength: 4000, description: 大语言模型的测试消息或向量模型的 embedding 输入。}
+                message: {type: string, minLength: 1, maxLength: 4000, description: 大语言模型的测试消息。}
       responses:
         '200':
           description: 大语言模型或向量模型的 JSON 测试结果。
@@ -6057,7 +6110,7 @@ paths:
         '401': {$ref: '#/components/responses/ResourceError401'}
     post:
       summary: 创建知识库
-      description: 后端自动选择可用的系统 embedding 模型；存在可用模型时自动启用向量检索，否则仅使用全文检索。无需配置知识库向量模型。
+      description: 后端使用 models 中的系统向量模型配置；存在启用且有有效维度的配置时自动启用向量检索，否则仅全文检索。通过知识库模型配置管理。
       requestBody:
         required: true
         content:
@@ -6288,7 +6341,7 @@ paths:
     parameters: [{$ref: '#/components/parameters/ResourceID'}]
     post:
       summary: 上传待导入文件
-      description: 上传并处理原件，multipart 原件最多100 MiB，图片仍最多100 MiB、文本正文最多16 MiB。文本直接保存，JPEG/PNG 同步视觉解析后保存，Office/PDF 返回 pending；以预分配 document_id 作为 AnyDoc task_id，提交信号量限制进程内并发。上下文及等待队列不落表，客户端退出后不后台查询或入库。响应不含正文；原件保存后的下游失败返回 failed/error/import_context，retryable 表示上游暂时不可用或提交结果不确定，须复用原上下文重试。需要当前知识库写权限，图片必须提供 model_id。
+      description: 上传并处理原件，multipart 原件最多100 MiB，图片仍最多100 MiB、文本正文最多16 MiB。文本直接保存，JPEG/PNG/WebP 同步视觉解析后保存，Office/PDF 返回 pending；以预分配 document_id 作为 AnyDoc task_id，提交信号量限制进程内并发。上下文及等待队列不落表，客户端退出后不后台查询或入库。响应不含正文；原件保存后的下游失败返回 failed/error/import_context，retryable 表示上游暂时不可用或提交结果不确定，须复用原上下文重试。需要当前知识库写权限，图片自动读取 knowledge_base_models 中唯一的视觉模型，无需传模型 ID。
       requestBody:
         required: true
         content:
@@ -6301,7 +6354,6 @@ paths:
                 upload_key: {type: string, pattern: "^[0-9a-fA-F]{32}$", description: 客户端生成的上传键，同一次上传重试复用。}
                 title: {type: string}
                 parent_id: {type: string, format: uuid}
-                model_id: {type: string, format: uuid}
           application/json:
             schema:
               type: object
@@ -6310,7 +6362,6 @@ paths:
                 import_context: {type: string}
                 title: {type: string}
                 parent_id: {type: [string, 'null'], format: uuid}
-                model_id: {type: string, format: uuid}
       responses:
         '200':
           description: 上传待导入文件成功
@@ -9517,11 +9568,11 @@ components:
           description: 模型最后更新时间。
     ModelProtocol:
       type: string
-      enum: [openai_chat_completions, openai_responses, anthropic, image_generation, video_generation, openai_embeddings]
+      enum: [openai_chat_completions, openai_responses, anthropic, image_generation, video_generation]
       description: MonkeyAI 与上游服务通信时使用的协议。
     ModelKind:
       type: string
-      enum: [text, image, video, embedding]
+      enum: [text, image, video]
       description: 模型对外提供的能力；省略时兼容为 text。
     ModelProvider:
       type: string
@@ -10993,7 +11044,7 @@ components:
 
     KbFileType:
       type: string
-      enum: [txt, md, html, svg, csv, docx, xls, xlsx, pptx, pdf, jpg, png]
+      enum: [txt, md, html, svg, csv, docx, xls, xlsx, pptx, pdf, jpg, png, webp]
       description: 后端校验的原始格式；直接创建文本为 md，转换后的 Office/PDF 仍保留原格式。客户端不能修改。
     KbImportContextInput:
       type: object
@@ -11040,7 +11091,7 @@ components:
         children: {type: array, items: {$ref: '#/components/schemas/KbDocument'}}
         title: {type: string}
         source_type: {type: string, enum: [text, file, url]}
-        file_type: {type: [string, 'null'], enum: [txt, md, html, svg, csv, docx, xls, xlsx, pptx, pdf, jpg, png, null], readOnly: true}
+        file_type: {type: [string, 'null'], enum: [txt, md, html, svg, csv, docx, xls, xlsx, pptx, pdf, jpg, png, webp, null], readOnly: true}
         content_editable: {type: boolean, readOnly: true, description: 正文格式允许编辑；调用方仍须满足当前写权限。}
         has_original: {type: boolean, readOnly: true}
         content: {type: string}
@@ -11077,7 +11128,7 @@ components:
       required: [query]
       properties:
         kb_ids: {type: array, maxItems: 50, items: {type: string, format: uuid}}
-        file_types: {type: array, items: {type: string, enum: [jpg, png]}, description: 可选图片格式，在候选召回前过滤。}
+        file_types: {type: array, items: {type: string, enum: [jpg, png, webp]}, description: 可选图片格式，在候选召回前过滤。}
         query: {type: string, minLength: 1}
         top_k: {type: integer, minimum: 1, maximum: 20, default: 8}
         filters: {type: object, additionalProperties: true, description: 当前版本保留字段，暂不参与过滤。}
@@ -11100,7 +11151,7 @@ components:
           properties:
             kb_id: {type: string, format: uuid}
             document_id: {type: string, format: uuid}
-            file_type: {type: string, enum: [jpg, png]}
+            file_type: {type: string, enum: [jpg, png, webp]}
             mime_type: {type: string, enum: [image/jpeg, image/png]}
             file_name: {type: string}
             preview_url: {type: string}

@@ -119,11 +119,11 @@ func MCPTools() []resource.Object {
 		},
 		{
 			"name":        "kb_search",
-			"description": "在可访问知识库中检索；绑定可用向量模型的知识库自动执行 lexical+vector 混合检索，否则仅执行 lexical。查找图片时传 file_types=[jpg,png]，query 使用具体画面对象或场景，如狗、草地；检索 content 返回命中的正文分片（包括不可编辑格式），并返回原件 url；结合画面描述和原图判断匹配，不能把图片内文字提到狗等同于画面有狗。图片命中返回 image 元数据，用 kb_get_document_image 获取原图并在客户端展示，不能生成新图替代。top_k 仅为相关候选，不是全库完整清单。",
+			"description": "在可访问知识库中检索；绑定可用向量模型的知识库自动执行 lexical+vector 混合检索，否则仅执行 lexical。查找图片时传 file_types=[jpg,png,webp]，query 使用具体画面对象或场景，如狗、草地；检索 content 返回命中的正文分片（包括不可编辑格式），并返回原件 url；结合画面描述和原图判断匹配，不能把图片内文字提到狗等同于画面有狗。图片命中返回 image 元数据，用 kb_get_document_image 获取原图并在客户端展示，不能生成新图替代。top_k 仅为相关候选，不是全库完整清单。",
 			"inputSchema": resource.Object{
 				"type": "object",
 				"properties": resource.Object{
-					"file_types": resource.Object{"type": "array", "items": resource.Object{"type": "string", "enum": []string{"jpg", "png"}}, "description": "可选，仅检索指定图片格式；在召回前过滤"},
+					"file_types": resource.Object{"type": "array", "items": resource.Object{"type": "string", "enum": []string{"jpg", "png", "webp"}}, "description": "可选，仅检索指定图片格式；在召回前过滤"},
 					"query":      resource.Object{"type": "string", "description": "检索问题"},
 					"kb_ids":     resource.Object{"type": "array", "items": resource.Object{"type": "string", "format": "uuid"}},
 					"top_k":      resource.Object{"type": "integer", "minimum": 1, "maximum": 20, "default": 8},

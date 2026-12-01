@@ -417,17 +417,16 @@ func TestMCPUploadKeyReplaysSavedTextAndImage(t *testing.T) {
 	s.RegisterMCP(router, testMCPKeys{token: "key", scope: "mcp:invoke", user: owner})
 	server := httptest.NewServer(router)
 	defer server.Close()
-	for _, format := range []string{"txt", "png"} {
+	for _, format := range []string{"txt", "png", "webp"} {
 		data := []byte("text")
-		if format == "png" {
-			data = imageBytes(t, "png")
+		if imageFileType(format) {
+			data = imageBytes(t, format)
 		}
 		var id string
 		for attempt := 0; attempt < 2; attempt++ {
 			body := new(bytes.Buffer)
 			writer := multipart.NewWriter(body)
 			writer.WriteField("upload_key", strings.Repeat("a", 32))
-			writer.WriteField("model_id", "vision")
 			file, _ := writer.CreateFormFile("file", "source."+format)
 			file.Write(data)
 			writer.Close()
@@ -451,7 +450,7 @@ func TestMCPUploadKeyReplaysSavedTextAndImage(t *testing.T) {
 			}
 		}
 		// The programmatic Base64 path shares the same identity with multipart.
-		result, failed := mcpFileCall(t, server.Client(), server.URL, "key", "kb_upload_file", resource.Object{"kb_id": book.String("id"), "file_name": "source." + format, "data_base64": base64.StdEncoding.EncodeToString(data), "upload_key": strings.Repeat("a", 32), "model_id": "vision"})
+		result, failed := mcpFileCall(t, server.Client(), server.URL, "key", "kb_upload_file", resource.Object{"kb_id": book.String("id"), "file_name": "source." + format, "data_base64": base64.StdEncoding.EncodeToString(data), "upload_key": strings.Repeat("a", 32)})
 		if failed || result.String("document_id") != id {
 			t.Fatal("Base64 replay", result)
 		}

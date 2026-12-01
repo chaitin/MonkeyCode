@@ -78,11 +78,10 @@ type mcpFileInput struct {
 	Task      string  `json:"task_context"`
 	Title     string  `json:"title"`
 	Parent    *string `json:"parent_id"`
-	ModelID   string  `json:"model_id"`
 }
 
 func (s *Service) callMCPFileImport(ctx context.Context, actor, tool string, args map[string]any) (resource.Object, error) {
-	allowed := map[string]bool{"upload_key": true, "kb_id": true, "file_name": true, "data_base64": true, "import_context": true, "title": true, "parent_id": true, "model_id": true}
+	allowed := map[string]bool{"upload_key": true, "kb_id": true, "file_name": true, "data_base64": true, "import_context": true, "title": true, "parent_id": true}
 	if tool == "kb_get_file_import_status" {
 		allowed = map[string]bool{"kb_id": true, "task_context": true}
 	}
@@ -122,7 +121,7 @@ func (s *Service) callMCPFileImport(ctx context.Context, actor, tool string, arg
 		if err != nil {
 			return nil, err
 		}
-		return resource.Object{"upload_url": uploadURL, "upload_token": uploadKey, "expires_at": expires, "expires_in": int(fileUploadKeyTTL.Seconds()), "status": "upload_required", "upload_path": "/mcp/kb/" + in.KB + "/files/upload", "method": "POST", "encoding": "multipart/form-data", "file_field": "file", "idempotency_field": "upload_key", "idempotency_format": "32 hexadecimal characters; reuse for retries of the same upload", "authentication": "Authorization: Bearer <upload_token>", "max_file_bytes": importFileLimit, "max_image_bytes": imageUploadLimit, "max_text_bytes": importContentLimit, "supported_formats": []string{"txt", "md", "markdown", "html", "htm", "svg", "csv", "docx", "xls", "xlsx", "pptx", "pdf", "jpg", "jpeg", "png"}, "next": "向返回的完整 upload_url 使用 upload_token 在 Authorization 请求头中上传文件及 title/parent_id，文件字节在模型上下文之外传输，图片另传 model_id；上传即开始处理，pending 时用 task_context 查询；不要让模型生成或搬运文件 Base64"}, nil
+		return resource.Object{"upload_url": uploadURL, "upload_token": uploadKey, "expires_at": expires, "expires_in": int(fileUploadKeyTTL.Seconds()), "status": "upload_required", "upload_path": "/mcp/kb/" + in.KB + "/files/upload", "method": "POST", "encoding": "multipart/form-data", "file_field": "file", "idempotency_field": "upload_key", "idempotency_format": "32 hexadecimal characters; reuse for retries of the same upload", "authentication": "Authorization: Bearer <upload_token>", "max_file_bytes": importFileLimit, "max_image_bytes": imageUploadLimit, "max_text_bytes": importContentLimit, "supported_formats": []string{"txt", "md", "markdown", "html", "htm", "svg", "csv", "docx", "xls", "xlsx", "pptx", "pdf", "jpg", "jpeg", "png", "webp"}, "next": "向返回的完整 upload_url 使用 upload_token 在 Authorization 请求头中上传文件及 title/parent_id，文件字节在模型上下文之外传输，图片默认使用全局知识库视觉模型；上传即开始处理，pending 时用 task_context 查询；不要让模型生成或搬运文件 Base64"}, nil
 	}
 	if in.Import != "" && (in.Data != "" || in.Name != "") {
 		return nil, resource.Invalid("import_context 与文件字节不能同时提供")
@@ -154,7 +153,7 @@ func (s *Service) callMCPFileImport(ctx context.Context, actor, tool string, arg
 	if c.Actor != actor || c.KB != in.KB || c.Admin {
 		return nil, resource.NotFound
 	}
-	return s.startFileImport(ctx, c, fileImportInput{Title: in.Title, ParentID: in.Parent, ModelID: in.ModelID})
+	return s.startFileImport(ctx, c, fileImportInput{Title: in.Title, ParentID: in.Parent})
 }
 
 // Query before conversion or saving so a lost reply never duplicates a document.
@@ -179,10 +178,10 @@ func (s *Service) saveMCPImport(ctx context.Context, c importContext, content, p
 
 func mcpFileTools() []resource.Object {
 	return []resource.Object{
-		{"name": "kb_upload_file", "description": "导入 TXT/Markdown/HTML/SVG/CSV/DOCX/XLS/XLSX/PPTX/PDF/JPEG/JPG/PNG，不支持 DOC/PPT。只传 kb_id 获取完整 multipart 上传地址 upload_url 和5分钟有效的 upload_token；上传请求设置 Authorization: Bearer <upload_token>，无需读取长期 MCP Key。临时凭证仅用于目标库上传，可在有效期内重试，同次上传复用 upload_key；客户端在模型上下文之外上传文件及 title/parent_id，multipart 原件最多100 MiB，图片最多100 MiB、文本正文最多16 MiB，图片必须提供 model_id。上传即开始处理，文本及图片成功返回 completed/document_id，Office/PDF 返回 pending/task_context，按 poll_after_seconds 调 kb_get_file_import_status。也可由客户端程序化提供 file_name/data_base64，最多100 MiB；禁止模型生成、复制或搬运 Base64。不接受本地路径或任意URL。import_context 可复用原件继续提交，与文件字节互斥。图片同步付费解析，失败不静默自动重试。页面或客户端退出后不后台查询或入库；同一 document_id 直接作为 anydoc task_id 并去重保存。", "inputSchema": mcpObjectSchema(resource.Object{
-			"upload_key":     resource.Object{"type": "string", "pattern": "^[0-9a-fA-F]{32}$", "description": "客户端生成的上传幂等键，同一次上传重试必须复用；与 file_name/data_base64 一起提供"},
-			"kb_id":          mcpIDSchema(),
-			"model_id":       mcpIDSchema(),
+		{"name": "kb_upload_file", "description": "导入 TXT/Markdown/HTML/SVG/CSV/DOCX/XLS/XLSX/PPTX/PDF/JPEG/JPG/PNG/WebP/WebP，不支持 DOC/PPT。只传 kb_id 获取完整 multipart 上传地址 upload_url 和5分钟有效的 upload_token；上传请求设置 Authorization: Bearer <upload_token>，无需读取长期 MCP Key。临时凭证仅用于目标库上传，可在有效期内重试，同次上传复用 upload_key；客户端在模型上下文之外上传文件及 title/parent_id，multipart 原件最多100 MiB，图片最多100 MiB、文本正文最多16 MiB，图片自动读取 knowledge_base_models 中唯一的视觉模型，无需传模型 ID。上传即开始处理，文本及图片成功返回 completed/document_id，Office/PDF 返回 pending/task_context，按 poll_after_seconds 调 kb_get_file_import_status。也可由客户端程序化提供 file_name/data_base64，最多100 MiB；禁止模型生成、复制或搬运 Base64。不接受本地路径或任意URL。import_context 可复用原件继续提交，与文件字节互斥。图片同步调用知识库视觉模型解析，失败不静默自动重试。页面或客户端退出后不后台查询或入库；同一 document_id 直接作为 anydoc task_id 并去重保存。", "inputSchema": mcpObjectSchema(resource.Object{
+			"upload_key": resource.Object{"type": "string", "pattern": "^[0-9a-fA-F]{32}$", "description": "客户端生成的上传幂等键，同一次上传重试必须复用；与 file_name/data_base64 一起提供"},
+			"kb_id":      mcpIDSchema(),
+
 			"file_name":      resource.Object{"type": "string", "minLength": 1, "maxLength": 1024},
 			"data_base64":    resource.Object{"type": "string", "minLength": 1, "maxLength": mcpImageBase64Limit, "description": "仅由客户端在模型上下文之外程序化读取、编码、注入。优先使用 multipart 上传后传 import_context；禁止模型复制或生成 Base64"},
 			"import_context": resource.Object{"type": "string", "maxLength": 32768, "description": "二进制上传返回的签名上下文，与 file_name/data_base64 互斥；同一上下文重试不重复保存文档"},

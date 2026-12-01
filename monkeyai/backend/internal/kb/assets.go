@@ -15,7 +15,7 @@ import (
 )
 
 // Original document assets use document IDs; embedded images keep their content hashes.
-var originalAssetName = regexp.MustCompile(`^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\.(txt|md|html|svg|csv|docx|xls|xlsx|pptx|pdf|jpg|png|bin)$`)
+var originalAssetName = regexp.MustCompile(`^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\.(txt|md|html|svg|csv|docx|xls|xlsx|pptx|pdf|jpg|png|webp|bin)$`)
 
 // ServeAsset requires an authenticated browser or agent identity supplied by the caller.
 func (s *Service) ServeAsset(w http.ResponseWriter, r *http.Request) {

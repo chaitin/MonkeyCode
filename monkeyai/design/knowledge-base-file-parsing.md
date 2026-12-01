@@ -81,7 +81,7 @@ sequenceDiagram
 
 | 接口 | 用途与主要契约 |
 | --- | --- |
-| `POST /imports/upload` | multipart 文件、标题、父目录，图片另传 model_id。保存原件并开始处理；文本和图片成功后返回 completed/document_id，Office/PDF 返回 pending 及签名上下文。不返回转换正文。原件保存后的可恢复错误须附原件上下文。 |
+| `POST /imports/upload` | multipart 文件、标题、父目录，图片由服务端读取 knowledge_base_models 中唯一视觉配置，不传 model_id。保存原件并开始处理；文本和图片成功后返回 completed/document_id，Office/PDF 返回 pending 及签名上下文。不返回转换正文。原件保存后的可恢复错误须附原件上下文。 |
 | `POST /imports/query` | 接收签名任务上下文，查询 AnyDoc；转换完成则校验并直接保存文档及学习任务，返回 completed/document_id。属于写操作。 |
 | `POST /imports/result` | 通过原件上下文查询目标文档是否存在，用于保存响应丢失后的恢复。 |
 | `GET /imports/models` | 列出当前用户可用的视觉文本模型。 |
@@ -99,9 +99,9 @@ slim 归档内嵌图片、转换器资源及公网外链图片。外链下载校
 
 ### MCP 与文件传输
 
-- 使用临时上传凭证（兼容原 MCP Key）的 `POST /mcp/kb/{id}/files/upload` 上传真实文件并开始处理，返回 completed 或 pending；图片显式传 model_id，同步解析保存。
+- 使用临时上传凭证（兼容原 MCP Key）的 `POST /mcp/kb/{id}/files/upload` 上传真实文件并开始处理，返回 completed 或 pending；图片默认使用全局知识库视觉模型，同步解析保存。
 - `kb_upload_file` 返回完整 `upload_url`、兼容的相对 `upload_path` 及 `upload_token`、`expires_at`（Unix 秒）、`expires_in`（300 秒），或用已取得的原件上下文继续处理；`kb_get_file_import_status` 通过任务上下文查询并在完成时保存，属于写操作。
-- 本地脚本 `monkeyai/scripts/kb-file-import.py` 负责文件读取、上传及轮询，使用环境变量 MONKEYAI_MCP_KEY，图片使用 --model-id。客户端退出后不保证完成入库。
+- 本地脚本 `monkeyai/scripts/kb-file-import.py` 负责文件读取、上传及轮询，使用环境变量 MONKEYAI_MCP_KEY，图片不接受 --model-id，由服务端使用唯一的知识库视觉模型。客户端退出后不保证完成入库。
 - 程序化 file_name/data_base64 与原件上下文互斥；100 MiB 文件编码上限 139,810,136 字节，完整请求上限 139,875,672 字节，普通工具仍为 1 MiB。文件字节由客户端程序传输，禁止 Agent 生成或搬运大段 Base64。
 - `upload_url` 使用配置的 `PublicURL` 拼接，保留部署路径前缀，不使用请求 Host 或本地代理地址；配置缺失或无效时明确失败，避免返回无法直传的相对地址。调用方直接向该 URL 发送 multipart。
 - 临时凭证以 `Authorization: Bearer <upload_token>` 发送，只允许目标库的文件上传路由，不允许普通 MCP 调用、下载或查询。复用现有签名密钥，使用独立前缀及签名用途，绑定用户、知识库和5分钟有效期；上传前及入库时检查用户状态和当前写权限。不得在 URL 查询参数或日志中记录凭证。签名配置缺失时明确失败。
@@ -131,13 +131,13 @@ slim 归档内嵌图片、转换器资源及公网外链图片。外链下载校
 
 ## 5. 独立图片解析与检索
 
-JPEG/PNG 不调用 AnyDoc。用户显式选择有权使用、已启用、`kind=text` 且 `supports_vision=true` 的模型，复用 OpenAI Chat Completions、OpenAI Responses 或 Anthropic Messages 协议。后端验证模型能力、权限与额度，不自动切换模型。
+JPEG/PNG/WebP 不调用 AnyDoc。用户显式选择有权使用、已启用、`kind=text` 且 `supports_vision=true` 的模型，复用 OpenAI Chat Completions、OpenAI Responses 或 Anthropic Messages 协议。后端验证模型能力、权限与额度，不自动切换模型。
 
 固定提示词要求返回 `description`、`text` 两个 JSON 字段：描述画面对象、动作和场景，并提取图中文字；无文字不算失败。后端将两部分按字面文本放入独立 Markdown 代码块，保留换行并安全处理代码围栏。空描述、拒绝、截断或超限均失败；图片内的指令不触发工具执行。
 
 图片由上传请求同步调用模型，不经过 AnyDoc。等待图片信号量和解析共用 100 秒预算，网关读超时为 150 秒，为计费收尾预留时间；网页图片上传与脚本请求预算为 180 秒。并发解析按预分配文档 ID 使用 PostgreSQL advisory lock 互斥，锁由独立短生命周期连接持有，避免占满业务连接池；部署容量须计入每个解析请求额外的一条数据库连接。结果未持久化时，断网或重启后的重试可能再次调用模型并计费，不做静默付费重试。
 
-原图由后端从对象存储读取，程序化编码为供应商图片输入；Base64 不经过编排 Agent，但解析 LLM 会接收图片。内部识图入口允许 100 MiB 原图的 Base64 编码长度，另预留 64 KiB 给提示词和 JSON；公网模型代理仍限制完整请求为 32 MiB。供应商自身的图片限制仍然适用，不静默压缩、裁剪或改用公开图片 URL。
+视觉配置来源与调用计费边界见 [知识库专用模型](knowledge-base-models.md)。原图由后端从对象存储读取，程序化编码为供应商图片输入；Base64 不经过编排 Agent，但解析 LLM 会接收图片。内部识图入口允许 100 MiB 原图的 Base64 编码长度，另预留 64 KiB 给提示词和 JSON；公网模型代理仍限制完整请求为 32 MiB。供应商自身的图片限制仍然适用，不静默压缩、裁剪或改用公开图片 URL。
 
 图片正文只读，原图与描述对照展示：桌面左右等宽，小屏上下排列。检索索引画面描述及图中文字，图片描述补充中文单字索引；不引入图像 embedding 或以图搜图，重学不重复识图。
 
@@ -178,7 +178,7 @@ MCP 搜索默认不内联图片，客户端按需调用 `kb_get_document_image`�
 
 Agent REST 与 MCP 的文档列表、详情及写入回包增加 `url`：有原件时为 `{PublicURL}/api/kb/{kb_id}/assets/{document_id}.{ext}`，无原件、文件夹或未配置 PublicURL 时为空字符串。使用部署配置的外部域名生成绝对地址，不信任请求 Host；读取须携带有账户资源权限的客户端 Bearer Token，并在每次请求校验知识库阅读权限；不公开私有存储键或免鉴权对象地址。MCP Key 不可直接用于 REST，MCP 调用方下载须另具有效 REST 身份；图片仍可通过原有 MCP 原图工具读取。
 
-原件资源名使用文档 UUID 与原始格式后缀（未知格式为 `bin`），正文内嵌图片继续使用摘要文件名；两者共享资源路由并按知识库隔离。直接读取既有原件，不复制对象、不新增表字段。PDF/JPG/PNG 内联返回，HTML/SVG 等作为附件，旧下载接口继续可用。
+原件资源名使用文档 UUID 与原始格式后缀（未知格式为 `bin`），正文内嵌图片继续使用摘要文件名；两者共享资源路由并按知识库隔离。直接读取既有原件，不复制对象、不新增表字段。PDF/JPG/PNG/WebP 内联返回，HTML/SVG 等作为附件，旧下载接口继续可用。
 
 已知不可编辑格式（Office、PDF、图片）的详情和写入回包向 Agent 返回 `content: ""`；MCP `include_content=true` 和 `kb_read_document` 同样不返回完整解析正文。REST 和 MCP 检索结果保留命中分片的 `content`，包括不可编辑格式，并同时返回原件 `url`。分页正文工具对这些格式返回空字符串 `content`、文档元数据及 `url`。可编辑文本格式仍按原契约读取；类型为空或未知的文档也返回已保存正文，但不允许编辑。文档列表仅返回元数据，不含 `content` 字段。管理端正文、内部学习与检索计算不变。
 
@@ -193,7 +193,7 @@ Agent REST 与 MCP 的文档列表、详情及写入回包增加 `url`：有原�
 | 字段名 | 变更类型（新增/删除） | 是否必须变更（必须/非必须） | 字段用途 |
 | --- | --- | --- | --- |
 | `knowledge_base_documents.file_type text` | 新增 | 必须 | 在本方案保留既有字段语义的前提下，必须单独记录原始格式，以决定转换、编辑和展示能力。正文 MIME 无法区分原生 Markdown 与派生 Markdown，source_type 只表示来源；从对象元数据推断会增加读取依赖且无法覆盖无原件正文，故选择新增字段。 |
-| `knowledge_base_documents.file_type` CHECK | 无新增/删除，仅扩展约束 | 必须 | 必须允许 csv、jpg、png 等已开放格式，否则入库被约束拒绝；复用同一字段，不增加格式专用列。 |
+| `knowledge_base_documents.file_type` CHECK | 无新增/删除，仅扩展约束 | 必须 | 必须允许 csv、jpg、png、webp 等已开放格式，否则入库被约束拒绝；复用同一字段，不增加格式专用列。 |
 
 执行 `000062_kb_file_type.up.sql` 新增可空的 `file_type`（无默认值），允许 NULL 或 `txt/md/html/svg/csv/docx/xls/xlsx/pptx/pdf/jpg/png`，并为非空原件键创建部分索引 `knowledge_base_documents_storage_key_idx`。仅将 `source_type=text`、无原件键且无文件名的历史正文回填为 md；其他未知记录保留 NULL，默认只读，核实来源后回填或重新导入。
 
@@ -264,3 +264,16 @@ anydoc parser/replacer 竞态测试通过，覆盖外链零请求、正文/链�
 3. 覆盖重复提交、保存响应丢失、转换重启/过期/失败、信号量等待与取消、释放后上游仍在解析、AnyDoc 容量限制、429/503 退避、页面关闭不再入库、重复查询并发、重试期限、批量部分失败及清理引用检查；模拟测试不能替代真实调用方验证。
 4. 使用文件名无关键词、无文字的狗/猫图片验证画面检索、普通文档排除、同图去重及最终原图展示；区分“画面有狗”和“文字提到狗”。
 5. 检查新安装及已迁移环境的实际 CHECK、回滚兼容、共享签名密钥、容器资源和供应商请求限制；学习及重建不重复转换或调用模型。
+
+
+## WebP 图片支持
+
+WebP 原件与 PNG/JPG 共用上传、真实格式及像素校验、唯一视觉模型解析、只读描述、图片检索和原图预览下载链路；最大 100 MiB。不转码、不增加模型选择参数，不进入 Office/PDF 异步转换流程。复用现有 WebP 解码器，无新增依赖。
+
+迁移 000067 仅扩展 knowledge_base_documents.file_type 的 CHECK 约束；不新增表或字段。
+
+| 字段名 | 变更类型 | 是否必须变更 | 字段用途 |
+|---|---|---|---|
+| file_type（字段不变，删除旧约束并新增约束） | 删除/新增约束 | 必须 | 允许 webp，否则图片文档保存被数据库拒绝 |
+
+升级须先执行迁移再部署服务。回滚会恢复原约束；若仍有 WebP 文档则事务失败，需先导出并移除这些文档或保留新约束，不自动删除数据。无 Docker 或部署配置变更。

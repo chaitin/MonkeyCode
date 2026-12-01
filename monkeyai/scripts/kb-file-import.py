@@ -18,7 +18,7 @@ import urllib.parse
 import uuid
 
 LIMIT = 100 * 1024 * 1024
-FORMATS = {"txt", "md", "markdown", "html", "htm", "svg", "csv", "docx", "xls", "xlsx", "pptx", "pdf", "jpg", "jpeg", "png"}
+FORMATS = {"txt", "md", "markdown", "html", "htm", "svg", "csv", "docx", "xls", "xlsx", "pptx", "pdf", "jpg", "jpeg", "png", "webp"}
 
 
 class ImportClient:
@@ -56,12 +56,12 @@ class ImportClient:
         finally:
             conn.close()
 
-    def upload(self, kb_id, path, parent_id=None, model_id=None, upload_key=None):
+    def upload(self, kb_id, path, parent_id=None, upload_key=None):
         # File bytes stream directly to the companion endpoint using the same Key.
         size = path.stat().st_size
         extension = path.suffix[1:].lower()
         limit = LIMIT
-        if extension in {"jpg", "jpeg", "png"}:
+        if extension in {"jpg", "jpeg", "png", "webp"}:
             limit = LIMIT
         elif extension in {"txt", "md", "markdown", "html", "htm", "svg", "csv"}:
             limit = 16 * 1024 * 1024
@@ -75,8 +75,6 @@ class ImportClient:
         fields = {"title": path.name, "upload_key": upload_key or uuid.uuid4().hex}
         if parent_id:
             fields["parent_id"] = parent_id
-        if model_id:
-            fields["model_id"] = model_id
         prefix = "".join(f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n' for key, value in fields.items()).encode()
         head = prefix + (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\nContent-Type: {mime}\r\n\r\n').encode()
         tail = f"\r\n--{boundary}--\r\n".encode()
@@ -101,14 +99,11 @@ class ImportClient:
         finally:
             conn.close()
 
-    def import_file(self, kb_id, path, parent_id=None, model_id=None, upload_key=None):
-        image = path.suffix[1:].lower() in {"jpg", "jpeg", "png"}
-        if image and not model_id:
-            raise ValueError("Image import requires --model-id (an accessible vision model)")
+    def import_file(self, kb_id, path, parent_id=None, upload_key=None):
         upload_key = upload_key or uuid.uuid4().hex
         # Report before sending bytes so an interrupted process can be resumed.
         print(json.dumps({"file": path.name, "upload_key": upload_key}, ensure_ascii=False), file=sys.stderr, flush=True)
-        result = self.upload(kb_id, path, parent_id, model_id, upload_key)
+        result = self.upload(kb_id, path, parent_id, upload_key)
         imported = result.get("import_context")
         task = result.get("task_context")
         deadline = time.monotonic() + 30 * 60
@@ -146,7 +141,6 @@ def main():
     parser.add_argument("--kb-id", required=True)
     parser.add_argument("--parent-id")
     parser.add_argument("--upload-key", help="32 hex characters reused when retrying one file after a lost response")
-    parser.add_argument("--model-id", help="Vision model UUID required for image descriptions; failed image calls are not automatically retried")
     parser.add_argument("files", nargs="+", type=Path)
     args = parser.parse_args()
     if args.upload_key and (len(args.files) != 1 or len(args.upload_key) != 32 or any(c not in "0123456789abcdefABCDEF" for c in args.upload_key)):
@@ -158,7 +152,7 @@ def main():
     failed = False
     for path in args.files:
         try:
-            print(json.dumps(client.import_file(args.kb_id, path, args.parent_id, args.model_id, args.upload_key), ensure_ascii=False), flush=True)
+            print(json.dumps(client.import_file(args.kb_id, path, args.parent_id, args.upload_key), ensure_ascii=False), flush=True)
         except (ValueError, RuntimeError, OSError, http.client.HTTPException) as error:
             failed = True
             print(json.dumps({"file": path.name, "status": "failed", "error": str(error)}, ensure_ascii=False), file=sys.stderr, flush=True)

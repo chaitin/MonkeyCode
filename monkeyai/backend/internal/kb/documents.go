@@ -790,7 +790,7 @@ func normalizeSearchInput(input SearchInput) (SearchInput, error) {
 	}
 	for _, typ := range input.FileTypes {
 		if !imageFileType(typ) {
-			return SearchInput{}, resource.Invalid("file_types 仅支持 jpg、png")
+			return SearchInput{}, resource.Invalid("file_types 仅支持 jpg、png、webp")
 		}
 	}
 	input.FileTypes = uniqueStrings(input.FileTypes)

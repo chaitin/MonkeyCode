@@ -5055,7 +5055,7 @@ paths:
     parameters: [{$ref: '#/components/parameters/ResourceID'}]
     post:
       summary: 上传待导入文件
-      description: 上传并处理原件，multipart 原件最多100 MiB，图片仍最多100 MiB、文本正文最多16 MiB。文本直接保存，JPEG/PNG 同步视觉解析后保存，Office/PDF 返回 pending；以预分配 document_id 作为 AnyDoc task_id，提交信号量限制进程内并发。上下文及等待队列不落表，客户端退出后不后台查询或入库。响应不含正文；原件保存后的下游失败返回 failed/error/import_context，retryable 表示上游暂时不可用或提交结果不确定，须复用原上下文重试。需要当前知识库写权限，图片必须提供 model_id。
+      description: 上传并处理原件，multipart 原件最多100 MiB，图片仍最多100 MiB、文本正文最多16 MiB。文本直接保存，JPEG/PNG/WebP 同步视觉解析后保存，Office/PDF 返回 pending；以预分配 document_id 作为 AnyDoc task_id，提交信号量限制进程内并发。上下文及等待队列不落表，客户端退出后不后台查询或入库。响应不含正文；原件保存后的下游失败返回 failed/error/import_context，retryable 表示上游暂时不可用或提交结果不确定，须复用原上下文重试。需要当前知识库写权限，图片自动读取 knowledge_base_models 中唯一的视觉模型，无需传模型 ID。
       requestBody:
         required: true
         content:
@@ -5068,7 +5068,6 @@ paths:
                 upload_key: {type: string, pattern: "^[0-9a-fA-F]{32}$", description: 客户端生成的上传键，同一次上传重试复用。}
                 title: {type: string}
                 parent_id: {type: string, format: uuid}
-                model_id: {type: string, format: uuid}
           application/json:
             schema:
               type: object
@@ -5077,7 +5076,6 @@ paths:
                 import_context: {type: string}
                 title: {type: string}
                 parent_id: {type: [string, 'null'], format: uuid}
-                model_id: {type: string, format: uuid}
       responses:
         '200':
           description: 上传待导入文件成功
@@ -5322,7 +5320,7 @@ paths:
       - {$ref: '#/components/parameters/ResourceID'}
     post:
       summary: 使用临时上传凭证或 MCP Key 上传知识库原文件
-      description: 上传并处理原件，multipart 原件最多100 MiB，图片仍最多100 MiB、文本正文最多16 MiB。Authorization Bearer 接受 kb_upload_file 返回的 upload_token（5分钟有效，仅限返回路径中的知识库），也兼容原 mcp:invoke Key。临时凭证可在有效期内重试，同次上传须复用 upload_key；每次重新检查用户状态及写权限。文本直接保存，JPEG/PNG 同步视觉解析后保存，Office/PDF 返回 pending；以预分配 document_id 作为 AnyDoc task_id，提交信号量限制进程内并发。上下文及等待队列不落表，客户端退出后不后台查询或入库。响应不含正文；原件保存后的下游失败返回 failed/error/import_context，retryable 表示上游暂时不可用或提交结果不确定，须复用原上下文重试。需要当前知识库写权限，图片必须提供 model_id。
+      description: 上传并处理原件，multipart 原件最多100 MiB，图片仍最多100 MiB、文本正文最多16 MiB。Authorization Bearer 接受 kb_upload_file 返回的 upload_token（5分钟有效，仅限返回路径中的知识库），也兼容原 mcp:invoke Key。临时凭证可在有效期内重试，同次上传须复用 upload_key；每次重新检查用户状态及写权限。文本直接保存，JPEG/PNG/WebP 同步视觉解析后保存，Office/PDF 返回 pending；以预分配 document_id 作为 AnyDoc task_id，提交信号量限制进程内并发。上下文及等待队列不落表，客户端退出后不后台查询或入库。响应不含正文；原件保存后的下游失败返回 failed/error/import_context，retryable 表示上游暂时不可用或提交结果不确定，须复用原上下文重试。需要当前知识库写权限，图片自动读取 knowledge_base_models 中唯一的视觉模型，无需传模型 ID。
       security: [{InvocationKey: []}]
       requestBody:
         required: true
@@ -5336,7 +5334,6 @@ paths:
                 upload_key: {type: string, pattern: "^[0-9a-fA-F]{32}$", description: 客户端生成的上传键，同一次上传重试复用。}
                 title: {type: string}
                 parent_id: {type: string, format: uuid}
-                model_id: {type: string, format: uuid}
       responses:
         '201':
           description: 原件已保存，签名上下文有效期24小时。响应中不返回正文。
@@ -8908,7 +8905,7 @@ components:
             description: 仅知识库所有者可见的授权范围；被分享者不返回。
     KbFileType:
       type: string
-      enum: [txt, md, html, svg, csv, docx, xls, xlsx, pptx, pdf, jpg, png]
+      enum: [txt, md, html, svg, csv, docx, xls, xlsx, pptx, pdf, jpg, png, webp]
       description: 后端校验的原始格式；直接创建文本为 md，转换后的 Office/PDF 仍保留原格式。客户端不能修改。
     KbImportContextInput:
       type: object
@@ -8955,7 +8952,7 @@ components:
         children: {type: array, items: {$ref: '#/components/schemas/KbDocument'}}
         title: {type: string}
         source_type: {type: string, enum: [text, file, url]}
-        file_type: {type: [string, 'null'], enum: [txt, md, html, svg, csv, docx, xls, xlsx, pptx, pdf, jpg, png, null], readOnly: true}
+        file_type: {type: [string, 'null'], enum: [txt, md, html, svg, csv, docx, xls, xlsx, pptx, pdf, jpg, png, webp, null], readOnly: true}
         content_editable: {type: boolean, readOnly: true, description: 正文格式允许编辑；调用方仍须满足当前写权限。}
         has_original: {type: boolean, readOnly: true}
         url: {type: string, readOnly: true, description: "原文件完整资源 URL，使用配置的 PublicURL 加 /api/kb/{kb_id}/assets/{document_id}.{ext}；携带客户端 Bearer Token，无原件或文件夹为空字符串。"}
@@ -8984,7 +8981,7 @@ components:
         children: {type: array, items: {$ref: '#/components/schemas/KbDocumentSummary'}}
         title: {type: string}
         source_type: {type: string, enum: [text, file, url]}
-        file_type: {type: [string, 'null'], enum: [txt, md, html, svg, csv, docx, xls, xlsx, pptx, pdf, jpg, png, null], readOnly: true}
+        file_type: {type: [string, 'null'], enum: [txt, md, html, svg, csv, docx, xls, xlsx, pptx, pdf, jpg, png, webp, null], readOnly: true}
         content_editable: {type: boolean, readOnly: true, description: 正文格式允许编辑；调用方仍须满足当前写权限。}
         has_original: {type: boolean, readOnly: true}
         url: {type: string, readOnly: true, description: "原文件完整资源 URL，使用配置的 PublicURL 加 /api/kb/{kb_id}/assets/{document_id}.{ext}；携带客户端 Bearer Token，无原件或文件夹为空字符串。"}
@@ -9060,7 +9057,7 @@ components:
       required: [query]
       properties:
         kb_ids: {type: array, maxItems: 50, items: {type: string, format: uuid}}
-        file_types: {type: array, items: {type: string, enum: [jpg, png]}, description: 可选图片格式，在候选召回前过滤。}
+        file_types: {type: array, items: {type: string, enum: [jpg, png, webp]}, description: 可选图片格式，在候选召回前过滤。}
         query: {type: string, minLength: 1}
         top_k: {type: integer, minimum: 1, maximum: 20, default: 8}
         filters: {type: object, additionalProperties: true, description: 当前版本保留字段，暂不参与过滤。}
@@ -9084,7 +9081,7 @@ components:
           properties:
             kb_id: {type: string, format: uuid}
             document_id: {type: string, format: uuid}
-            file_type: {type: string, enum: [jpg, png]}
+            file_type: {type: string, enum: [jpg, png, webp]}
             mime_type: {type: string, enum: [image/jpeg, image/png]}
             file_name: {type: string}
             preview_url: {type: string}
