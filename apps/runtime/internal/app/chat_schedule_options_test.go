@@ -79,8 +79,27 @@ func TestChatPlanEditorParametersRoundTrip(t *testing.T) {
 				t.Fatal(job)
 			}
 		}
-		before := time.Now()
-		out, err := call("ScheduleWakeup", map[string]any{"delay_seconds": 60, "prompt": "检查进度"})
+		before, err := db.Plans()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := call("ScheduleWakeup", map[string]any{"delay_seconds": 60, "prompt": "检查进度"}); err == nil {
+			t.Fatal("暴露了自动跟进创建入口")
+		}
+		for _, bad := range []map[string]any{{"rule": "adaptive"}, {"stopWhen": "CI 通过"}} {
+			input := maps.Clone(args)
+			maps.Copy(input, bad)
+			if _, err := call("CronCreate", input); err == nil {
+				t.Fatal("接受了不支持的配置", bad)
+			}
+		}
+		after, err := db.Plans()
+		if err != nil || len(after) != len(before) {
+			t.Fatal("失败调用写入了任务", err)
+		}
+		interval := maps.Clone(args)
+		interval["rule"] = "interval:5m"
+		out, err := call("CronCreate", interval)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -89,8 +108,14 @@ func TestChatPlanEditorParametersRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p.Zone != "Asia/Shanghai" || p.Next != p.At || p.Next < before.Add(time.Minute).UnixMilli() || p.Next > time.Now().Add(time.Minute).UnixMilli() {
-			t.Fatalf("自动跟进的时区或延迟不符：%+v", p)
+		if p.Rule != "interval:5m" {
+			t.Fatal(p)
+		}
+		// 模拟升级前已保存的跟进任务。
+		p.ID, p.Rule, p.Zone, p.NewChat, p.At = uuid.NewString(), "adaptive", "Asia/Shanghai", false, time.Now().Add(time.Hour).UnixMilli()
+		p.StartDate = ""
+		if err := db.Save(p.ID, 0, p.Spec, true, time.Now()); err != nil {
+			t.Fatal(err)
 		}
 		a.opts.Device.Timezone = "America/New_York"
 		out, err = call("CronUpdate", map[string]any{"id": p.ID, "revision": p.Revision, "name": "再查进度"})
@@ -187,33 +212,27 @@ func TestChatPlanEditorParametersRoundTrip(t *testing.T) {
 	t.Run("多步正文在保存时逐行编号", func(t *testing.T) {
 		steps := []string{"核对收件人。", "发送消息“早上好”。", "检查回执中的消息 ID。"}
 		want := "1. 核对收件人。\n2. 发送消息“早上好”。\n3. 检查回执中的消息 ID。"
-		for _, tool := range []string{"CronCreate", "ScheduleWakeup"} {
-			args := map[string]any{"steps": steps, "delay_seconds": 60}
-			if tool == "CronCreate" {
-				args = map[string]any{"steps": steps, "zone": "UTC", "rule": "daily", "clock": "09:00"}
+		out, err := call("CronCreate", map[string]any{"steps": steps, "zone": "UTC", "rule": "daily", "clock": "09:00"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		job := out.(map[string]any)
+		saved, err := db.Plan(job["id"].(string))
+		if err != nil || saved.Prompt != want || job["prompt"] != want {
+			t.Fatal(saved.Prompt, job, err)
+		}
+		for _, invalid := range []map[string]any{{"steps": steps, "prompt": "另一段正文"}, {"steps": []string{"第一步", " "}}, {"steps": []string{}}} {
+			invalid["id"], invalid["revision"] = saved.ID, saved.Revision
+			if _, err := call("CronUpdate", invalid); err == nil {
+				t.Fatalf("接受了无效步骤：%v", invalid)
 			}
-			out, err := call(tool, args)
-			if err != nil {
-				t.Fatal(err)
-			}
-			job := out.(map[string]any)
-			saved, err := db.Plan(job["id"].(string))
-			if err != nil || saved.Prompt != want || job["prompt"] != want {
-				t.Fatal(saved.Prompt, job, err)
-			}
-			for _, invalid := range []map[string]any{{"steps": steps, "prompt": "另一段正文"}, {"steps": []string{"第一步", " "}}, {"steps": []string{}}} {
-				invalid["id"], invalid["revision"] = saved.ID, saved.Revision
-				if _, err := call("CronUpdate", invalid); err == nil {
-					t.Fatalf("接受了无效步骤：%v", invalid)
-				}
-			}
-			out, err = call("CronUpdate", map[string]any{"id": saved.ID, "revision": saved.Revision, "steps": steps[:2]})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := out.(map[string]any)["prompt"]; got != strings.Join(strings.Split(want, "\n")[:2], "\n") {
-				t.Fatal(got)
-			}
+		}
+		out, err = call("CronUpdate", map[string]any{"id": saved.ID, "revision": saved.Revision, "steps": steps[:2]})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := out.(map[string]any)["prompt"]; got != strings.Join(strings.Split(want, "\n")[:2], "\n") {
+			t.Fatal(got)
 		}
 	})
 	p, err := db.Plan(id)

@@ -267,7 +267,9 @@ func (a *App) chatSchedule(ctx context.Context, sid, mode, runID, tool string, i
 		} else {
 			return nil, fmt.Errorf("间隔必须为 60 到 3600 秒")
 		}
-	} else if tool == "CronCreate" || tool == "ScheduleWakeup" {
+	} else if tool == "ScheduleWakeup" {
+		return nil, fmt.Errorf("普通聊天不支持创建自动跟进任务；请使用页面支持的重复方式")
+	} else if tool == "CronCreate" {
 		if (in.Prompt == nil || strings.TrimSpace(*in.Prompt) == "") && (in.Attachments == nil || len(*in.Attachments) == 0) {
 			return nil, fmt.Errorf("请提供任务指令")
 		}
@@ -285,18 +287,12 @@ func (a *App) chatSchedule(ctx context.Context, sid, mode, runID, tool string, i
 			zone = "UTC"
 		}
 		p = schedule.Plan{ID: uuid.NewString(), Enabled: true, Spec: schedule.Spec{Name: string(title), Prompt: prompt, Project: info.ProjectID, OriginSession: sid, RunMode: mode, Expert: info.ExpertID, Model: info.Model, Effort: "default", Notice: "all", Zone: zone, Clock: "00:00"}}
-		p.NewChat = tool == "CronCreate" // 自动跟进依赖原聊天的上下文，不使用普通任务的默认值。
+		p.NewChat = true
 		p.FollowDeviceZone = in.Zone == nil
 		if in.Color == nil {
 			p.Color = schedule.RandomLabelColor()
 		}
-		if tool == "ScheduleWakeup" {
-			if in.Delay < 60 || in.Delay > 3600 {
-				return nil, fmt.Errorf("间隔必须为 60 到 3600 秒")
-			}
-			p.Rule = "adaptive"
-			p.At = now.Add(time.Duration(in.Delay) * time.Second).UnixMilli()
-		} else if in.Rule == nil {
+		if in.Rule == nil {
 			return nil, fmt.Errorf("请提供时间规则")
 		}
 		if in.Rule != nil && pageRule.MatchString(*in.Rule) && in.Clock == nil {

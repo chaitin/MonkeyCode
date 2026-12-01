@@ -88,10 +88,14 @@ func checkChatScheduleEngine(t *testing.T, bin, mode string) {
 					t.Errorf("查询未读到页面修改：%.1200s", last.Content)
 				}
 			case 6:
-				tool, arguments = "mcp__desktop_schedules__ScheduleWakeup", `{"prompt":"检查构建","delay_seconds":60}`
-			case 8:
+				for _, item := range req.Tools {
+					if strings.HasSuffix(item.Function.Name, "ScheduleWakeup") {
+						t.Error("普通聊天暴露了自动跟进工具")
+					}
+				}
+			case 7:
 				tool, arguments = "mcp__desktop_schedules__ScheduleWakeup", `{"delay_seconds":180}`
-			case 7, 9:
+			case 8:
 				if last := req.Messages[len(req.Messages)-1]; !strings.Contains(string(last.Content), "next_run_at") {
 					t.Errorf("跟进工具回执：%.1000s", last.Content)
 				}
@@ -129,6 +133,9 @@ func checkChatScheduleEngine(t *testing.T, bin, mode string) {
 	options := engine.Options{Bin: bin}
 	if mode == remote.DesktopManaged {
 		options.Env = map[string]string{"OHMYAGENT_DISABLE_CRON": "1"}
+	} else {
+		// 旧提醒迁移覆盖需要引擎自带的 CronDelete，不继承宿主的禁用开关。
+		options.Env = map[string]string{"OHMYAGENT_DISABLE_CRON": "0"}
 	}
 	a, auth := operationAppWithSessionDeps(t, cancelIntegrationCatalog{url: model.URL}, options, func(a *App, d *session.Deps) {
 		a.scheduleKey = newScheduleKey()
@@ -262,12 +269,13 @@ func checkChatScheduleEngine(t *testing.T, bin, mode string) {
 	} else {
 		waitFinished(p.ID)
 	}
-	ask("持续检查构建")
-	plans, err = a.schedules.Plans()
-	if err != nil || len(plans) != 2 || plans[0].Rule != "adaptive" {
-		t.Fatalf("自动跟进未落盘：%+v %v", plans, err)
+	ask("检查构建")
+	loop := p
+	loop.ID, loop.Rule, loop.At = uuid.NewString(), "adaptive", time.Now().Add(time.Minute).UnixMilli()
+	loop.StartDate, loop.EndDate, loop.Next = "", "", loop.At
+	if err = a.schedules.Save(loop.ID, 0, loop.Spec, true, time.Now()); err != nil {
+		t.Fatal(err)
 	}
-	loop := plans[0]
 	if err = a.schedules.Register(time.UnixMilli(loop.At)); err != nil {
 		t.Fatal(err)
 	}
