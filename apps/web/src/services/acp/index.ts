@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 ACP SDK、宿主端点、WebSocket 流和操作恢复协调器。
- * [OUTPUT]: 分发目标能力快照、执行设备随包计划样例的文件名与独立交付通知；会话连接、当前界面语言透传、请求预算与远程数据能力；超时经可选宿主记录方法、会话、传输类型与耗时；绑定和清理资源支持与文件引用验证，建连前核验票据与文件域名，握手失败最多再核验一次。 保留 Goal 模式的握手结果。 专家导入收到本次步骤通知后重新计时。
+ * [OUTPUT]: 分发目标能力快照、执行设备随包计划样例的文件名与独立交付通知；会话连接、当前界面语言透传、请求预算与远程数据能力；超时经可选宿主记录方法、会话、传输类型与耗时；绑定和清理资源支持与文件引用验证，建连前核验票据与文件域名，握手失败最多再核验一次。 保留 Goal 模式的握手结果。 专家导入收到本次步骤通知后重新计时。知识库原件提交使用独立转换等待预算。
  * [POS]: 消息引用仅在当前连接声明版本 1 时启用，多段另需 multiple=true；当前设备工作台到固定执行目标的 ACP 接缝；显示容器变化不改变连接。
  * 远程计划管理和恢复提醒按目标端点分别协商。当前连接和通知监听都就绪后才领取恢复提醒。附件复制需执行端声明能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -222,6 +222,8 @@ export function requestTimeout(method: string): number | null {
   if (method === acp.methods.agent.session.prompt) return null
   // 专家包逐个上传完整技能，等待上限独立于单资源写入；超时后不能自动重放。
   if (method === '_monkeyai/resources/experts/import') return EXPERT_IMPORT_TIMEOUT_MS
+  // 原件提交可能等待服务端向转换器发送整个文件，额外一分钟用于传输回执。
+  if (method === '_monkeyai/kb/imports/upload') return 16 * 60_000
   // 会拉起引擎会话、下载或准备资源、连接 MCP 的调用：引擎冷启动和技能包下载都可能超过 30 秒
   if (
     method === acp.methods.agent.session.new ||
@@ -234,6 +236,8 @@ export function requestTimeout(method: string): number | null {
     method === '_monkeyai/sessions/delete' ||
     // 反馈最多带 15 MiB 截图，慢网络下上传超过 30 秒
     method === '_monkeyai/feedback/submit' ||
+    method === '_monkeyai/kb/documents/original' ||
+    method === '_monkeyai/kb/assets/get' ||
     method.startsWith('_monkeyai/resources/') ||
     method.startsWith('_monkeyai/session/resources')
   )

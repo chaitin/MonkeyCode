@@ -13,6 +13,7 @@ import { addAccountChangeListener, currentAccount, isLoggedIn, profileDir, setBe
 import { BrowserHost } from './browser-host'
 import { BrowserAnnotationFiles } from './browser/annotations'
 import { BrowserWorkspaceStore } from './browser/workspace-state'
+import { MAX_KNOWLEDGE_HTML_BYTES } from './html-preview'
 import { HtmlPreviewHost } from './html-preview-host'
 import { OfficePreviewHost } from './office-preview-host'
 import { startCacheSweep } from './office-preview-cache'
@@ -159,7 +160,7 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
     previews.revoke(ownerOf(event), target)
   })
   handle('knowledge:preview-html', (args) => {
-    if (typeof args[1] !== 'string' || Buffer.byteLength(args[1], 'utf8') > KNOWLEDGE_ORIGINAL_MAX_BYTES) throw new Error(ErrorCode.invalidHtmlPreview)
+    if (typeof args[1] !== 'string' || Buffer.byteLength(args[1], 'utf8') > MAX_KNOWLEDGE_HTML_BYTES) throw new Error(ErrorCode.invalidHtmlPreview)
     return [record(args[0], ErrorCode.invalidRequest), args[1], args[2] === undefined ? false : flag(args[2], ErrorCode.invalidHtmlPreview)] as const
   }, async (event, scope, content, runScripts) => {
     const owner = ownerOf(event), account = currentAccount()

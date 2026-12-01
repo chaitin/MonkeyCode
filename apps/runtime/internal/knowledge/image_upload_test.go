@@ -187,7 +187,7 @@ func TestImageUploadRejectsInvalidFilesAndArguments(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, _, err := (&toolPolicy{cwd: cwd}).readUploadFile(ctx, "image.png"); !errors.Is(err, context.Canceled) {
+	if _, _, err := (&toolPolicy{cwd: cwd}).readUploadFile(ctx, "image.png", 0); !errors.Is(err, context.Canceled) {
 		t.Fatal("cancelled file read accepted", err)
 	}
 }

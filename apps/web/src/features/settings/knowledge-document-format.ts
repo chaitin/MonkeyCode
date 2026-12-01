@@ -1,10 +1,10 @@
 /**
- * [INPUT]: 读取服务端文件类型、文件名、来源与 MIME，复用协议支持的扩展名。
+ * [INPUT]: 读取服务端文件类型、文件名、来源与 MIME，复用协议支持的扩展名和位图 MIME。
  * [OUTPUT]: 为目录图标、阅读和编辑识别格式，共用 HTML、SVG 与 Markdown 自动预览上限，按原件格式还原下载文件名。
  * [POS]: 知识库格式策略。旧响应按扩展名和 MIME 识别，手写资料默认 Markdown。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { KNOWLEDGE_IMPORT_ACCEPT, type KnowledgeDocumentSummary } from '@monkeyai/protocol'
+import { KNOWLEDGE_IMPORT_ACCEPT, knowledgeImageMime, type KnowledgeDocumentSummary } from '@monkeyai/protocol'
 
 /** 超过此 UTF-16 长度的 Markdown、HTML 和 SVG 由用户选择何时预览。 */
 export const AUTO_KNOWLEDGE_PREVIEW_LENGTH = 128 * 1024
@@ -13,7 +13,7 @@ type FormatMetadata = Pick<KnowledgeDocumentSummary, 'file_name' | 'source_type'
 const extensions = new Set(KNOWLEDGE_IMPORT_ACCEPT.split(',').map(ext => ext.slice(1)))
 const mimeFormats = new Map(Object.entries({
   'text/plain': 'txt', 'text/markdown': 'md', 'text/html': 'html', 'text/csv': 'csv',
-  'image/svg+xml': 'svg', 'image/jpeg': 'jpg', 'image/png': 'png', 'application/pdf': 'pdf',
+  'image/svg+xml': 'svg', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf',
   'application/vnd.ms-excel': 'xls',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
@@ -48,7 +48,7 @@ export function isPlainKnowledgeDocument(doc: FormatMetadata): boolean {
 }
 
 export function isBinaryKnowledgeDocument(doc: KnowledgeDocumentSummary): boolean {
-  return ['docx', 'xls', 'xlsx', 'pptx', 'pdf', 'jpg', 'png'].includes(doc.file_type ?? '')
+  return ['docx', 'xls', 'xlsx', 'pptx', 'pdf'].includes(doc.file_type ?? '') || Boolean(knowledgeImageMime(doc.file_type))
 }
 
 export function canEditKnowledgeDocument(doc: KnowledgeDocumentSummary): boolean {

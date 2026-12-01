@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖文档格式、账号原件读取、桌面 Office 视口、系统保存对话框及详情页的路径栏。
+ * [INPUT]: 依赖文档格式、协议位图 MIME、账号原件读取、桌面 Office 视口、系统保存对话框及详情页的路径栏。
  * [OUTPUT]: 提供文件封面和路径栏操作。按选择读取或保存原件，受控模式由 HTML 或 SVG 阅读器展开正文。专注切换保留视口。有原件却缺少地址时提示不可用。
  * [POS]: 知识库阅读页的原件操作；服务端地址和账号凭证不进入预览器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import type { KnowledgeDocument } from '@monkeyai/protocol'
+import { knowledgeImageMime, type KnowledgeDocument } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Download04Icon, ViewIcon, ViewOffSlashIcon } from '@hugeicons/core-free-icons'
@@ -49,7 +49,7 @@ export function KnowledgeOriginal({ client, doc, status, toolbar, readingControl
     return () => { alive.current = false; release(current.current); current.current = null }
   }, [])
   const format = doc.file_type ?? (readingControls ? knowledgeDocumentFormat(doc) : undefined) ?? ''
-  const image = format === 'png' || format === 'jpg'
+  const image = knowledgeImageMime(format)
   const native = host.kind === 'electron' && host.features?.officePreview !== false && Boolean(host.officePreview?.createOriginal) && ['docx', 'xlsx', 'pptx', 'pdf'].includes(format)
   const pdf = host.kind !== 'electron' && format === 'pdf' && navigator.pdfViewerEnabled
   const inline = status === undefined
@@ -78,7 +78,7 @@ export function KnowledgeOriginal({ client, doc, status, toolbar, readingControl
       }
       const next: Preview = native
         ? { kind: 'office', url: (await host.officePreview.createOriginal!(client.scope, format, bytes)).url }
-        : { kind: image ? 'image' : 'pdf', url: URL.createObjectURL(new Blob([bytes], { type: pdf ? 'application/pdf' : format === 'png' ? 'image/png' : 'image/jpeg' })) }
+        : { kind: image ? 'image' : 'pdf', url: URL.createObjectURL(new Blob([bytes], { type: image ?? 'application/pdf' })) }
       if (!alive.current) { release(next); return }
       current.current = next; setPreview(next)
     } catch (cause) { if (alive.current) setError(cause) }

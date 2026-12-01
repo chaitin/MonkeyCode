@@ -26,7 +26,7 @@ func TestKnowledgeFilesImportAndRead(t *testing.T) {
 	encoded := base64.StdEncoding.EncodeToString(file)
 	var calls atomic.Int32
 	apiPath := "/api/v1/kb/" + id + "/imports/"
-	assetPath := "/api/kb/" + id + "/assets/" + doc + ".pdf"
+	assetPath := "/api/kb/" + id + "/assets/" + doc + ".webp"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		if r.Header.Get("Authorization") != "Bearer account-oauth" {
@@ -114,6 +114,21 @@ func TestKnowledgeFilesImportAndRead(t *testing.T) {
 	}
 	if calls.Load() != 6 {
 		t.Fatal("unexpected number of requests", calls.Load())
+	}
+}
+
+func TestKnowledgeOriginalUploadLimit(t *testing.T) {
+	const size = 100 << 20
+	// 100 MiB 和超出一个字节的文件具有相同的 Base64 长度。
+	encoded := strings.Repeat("A", base64.StdEncoding.EncodedLen(size)-4)
+	input := map[string]any{"file_name": "大文件.pdf", "upload_key": strings.Repeat("1", 32), "data_base64": encoded + "AA=="}
+	options, err := importUploadOptions(input)
+	if err != nil || len(options.Body) <= size {
+		t.Fatal("full-size multipart upload rejected or truncated", err)
+	}
+	input["data_base64"] = encoded + "AAA="
+	if _, err := importUploadOptions(input); err == nil {
+		t.Fatal("accepted oversized file with the same encoded length")
 	}
 }
 

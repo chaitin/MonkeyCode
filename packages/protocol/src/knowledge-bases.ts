@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖资源归属、标签与带版本详情契约。
- * [OUTPUT]: 提供知识库图标读取与上传草稿、权限、带版本授权与文档写入契约、目录分页及内置连接器标识。原件格式与正文可编辑性分别建模，正文上限为 16 MiB，替换草稿文件上限为 1 MiB，原件导入上限为 32 MiB。文档标题独立于原件名称，可按版本单独修改。
+ * [OUTPUT]: 提供知识库图标读取与上传草稿、权限、带版本授权与文档写入契约、目录分页及内置连接器标识。原件格式与正文可编辑性分别建模，正文上限为 16 MiB，替换草稿文件上限为 1 MiB，原件导入上限为 100 MiB。阅读器和聊天取图共用位图 MIME 映射。文档标题独立于原件名称，可按版本单独修改。
  * [POS]: 独立账号资源契约；会话按库选择，runtime 收窄服务端 MCP 的访问范围。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -12,8 +12,17 @@ export const KNOWLEDGE_BASE_CONNECTOR_ID = 'c7b5d0e2-4a1f-4f3e-9b2a-0d6e8c5f1a73
 export const KNOWLEDGE_SELECTION_LIMIT = 50
 export const KNOWLEDGE_DRAFT_FILE_MAX_BYTES = 1024 * 1024
 export const KNOWLEDGE_DOCUMENT_MAX_BYTES = 16 * 1024 * 1024
-export const KNOWLEDGE_ORIGINAL_MAX_BYTES = 32 * 1024 * 1024
-export const KNOWLEDGE_IMPORT_ACCEPT = '.txt,.md,.markdown,.html,.htm,.svg,.csv,.docx,.xls,.xlsx,.pptx,.pdf,.jpg,.jpeg,.png'
+export const KNOWLEDGE_ORIGINAL_MAX_BYTES = 100 * 1024 * 1024
+export const KNOWLEDGE_IMPORT_ACCEPT = '.txt,.md,.markdown,.html,.htm,.svg,.csv,.docx,.xls,.xlsx,.pptx,.pdf,.jpg,.jpeg,.png,.webp'
+
+export function knowledgeImageMime(format: unknown) {
+  switch (format) {
+    case 'jpg': return 'image/jpeg'
+    case 'png': return 'image/png'
+    case 'webp': return 'image/webp'
+  }
+}
+
 export type KnowledgeImportInput = { parent_id?: string; model_id?: string; title?: string } & (
   | { file_name: string; data_base64: string; upload_key: string; import_context?: never }
   | { import_context: string; file_name?: never; data_base64?: never; upload_key?: never }

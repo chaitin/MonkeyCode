@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖知识库的图标上传、权限、文本导入和异步学习契约。
- * [OUTPUT]: 提供设备访问所选知识库失败提示、知识库图标草稿、用途提示、设置、分享授权、学习进度及 Markdown 编辑视图、文档选项与草稿保护的中英文文案。原件导入区分库内名称、发送文件与提取正文。 提供可信 HTML 的脚本开关文案。
+ * [OUTPUT]: 提供设备访问所选知识库失败提示、知识库图标草稿、用途提示、设置、分享授权、学习进度及 Markdown 编辑视图、文档选项与草稿保护的中英文文案。原件导入区分库内名称、发送文件与提取正文。文件提示按格式插入大小上限。 提供可信 HTML 的脚本开关文案。
  * [POS]: 设置词表的知识库分区。文件选择、草稿保存、等待索引与可检索状态分别取词。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ export const knowledgeBasesZh = {
   chooseFile: '选择文件',
   changeFile: "更换文件",
   dropFile: "也可以将文件拖到这里",
-  formatDetails: "支持的格式 · 最大 32 MiB",
+  formatDetails: "支持的格式 · 最大 {{limit}} MiB",
   singleFile: "请每次拖入一个文件。",
   fileClientUnavailable: '当前客户端未加载知识库文件接口。请更新并完整重启 MonkeyAI，再打开知识库。',
   importOriginal: '导入文件',
@@ -16,7 +16,7 @@ export const knowledgeBasesZh = {
   stopScripts: "停止脚本",
   trustedScripts: "仅在信任此 HTML 文件时运行脚本",
   originalFile: '原始文件',
-  invalidOriginal: '请选择受支持的非空文件，大小不超过 32 MiB。',
+  invalidOriginal: '请选择受支持的非空文件，大小不超过 {{limit}} MiB。',
   visionModel: '视觉模型',
   chooseVisionModel: '选择识别图片的模型',
   noVisionModels: '此账号没有可用的视觉模型。',
@@ -110,7 +110,7 @@ export const knowledgeBasesEn: Omit<typeof knowledgeBasesZh, 'entryCount'> & Rec
   chooseFile: 'Choose file',
   changeFile: "Change file",
   dropFile: "Or drop a file here",
-  formatDetails: "Supported formats · up to 32 MiB",
+  formatDetails: "Supported formats · up to {{limit}} MiB",
   singleFile: "Drop one file at a time.",
   fileClientUnavailable: 'This client has not loaded the knowledge base file API. Update and restart MonkeyAI, then reopen the knowledge base.',
   importOriginal: 'Import file',
@@ -118,7 +118,7 @@ export const knowledgeBasesEn: Omit<typeof knowledgeBasesZh, 'entryCount'> & Rec
   stopScripts: "Stop scripts",
   trustedScripts: "Only run scripts in HTML files you trust",
   originalFile: 'Original file',
-  invalidOriginal: 'Select a supported, nonempty file up to 32 MiB.',
+  invalidOriginal: 'Select a supported, nonempty file up to {{limit}} MiB.',
   visionModel: 'Vision model',
   chooseVisionModel: 'Choose a model for this image',
   noVisionModels: 'No vision models are available for this account.',

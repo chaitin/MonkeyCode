@@ -137,7 +137,7 @@ button.knowledge-status:focus-visible { outline: 2px solid currentColor; outline
 .knowledge-node-icon, .knowledge-tree-root > svg { color: var(--knowledge-muted); }
 .knowledge-node-icon:is([data-format=md], [data-format=docx]) { color: light-dark(#41689a, #94b6e4); }
 .knowledge-node-icon:is([data-format=xls], [data-format=xlsx], [data-format=csv]) { color: light-dark(#34705c, #95c9ac); }
-.knowledge-node-icon:is([data-format=jpg], [data-format=png], [data-format=svg]) { color: light-dark(#795695, #c8a7e6); }
+.knowledge-node-icon:is([data-format=jpg], [data-format=png], [data-format=webp], [data-format=svg]) { color: light-dark(#795695, #c8a7e6); }
 .knowledge-node-icon:is([data-format=html], [data-format=pptx]) { color: light-dark(#985a30, #deb58e); }
 .knowledge-node-icon[data-format=pdf] { color: light-dark(#a5463d, #eda39a); }
 .knowledge-tree-root > span:first-of-type, .knowledge-tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

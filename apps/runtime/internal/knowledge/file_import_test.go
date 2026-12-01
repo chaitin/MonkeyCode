@@ -1,5 +1,5 @@
 // [INPUT]: 依赖会话工作区文件、MCP 工具目录、HTTP gateway 替身及转换回执。
-// [OUTPUT]: 验证工作区原件的读取、重试身份、目标选项、上下文续传、状态查询及错误拒绝。
+// [OUTPUT]: 验证工作区原件的读取、服务端上传上限、重试身份、目标选项、上下文续传与状态查询。
 // [POS]: 文件导入的会话级契约回归，字节与权限通过真实 HTTP 边界校验。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package knowledge
@@ -21,7 +21,55 @@ import (
 
 const importCatalog = `{"tools":[{"name":"kb_upload_file","inputSchema":{"type":"object","properties":{"kb_id":{"type":"string"},"model_id":{"type":"string"},"upload_key":{"type":"string"},"title":{"type":"string"},"file_name":{"type":"string"},"data_base64":{"type":"string"},"parent_id":{"type":["string","null"]},"import_context":{"type":"string"}},"required":["kb_id"],"additionalProperties":false}},{"name":"kb_get_file_import_status","inputSchema":{"type":"object","properties":{"kb_id":{"type":"string"},"task_context":{"type":"string"}},"required":["kb_id","task_context"]}}]}`
 
+func TestImportCatalogUploadLimit(t *testing.T) {
+	p := &toolPolicy{cwd: t.TempDir(), ids: []string{kbA}}
+	writeUploadFile(t, filepath.Join(p.cwd, "note.txt"), []byte("abc"))
+	for _, tc := range []struct {
+		name, constraint string
+		valid, canUpload bool
+	}{
+		{"omitted", "", true, true},
+		{"zero", `,"maxLength":0`, true, false},
+		{"tooSmall", `,"maxLength":3`, true, false},
+		{"exact", `,"maxLength":4`, true, true},
+		{"negative", `,"maxLength":-1`, false, false},
+		{"null", `,"maxLength":null`, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var catalog struct{ Tools []map[string]json.RawMessage }
+			raw := strings.Replace(importCatalog, `"data_base64":{"type":"string"}`, `"data_base64":{"type":"string"`+tc.constraint+`}`, 1)
+			if err := json.Unmarshal([]byte(raw), &catalog); err != nil {
+				t.Fatal(err)
+			}
+			rule, valid := p.toolRule(fileImportTool, catalog.Tools[0])
+			if valid != tc.valid {
+				t.Fatalf("catalog accepted = %v, want %v", valid, tc.valid)
+			}
+			if !valid {
+				return
+			}
+			_, err := p.fileImportArguments(t.Context(), map[string]json.RawMessage{"source_path": json.RawMessage(`"note.txt"`)}, rule)
+			if (err == nil) != tc.canUpload {
+				t.Fatalf("file upload error = %v, want accepted = %v", err, tc.canUpload)
+			}
+			data, err := p.fileImportArguments(t.Context(), map[string]json.RawMessage{"import_context": json.RawMessage(`"resume"`)}, rule)
+			if err != nil || data != nil {
+				t.Fatalf("context-only continuation: data = %v, error = %v", data, err)
+			}
+		})
+	}
+}
+
 func TestImportWorkspaceFileThroughScopedGateway(t *testing.T) {
+	t.Run("globalModel", func(t *testing.T) { testWorkspaceImport(t, false) })
+	t.Run("legacyModel", func(t *testing.T) { testWorkspaceImport(t, true) })
+}
+
+func testWorkspaceImport(t *testing.T, legacy bool) {
+	catalog := importCatalog
+	if !legacy {
+		catalog = strings.Replace(catalog, `"model_id":{"type":"string"},`, "", 1)
+	}
 	cwd, outside := t.TempDir(), t.TempDir()
 	name, content := "资料 2026.PDF", "%PDF-test"
 	writeUploadFile(t, filepath.Join(cwd, name), []byte(content))
@@ -44,7 +92,7 @@ func TestImportWorkspaceFileThroughScopedGateway(t *testing.T) {
 			return
 		}
 		if req.Method == "tools/list" {
-			writeCatalog(w, importCatalog)
+			writeCatalog(w, catalog)
 			return
 		}
 		requests <- req.Params.Arguments
@@ -63,7 +111,7 @@ func TestImportWorkspaceFileThroughScopedGateway(t *testing.T) {
 		t.Fatalf("missing import tools: %v", defs)
 	}
 	props := defs[0].(map[string]any)["inputSchema"].(map[string]any)["properties"].(map[string]any)
-	if props["source_path"] == nil || props["file_name"] != nil || props["data_base64"] != nil {
+	if props["source_path"] == nil || props["file_name"] != nil || props["data_base64"] != nil || (props["model_id"] != nil) != legacy {
 		t.Fatal("file bytes exposed to model")
 	}
 	input := map[string]string{"kb_id": kbA, "source_path": name, "title": "报价", "parent_id": "folder"}
@@ -99,9 +147,28 @@ func TestImportWorkspaceFileThroughScopedGateway(t *testing.T) {
 			t.Fatal("context or discovery request changed")
 		}
 	}
-	imageArgs := map[string]string{"kb_id": kbA, "source_path": "a.png", "model_id": "vision"}
-	if upload(imageArgs)["model_id"] != "vision" {
-		t.Fatal("model selection lost")
+	imageArgs := map[string]string{"kb_id": kbA, "source_path": "a.png"}
+	webpArgs := map[string]string{"kb_id": kbA, "source_path": "a.webp"}
+	writeUploadFile(t, filepath.Join(cwd, "a.webp"), []byte("RIFF0000WEBP"))
+	if legacy {
+		for _, args := range []map[string]string{imageArgs, webpArgs} {
+			if callTool(t, bound, fileImportTool, args)["error"] == nil {
+				t.Fatal("legacy image accepted without model", args)
+			}
+		}
+		imageArgs["model_id"] = "vision"
+		if upload(imageArgs)["model_id"] != "vision" {
+			t.Fatal("model selection lost")
+		}
+	} else {
+		for _, args := range []map[string]string{imageArgs, webpArgs} {
+			if _, hasModel := upload(args)["model_id"]; hasModel {
+				t.Fatal("unexpected global model override")
+			}
+		}
+		if callTool(t, bound, fileImportTool, map[string]string{"kb_id": kbA, "model_id": "override", "import_context": "original"})["error"] == nil {
+			t.Fatal("model override reached upstream")
+		}
 	}
 	status := callTool(t, bound, "kb_get_file_import_status", map[string]string{"kb_id": kbA, "task_context": "task"})
 	if status["result"].(map[string]any)["structuredContent"].(map[string]any)["document_id"] != "doc" || (<-requests)["task_context"] != "task" {
@@ -109,7 +176,7 @@ func TestImportWorkspaceFileThroughScopedGateway(t *testing.T) {
 	}
 	for _, args := range []map[string]string{
 		{"kb_id": kbC, "source_path": name}, {"kb_id": kbA, "source_path": filepath.Join(outside, name)}, {"kb_id": kbA, "source_path": name, "import_context": "ctx"},
-		{"kb_id": kbA, "file_name": name, "data_base64": "AA=="}, {"kb_id": kbA, "source_path": "a.png"}, {"kb_id": kbA, "source_path": name, "upload_key": "bad"},
+		{"kb_id": kbA, "file_name": name, "data_base64": "AA=="}, {"kb_id": kbA, "source_path": name, "upload_key": "bad"},
 	} {
 		if out := callTool(t, bound, fileImportTool, args); out["error"] == nil {
 			t.Fatal("invalid import accepted", args)

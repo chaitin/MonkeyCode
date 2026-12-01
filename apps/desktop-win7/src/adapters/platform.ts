@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 Electron 22 BrowserView、旧协议适配、网络、frame 规则与 ws。
+ * [INPUT]: 依赖 Electron 22 BrowserView、旧协议适配、网络、frame 规则与 ws。runtime 连接采用 256 MiB ACP 帧预算。
  * [OUTPUT]: 提供 Win7 DesktopPlatform；标题栏使用主题实色，工作台按组挂载，截图期间维持原生捕获计数，图片剪贴板使用旧版同步接口。
  * [POS]: 共享主进程的旧版原生边界；按钮不依赖透明合成，原生圆角不可用，位置与可见性独立。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -11,6 +11,13 @@ import { features } from '../features'
 import { fetch } from './fetch'
 import { registerProtocol } from './protocol'
 import { protectFrames } from './frames'
+
+// 与本机 runtime 的 ACP 帧上限一致，容纳原件的 Base64 回执。
+class RuntimeWebSocket extends WebSocket {
+  constructor(url: string | URL, protocols?: string | string[]) {
+    super(url, protocols, { maxPayload: 256 * 1024 * 1024 })
+  }
+}
 
 const workbenches = new Map<number, NativeWorkbench>()
 
@@ -65,7 +72,7 @@ export const platform: DesktopPlatform = {
   webDist: 'dist-win7',
   updateUrlEnvironment: 'MONKEYAI_WIN7_UPDATE_URL',
   userDataEnvironment: 'MONKEYAI_WIN7_USER_DATA',
-  WebSocket: WebSocket as unknown as typeof globalThis.WebSocket,
+  WebSocket: RuntimeWebSocket as unknown as typeof globalThis.WebSocket,
   async writeClipboardImage(png) { clipboard.writeImage(nativeImage.createFromBuffer(png)) },
   createWorkbench(ownerId, windowId, preferences) {
     let owner = BrowserWindow.fromId(windowId)

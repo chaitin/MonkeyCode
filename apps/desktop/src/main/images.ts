@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖平台网络、文件写入与可信窗口的保存对话框。
- * [OUTPUT]: 提供至多 8 MiB 的远程图片读取与至多 32 MiB 的原图保存；拒绝或结束读取时取消响应并释放正文。
+ * [OUTPUT]: 提供至多 8 MiB 的远程图片读取与至多 100 MiB 的原图保存；拒绝或结束读取时取消响应并释放正文。
  * [POS]: 主进程图片边界；限制协议、响应类型、大小与读取时间。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -8,7 +8,7 @@ import { desktopPlatform, type DesktopPlatform } from '../platform'
 import { writeFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { app, dialog, type IpcMainInvokeEvent } from 'electron'
-import { ErrorCode } from '@monkeyai/protocol'
+import { ErrorCode, KNOWLEDGE_ORIGINAL_MAX_BYTES } from '@monkeyai/protocol'
 import { trustedWindow } from './ipc'
 
 // 远程图片：渲染进程的 CSP 不放行外部来源，由主进程抓取后以 data URL 交回。回复里的图片只在用户明确点击时抓；
@@ -19,8 +19,6 @@ type AttachmentPreview = { kind: 'image'; dataUrl: string } | { kind: 'unavailab
 
 /** 与附件预览一致的大小上限 */
 const MAX_BYTES = 8 * 1024 * 1024
-/** 原图保存覆盖知识库允许的图片大小，不受缩略图读取预算限制。 */
-const MAX_SAVE_BYTES = 32 * 1024 * 1024
 const TIMEOUT_MS = 15_000
 
 export async function fetchRemoteImage(url: unknown, fetchImpl: DesktopPlatform['fetch'] = (input, init) => desktopPlatform().fetch(input, init)): Promise<AttachmentPreview> {
@@ -66,14 +64,17 @@ const EXTENSIONS: Record<string, string> = { 'image/png': '.png', 'image/jpeg': 
 
 /** 把查看器里的图片保存到用户选的位置；文件名只取基名并去掉非法字符，缺扩展名时按类型补 */
 export async function saveImage(event: IpcMainInvokeEvent, dataUrl: unknown, name: unknown): Promise<{ saved: boolean; path?: string }> {
-  const match = typeof dataUrl === 'string' ? /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i.exec(dataUrl) : null
+  const owner = trustedWindow(event)
+  // 先限制编码文本，避免超限图片分配解码缓冲区。
+  if (typeof dataUrl !== 'string' || dataUrl.length > Math.ceil(KNOWLEDGE_ORIGINAL_MAX_BYTES / 3) * 4 + 128) throw new Error(ErrorCode.invalidPath)
+  const match = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i.exec(dataUrl)
   if (!match) throw new Error(ErrorCode.invalidPath)
   const data = Buffer.from(match[2], 'base64')
-  if (!data.byteLength || data.byteLength > MAX_SAVE_BYTES) throw new Error(ErrorCode.invalidPath)
+  if (!data.byteLength || data.byteLength > KNOWLEDGE_ORIGINAL_MAX_BYTES) throw new Error(ErrorCode.invalidPath)
   const type = match[1].toLowerCase()
   let suggested = basename(typeof name === 'string' && name.trim() ? name.trim() : 'image').replace(/[\\/:*?"<>|\0]/g, '_')
   if (!extname(suggested) && EXTENSIONS[type]) suggested += EXTENSIONS[type]
-  const result = await dialog.showSaveDialog(trustedWindow(event), {
+  const result = await dialog.showSaveDialog(owner, {
     defaultPath: join(app.getPath('downloads'), suggested),
     filters: [{ name: 'Images', extensions: Object.values(EXTENSIONS).map((extension) => extension.slice(1)) }],
   })

@@ -25,6 +25,8 @@ var errTool = errors.New("工具未启用或未声明可识别的知识库范围
 
 type toolRule struct {
 	single, multiple bool
+	legacyImageModel bool
+	maxEncodedUpload int
 }
 
 type toolPolicy struct {
@@ -164,24 +166,28 @@ func (p *toolPolicy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			policyReply(w, id, nil, err)
 			return
 		}
-		if name == imageUploadTool {
-			args, err = p.imageArguments(r.Context(), args)
-			if err != nil {
-				policyReply(w, id, nil, err)
-				return
-			}
-			changed = true
-		} else if name == fileImportTool {
-			changed, err = p.fileImportArguments(r.Context(), args)
-			if err != nil {
-				policyReply(w, id, nil, err)
-				return
-			}
+		var upload []byte
+		switch name {
+		case imageUploadTool:
+			upload, err = p.imageArguments(r.Context(), args, rule.maxEncodedUpload)
+		case fileImportTool:
+			upload, err = p.fileImportArguments(r.Context(), args, rule)
 		}
-		if changed {
-			params["arguments"], _ = json.Marshal(args)
-			envelope["params"], _ = json.Marshal(params)
-			body, _ = json.Marshal(envelope)
+		if err != nil {
+			policyReply(w, id, nil, err)
+			return
+		}
+		if upload != nil || changed {
+			// 一次编码完整请求，避免为每层 JSON 重复分配整份 Base64。
+			var arguments any = args
+			if upload != nil {
+				arguments = withRPCField(args, "data_base64", upload)
+			}
+			body, err = json.Marshal(withRPCField(envelope, "params", withRPCField(params, "arguments", arguments)))
+			if err != nil {
+				policyReply(w, id, nil, err)
+				return
+			}
 		}
 	}
 	if len(body) > maxProxyBodyBytes {
@@ -192,6 +198,15 @@ func (p *toolPolicy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r.ContentLength = int64(len(body))
 	r.TransferEncoding = nil
 	p.proxy.ServeHTTP(w, r)
+}
+
+func withRPCField(object map[string]json.RawMessage, key string, value any) map[string]any {
+	out := make(map[string]any, len(object)+1)
+	for field, raw := range object {
+		out[field] = raw
+	}
+	out[key] = value
+	return out
 }
 
 func (p *toolPolicy) restrict(name string, rule toolRule, args map[string]json.RawMessage) (bool, error) {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 对应知识库、连接器、凭据与资源目录的桌面词条和插值。
- * [OUTPUT]: 提供 de-DE 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。原件文案区分库内名称、上传与提取正文。 包含知识库 HTML 的脚本开关。
+ * [OUTPUT]: 提供 de-DE 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。按格式插入文件大小上限。原件文案区分库内名称、上传与提取正文。 包含知识库 HTML 的脚本开关。
  * [POS]: 由上级 de-DE.ts 聚合进该语言的离线资源包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -56,7 +56,7 @@ export default {
     chooseFile: "Datei auswählen",
     changeFile: "Datei wechseln",
     dropFile: "Oder eine Datei hier ablegen",
-    formatDetails: "Unterstützte Formate · bis zu 32 MiB",
+    formatDetails: "Unterstützte Formate · bis zu {{limit}} MiB",
     singleFile: "Bitte nur eine Datei auf einmal ablegen.",
     fileClientUnavailable: "Die Dateischnittstelle der Wissensdatenbank ist in diesem Client nicht verfügbar. Aktualisieren Sie MonkeyAI, starten Sie die App neu und öffnen Sie die Wissensdatenbank erneut.",
     importOriginal: "Datei importieren",
@@ -64,7 +64,7 @@ export default {
     stopScripts: "Skripte stoppen",
     trustedScripts: "Skripte nur in vertrauenswürdigen HTML-Dateien ausführen",
     originalFile: "Originaldatei",
-    invalidOriginal: "Wählen Sie eine unterstützte, nicht leere Datei bis 32 MiB.",
+    invalidOriginal: "Wählen Sie eine unterstützte, nicht leere Datei bis {{limit}} MiB.",
     visionModel: "Bildmodell",
     chooseVisionModel: "Modell für dieses Bild wählen",
     noVisionModels: "Für dieses Konto sind keine Bildmodelle verfügbar.",

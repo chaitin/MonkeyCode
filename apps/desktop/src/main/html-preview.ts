@@ -1,16 +1,17 @@
 /**
  * [INPUT]: 依赖宿主确认的作用域、HTML 字节与受限资源读取器。
- * [OUTPUT]: 提供产物来源、预览 CSP 和资源响应。知识库正文每次打开使用独立来源与内嵌资源策略。 静态与交互页面分别使用禁脚本或仅允许内嵌脚本的响应头。
+ * [OUTPUT]: 提供产物来源、预览 CSP、资源响应和知识库 HTML 的 32 MiB 预览上限。知识库正文每次打开使用独立来源与内嵌资源策略。 静态与交互页面分别使用禁脚本或仅允许内嵌脚本的响应头。
  * [POS]: HTML 只在专用 origin 执行，不将预览 URL 映射到控制端文件系统。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { posix } from 'node:path'
 import type { WorkspaceScope } from '@monkeyai/host-bridge'
-import { deviceKey, ErrorCode, KNOWLEDGE_ORIGINAL_MAX_BYTES } from '@monkeyai/protocol'
+import { deviceKey, ErrorCode } from '@monkeyai/protocol'
 import { knowledgeHtmlPolicy, MAX_HTML_PREVIEW_BYTES, WORKSPACE_IMAGE_CSP_SOURCES } from '@monkeyai/protocol/html-artifact'
 
 export const HTML_PREVIEW_SCHEME = 'monkeyai-preview'
+export const MAX_KNOWLEDGE_HTML_BYTES = 32 * 1024 * 1024
 export const MAX_RENDER_BYTES = 32 * 1024 * 1024
 export const HTML_PREVIEW_POLICY = `sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: https: ${WORKSPACE_IMAGE_CSP_SOURCES}; font-src data:; media-src data: blob: https:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'`
 const RESOURCE_POLICY = "sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' data: blob: https:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'"
@@ -31,7 +32,7 @@ type Page = HtmlPreviewScope & {
 export class HtmlPreviewPages {
   private pages = new Map<string, Page>()
 
-  create(ownerId: number, scope: HtmlPreviewScope, path: string, content: string, maxBytes = scope.sessionId === undefined ? KNOWLEDGE_ORIGINAL_MAX_BYTES : MAX_HTML_PREVIEW_BYTES, resources?: HtmlResourceLoader): string {
+  create(ownerId: number, scope: HtmlPreviewScope, path: string, content: string, maxBytes = scope.sessionId === undefined ? MAX_KNOWLEDGE_HTML_BYTES : MAX_HTML_PREVIEW_BYTES, resources?: HtmlResourceLoader): string {
     if (scope.sessionId === undefined && resources) throw new Error(ErrorCode.invalidHtmlPreview)
     if (typeof path !== 'string' || !path || path.length > 8192 || typeof content !== 'string' || Buffer.byteLength(content, 'utf8') > maxBytes)
       throw new Error(ErrorCode.invalidHtmlPreview)

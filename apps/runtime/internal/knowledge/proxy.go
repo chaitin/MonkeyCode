@@ -14,8 +14,8 @@ import (
 	"net/url"
 )
 
-// 统一传输预算可容纳 32 MiB 原图的 Base64；预算不随工具名称变化。
-const maxProxyBodyBytes = 64 << 20
+// 与上游一致，给完整原图的标准 Base64 留出 JSON-RPC 信封空间。
+const maxProxyBodyBytes = (maxUploadBytes+2)/3*4 + (64 << 10)
 
 func proxyURL(raw string) (*url.URL, error) {
 	target, err := url.Parse(raw)

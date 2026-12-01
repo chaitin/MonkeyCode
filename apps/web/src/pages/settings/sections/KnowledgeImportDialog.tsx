@@ -1,12 +1,12 @@
 /**
- * [INPUT]: 依赖账号导入接口、当前目标文件夹、文件上限与服务端视觉模型列表。
+ * [INPUT]: 依赖账号导入接口、当前目标文件夹、文件上限及旧版服务端的视觉模型列表。
  * [OUTPUT]: 单文件导入可指定知识库标题。上传按请求字节显示进度，转换按服务端回执轮询，重试沿用原键和标题。
- * [POS]: 目录内单文件导入。用户显式开始或重试，关闭弹窗后停止查询。
+ * [POS]: 目录内单文件导入。新版使用全局视觉模型。旧版返回缺少模型的回执后，用户选择模型并沿原上下文继续。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { KNOWLEDGE_IMPORT_ACCEPT, KNOWLEDGE_ORIGINAL_MAX_BYTES, type KnowledgeImportResult } from '@monkeyai/protocol'
+import { KNOWLEDGE_DOCUMENT_MAX_BYTES, KNOWLEDGE_IMPORT_ACCEPT, KNOWLEDGE_ORIGINAL_MAX_BYTES, type KnowledgeImportResult } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Input } from '@monkeyai/ui/components/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@monkeyai/ui/components/dialog'
@@ -48,9 +48,14 @@ export function KnowledgeImportDialog({ client, kbId, parentId, destination, onC
   const [failure, setFailure] = useState<unknown>()
   const [terminal, setTerminal] = useState(false)
   const [attempted, setAttempted] = useState(false)
-  const image = /\.(jpe?g|png)$/i.test(file?.name ?? '')
-  const valid = !!file && file.size > 0 && file.size <= KNOWLEDGE_ORIGINAL_MAX_BYTES && importExtensions.some(ext => file.name.toLowerCase().endsWith(ext))
-  const loadModels = useCallback(() => image && valid ? client.importModels(kbId) : Promise.resolve({ items: [] }), [client, kbId, image, valid])
+  const [needsModel, setNeedsModel] = useState(false)
+  const textFile = /\.(txt|md|markdown|html?|svg|csv)$/i.test(file?.name ?? '')
+  const limit = textFile ? KNOWLEDGE_DOCUMENT_MAX_BYTES : KNOWLEDGE_ORIGINAL_MAX_BYTES
+  // 文本正文可带三字节 UTF-8 BOM，临界值由服务端去除 BOM 后确认。
+  const fileLimit = textFile ? limit + 3 : limit
+  const limitMiB = limit / (1024 * 1024)
+  const valid = !!file && file.size > 0 && file.size <= fileLimit && importExtensions.some(ext => file.name.toLowerCase().endsWith(ext))
+  const loadModels = useCallback(() => needsModel && valid ? client.importModels(kbId) : Promise.resolve({ items: [] }), [client, kbId, needsModel, valid])
   const models = useKnowledgeQuery(loadModels)
   const unavailable = isMissingAccountMethod(models.error) || isMissingAccountMethod(failure)
   const uploadKey = useRef(''), task = useRef(''), original = useRef('')
@@ -81,7 +86,7 @@ export function KnowledgeImportDialog({ client, kbId, parentId, destination, onC
   function choose(next?: File, name = Array.from(next?.name ?? '').slice(0, 200).join('')) {
     uploadKey.current = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
     task.current = ''; original.current = ''
-    setFile(next); setTitle(name); setModel(''); setPhase('ready'); setFailure(undefined); setTerminal(false); setAttempted(false)
+    setFile(next); setTitle(name); setModel(''); setNeedsModel(false); setPhase('ready'); setFailure(undefined); setTerminal(false); setAttempted(false)
   }
   function fail(error: unknown) {
     if (!alive.current) return
@@ -99,12 +104,19 @@ export function KnowledgeImportDialog({ client, kbId, parentId, destination, onC
       }, Math.max(1, result.poll_after_seconds || 3) * 1000)
       return
     }
+    // 旧版在识别开始前返回此回执，原件可继续使用。
+    if (result.status === 'failed' && result.import_context && !model &&
+      /\.(jpe?g|png)$/i.test(file?.name ?? '') && result.error === '图片解析需要 JPG/PNG 原件和 model_id') {
+      running.current = false
+      setNeedsModel(true); setPhase('ready')
+      return
+    }
     setTerminal(result.restart_required === true)
     fail(new Error(result.error || t('settings.knowledgeBases.importFailed')))
   }
   async function submit() {
     const name = title.trim()
-    if (running.current || unavailable || !file || !valid || !name || (image && !model)) return
+    if (running.current || unavailable || !file || !valid || !name || (needsModel && !model)) return
     running.current = true
     setPhase(task.current ? 'converting' : original.current ? 'processing' : 'reading')
     setPercent(undefined); setFailure(undefined); setAttempted(true)
@@ -163,15 +175,15 @@ export function KnowledgeImportDialog({ client, kbId, parentId, destination, onC
           </button>
         </div>
         <details className="knowledge-formats"><summary><HugeiconsIcon icon={ArrowDown01Icon} size={14} aria-hidden="true" />
-          {t('settings.knowledgeBases.formatDetails')}</summary>
+          {t('settings.knowledgeBases.formatDetails', { limit: limitMiB })}</summary>
           <p id="kb-import-formats" dir="ltr">{supportedFormats.join(' · ')}</p>
         </details>
-        {file && !valid && <p role="alert">{t('settings.knowledgeBases.invalidOriginal')}</p>}
+        {file && !valid && <p role="alert">{t('settings.knowledgeBases.invalidOriginal', { limit: limitMiB })}</p>}
         {valid && <Field><FieldLabel htmlFor="kb-import-title">{t('settings.knowledgeBases.importTitle')}</FieldLabel>
           <Input id="kb-import-title" value={title} maxLength={200} disabled={busy || attempted} onChange={event => setTitle(event.target.value)} />
         </Field>}
-        {image && valid && <Field><FieldLabel htmlFor="kb-import-model">{t('settings.knowledgeBases.visionModel')}</FieldLabel>
-          <select id="kb-import-model" value={model} disabled={busy || attempted || !models.data?.items.length || models.loading} onChange={event => setModel(event.target.value)}>
+        {needsModel && valid && <Field><FieldLabel htmlFor="kb-import-model">{t('settings.knowledgeBases.visionModel')}</FieldLabel>
+          <select id="kb-import-model" value={model} disabled={busy || !models.data?.items.length || models.loading} onChange={event => setModel(event.target.value)}>
             <option value="">{t('settings.knowledgeBases.chooseVisionModel')}</option>
             {models.data?.items.map(item => <option key={item.id} value={item.id}>{item.display_name}</option>)}
           </select>
@@ -188,7 +200,7 @@ export function KnowledgeImportDialog({ client, kbId, parentId, destination, onC
       </div>
       <DialogFooter><Button variant="ghost" onClick={onClose}>{t('settings.common.close')}</Button>
         {terminal ? <Button onClick={() => choose(file, title)}>{t('settings.knowledgeBases.restartImport')}</Button> :
-          <Button disabled={!valid || !title.trim() || busy || unavailable || (image && !model)} onClick={() => void submit()}>{t(attempted && !busy && !unavailable ? 'settings.resources.retry' : 'settings.knowledgeBases.importOriginal')}</Button>}
+          <Button disabled={!valid || !title.trim() || busy || unavailable || (needsModel && !model)} onClick={() => void submit()}>{t(attempted && !busy && !unavailable ? 'settings.resources.retry' : 'settings.knowledgeBases.importOriginal')}</Button>}
       </DialogFooter>
     </DialogContent>
   </Dialog>

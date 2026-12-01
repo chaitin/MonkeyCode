@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 对应知识库、连接器、凭据与资源目录的桌面词条和插值。
- * [OUTPUT]: 提供 ko-KR 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。原件文案区分库内名称、上传与提取正文。 包含知识库 HTML 的脚本开关。
+ * [OUTPUT]: 提供 ko-KR 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。按格式插入文件大小上限。原件文案区分库内名称、上传与提取正文。 包含知识库 HTML 的脚本开关。
  * [POS]: 由上级 ko-KR.ts 聚合进该语言的离线资源包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -56,7 +56,7 @@ export default {
     chooseFile: "파일 선택",
     changeFile: "파일 변경",
     dropFile: "또는 여기에 파일을 놓으세요",
-    formatDetails: "지원 형식 · 최대 32 MiB",
+    formatDetails: "지원 형식 · 최대 {{limit}} MiB",
     singleFile: "한 번에 파일 하나만 놓으세요.",
     fileClientUnavailable: "현재 클라이언트에서 지식 베이스 파일 기능을 사용할 수 없습니다. MonkeyAI를 업데이트하고 다시 시작한 뒤 지식 베이스를 다시 여세요.",
     importOriginal: "파일 가져오기",
@@ -64,7 +64,7 @@ export default {
     stopScripts: "스크립트 중지",
     trustedScripts: "신뢰하는 HTML 파일의 스크립트만 실행하세요",
     originalFile: "원본 파일",
-    invalidOriginal: "지원되는 형식의 비어 있지 않은 파일을 선택하세요(최대 32 MiB).",
+    invalidOriginal: "지원되는 형식의 비어 있지 않은 파일을 선택하세요(최대 {{limit}} MiB).",
     visionModel: "비전 모델",
     chooseVisionModel: "이미지 인식 모델 선택",
     noVisionModels: "사용 가능한 비전 모델이 없습니다.",

@@ -7,7 +7,7 @@
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
   Csv01Icon, Doc01Icon, File01Icon, FileImageIcon, FileSpreadsheetIcon, FileTextIcon, Folder01Icon,
-  Image01Icon, Pdf01Icon, Presentation01Icon, SourceCodeSquareIcon, VectorSquareIcon, Xls01Icon,
+  Image01Icon, Image02Icon, Pdf01Icon, Presentation01Icon, SourceCodeSquareIcon, VectorSquareIcon, Xls01Icon,
 } from '@hugeicons/core-free-icons'
 import type { KnowledgeDocumentSummary } from '@monkeyai/protocol'
 import { knowledgeDocumentFormat } from '@/features/settings/knowledge-document-format'
@@ -20,7 +20,7 @@ const markdownIcon: typeof File01Icon = [
 const formatIcons = new Map(Object.entries({
   folder: Folder01Icon, txt: FileTextIcon, md: markdownIcon, html: SourceCodeSquareIcon, svg: VectorSquareIcon,
   csv: Csv01Icon, docx: Doc01Icon, xls: Xls01Icon, xlsx: FileSpreadsheetIcon, pptx: Presentation01Icon,
-  pdf: Pdf01Icon, jpg: Image01Icon, png: FileImageIcon,
+  pdf: Pdf01Icon, jpg: Image01Icon, png: FileImageIcon, webp: Image02Icon,
 }))
 
 export function KnowledgeNodeIcon({ node, size }: { node: KnowledgeDocumentSummary; size: number }) {

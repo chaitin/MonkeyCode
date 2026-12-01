@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 对应知识库、连接器、凭据与资源目录的桌面词条和插值。
- * [OUTPUT]: 提供 es-419 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。原件文案区分库内名称、上传与提取正文。 包含知识库 HTML 的脚本开关。
+ * [OUTPUT]: 提供 es-419 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。按格式插入文件大小上限。原件文案区分库内名称、上传与提取正文。 包含知识库 HTML 的脚本开关。
  * [POS]: 由上级 es-419.ts 聚合进该语言的离线资源包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -56,7 +56,7 @@ export default {
     chooseFile: "Elegir archivo",
     changeFile: "Cambiar archivo",
     dropFile: "O arrastra un archivo aquí",
-    formatDetails: "Formatos admitidos · hasta 32 MiB",
+    formatDetails: "Formatos admitidos · hasta {{limit}} MiB",
     singleFile: "Arrastra un solo archivo a la vez.",
     fileClientUnavailable: "Este cliente no tiene disponible la interfaz de archivos de la base de conocimientos. Actualiza y reinicia MonkeyAI, y vuelve a abrir la base.",
     importOriginal: "Importar archivo",
@@ -64,7 +64,7 @@ export default {
     stopScripts: "Detener scripts",
     trustedScripts: "Ejecuta scripts solo si confías en este archivo HTML",
     originalFile: "Archivo original",
-    invalidOriginal: "Selecciona un archivo compatible que no esté vacío y no supere los 32 MiB.",
+    invalidOriginal: "Selecciona un archivo compatible que no esté vacío y no supere los {{limit}} MiB.",
     visionModel: "Modelo de visión",
     chooseVisionModel: "Elige un modelo para la imagen",
     noVisionModels: "No hay modelos de visión disponibles para esta cuenta.",

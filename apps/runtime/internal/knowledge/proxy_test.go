@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实工作区文件、HTTP 传输、统一正文预算和知识库代理。
-// [OUTPUT]: 验证 32 MiB 图片经路径上传及 Base64 下载保真，超限请求和响应被终止，目标地址保留服务端前缀。
+// [OUTPUT]: 验证 100 MiB 图片经路径上传及 Base64 下载保真，超限请求和响应被终止，目标地址保留服务端前缀。
 // [POS]: 图片文件适配与代理的完整载荷回归；不替代服务端图片解码测试。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package knowledge
@@ -50,7 +50,7 @@ func TestProxyCarriesFullSizeImagePayload(t *testing.T) {
 		switch request.Params.Name {
 		case "kb_upload_image":
 			decoded, err := base64.StdEncoding.Strict().DecodeString(request.Params.Arguments["data_base64"])
-			if err != nil || len(decoded) != len(pixels) || sha256.Sum256(decoded) != expectedImage || len(request.Params.Arguments) != 2 || request.Params.Arguments["kb_id"] != kbA {
+			if err != nil || len(decoded) != maxUploadBytes || sha256.Sum256(decoded) != expectedImage || len(request.Params.Arguments) != 2 || request.Params.Arguments["kb_id"] != kbA {
 				t.Error("large file changed or truncated")
 			}
 			_, _ = io.WriteString(w, uploadReply)
@@ -87,7 +87,7 @@ func TestProxyRejectsOversizedBodies(t *testing.T) {
 	gateway := localGateway(t)
 	bound := gateway.Bind("session", "", engine.MCPServer{URL: upstream.URL + "/mcp/kb"}, []string{kbA})
 	request := httptest.NewRequest(http.MethodPost, Path, strings.NewReader("oversized"))
-	request.ContentLength = maxProxyBodyBytes + 1
+	request.ContentLength = maxClientBodyBytes + 1
 	request.Header.Set("Authorization", bound.Headers["Authorization"])
 	recorder := httptest.NewRecorder()
 	gateway.ServeHTTP(recorder, request)

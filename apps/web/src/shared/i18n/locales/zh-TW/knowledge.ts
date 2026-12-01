@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 对应知识库、连接器、凭据与资源目录的桌面词条和插值。
- * [OUTPUT]: 提供 zh-TW 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。原件文案区分库内名称、上传与提取正文。 包含知识库 HTML 的脚本开关。
+ * [OUTPUT]: 提供 zh-TW 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。按格式插入文件大小上限。原件文案区分库内名称、上传与提取正文。 包含知识库 HTML 的脚本开关。
  * [POS]: 由上级 zh-TW.ts 聚合进该语言的离线资源包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -56,7 +56,7 @@ export default {
     chooseFile: "選擇檔案",
     changeFile: "更換檔案",
     dropFile: "也可以將檔案拖曳到這裡",
-    formatDetails: "支援的格式 · 最大 32 MiB",
+    formatDetails: "支援的格式 · 最大 {{limit}} MiB",
     singleFile: "請每次拖入一個檔案。",
     fileClientUnavailable: "目前的用戶端尚未載入知識庫檔案介面。請更新並重新啟動 MonkeyAI，再開啟知識庫。",
     importOriginal: "匯入檔案",
@@ -64,7 +64,7 @@ export default {
     stopScripts: "停止指令碼",
     trustedScripts: "僅在信任此 HTML 檔案時執行指令碼",
     originalFile: "原始檔案",
-    invalidOriginal: "請選擇支援的非空白檔案，大小不超過 32 MiB。",
+    invalidOriginal: "請選擇支援的非空白檔案，大小不超過 {{limit}} MiB。",
     visionModel: "視覺模型",
     chooseVisionModel: "選擇辨識圖片的模型",
     noVisionModels: "此帳號沒有可用的視覺模型。",

@@ -1,5 +1,5 @@
 // [INPUT]: 依赖账号 OAuth、已校验的库与文档 ID、原件地址和服务端导入上下文。
-// [OUTPUT]: 读取最多 32 MiB 的原件，上传带独立标题的 multipart 文件，按库与上传键返回在途字节数，查询转换状态和保存结果。
+// [OUTPUT]: 读取最多 100 MiB 的原件，上传带独立标题的 multipart 文件，按库与上传键返回在途字节数，查询转换状态和保存结果。
 // [POS]: 文档二进制的账号边界。凭证只发往配置的服务端，导入重试身份由客户端保留。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -23,7 +23,8 @@ import (
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
 
-const knowledgeFileLimit = 32 << 20
+const knowledgeFileLimit = 100 << 20
+const knowledgeFileReadTimeout = 2 * time.Minute
 
 var importKeyPattern = regexp.MustCompile("^[a-fA-F0-9]{32}$")
 
@@ -39,7 +40,7 @@ func (c *ResourceClient) knowledgeOriginal(ctx context.Context, id, docID, rawUR
 	}
 	ext := path.Ext(target.Path)
 	switch ext {
-	case ".txt", ".md", ".html", ".svg", ".csv", ".docx", ".xls", ".xlsx", ".pptx", ".pdf", ".jpg", ".png", ".bin":
+	case ".txt", ".md", ".html", ".svg", ".csv", ".docx", ".xls", ".xlsx", ".pptx", ".pdf", ".jpg", ".png", ".webp", ".bin":
 	default:
 		return nil, ErrKnowledgeInput
 	}
@@ -47,7 +48,7 @@ func (c *ResourceClient) knowledgeOriginal(ctx context.Context, id, docID, rawUR
 	if !strings.HasSuffix(target.EscapedPath(), resource) {
 		return nil, ErrKnowledgeInput
 	}
-	response, err := c.fetchDetail(ctx, resource, RequestOptions{Accept: "*/*", NoRedirect: true, Timeout: 2 * time.Minute})
+	response, err := c.fetchDetail(ctx, resource, RequestOptions{Accept: "*/*", NoRedirect: true, Timeout: knowledgeFileReadTimeout})
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +67,7 @@ func (c *ResourceClient) knowledgeOriginal(ctx context.Context, id, docID, rawUR
 }
 
 func importUploadOptions(input map[string]any) (RequestOptions, error) {
-	options := RequestOptions{Method: http.MethodPost, Timeout: 3 * time.Minute}
+	options := RequestOptions{Method: http.MethodPost, Timeout: 15 * time.Minute}
 	fields := map[string]string{}
 	for key, raw := range input {
 		value, ok := raw.(string)
@@ -113,6 +114,8 @@ func importUploadOptions(input map[string]any) (RequestOptions, error) {
 		return options, ErrKnowledgeInput
 	}
 	var body bytes.Buffer
+	// 为文件和 multipart 字段一次分配空间，避免大原件扩容复制。
+	body.Grow(base64.StdEncoding.DecodedLen(len(encoded)) + 4096)
 	form := multipart.NewWriter(&body)
 	part, err := form.CreateFormFile("file", fields["file_name"])
 	if err != nil {

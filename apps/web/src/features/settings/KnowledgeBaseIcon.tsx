@@ -9,7 +9,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { LibraryIcon } from '@hugeicons/core-free-icons'
 import type { KnowledgeBase } from '@monkeyai/protocol'
 import { useAuth } from '@/entities/account/store'
-import { useKnowledgeClient } from './useKnowledgeClient'
+import { useKnowledgeClient } from '@/entities/account/useKnowledgeClient'
 import { useResourceImage } from './useResourceImage'
 
 export function KnowledgeBaseIcon({ kb, size = 18 }: { kb: Pick<KnowledgeBase, 'id' | 'avatar_path'>; size?: number }) {

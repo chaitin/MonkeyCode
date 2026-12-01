@@ -1,5 +1,5 @@
 // [INPUT]: 依赖知识库 ID、服务端内容图片名与当前账号的 API 传输。
-// [OUTPUT]: 按固定资源路径读取至多 32 MiB 的位图，返回 data URL 与原始路径。
+// [OUTPUT]: 按固定资源路径读取至多 100 MiB 的位图，返回 data URL 与原始路径。
 // [POS]: 知识库正文图片的账号读取边界；每次由服务端验权，不缓存、不跟随跳转。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -13,7 +13,7 @@ import (
 	"regexp"
 )
 
-const knowledgeAssetMaxBytes = 32 << 20
+const knowledgeAssetMaxBytes = knowledgeFileLimit
 
 var knowledgeAssetName = regexp.MustCompile(`^[a-f0-9]{64}\.(png|jpg|gif|webp)$`)
 
@@ -22,7 +22,7 @@ func (c *ResourceClient) knowledgeAsset(ctx context.Context, id, name string) (m
 		return nil, ErrKnowledgeInput
 	}
 	path := "/api/kb/" + id + "/assets/" + name
-	response, err := c.api.Fetch(ctx, path, RequestOptions{Accept: "image/png, image/jpeg, image/gif, image/webp", NoRedirect: true})
+	response, err := c.api.Fetch(ctx, path, RequestOptions{Accept: "image/png, image/jpeg, image/gif, image/webp", NoRedirect: true, Timeout: knowledgeFileReadTimeout})
 	if err != nil {
 		return nil, err
 	}

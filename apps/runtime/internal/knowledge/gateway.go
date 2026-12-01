@@ -115,6 +115,9 @@ func (g *Gateway) forget(id string) {
 
 func (g *Gateway) Forget(id string) { g.mu.Lock(); defer g.mu.Unlock(); g.forget(id) }
 
+// 模型提交路径；大文件的 Base64 仅由执行设备生成。
+const maxClientBodyBytes = 64 << 20
+
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	scheme, token, authenticated := strings.Cut(r.Header.Get("Authorization"), " ")
@@ -125,11 +128,11 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "knowledge_scope_expired", http.StatusUnauthorized)
 		return
 	}
-	if r.ContentLength > maxProxyBodyBytes {
+	if r.ContentLength > maxClientBodyBytes {
 		http.Error(w, "knowledge_request_too_large", http.StatusRequestEntityTooLarge)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxProxyBodyBytes)
+	r.Body = http.MaxBytesReader(w, r.Body, maxClientBodyBytes)
 	ctx, cancel := context.WithCancel(r.Context())
 	stop := context.AfterFunc(entry.ctx, cancel)
 	defer func() { stop(); cancel() }()

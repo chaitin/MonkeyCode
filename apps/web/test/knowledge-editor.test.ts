@@ -248,7 +248,7 @@ test('inline editing fills the document pane, guards directory and route changes
   const client = { get: async () => ({ resource }), directory: async () => [doc, other], document: async (_kb: string, id: string) => id === 'doc' ? doc : other }
   const pages = createSourceLoader({ ...dependencies,
     '@/entities/account/store': { useAuth: () => ({ user: { id: 'me' }, server: { url: 'https://example.test' } }) },
-    '@/features/settings/useKnowledgeClient': { useKnowledgeClient: () => client },
+    '@/entities/account/useKnowledgeClient': { useKnowledgeClient: () => client },
     '@/services/host': { host: { kind: 'browser' } },
   })
   const { KnowledgeBasePage } = pages.load(pages.source('pages/KnowledgeBasePage.tsx'))

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实阅读页和导入弹窗、隔离 DOM、可观察的账号与宿主调用。
- * [OUTPUT]: 验证原件按需读取、操作归位、专注切换复用视口，以及上传进度与重试上下文。核对封面学习失败详情、HTML 脚本开关、SVG 图片和源码切换。
+ * [OUTPUT]: 验证原件按需读取、操作归位、专注切换复用视口，以及上传进度、全局视觉模型、旧版选模续传与 WebP 原图。核对封面学习失败详情、HTML 脚本开关、SVG 图片和源码切换。
  * [POS]: 聊天取图验证按需读取和回执归属。多格式知识库的交互回归，覆盖 HTML 页面与源码、目录图标、长文本分块、Markdown 按需排版、原件下载与导入重试。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -42,12 +42,13 @@ test('每种导入格式有独立字形，旧资料识别扩展名与 MIME，改
     formats.add(format)
     assert.equal(shape({ file_type: format, title: '新标题', file_name: '资料.md' }), shape({ file_name: 'File' + ext }))
   }
-  assert.equal(formats.size, 12)
+  assert.equal(formats.size, 13)
   const icons = [...formats].map(file_type => shape({ file_type }))
-  assert.equal(new Set([...icons, shape({ file_type: 'unknown' }), shape({ node_type: 'folder', file_type: 'pdf' })]).size, 14)
+  assert.equal(new Set([...icons, shape({ file_type: 'unknown' }), shape({ node_type: 'folder', file_type: 'pdf' })]).size, 15)
   assert.equal(knowledgeDocumentFormat({ source_type: 'text', title: '会议记录.pdf', mime_type: 'text/plain' }), 'md')
   assert.equal(knowledgeDocumentFormat({ source_type: 'file', title: '封面.JPEG' }), 'jpg')
   assert.equal(knowledgeDocumentFormat({ mime_type: 'application/pdf' }), 'pdf')
+  assert.equal(knowledgeDocumentFormat({ mime_type: 'image/webp' }), 'webp')
   assert.equal(isPlainKnowledgeDocument({ file_type: 'pdf', file_name: '导出.txt' }), false)
   for (const mime_type of ['text/html', 'image/svg+xml', 'text/csv; charset=utf-8']) {
     assert.equal(isPlainKnowledgeDocument({ source_type: 'file', mime_type }), true)
@@ -262,6 +263,20 @@ test('阅读 PDF、可编辑源码与旧资料，只在明确选择时读取和�
   assert.equal(container.textContent!.includes(kb + 'downloadOriginal'), false)
   assert.equal(canEditKnowledgeDocument({}), true)
   assert.equal(canEditKnowledgeDocument({ file_type: null, content_editable: false }), false)
+
+  let reads = 0
+  client.original = async () => { reads++; return new Uint8Array([1]) }
+  t.mock.method(URL, 'createObjectURL', (blob: Blob) => { assert.equal(blob.type, 'image/webp'); return 'blob:cover' })
+  t.mock.method(URL, 'revokeObjectURL', () => {})
+  const save = t.mock.method(host, 'saveFile', async () => ({ saved: true }))
+  doc = { ...doc, id: 'w', file_type: 'webp', content_editable: false, title: '封面', file_name: '原图.md', content: '', url: 'https://example.test/w.webp' }
+  await render()
+  assert.equal(reads, 0)
+  await React.act(async () => button(kb + 'editor.preview').click())
+  assert.equal(container.querySelector('.knowledge-original-stage img')?.getAttribute('src'), 'blob:cover')
+  assert.equal(save.mock.callCount(), 0)
+  await React.act(async () => button(kb + 'downloadOriginal').click())
+  assert.equal(save.mock.calls[0].arguments[1], '原图.webp')
 })
 
 test('长 TXT 分块保留原文，学习状态更新复用正文，切换修订后显示新内容', async t => {
@@ -304,7 +319,7 @@ test('长 TXT 分块保留原文，学习状态更新复用正文，切换修订
   assert.equal(container.querySelector('.knowledge-text-chunk'), null)
 })
 
-test('图片显式选择模型，未知回执复用原键，随后仅按原上下文继续', async t => {
+test('图片默认使用全局模型，未知回执复用原键，旧版要求选模后仅按原上下文继续', async t => {
   const inputs: protocol.KnowledgeImportInput[] = []
   const saved: string[] = []
   const loader = createSourceLoader({ 'react-i18next': fakeTranslation(), '@monkeyai/protocol': protocol, '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {} })
@@ -316,7 +331,7 @@ test('图片显式选择模型，未知回执复用原键，随后仅按原上�
     importFile: async (_kb: string, input: protocol.KnowledgeImportInput) => {
       inputs.push(input)
       if (inputs.length === 1) throw new Error('offline')
-      if (inputs.length === 2) return { status: 'failed', error: 'try again', retryable: true, import_context: 'original' }
+      if (inputs.length === 2) return { status: 'failed', error: '图片解析需要 JPG/PNG 原件和 model_id', retryable: false, import_context: 'original' }
       return { status: 'completed', document_id: 'saved' }
     },
     importResult: async (_kb: string, context: string) => { assert.equal(context, 'original'); return { exists: false } },
@@ -331,19 +346,21 @@ test('图片显式选择模型，未知回执复用原键，随后仅按原上�
     Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(name, '  封面  ')
     name.dispatchEvent(new window.Event('input', { bubbles: true }))
   })
-  assert.equal(button(kb + 'importOriginal').disabled, true)
-  const select = document.querySelector<HTMLSelectElement>('#kb-import-model')!
-  select.value = 'model'
-  await React.act(async () => select.dispatchEvent(new window.Event('change', { bubbles: true })))
+  assert.equal(document.querySelector('#kb-import-model'), null)
   async function click(label: string) {
     await React.act(async () => { button(label).click(); await new Promise(resolve => setTimeout(resolve, 25)) })
   }
   await click(kb + 'importOriginal')
   await click('settings.resources.retry')
+  assert.equal(button('settings.resources.retry').disabled, true)
+  const select = document.querySelector<HTMLSelectElement>('#kb-import-model')!
+  select.value = 'model'
+  await React.act(async () => select.dispatchEvent(new window.Event('change', { bubbles: true })))
   await click('settings.resources.retry')
   assert.equal(inputs.length, 3)
   assert.match(inputs[0].upload_key!, /^[a-f0-9]{32}$/)
   assert.equal(name.disabled, true)
+  assert.equal('model_id' in inputs[0], false)
   assert.equal(inputs[0].file_name, 'a.jpeg')
   assert.equal(inputs[0].title, '封面')
   assert.deepEqual(inputs[1], inputs[0])
@@ -397,6 +414,33 @@ test('PDF 显示已发送百分比，转换期间只查询原任务，关闭后�
   assert.deepEqual(saved, ['doc'])
 })
 
+test('WebP 按全局模型导入，配置错误显示服务端原因，只有用户重试才再次提交', async t => {
+  const inputs: protocol.KnowledgeImportInput[] = [], saved: string[] = []
+  const loader = createSourceLoader({ 'react-i18next': fakeTranslation(), '@monkeyai/protocol': protocol, '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {} })
+  const { KnowledgeImportDialog } = loader.load(loader.source('pages/settings/sections/KnowledgeImportDialog.tsx'))
+  const container = document.body.appendChild(document.createElement('div')), root = createRoot(container)
+  t.after(async () => { await React.act(async () => root.unmount()); container.remove() })
+  const client = {
+    importFile: async (_kb: string, input: protocol.KnowledgeImportInput) => {
+      inputs.push(input)
+      return inputs.length === 1 ? { status: 'failed', error: '知识库视觉模型未配置', import_context: 'original' } : { status: 'completed', document_id: 'doc' }
+    },
+    importResult: async () => ({ exists: false }),
+  }
+  await React.act(async () => root.render(React.createElement(KnowledgeImportDialog, { client, kbId: 'kb', parentId: null, onClose() {}, onSaved: (id: string) => saved.push(id) })))
+  const input = document.querySelector('#kb-import-file')!
+  Object.defineProperty(input, 'files', { value: [new window.File(['webp'], 'cover.webp')] })
+  await React.act(async () => input.dispatchEvent(new window.Event('change', { bubbles: true })))
+  await React.act(async () => { button(kb + 'importOriginal').click(); await new Promise(resolve => setTimeout(resolve, 25)) })
+  assert.equal(inputs.length, 1)
+  assert.equal('model_id' in inputs[0], false)
+  assert.equal(document.querySelector('[role=alert]')?.textContent, '知识库视觉模型未配置')
+  assert.equal(document.querySelector('#kb-import-model'), null)
+  await React.act(async () => button('settings.resources.retry').click())
+  assert.deepEqual(inputs[1], { import_context: 'original' })
+  assert.deepEqual(saved, ['doc'])
+})
+
 test('旧宿主拒绝 PNG 模型查询、旧 runtime 拒绝 PDF 上传时提示重启并停止重试', async t => {
   const loader = createSourceLoader({ 'react-i18next': fakeTranslation(), '@monkeyai/protocol': protocol, '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {} })
   const { KnowledgeImportDialog } = loader.load(loader.source('pages/settings/sections/KnowledgeImportDialog.tsx'))
@@ -404,13 +448,16 @@ test('旧宿主拒绝 PNG 模型查询、旧 runtime 拒绝 PDF 上传时提示�
   t.after(async () => { await React.act(async () => root.unmount()); container.remove() })
   const client = {
     importModels: async () => { throw new Error("Error invoking remote method 'account:request': Error: invalid_request") },
-    importFile: async () => { throw Object.assign(new Error('Method not found'), { code: -32601 }) },
+    importFile: async (_kb: string, input: protocol.KnowledgeImportInput) => {
+      if (input.file_name?.endsWith('.png')) return { status: 'failed', error: '图片解析需要 JPG/PNG 原件和 model_id', import_context: 'original' }
+      throw Object.assign(new Error('Method not found'), { code: -32601 })
+    },
   }
   await React.act(async () => root.render(React.createElement(KnowledgeImportDialog, { client, kbId: 'kb', parentId: null, onClose() {}, onSaved() {} })))
   const input = document.querySelector<HTMLInputElement>('#kb-import-file')!
   assert.equal(input.hidden, true)
   assert.ok(button(kb + 'chooseFile'))
-  assert.match(document.querySelector('#kb-import-formats')!.textContent!, /PDF · JPEG · PNG/)
+  assert.match(document.querySelector('#kb-import-formats')!.textContent!, /PDF · JPEG · PNG · WEBP/)
   const dropped = new window.Event('drop', { bubbles: true, cancelable: true })
   Object.defineProperty(dropped, 'dataTransfer', { value: { files: [new window.File(['pdf'], '拖入文件.pdf')] } })
   await React.act(async () => document.querySelector('.knowledge-file-picker')!.dispatchEvent(dropped))
@@ -420,10 +467,8 @@ test('旧宿主拒绝 PNG 模型查询、旧 runtime 拒绝 PDF 上传时提示�
     Object.defineProperty(input, 'files', { configurable: true, value: [new window.File(['file bytes'], name)] })
     await React.act(async () => input.dispatchEvent(new window.Event('change', { bubbles: true })))
     assert.equal(document.querySelector('#kb-import-name')?.textContent, name)
-    if (name.endsWith('.pdf')) {
-      assert.equal(button(kb + 'importOriginal').disabled, false)
-      await React.act(async () => { button(kb + 'importOriginal').click(); await new Promise(resolve => setTimeout(resolve, 30)) })
-    }
+    assert.equal(button(kb + 'importOriginal').disabled, false)
+    await React.act(async () => { button(kb + 'importOriginal').click(); await new Promise(resolve => setTimeout(resolve, 30)) })
     assert.equal(document.querySelector('[role=alert]')?.textContent, kb + 'fileClientUnavailable')
     assert.equal(button(kb + 'importOriginal').disabled, true)
     assert.doesNotMatch(document.body.textContent!, /invalid_request|settings\.resources\.retry/)
@@ -437,24 +482,24 @@ test('聊天取图按需重验账号原件，收起后释放，错库回执无�
   t.after(async () => { await React.act(async () => root.unmount()); container.remove() })
   const requests: string[] = [], released: string[] = []
   const account = { user: { id: 'user' }, server: { url: 'https://test.invalid' } }
-  const info = { kb_id: 'kb', document_id: 'doc', read_tool: 'kb_get_document_image', file_type: 'png', preview_url: 'https://ignored.invalid' }
+  const info = { kb_id: 'kb', document_id: 'doc', read_tool: 'kb_get_document_image', file_type: 'webp', preview_url: 'https://ignored.invalid' }
   const call = { id: 'i', status: 'completed', name: 'mcp__c123__kb_get_document_image', input: { kb_id: 'kb', document_id: 'doc' }, output: JSON.stringify(info) }
   const client = {
     async document(id: string, doc: string) {
       requests.push(id, doc)
-      return { kb_id: id, id: doc, has_original: true, url: 'account-original', file_type: 'png', title: '实拍图' }
+      return { kb_id: id, id: doc, has_original: true, url: 'account-original', file_type: 'webp', title: '实拍图' }
     },
     async original(_id: string, _doc: string, url: string) { requests.push(url); return new Uint8Array([1]) },
   }
   const loader = createSourceLoader({
     'react-i18next': fakeTranslation(), '@/entities/account/store': { useAuth: (get: (state: { account: typeof account }) => unknown) => get({ account }) },
-    '@/features/settings/useKnowledgeClient': { useKnowledgeClient: () => client },
+    '@/entities/account/useKnowledgeClient': { useKnowledgeClient: () => client },
     '@/entities/tool-call/output': { fetchToolDetail: async () => { requests.push('detail'); return call } },
   })
   const { KnowledgeResultImage, isKnowledgeImageCall } = loader.load(loader.source('features/sessions/KnowledgeResultImage.tsx'))
   assert.ok(isKnowledgeImageCall(call))
   assert.equal(isKnowledgeImageCall({ ...call, status: 'failed' }), false)
-  t.mock.method(URL, 'createObjectURL', () => 'blob:account-image')
+  t.mock.method(URL, 'createObjectURL', (blob: Blob) => { assert.equal(blob.type, 'image/webp'); return 'blob:account-image' })
   t.mock.method(URL, 'revokeObjectURL', (url: string) => released.push(url))
   const render = (current: object) => React.act(async () => root.render(React.createElement(KnowledgeResultImage, { call: current, sessionId: 's' })))
   await render(call)
@@ -477,7 +522,7 @@ test('聊天取图按需重验账号原件，收起后释放，错库回执无�
   await React.act(async () => button('image.open').click())
   account.user.id = 'other-user'
   await render({ ...call, id: 'slow' })
-  await React.act(async () => finish({ kb_id: 'kb', id: 'doc', has_original: true, url: 'old-account', file_type: 'png', title: '旧账号' }))
+  await React.act(async () => finish({ kb_id: 'kb', id: 'doc', has_original: true, url: 'old-account', file_type: 'webp', title: '旧账号' }))
   assert.equal(container.querySelector('img'), null)
   assert.equal(requests.includes('old-account'), false)
 })

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 对应知识库、连接器、凭据与资源目录的桌面词条和插值。
- * [OUTPUT]: 提供 ja-JP 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。原件文案区分库内名称、上传与提取正文。 包含知识库 HTML 的脚本开关。
+ * [OUTPUT]: 提供 ja-JP 的知识库、连接器、凭据与资源目录文案。区分导入文件的五种失败、正文用量、仅保存与等待索引。按格式插入文件大小上限。原件文案区分库内名称、上传与提取正文。 包含知识库 HTML 的脚本开关。
  * [POS]: 由上级 ja-JP.ts 聚合进该语言的离线资源包。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -56,7 +56,7 @@ export default {
     chooseFile: "ファイルを選択",
     changeFile: "ファイルを変更",
     dropFile: "ここにファイルをドロップすることもできます",
-    formatDetails: "対応形式 · 最大 32 MiB",
+    formatDetails: "対応形式 · 最大 {{limit}} MiB",
     singleFile: "ファイルを 1 つずつドロップしてください。",
     fileClientUnavailable: "このクライアントではナレッジベースのファイル機能を利用できません。MonkeyAI を更新して再起動し、ナレッジベースを開き直してください。",
     importOriginal: "ファイルを取り込む",
@@ -64,7 +64,7 @@ export default {
     stopScripts: "スクリプトを停止",
     trustedScripts: "信頼できる HTML ファイルの場合のみ実行してください",
     originalFile: "元のファイル",
-    invalidOriginal: "対応形式の空でないファイル（32 MiB 以下）を選択してください。",
+    invalidOriginal: "対応形式の空でないファイル（{{limit}} MiB 以下）を選択してください。",
     visionModel: "画像認識モデル",
     chooseVisionModel: "画像認識モデルを選択",
     noVisionModels: "利用できる画像認識モデルがありません。",

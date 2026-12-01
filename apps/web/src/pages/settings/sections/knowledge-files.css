@@ -28,7 +28,7 @@
 .knowledge-file-mark b { font: 700 .64em/1 system-ui, sans-serif; letter-spacing: .035em; }
 .knowledge-file-mark[data-format=pdf] { --paper-ink: #a3392b; --paper-fill: #f9dacf; }
 .knowledge-file-mark:is([data-format=xls], [data-format=xlsx], [data-format=csv]) { --paper-ink: #28614f; --paper-fill: #d9eee1; }
-.knowledge-file-mark:is([data-format=jpg], [data-format=jpeg], [data-format=png], [data-format=svg]) { --paper-ink: #674991; --paper-fill: #e9ddf6; }
+.knowledge-file-mark:is([data-format=jpg], [data-format=jpeg], [data-format=png], [data-format=webp], [data-format=svg]) { --paper-ink: #674991; --paper-fill: #e9ddf6; }
 .knowledge-file-mark[data-format=pptx] { --paper-ink: #874620; --paper-fill: #f7e3c9; }
 
 /* ---- 导入弹窗 ---- */
