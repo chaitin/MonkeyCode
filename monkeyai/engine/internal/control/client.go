@@ -21,6 +21,9 @@ import (
 )
 
 type Config struct {
+	SelfTest      *DriverSelfTest `json:"driver_selftest,omitempty"`
+	Firecracker   json.RawMessage `json:"firecracker,omitempty"`
+	DefaultDriver string          `json:"default_driver,omitempty"`
 	NetworkConfig
 	RawLogEnvironments []string `json:"raw_log_environments,omitempty"`
 	OperationWorkers   int      `json:"operation_workers,omitempty"`
@@ -33,6 +36,28 @@ type Config struct {
 	Version            string   `json:"version"`
 	DataDir            string   `json:"data_dir"`
 }
+
+func (c Config) ValidateDriver() error {
+	switch c.DefaultDriver {
+	case "", "gvisor":
+		return nil
+	case "firecracker":
+		if len(c.Firecracker) == 0 || !json.Valid(c.Firecracker) || bytes.Equal(bytes.TrimSpace(c.Firecracker), []byte("null")) {
+			return errors.New("缺少Firecracker固定组件及资源配置，拒绝按gVisor执行或升级")
+		}
+		return nil
+	default:
+		return fmt.Errorf("不支持的已保存执行引擎 %q", c.DefaultDriver)
+	}
+}
+
+type DriverSelfTest struct {
+	Driver       string    `json:"driver"`
+	Architecture string    `json:"architecture"`
+	BundleSHA256 string    `json:"bundle_sha256"`
+	At           time.Time `json:"at"`
+}
+
 type Client struct {
 	Server  string
 	URL     string

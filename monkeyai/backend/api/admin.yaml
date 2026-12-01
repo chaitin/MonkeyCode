@@ -6524,7 +6524,7 @@ paths:
         schema:
           type: string
           default: active
-          enum: [active, all, running, stopped, failed, pending_running, pending_stopped, pending_deleted, deleted]
+          enum: [active, all, running, stopped, failed, protected, pending_running, pending_stopped, pending_deleted, deleted]
       - name: sort
         in: query
         schema:
@@ -11076,11 +11076,22 @@ components:
               version: {type: integer, format: int64, minimum: 0, description: 新增为0，已有项携带最新版本}
               cpu_millis: {type: integer, format: int64, minimum: 100, maximum: 256000}
               memory_bytes: {type: integer, format: int64, minimum: 268435456, maximum: 1099511627776}
+    EnvironmentDiskBytes:
+      type: integer
+      format: int64
+      minimum: 67108864
+      maximum: 17592186044416
+      multipleOf: 4096
+      description: Firecracker每台新环境的磁盘总容量；系统、软件、项目、用户目录和运行时数据共用一块持久磁盘。保存时不修改已有环境的磁盘快照。
     EnvironmentSetupInput:
       type: object
       additionalProperties: false
       properties:
         name: {type: string, maxLength: 128, description: 去除首尾空白后最多 128 个 UTF-8 字节。省略时保留原名，清空后由下一次有效宿主名称上报补全。}
+        disk_bytes:
+          allOf:
+          - $ref: '#/components/schemas/EnvironmentDiskBytes'
+          description: 仅Firecracker宿主可设置；省略保留现有设置，首次采用宿主上报默认值。
         grants:
           type: array
           items: {$ref: '#/components/schemas/HostGrantInput'}
@@ -11090,6 +11101,9 @@ components:
       description: 当前宿主独立保存授权范围，不设置环境数量上限。CPU／内存规格独立全局管理；billing 为只读全局计费配置，须到费用设置统一修改。
       required: [host_id, host_name, capacity, image_ready, billing, grants]
       properties:
+        driver: {type: string, enum: [gvisor, firecracker], description: 宿主当前固定执行驱动；兼容未上报driver的历史gVisor宿主。}
+        disk_bytes:
+          $ref: '#/components/schemas/EnvironmentDiskBytes'
         host_id: {type: string, format: uuid}
         host_name: {type: string}
         grants:
@@ -11262,6 +11276,7 @@ components:
           - deleting
           - deleted
           - failed
+          - protected
         observed_generation:
           type: integer
           format: int64
@@ -11281,6 +11296,7 @@ components:
           - local_state_conflict
           - runtime_failed
           - runtime_upgrade_failed
+          - storage_pressure
         storage_retained:
           type: boolean
           const: true

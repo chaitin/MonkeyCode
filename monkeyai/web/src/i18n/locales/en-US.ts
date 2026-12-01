@@ -616,6 +616,11 @@ export const enUS = {
     setupResource: "New environment resources",
     setupCpu: "CPU",
     setupMemory: "Memory",
+    driver: "Execution driver",
+    setupDisk: "Total disk capacity",
+    setupDiskHint:
+      "The OS, software, projects, home, and runtime data share this capacity. Filesystem overhead reduces usable space. Applies to new environments only. Storage is currently free.",
+    setupDiskInvalid: "Enter 0.0625–16384 GiB, aligned to 4 KiB.",
     setupEnvironmentCount: "Environment limit",
     setupRunningCount: "Concurrent limit",
     setupCoreUnit: "cores",
@@ -738,6 +743,7 @@ export const enUS = {
       running: "Running limit",
     },
     states: {
+      protected: "Storage protection",
       pending_running: "Awaiting start",
       pending_stopped: "Awaiting stop",
       archived: "Removed, cleanup unconfirmed",
@@ -759,6 +765,8 @@ export const enUS = {
       superseded: "Superseded",
     },
     reasons: {
+      storage_pressure:
+        "Host storage is low. The environment is protected and compute billing is paused. Ask an administrator to free space, then stop and start the environment. It will not restart automatically.",
       apply_failed:
         "Execution failed. Inspect host logs and clean up before starting again.",
       inspect_failed:
