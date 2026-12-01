@@ -146,6 +146,15 @@ export default {
     originalClosed: "Исходная страница закрыта. Изменить это примечание нельзя."
   },
   browserControl: {
+    searchSources_one: "Показать источники поиска ({{count}})",
+    moreSources_one: "Дополнительные источники: {{count}}",
+    searchSources_few: "Показать источники поиска ({{count}})",
+    moreSources_few: "Дополнительные источники: {{count}}",
+    searchSources_many: "Показать источники поиска ({{count}})",
+    moreSources_many: "Дополнительные источники: {{count}}",
+    searchSources_other: "Показать источники поиска ({{count}})",
+    moreSources_other: "Дополнительные источники: {{count}}",
+    fewerSources: "Свернуть дополнительные источники",
     backToPage: "Вернуться к странице",
     checking: "Проверка подключения…",
     cloud: "Облачный браузер",

@@ -146,6 +146,9 @@ export default {
     originalClosed: "원래 페이지가 닫혀 이 주석을 편집할 수 없습니다."
   },
   browserControl: {
+    searchSources_other: "검색 출처 {{count}}개 보기",
+    moreSources_other: "출처 {{count}}개 더 보기",
+    fewerSources: "추가 출처 접기",
     backToPage: "페이지로 돌아가기",
     checking: "연결 확인 중…",
     cloud: "클라우드 브라우저",

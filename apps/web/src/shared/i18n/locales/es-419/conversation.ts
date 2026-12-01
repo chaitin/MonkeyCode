@@ -241,6 +241,14 @@ export default {
     viewSource: "Ir al mensaje original",
   },
   session: {
+    createdPersonalExpert: "Se creó el experto personal",
+    createdSkillDraft: "Se guardó el borrador de la habilidad en el espacio de trabajo",
+    openExpertList: "Ver expertos",
+    openSkillDraft: "Abrir instrucciones de la habilidad",
+    viewCreatedExpert: "Ver",
+    useCreatedExpert: "Usar",
+    noExpertDescription: "Aún no hay descripción",
+    receiptExpertUnavailable: "Este experto no está disponible. Actualiza la lista o elige otro experto.",
     activity: {
       replying: "Escribiendo…",
       stage: {

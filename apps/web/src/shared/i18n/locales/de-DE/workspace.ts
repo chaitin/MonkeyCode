@@ -146,6 +146,11 @@ export default {
     originalClosed: "Die ursprüngliche Webseite ist geschlossen. Diese Anmerkung lässt sich nicht bearbeiten."
   },
   browserControl: {
+    searchSources_one: "Suchquellen anzeigen ({{count}})",
+    moreSources_one: "Weitere Quellen: {{count}}",
+    searchSources_other: "Suchquellen anzeigen ({{count}})",
+    moreSources_other: "Weitere Quellen: {{count}}",
+    fewerSources: "Weniger Quellen anzeigen",
     backToPage: "Zur Seite zurück",
     checking: "Verbindung prüfen…",
     cloud: "Cloud-Browser",

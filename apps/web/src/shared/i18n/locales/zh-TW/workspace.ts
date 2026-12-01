@@ -146,6 +146,9 @@ export default {
     originalClosed: "原始網頁已關閉，無法編輯這則註解。"
   },
   browserControl: {
+    searchSources_other: "查看 {{count}} 個搜尋來源",
+    moreSources_other: "另有 {{count}} 個來源",
+    fewerSources: "收合更多來源",
     backToPage: "返回網頁",
     checking: "正在檢查連線…",
     cloud: "雲瀏覽器",

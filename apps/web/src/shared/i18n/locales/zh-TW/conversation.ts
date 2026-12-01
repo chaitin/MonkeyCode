@@ -235,6 +235,14 @@ export default {
     viewSource: "前往原始訊息",
   },
   session: {
+    createdPersonalExpert: "已建立個人專家",
+    createdSkillDraft: "已儲存工作區技能草稿",
+    openExpertList: "查看專家",
+    openSkillDraft: "開啟技能說明",
+    viewCreatedExpert: "查看",
+    useCreatedExpert: "使用",
+    noExpertDescription: "尚無說明",
+    receiptExpertUnavailable: "此專家無法使用。請重新整理專家清單或選擇其他專家。",
     activity: {
       replying: "正在回覆…",
       stage: {

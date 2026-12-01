@@ -238,6 +238,14 @@ export default {
     viewSource: "Zur ursprünglichen Nachricht",
   },
   session: {
+    createdPersonalExpert: "Persönlicher Experte erstellt",
+    createdSkillDraft: "Skill-Entwurf im Arbeitsbereich gespeichert",
+    openExpertList: "Experten anzeigen",
+    openSkillDraft: "Skill-Anleitung öffnen",
+    viewCreatedExpert: "Ansehen",
+    useCreatedExpert: "Verwenden",
+    noExpertDescription: "Noch keine Beschreibung",
+    receiptExpertUnavailable: "Dieser Experte ist nicht verfügbar. Aktualisiere die Liste oder wähle einen anderen Experten.",
     activity: {
       replying: "Schreiben…",
       stage: {

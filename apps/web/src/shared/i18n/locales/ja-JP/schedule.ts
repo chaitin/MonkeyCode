@@ -6,6 +6,7 @@
  */
 export default {
   schedule: {
+    noChatsYet: "スケジュールされた会話はまだありません",
     account_unavailable: "実行デバイス上のアカウントが利用できません。",
     active: "アクティブ",
     adaptive: "適応的フォローアップ",

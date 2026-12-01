@@ -235,6 +235,14 @@ export default {
     viewSource: "元のメッセージに移動",
   },
   session: {
+    createdPersonalExpert: "個人用の専門家を作成しました",
+    createdSkillDraft: "ワークスペースにスキルの下書きを保存しました",
+    openExpertList: "専門家一覧を見る",
+    openSkillDraft: "スキルの説明を開く",
+    viewCreatedExpert: "表示",
+    useCreatedExpert: "使う",
+    noExpertDescription: "説明はまだありません",
+    receiptExpertUnavailable: "この専門家は利用できません。一覧を更新するか、別の専門家を選んでください。",
     activity: {
       replying: "文章を作成中…",
       stage: {

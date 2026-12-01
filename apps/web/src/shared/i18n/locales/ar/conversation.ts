@@ -250,6 +250,14 @@ export default {
     viewSource: "الانتقال إلى الرسالة الأصلية",
   },
   session: {
+    createdPersonalExpert: "تم إنشاء الخبير الشخصي",
+    createdSkillDraft: "تم حفظ مسودة المهارة في مساحة العمل",
+    openExpertList: "عرض الخبراء",
+    openSkillDraft: "فتح تعليمات المهارة",
+    viewCreatedExpert: "عرض",
+    useCreatedExpert: "استخدام",
+    noExpertDescription: "لا يوجد وصف بعد",
+    receiptExpertUnavailable: "هذا الخبير غير متاح. حدّث قائمة الخبراء أو اختر خبيرًا آخر.",
     activity: {
       replying: "الكتابة…",
       stage: {

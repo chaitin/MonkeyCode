@@ -241,6 +241,14 @@ export default {
     viewSource: "Aller au message d’origine",
   },
   session: {
+    createdPersonalExpert: "Expert personnel créé",
+    createdSkillDraft: "Brouillon de compétence enregistré dans l’espace de travail",
+    openExpertList: "Voir les experts",
+    openSkillDraft: "Ouvrir les instructions de la compétence",
+    viewCreatedExpert: "Voir",
+    useCreatedExpert: "Utiliser",
+    noExpertDescription: "Pas encore de description",
+    receiptExpertUnavailable: "Cet expert est indisponible. Actualisez la liste ou choisissez un autre expert.",
     activity: {
       replying: "Écriture…",
       stage: {

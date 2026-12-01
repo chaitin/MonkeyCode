@@ -26,7 +26,7 @@ for (const [language, locale] of [['zh-CN', zh], ['en-US', en]] as const) test(`
   await i18n.init({ lng: language, resources: { [language]: { translation: locale } }, interpolation: { escapeValue: false } })
   const view: Record<string, any> = {
     id: 's', cwd: '/w', expertId: '', status: 'idle', mode: 'auto',
-    messages: [], tasks: [], plan: [], toolCalls: {}, newerCursor: null,
+    messages: [], files: [], tasks: [], plan: [], toolCalls: {}, newerCursor: null,
   }
   const calls: unknown[][] = []
   const sent: string[] = []

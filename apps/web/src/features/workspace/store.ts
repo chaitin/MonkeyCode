@@ -166,7 +166,7 @@ export const useWorkspacePanel = create<{
         ...(!existing?.navigation && panels.includes('browser') && saved.browserBackend === 'embedded' && saved.browserUrl ? { navigation: { id: 1, url: saved.browserUrl } } : {}),
       })
     },
-    selectFile: (scope, file, fileScope) => patch(scope, { tab: 'files', files: file, fileOpenRevision: (get().views[key(scope)]?.fileOpenRevision ?? 0) + 1, directoryOrigin: file.origin, fileScope: fileScope ?? 'all', deliverables: undefined }),
+    selectFile: (scope, file, fileScope) => patch(scope, { tab: 'files', files: file, fileOpenRevision: (get().views[key(scope)]?.fileOpenRevision ?? 0) + (file.position ? 0 : 1), directoryOrigin: file.origin, fileScope: fileScope ?? 'all', deliverables: undefined }),
     closeFileTab: (scope, file) => {
       const view = get().views[key(scope)], tabs = view?.fileTabs ?? [], id = fileTabKey(scope, file)
       const index = tabs.findIndex(item => fileTabKey(scope, item) === id)

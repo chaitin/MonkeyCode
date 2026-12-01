@@ -146,6 +146,9 @@ export default {
     originalClosed: "元のページが閉じられたため、この注釈は編集できません。"
   },
   browserControl: {
+    searchSources_other: "検索元を {{count}} 件表示",
+    moreSources_other: "他 {{count}} 件の検索元",
+    fewerSources: "検索元を折りたたむ",
     backToPage: "ページに戻る",
     checking: "接続を確認中…",
     cloud: "クラウドブラウザ",

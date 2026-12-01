@@ -6,6 +6,7 @@
  */
 export default {
   schedule: {
+    noChatsYet: "尚無排程對話",
     account_unavailable: "執行裝置上的帳號不可用。",
     active: "進行中",
     adaptive: "自動追蹤",

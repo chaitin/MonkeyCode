@@ -235,6 +235,14 @@ export default {
     viewSource: "원본 메시지로 이동",
   },
   session: {
+    createdPersonalExpert: "개인 전문가를 만들었습니다",
+    createdSkillDraft: "작업 공간에 스킬 초안을 저장했습니다",
+    openExpertList: "전문가 목록 보기",
+    openSkillDraft: "스킬 안내 열기",
+    viewCreatedExpert: "보기",
+    useCreatedExpert: "사용",
+    noExpertDescription: "아직 설명이 없습니다",
+    receiptExpertUnavailable: "이 전문가는 사용할 수 없습니다. 목록을 새로 고치거나 다른 전문가를 선택하세요.",
     activity: {
       replying: "글을 작성 중…",
       stage: {

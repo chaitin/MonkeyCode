@@ -146,6 +146,13 @@ export default {
     originalClosed: "La page d’origine est fermée. Impossible de modifier cette annotation."
   },
   browserControl: {
+    searchSources_one: "Afficher les sources de recherche ({{count}})",
+    moreSources_one: "Sources supplémentaires : {{count}}",
+    searchSources_many: "Afficher les sources de recherche ({{count}})",
+    moreSources_many: "Sources supplémentaires : {{count}}",
+    searchSources_other: "Afficher les sources de recherche ({{count}})",
+    moreSources_other: "Sources supplémentaires : {{count}}",
+    fewerSources: "Afficher moins de sources",
     backToPage: "Retourner à la page",
     checking: "Vérification de la connexion…",
     cloud: "Navigateur cloud",

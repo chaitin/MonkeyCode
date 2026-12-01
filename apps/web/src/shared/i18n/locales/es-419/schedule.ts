@@ -6,6 +6,7 @@
  */
 export default {
   schedule: {
+    noChatsYet: "Aún no hay conversaciones programadas",
     account_unavailable: "La cuenta en el dispositivo de ejecución no está disponible.",
     active: "Activo",
     adaptive: "Seguimiento adaptativo",

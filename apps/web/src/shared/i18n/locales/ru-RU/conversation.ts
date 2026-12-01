@@ -244,6 +244,14 @@ export default {
     viewSource: "Перейти к исходному сообщению",
   },
   session: {
+    createdPersonalExpert: "Личный эксперт создан",
+    createdSkillDraft: "Черновик навыка сохранён в рабочей области",
+    openExpertList: "Посмотреть экспертов",
+    openSkillDraft: "Открыть инструкции к навыку",
+    viewCreatedExpert: "Посмотреть",
+    useCreatedExpert: "Использовать",
+    noExpertDescription: "Описания пока нет",
+    receiptExpertUnavailable: "Этот эксперт недоступен. Обновите список или выберите другого эксперта.",
     activity: {
       replying: "Пишу…",
       stage: {

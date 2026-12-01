@@ -6,6 +6,7 @@
  */
 export default {
   schedule: {
+    noChatsYet: "예약된 대화가 아직 없습니다",
     account_unavailable: "실행 장치의 계정이 사용할 수 없습니다.",
     active: "활성",
     adaptive: "적응형 후속",

@@ -7,6 +7,7 @@
  */
 export default {
   schedule: {
+    noChatsYet: "لا توجد محادثات مجدولة بعد",
     account_unavailable: "الحساب على جهاز التنفيذ غير متوفر.",
     active: "مُفعَّلة",
     adaptive: "متابعة تكيفية",
