@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 依赖资源卡片网格、主题前景色与共享复制按钮。
+ * [INPUT]: 依赖资源卡片网格、主题底色与共享复制按钮；徽标用当前文字颜色叠加半透明底纹。
  * [OUTPUT]: 卡片标题容纳审核入口，浮层限制在可用宽度内；编辑与分享详情保留完整意见。
  * [POS]: 桌面资源目录和弹窗共用的审核记录样式。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -7,24 +7,27 @@
 
 /* ---- 状态和原始意见 ---- */
 .review-badge {
-  --review-ink: var(--muted-foreground);
+  position: relative; isolation: isolate;
   display: inline-flex; align-items: center; gap: 5px; max-width: 100%; width: fit-content;
-  padding: 3px 9px; border-radius: 20px; background: var(--muted); color: var(--review-ink);
-  background: color-mix(in srgb, var(--review-ink) 9%, var(--background));
+  padding: 3px 9px; border-radius: 20px; background: var(--background); color: var(--muted-foreground);
   font-size: 12px; line-height: 18px; font-weight: 600; overflow-wrap: anywhere;
 }
+.review-badge::before {
+  content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
+  background: currentColor; opacity: 0.09; pointer-events: none;
+}
 .review-badge svg { flex-shrink: 0; }
-.review-badge:is([data-status=pending], [data-status=waiting_for_content]) { --review-ink: #835613; }
-.review-badge:is([data-status=rejected], [data-status=denied]) { --review-ink: #a13732; }
-.review-badge:is([data-status=approved], [data-status=effective], [data-status=published]) { --review-ink: #24684d; }
-.dark .review-badge:is([data-status=pending], [data-status=waiting_for_content]) { --review-ink: #efc27d; }
-.dark .review-badge:is([data-status=rejected], [data-status=denied]) { --review-ink: #ffa9a2; }
-.dark .review-badge:is([data-status=approved], [data-status=effective], [data-status=published]) { --review-ink: #8ad7b1; }
+.review-badge:is([data-status=pending], [data-status=waiting_for_content]) { color: #835613; }
+.review-badge:is([data-status=rejected], [data-status=denied]) { color: #a13732; }
+.review-badge:is([data-status=approved], [data-status=effective], [data-status=published]) { color: #24684d; }
+.dark .review-badge:is([data-status=pending], [data-status=waiting_for_content]) { color: #efc27d; }
+.dark .review-badge:is([data-status=rejected], [data-status=denied]) { color: #ffa9a2; }
+.dark .review-badge:is([data-status=approved], [data-status=effective], [data-status=published]) { color: #8ad7b1; }
 .review-card-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .review-card-heading h3 { min-width: 0; max-width: 100%; margin: 0; }
 .review-trigger { cursor: pointer; }
-.knowledge-card .review-trigger { position: relative; z-index: 2; }
-.review-trigger:is(:hover, [aria-expanded=true]) { background: color-mix(in srgb, var(--review-ink) 16%, var(--background)); }
+.knowledge-card .review-trigger { z-index: 2; }
+.review-trigger:is(:hover, [aria-expanded=true])::before { opacity: 0.16; }
 .review-trigger:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 .review-trigger svg { transition: transform 150ms ease; }
 .review-trigger[aria-expanded=true] svg { transform: rotate(180deg); }
