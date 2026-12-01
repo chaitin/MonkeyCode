@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
  [INPUT]: 由本机 Office 服务提供，preview.js 填入当前设备语言与文档状态。
- [OUTPUT]: 提供只读分页视图、加载状态以及隔离的工作簿视口。
+ [OUTPUT]: 提供按可用宽度换行的分页工具栏、加载状态以及隔离的工作簿视口。
  [POS]: 桌面预览外壳。PDF 的文本位置和工作簿的单元格顺序由原文件决定。
  [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 -->
@@ -27,10 +27,10 @@
   #html{width:100%;flex:1;min-height:0;border:0;display:block;background:#fff}
   #pdf-viewer{display:none;height:100%;min-height:0;flex-direction:column;background:#e9e6e0}
   #font-warning{flex:none;padding:8px 16px;border-bottom:1px solid #e5d7aa;background:#fff8df;color:#765b14;font-size:12px}
-  #toolbar{box-sizing:border-box;position:relative;flex:none;display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:48px;padding:4px 16px;border-bottom:1px solid rgba(32,37,50,.08);background:rgba(255,255,255,.92);backdrop-filter:blur(10px)}
+  #toolbar{box-sizing:border-box;position:relative;flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px;min-height:48px;padding:4px 16px;border-bottom:1px solid rgba(32,37,50,.08);background:rgba(255,255,255,.92);backdrop-filter:blur(10px)}
   .pager{flex:none}
   .toolbar-lead,.toolbar-tools{display:flex;align-items:center;gap:8px;min-width:0}
-  .toolbar-tools{justify-content:flex-end}
+  .toolbar-tools{flex:none;max-width:100%;justify-content:flex-end}
   .delivery-kicker{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:650;letter-spacing:.04em}
   #delivery-note{min-width:0;overflow:hidden;color:#737b8c;text-overflow:ellipsis;white-space:nowrap}
   .pager,.zoom-group{display:inline-flex;align-items:center;height:32px;padding:2px;border:1px solid rgba(32,37,50,.1);border-radius:999px;background:#fff}
@@ -92,10 +92,9 @@
     .err button:hover{background:#343b48}
   }
   @media (max-width:760px){
-    #toolbar{flex-wrap:wrap;justify-content:center;gap:4px 12px;padding:4px}
+    #toolbar{justify-content:center;gap:4px 12px;padding:4px}
     .toolbar-lead{max-width:100%}
     .delivery-kicker{display:none}
-    .toolbar-tools{max-width:100%}
     .zoom-group{flex-wrap:wrap;height:auto;justify-content:center}
     #fit,#fit-page{padding-inline:6px}
     #zoom-label{min-width:42px}
