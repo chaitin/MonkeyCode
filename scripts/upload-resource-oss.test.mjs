@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { uploadResourceZip } from './upload-resource-oss.mjs'
+import { createServer } from 'node:https'
+import { requestFetch, uploadResourceZip } from './upload-resource-oss.mjs'
+import { tlsFixture } from './fixtures/tls.mjs'
 
 test('签发和直传使用独立凭据，保留原始签名参数和 OEM 文件名', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'oss-upload-'))
@@ -86,3 +88,27 @@ test('回传地址必须带 ticket 且平台拒绝时构建失败', async t => {
   await assert.rejects(uploadResourceZip(file, api, '', request, 'https://skin.test/callback'), /OEM_CALLBACK_URL/)
   await assert.rejects(uploadResourceZip(file, api, '', request, 'https://skin.test/callback?ticket=t'), /HTTP 409/)
 })
+
+test('自签证书场景下 insecure fetch 可访问，默认 fetch 仍严格校验', async t => {
+  const requests = []
+  const instance = createServer(tlsFixture, async (req, res) => {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    requests.push({ method: req.method, body: Buffer.concat(chunks).toString() })
+    res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}')
+  })
+  await new Promise(resolve => instance.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => { instance.close(resolve); instance.closeAllConnections?.() }))
+  const url = 'https://127.0.0.1:' + instance.address().port + '/oss-url'
+  await expectStrictRejects(fetch(url, { method: 'POST', body: '{}' }))
+  const response = await requestFetch(true)(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"perm":"write"}',
+  })
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), { ok: true })
+  assert.deepEqual(requests, [{ method: 'POST', body: '{"perm":"write"}' }])
+})
+
+async function expectStrictRejects(promise) {
+  await assert.rejects(promise)
+}

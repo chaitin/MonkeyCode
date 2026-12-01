@@ -1061,5 +1061,6 @@ jobs:
       - name: 获取写入链接并将资源包直传 OSS
         env:
           ARTIFACTS_OSSURL_API: ${{ secrets.ARTIFACTS_OSSURL_API }}
+          ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
           OEM_CALLBACK_URL: ${{ inputs.oem-callback-url }}
         run: node scripts/upload-resource-oss.mjs

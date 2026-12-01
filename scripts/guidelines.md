@@ -161,6 +161,8 @@ CLI 的未签名模式支持所有平台；desktop workflow 仅 macOS 启用。m
 - `node-runtime.mjs`：按官方锁文件准备 Linux x64/arm64 Node；下载、缓存、二进制与许可逐层核验，失败保留旧产物，开发和打包共用。归档地址默认取官网，`MONKEYAI_NODE_DIST_MIRROR` 可指向镜像（`.../dist/` 或 `.../dist/vX.Y.Z/` 都认，http/https 皆可），镜像在前、官网兜底；两个来源共用锁里的 sha256，镜像不通或摘要不符都会继续回落到下一个来源。不复用 `NPM_CONFIG_REGISTRY`：那是包仓库，二进制目录各家不同。
 - `node-runtime.test.mjs`：验证坏下载、坏缓存不覆盖旧 Node，以及未知架构拒绝和 Linux 打包步骤；纳入 test:package。
 
+- `upload-resource-oss.mjs`：按 `ARTIFACTS_OSSURL_API` 申请写/读链接并直传资源包；`ARTIFACTS_WEBDAV_INSECURE=1` 时仅签名接口跳过 TLS 校验（自签服务），不修改全局 TLS，OSS 直传和平台回传仍走系统校验；`OEM_CALLBACK_URL` 必须带 ticket，回传失败让构建失败。
+
 - `package-cloud-design.mjs`：由 package-runtime 调用。按架构组装 Node、原生图片库、共享设计服务及整图专家，生成 SHA-256 文件清单、压缩资源及包含 JS 和原生依赖的许可。
 
 - `test-cloud-design.mjs`：在隔离容器内以普通用户运行单文件 serve，验收图片设计、会话选模与重连读取。按宿主与目标架构分配两次设计注册和整组验收时限。`--previous` 使用两版配套引擎验证升级和回退。

@@ -117,7 +117,7 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   assert.deepEqual(workflow.on.push.tags, ['v*'])
   // 鸿蒙最重，默认不构建：只能手动触发并显式勾选。
   const dispatchInputs = workflow.on.workflow_dispatch.inputs
-  assert.deepEqual(Object.keys(dispatchInputs), ['build-ohos', 'npm-registry', 'rustup-mirror', 'cargo-registry', 'build-job-id', 'oem-profile-url', 'oem-snapshot-origin', 'oem-profile'])
+  assert.deepEqual(Object.keys(dispatchInputs), ['build-ohos', 'npm-registry', 'rustup-mirror', 'cargo-registry', 'build-job-id', 'oem-profile-url', 'oem-snapshot-origin', 'oem-callback-url', 'oem-profile'])
   assert.equal(dispatchInputs['build-ohos'].default, false)
   // 镜像默认值保持现状；手动触发时才覆盖，push/tag 走 workflow env 的兜底。
   assert.equal(dispatchInputs['npm-registry'].default, 'https://mirrors.cloud.tencent.com/npm/')
@@ -143,7 +143,11 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
       assert.match(job.if, /!cancelled()/)
       assert.match(job.if, /'failure'/)
       assert.equal(job.steps.at(-1).run, 'node scripts/upload-resource-oss.mjs')
-      assert.deepEqual(job.steps.at(-1).env, { ARTIFACTS_OSSURL_API: '${{ secrets.ARTIFACTS_OSSURL_API }}' })
+      assert.deepEqual(job.steps.at(-1).env, {
+        ARTIFACTS_OSSURL_API: '${{ secrets.ARTIFACTS_OSSURL_API }}',
+        ARTIFACTS_WEBDAV_INSECURE: "${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}",
+        OEM_CALLBACK_URL: '${{ inputs.oem-callback-url }}',
+      })
       continue
     }
     assert.deepEqual(job['runs-on'], runners[platform], `${platform} 的构建机器不符合预期`)

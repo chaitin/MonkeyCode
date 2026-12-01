@@ -1,7 +1,43 @@
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { basename } from 'node:path'
+import https from 'node:https'
 import { isMain } from './is-main.mjs'
+
+/**
+ * 证书校验默认开启；内网签发服务常用自签证书，此时只跳过 TLS 校验，不修改全局 NODE_TLS_REJECT_UNAUTHORIZED。
+ * 返回的 fetch 只用于签名接口（ARTIFACTS_OSSURL_API）；OSS 直传和平台回传仍走系统校验。
+ */
+export function requestFetch(insecure) {
+  if (!insecure) return fetch
+  return async (url, init = {}) => {
+    const target = new URL(url)
+    if (target.protocol !== 'https:') return fetch(url, init)
+    const body = init.body
+    if (body !== undefined && typeof body !== 'string') throw new Error('ARTIFACTS_WEBDAV_INSECURE 只用于 JSON 签名请求')
+    const headers = new Headers(init.headers)
+    if (typeof body === 'string' && !headers.has('content-length')) headers.set('content-length', String(Buffer.byteLength(body)))
+    const headerObject = Object.fromEntries(headers.entries())
+    return new Promise((resolve, reject) => {
+      const request = https.request(target, {
+        method: init.method || 'GET', headers: headerObject, rejectUnauthorized: false, signal: init.signal,
+      }, response => {
+        const chunks = []
+        response.on('data', chunk => chunks.push(chunk))
+        response.on('end', () => {
+          resolve(new Response(Buffer.concat(chunks), {
+            status: response.statusCode || 0,
+            headers: Object.fromEntries(Object.entries(response.headers).filter(([, value]) => typeof value === 'string')),
+          }))
+        })
+        response.on('error', reject)
+      })
+      request.on('error', reject)
+      if (body === undefined) request.end()
+      else request.end(body)
+    })
+  }
+}
 
 /**
  * 向签发接口申请签名链接。写链接用于直传，读链接用于回传下载地址；
@@ -38,7 +74,7 @@ function callbackTarget(raw) {
   return url
 }
 
-export async function uploadResourceZip(file, endpoint, profile, request = fetch, callback = '') {
+export async function uploadResourceZip(file, endpoint, profile, request = fetch, callback = '', insecure = false) {
   if (!endpoint) throw new Error('未配置 ARTIFACTS_OSSURL_API')
   let api, account, key
   try {
@@ -56,7 +92,8 @@ export async function uploadResourceZip(file, endpoint, profile, request = fetch
   const path = basename(file)
   const authorization = 'Basic ' + Buffer.from(account + ':' + key).toString('base64')
   const target = profile ? 'release-cust' : 'release-default'
-  const { url } = await sign(request, api, authorization, { perm: 'write', target, ttl: 600, path }, 'PUT')
+  const signRequest = insecure && request === fetch ? requestFetch(true) : request
+  const { url } = await sign(signRequest, api, authorization, { perm: 'write', target, ttl: 600, path }, 'PUT')
   const body = createReadStream(file)
   try {
     const uploaded = await request(url, {
@@ -68,7 +105,7 @@ export async function uploadResourceZip(file, endpoint, profile, request = fetch
   } finally { body.destroy() }
   if (!callback) return path
   // 平台只负责展示下载按钮，链接的有效期由这里签发的 ttl 决定。
-  const link = await sign(request, api, authorization, { perm: 'read', target, ttl: 86400, path }, 'GET')
+  const link = await sign(signRequest, api, authorization, { perm: 'read', target, ttl: 86400, path }, 'GET')
   const posted = await request(callbackTarget(callback), {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30_000),
     headers: { 'Content-Type': 'application/json' },
@@ -81,7 +118,8 @@ export async function uploadResourceZip(file, endpoint, profile, request = fetch
 
 if (isMain(import.meta.url)) {
   try {
-    const path = await uploadResourceZip(process.env.RESOURCE_ZIP, process.env.ARTIFACTS_OSSURL_API, process.env.MONKEYAI_OEM_PROFILE, fetch, process.env.OEM_CALLBACK_URL)
+    const insecure = process.env.ARTIFACTS_WEBDAV_INSECURE?.trim() === '1'
+    const path = await uploadResourceZip(process.env.RESOURCE_ZIP, process.env.ARTIFACTS_OSSURL_API, process.env.MONKEYAI_OEM_PROFILE, fetch, process.env.OEM_CALLBACK_URL, insecure)
     console.log('资源包已直传 OSS：' + path + (process.env.OEM_CALLBACK_URL ? '，下载地址已回传平台' : ''))
   } catch (error) { console.error(error.message); process.exitCode = 1 }
 }
