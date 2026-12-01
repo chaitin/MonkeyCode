@@ -1,6 +1,6 @@
 // [INPUT]: 依赖账号 API、知识库权限、强 ETag 校验和图标表单编码。
 // [OUTPUT]: 提供知识库及目录节点的分页读取和按权限写入；图标随元信息保存，正文图片委托账号读取，保留原 ETag、文档版本和父节点。整库保存区分正式版本与待审草稿。重命名只提交标题和读取版本。原件读取和文件导入交给 knowledge_files。
-// [POS]: 知识库控制面适配。正文创建、更新和读取共用 16 MiB 正文预算。JSON 请求固定访问原路径，移动、删除和重学委托 knowledge_operations。
+// [POS]: 知识库控制面适配。正文创建、更新和读取共用 16 MiB 正文预算。JSON 请求固定访问原路径，移动、删除和重学委托 knowledge_operations。 作者首版编辑使用审核单核对同一草稿。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
 
@@ -189,6 +189,10 @@ func (c *ResourceClient) readKnowledgeJSON(ctx context.Context, path string, opt
 }
 
 func (c *ResourceClient) knowledgeDetail(ctx context.Context, id string, options RequestOptions) (*ResourceDetail, error) {
+	return c.readKnowledgeDetail(ctx, id, options, false)
+}
+
+func (c *ResourceClient) readKnowledgeDetail(ctx context.Context, id string, options RequestOptions, editing bool) (*ResourceDetail, error) {
 	path, err := knowledgePath(id, "")
 	if err != nil {
 		return nil, err
@@ -209,6 +213,9 @@ func (c *ResourceClient) knowledgeDetail(ctx context.Context, id string, options
 	resourceID, _ := out["id"].(string)
 	if _, err := store.ResourceID(resourceID); err != nil || (id != "" && resourceID != id) {
 		return nil, errors.New("invalid_knowledge_response")
+	}
+	if editing && etag == "" && IsOwnerCreationDraft(out, id, c.userID) {
+		return &ResourceDetail{Resource: out}, nil
 	}
 	if !valid || revision < 1 || etag != `"`+itoa(revision)+`"` {
 		return nil, errors.New("resource_revision_unavailable")
@@ -248,7 +255,7 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 		path += "/documents"
 	}
 	if action == "get" {
-		return c.knowledgeDetail(ctx, id, RequestOptions{})
+		return c.readKnowledgeDetail(ctx, id, RequestOptions{}, p["forEdit"] == true)
 	}
 	if action == "list" || action == "documents/list" {
 		query, err := knowledgeQuery(p, documents)
@@ -300,7 +307,8 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 		return nil, ErrKnowledgeInput
 	}
 	if options.Method != http.MethodGet {
-		if !documents && id != "" {
+		approvalID, _ := p["draftApprovalId"].(string)
+		if !documents && id != "" && (action != "save" || approvalID == "" || p["etag"] != nil && p["etag"] != "") {
 			etag, _ := p["etag"].(string)
 			headers, err := revisionHeader(etag, "")
 			if err != nil {
@@ -312,7 +320,7 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 			options.Headers = headers
 		}
 		if id != "" {
-			detail, err := c.knowledgeDetail(ctx, id, RequestOptions{})
+			detail, err := c.readKnowledgeDetail(ctx, id, RequestOptions{}, action == "save" && approvalID != "")
 			if err != nil {
 				return nil, err
 			}
@@ -322,8 +330,14 @@ func (c *ResourceClient) Knowledge(ctx context.Context, action string, p map[str
 			} else if action == "delete" {
 				permission = "can_delete_knowledge_base"
 			}
-			if err := c.knowledgeAllowed(detail.Resource, permission); err != nil {
-				return nil, err
+			firstDraft := IsOwnerCreationDraft(detail.Resource, id, c.userID)
+			if action == "save" && options.Headers.Get("If-Match") == "" && (!firstDraft || detail.Resource["approval_id"] != approvalID) {
+				return nil, errors.New("resource_revision_required")
+			}
+			if !firstDraft {
+				if err := c.knowledgeAllowed(detail.Resource, permission); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}

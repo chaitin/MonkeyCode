@@ -1,4 +1,9 @@
-/** HeroUI list items shared by settings and resource catalogs. */
+/**
+ * [INPUT]: 依赖 HeroUI 列表、行标题、说明、可选详情和行尾控件。
+ * [OUTPUT]: 提供可读或可点击的设置行，详情随可用宽度换行。
+ * [POS]: 手机设置页面与资源目录的共享行布局。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import React from 'react';
 import { Text, View, StyleSheet } from 'react-native';
 import { SettingsListGroup } from './controls';
@@ -11,6 +16,7 @@ export function SettingsRow({
   label,
   subtitle,
   subtitleLines,
+  detail,
   value,
   icon,
   leading,
@@ -22,6 +28,7 @@ export function SettingsRow({
   label: string;
   subtitle?: string;
   subtitleLines?: number;
+  detail?: React.ReactNode;
   value?: React.ReactNode;
   icon?: IconName;
   leading?: React.ReactNode;
@@ -44,7 +51,7 @@ export function SettingsRow({
     ) : null;
   const content = (
     <SettingsListGroup.ItemContent
-      style={[styles.body, value != null && styles.bodyWithValue]}
+      style={[styles.body, value != null && !detail && styles.bodyWithValue]}
     >
       <SettingsListGroup.ItemTitle style={styles.label} numberOfLines={1}>
         {label}
@@ -58,6 +65,7 @@ export function SettingsRow({
           {subtitle}
         </SettingsListGroup.ItemDescription>
       ) : null}
+      {detail}
     </SettingsListGroup.ItemContent>
   );
   const valueSlot =
@@ -88,7 +96,7 @@ export function SettingsRow({
     return (
       <View testID={testID} style={styles.row}>
         <HapticPressable
-          accessibilityLabel={label}
+          accessibilityLabel={detail ? undefined : label}
           accessibilityRole="button"
           onPress={onPress}
           style={({ pressed }) => [
@@ -108,7 +116,7 @@ export function SettingsRow({
   return onPress ? (
     <SettingsListGroup.Item
       testID={testID}
-      accessibilityLabel={label}
+      accessibilityLabel={detail ? undefined : label}
       accessibilityRole="button"
       onPress={onPress}
       style={styles.row}

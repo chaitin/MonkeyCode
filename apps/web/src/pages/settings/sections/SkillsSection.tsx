@@ -1,11 +1,13 @@
 /**
- * [INPUT]: 依赖当前资源的成员写入策略。 依赖设置仓库、skill-library 检索、共享必填字段、资源卡片与筛选工具栏、默认排序快照、创建向导及宿主文件选择。
+ * [INPUT]: 技能个人目录合入账号草稿，正式资源沿用执行目录。 依赖当前资源的成员写入策略。 依赖设置仓库、skill-library 检索、共享必填字段、资源卡片与筛选工具栏、默认排序快照、创建向导及宿主文件选择。
  * [OUTPUT]: 导出 SkillsSection；共享目录按名称、命令、描述和标签展示，卡片描述最多两行，列表一行；管理菜单与默认开关分区，完整内容在详情查看。
- * [POS]: 设备身份缺少账号目录写权限时，目录编辑交给主窗口。手动新建要求填写技能指令；编辑已有包时可保留空正文。远程设备支持手动创建，本机另提供包导入与替换。创建成功后展示个人目录。
- *        本次停留期间开关留在原位，重进分区按最新默认值排序；筛选始终读取实时状态。无缓存时区分同步、失败与空分类；账号故障由工作台提示一次。
+ * [POS]: 设备身份缺少账号目录写权限时，目录编辑交给主窗口。手动新建要求填写技能指令；编辑已有包时可保留空正文。远程设备支持手动创建，本机另提供包导入与替换。创建成功后展示个人目录。 审核中的技能正文来自作者详情的完整草稿。
+ *        本次停留期间开关留在原位，重进分区按最新默认值排序；筛选始终读取实时状态。首次同步等待正式目录，失败时显示作者摘要；账号故障由工作台提示一次。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { resourceEditVersion } from '@monkeyai/protocol/resource-reviews'
+import { ResourceReviewContext, DraftReadError, useDraftRows } from '../ResourceReviews'
+import { useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { readDraftLinks, reconcileDraft } from '@/features/sessions/skill-draft-links'
@@ -31,7 +33,7 @@ import { Markdown } from '@/shared/markdown/Markdown'
 import { useResourcePolicy } from '../ResourcePolicy'
 import { ResourceActions, ResourceDeleteDialog, ResourceDetailsDialog, ResourceDialog, useResourceDetail } from '../ResourceEditor'
 import { ResourceTextField, ResourceTextareaField } from '../ResourceForm'
-import { ResourceCreateButton, ResourceEmpty, ResourceList, ResourceRow, ResourcePage } from '../ResourceList'
+import { ResourceCatalogStatus, ResourceCreateButton, ResourceEmpty, ResourceList, ResourceRow, ResourcePage } from '../ResourceList'
 import { ResourceCreateWizard } from '../ResourceCreateWizard'
 import { TagBadges } from '../TagFilter'
 import { ResourceToolbar } from '../ResourceToolbar'
@@ -66,7 +68,7 @@ export function SkillsSection() {
     return () => checks.abort()
   }, [remote, draftScope, ready])
   const userId = useAuth((s) => s.account?.user.id)
-  const { config, loading, error, catalogReadOnly } = useSettingsData()
+  const { config, error, catalogReadOnly } = useSettingsData()
   const accountKey = useAuth((s) => [s.account?.user.id, s.account?.server?.url].join('\n'))
   const packages = useSettings(s => s.skillPackages)
   const retrySkill = useSettings(s => s.retrySkill)
@@ -78,7 +80,8 @@ export function SkillsSection() {
   const listRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const deferredText = useDeferredValue(query.text)
-  const entries = useMemo(() => config ? indexSkills(config, userId) : [], [config?.server.skills, config?.skills, userId])
+  const { inventory: authorItems } = useContext(ResourceReviewContext)
+  const entries = useMemo(() => config ? indexSkills(config, userId, authorItems) : [], [config?.server.skills, config?.skills, userId, authorItems])
   const defaultOrder = useResourceDefaultOrder(accountKey, entries, entry => config?.resourcePreferences.enabled[entry.id] === true)
   const counts = useMemo(() => { const counts = { team: 0, mine: 0, shared: 0 }; for (const entry of entries) counts[entry.category]++; return counts }, [entries])
   const result = useMemo(() => querySkills(entries, { ...query, text: deferredText }, config?.resourcePreferences.enabled, defaultOrder), [entries, query, deferredText, config?.resourcePreferences.enabled, defaultOrder])
@@ -144,19 +147,22 @@ export function SkillsSection() {
       if (active.current) setPicking(false)
     }
   }
+  const personalIds = useMemo(() => new Set(entries.flatMap(entry => entry.category === 'mine' && entry.server ? [entry.server.id] : [])), [entries])
+  const drafts = useDraftRows(query.source === 'mine', query.text, query.defaultOnly, personalIds)
   const actions = <>
     <RefreshResources kind="skill" />
     {catalogReadOnly
       ? <ManageInMain section="skills" />
-      : <ResourceCreateButton label={t('settings.skills.create')} disabled={!canWrite || !config || picking}
+      : <ResourceCreateButton memberWrite label={t('settings.skills.create')} disabled={!config || picking}
           onClick={() => remote ? setEditing({ id: null }) : setCreating(true)} />}
   </>
   const sharedRecovery = recoveryAction(config) && accountErrorAction(config, catalogStatus?.error)
   const retryCatalog = !sharedRecovery && <Button size="sm" variant="outline" disabled={refreshing} onClick={() => { setRefreshing(true); void syncNow('skill').catch(error => {
     if (active.current) notifyError(error)
   }).finally(() => setRefreshing(false)) }}>{t('settings.resources.reload')}</Button>
-  if (loading && !config) return <ResourcePage section="skills" actions={actions}><SectionLoading /></ResourcePage>
-  if (!config) return <ResourcePage section="skills" actions={actions}><SectionHint>{error ?? t('settings.common.loadError')}</SectionHint></ResourcePage>
+  if (!config) return <ResourcePage section="skills" actions={actions}>
+    <ResourceCatalogStatus error={error} />
+  </ResourcePage>
   const viewing = entries.find(entry => entry.server?.id === viewingId)
   return (
     <ResourcePage section="skills" actions={actions}>
@@ -170,23 +176,25 @@ export function SkillsSection() {
         <ResourceToolbar textKey="settings.skills" searchLabel={t('settings.skills.search')}
           placeholder={t(query.source === 'team' ? 'settings.skills.searchWithTags' : 'settings.skills.search')}
           value={query.text} onChange={text => filter({ ...query, text })}
-          showSearch={counts[query.source] > 0 || filtered} filtered={filtered} onClear={() => filter(emptySkillQuery(query.source))}
+          showSearch={counts[query.source] > 0 || query.source === 'mine' && drafts.extra > 0 || filtered} filtered={filtered} onClear={() => filter(emptySkillQuery(query.source))}
           defaults={{ checked: query.defaultOnly, onChange: defaultOnly => filter({ ...query, defaultOnly }) }}
           tags={query.source === 'team' ? { textKey: 'settings.skills', loadTags: getSkillTags, available: teamTags, counts: tagCounts, untagged: result.untagged, selected: query.tags, onChange: tags => filter({ ...query, tags }) } : undefined}>
           <TabsList aria-label={t('settings.skills.categoriesLabel')}>
             {RESOURCE_CATEGORIES.map(category => <TabsTrigger key={category} value={category} aria-label={t('settings.skills.categories.' + category)} className="gap-2">
               {t('settings.skills.categories.' + category)}
-              <span aria-hidden="true" className="resource-category-count">{catalogPending || catalogFailed ? '\u00a0' : counts[category]}</span>
+              <span aria-hidden="true" className="resource-category-count">{catalogPending || catalogFailed ? '\u00a0' : counts[category] + (category === 'mine' ? drafts.extra : 0)}</span>
             </TabsTrigger>)}
           </TabsList>
         </ResourceToolbar>
         {RESOURCE_CATEGORIES.map(category => <TabsContent key={category} value={category}>
           {category === query.source && <div className="flex min-w-0 flex-col gap-3">
+            {category === 'mine' && <DraftReadError />}
             <div ref={listRef}>
               {category==='mine' && !remote && !query.defaultOnly && links.filter(l=>l.name.toLowerCase().includes(query.text.toLowerCase())).map(l=><button key={JSON.stringify([l.session,l.dir])} className="flex w-full items-center justify-between rounded-lg border p-3" onClick={()=>void navigate('/sessions/'+encodeURIComponent(l.session))}><strong>{l.name}</strong><span className="text-xs text-muted-foreground">{t('skillDraft.returnToChat')}</span></button>)}
+              {catalogFailed && drafts.rows.length > 0 && <ResourceList onEditDraft={canWrite && !catalogReadOnly ? id => setEditing({ id }) : undefined} drafts={drafts.rows} label={t('settings.skills.categories.mine')}>{null}</ResourceList>}
               {catalogPending ? <div className="resource-empty"><SectionLoading /></div>
                 : catalogFailed ? <ResourceEmpty title={t('settings.skills.catalogLoadFailed')} actions={retryCatalog} />
-                : <ResourceList label={t('settings.sections.skills')} empty={!total}
+                : <ResourceList onEditDraft={canWrite && !catalogReadOnly ? id => setEditing({ id }) : undefined} drafts={drafts.rows} label={t('settings.sections.skills')} empty={!total}
                 emptyIcon={<HugeiconsIcon icon={filtered ? Search01Icon : BookOpen01Icon} />}
                 emptyText={t(!filtered ? 'settings.skills.empty.' + query.source : query.defaultOnly && !query.text && !query.tags.length ? 'settings.skills.noDefaults' : 'settings.skills.noMatches')}>
                 {visible.map(entry => {
@@ -194,7 +202,7 @@ export function SkillsSection() {
                   const state = packages[entry.id]
                   const defaultUse = config.resourcePreferences.enabled[entry.id] === true
                   const failed = skill && defaultUse && state?.packageVersion === skill.version && state.status === 'failed'
-                  return <ResourceRow key={entry.id} data-skill-row icon={BookOpen01Icon}
+                  return <ResourceRow key={entry.id} data-skill-row reviewId={skill?.id} icon={BookOpen01Icon}
                     name={skillLabel(entry.command, entry.name)} nameContent={<SkillName command={entry.command} name={entry.name} primary="name" />}
                     description={entry.description} user={skill ? skill.user ?? null : undefined} metadata={skill ? resourceSharingSummary(skill, t) : undefined}
                     onOpen={skill ? () => setViewingId(skill.id) : undefined}
@@ -319,7 +327,13 @@ function SkillDialog({ id, onCreated, onClose }: { id: string | null; onCreated?
     let active = true
     setLoaded(false)
     setManifestError(null)
-    if (id && state.detail)
+    if (id && state.detail?.resource.draft) {
+      const { name, description, draft } = state.detail.resource
+      if (typeof draft.content === 'string') {
+        setForm({ name, description: description ?? '', content: draft.content })
+        setLoaded(true)
+      } else setManifestError(new Error('invalid_resource_review_response'))
+    } else if (id && state.detail)
       void getManifest(id)
         .then((value) => {
           if (!active) return
@@ -336,7 +350,7 @@ function SkillDialog({ id, onCreated, onClose }: { id: string | null; onCreated?
   }, [id, state.detail, getManifest])
   const validName = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(form.name.trim())
   return (
-    <ResourceDialog memberWrite
+    <ResourceDialog review={state.detail?.resource} memberWrite
       title={t(id ? 'settings.skills.edit' : 'settings.skills.create')}
       onClose={onClose}
       onSaved={id ? undefined : onCreated}
@@ -345,7 +359,7 @@ function SkillDialog({ id, onCreated, onClose }: { id: string | null; onCreated?
       reload={id ? state.reload : undefined}
       validateFields
       valid={!id || loaded}
-      onSave={() => (id ? save('skill', form, id, state.detail!.etag) : create(form))}
+      onSave={() => (id ? save('skill', form, id, resourceEditVersion(state.detail)) : create(form))}
     >
       <ResourceTextField id="skill-name" label={t('settings.resources.name')} value={form.name} maxLength={64}
         issue={validName ? undefined : t('settings.skills.nameHint')} onChange={event => setForm({ ...form, name: event.target.value })} />

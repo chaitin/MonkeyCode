@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖合成账号、设备票据、ACP 与 HTTP 请求替身。
- * [OUTPUT]: 验证策略查询的账号归属、等待令牌时取消和旧接口回退，以及默认资源单项提交与用量展示。
+ * [OUTPUT]: 验证成员策略、草稿和历史查询的账号隔离、旧接口回退、默认资源提交和用量展示。
  * [POS]: 手机端设置接口的契约回归。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -34,6 +34,7 @@ jest.mock('../src/api/http', () => ({
   requestJson: jest.fn(),
 }));
 import { ApiError, requestJson } from '../src/api/http';
+import { readEditableDraft, saveEditableDraft, readPersonalInventory, readReviews } from '../src/api/resource-reviews';
 import { auth } from '../src/auth/session';
 import {
   fetchCreditAccount,
@@ -79,6 +80,59 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockTarget = 'machine';
   mockSession = { serverUrl: 'https://server.example', userId: 'me' };
+});
+
+test('六类草稿按原资源 ID 更新，只发改动字段，审核单失效时不写入', async () => {
+  for (const kind of ['model', 'rule', 'skill', 'expert', 'kb', 'connector'] as const) {
+    const ref = { kind, id: 'resource', approvalId: 'approval' };
+    const row = { id: ref.id, approval_id: 'approval', review_status: 'rejected', ownership_type: 'user', has_effective_content: kind === 'kb', revision: 7,
+      name: '正式名称', draft: { name: '草稿名称', display_name: '草稿名称', description: '', content: '完整正文', prompt: '指令',
+        base_url_redacted: true, url_redacted: true, api_key_configured: true } };
+    const writes: unknown[] = [];
+    mockRequest.mockImplementation(async (_url, options) => {
+      if (options.method !== 'PUT') {
+        options.onResponseHeaders({ get: () => kind === 'kb' ? '"7"' : null });
+        return row;
+      }
+      writes.push({ body: options.body, headers: options.headers });
+      return { id: ref.id, resource_id: ref.id, approval_id: 'next' };
+    });
+    const account = accountIdentity(), draft = await readEditableDraft(account, ref);
+    const key = kind === 'model' ? 'display_name' : 'name';
+    expect(draft.fields.find(f => f.key === key)?.value).toBe('草稿名称');
+    await saveEditableDraft(account, ref, draft, { [key]: '改名' });
+    expect(writes).toEqual([{ body: { [key]: '改名' }, headers: kind === 'kb' ? { 'If-Match': '"7"' } : {} }]);
+    row.approval_id = 'superseded';
+    await expect(saveEditableDraft(account, ref, draft, { [key]: '旧表单' })).rejects.toThrow('resource_draft_changed');
+    expect(writes).toHaveLength(1);
+  }
+  mockRequest.mockReset();
+});
+test('个人草稿按资源类型读取，审核记录独立分页并识别旧服务端', async () => {
+  const signal = new AbortController().signal;
+  mockRequest.mockResolvedValueOnce({ items: [{ id: 'book', name: '文档库', review_status: 'rejected',
+    has_effective_content: false, approval_id: 'request', reason: '补充说明' }], total: 1 });
+  await expect(readPersonalInventory(accountIdentity(), 'kb', signal)).resolves.toEqual([
+    { id: 'book', name: '文档库', status: 'rejected', effective: false, approvalId: 'request', reason: '补充说明' },
+  ]);
+  expect(mockRequest.mock.calls[0]).toEqual(['https://server.example/api/v1/resources/mine?resource_type=kb&page_size=100&page=1',
+    { token: 'account-token', signal, noRedirect: true }, 'resources/reviews']);
+  mockRequest.mockResolvedValueOnce({ items: [], total: 20 });
+  await expect(readReviews(accountIdentity(), 2, signal)).resolves.toEqual({ items: [], total: 20, unsupported: false });
+  expect(mockRequest.mock.calls[1][0]).toBe('https://server.example/api/v1/approvals?page=2&page_size=20');
+  mockRequest.mockRejectedValueOnce(new ApiError('old server', 404));
+  await expect(readReviews(accountIdentity(), 1)).resolves.toMatchObject({ unsupported: true });
+  mockRequest.mockRejectedValueOnce(new ApiError('forbidden', 403));
+  await expect(readReviews(accountIdentity(), 1)).rejects.toThrow('forbidden');
+});
+test('分享审核拒绝其他申请人的记录，账号切换后丢弃在途响应', async () => {
+  mockRequest.mockResolvedValueOnce({ total: 1, items: [{ requester_id: 'other', summary: {}, waiting_for_content: false }] });
+  await expect(readReviews(accountIdentity(), 1)).rejects.toThrow('invalid_resource_review_response');
+  mockRequest.mockImplementationOnce(async () => {
+    mockSession = { ...mockSession, userId: 'other' };
+    return { items: [], total: 0 };
+  });
+  await expect(readPersonalInventory(accountIdentity(), 'skill')).rejects.toThrow('账号已切换');
 });
 test('billing account rejects mismatched users rather than showing zero', async () => {
   mockRequest.mockResolvedValue({

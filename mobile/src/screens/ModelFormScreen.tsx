@@ -41,6 +41,7 @@ import { useStyles, useTheme } from '../ui/ThemeProvider';
 import { showToast } from '../ui/toast';
 import { requestSettings, type ModelTestResult } from '../api/settings';
 import { useUI } from '../store/ui';
+import { ReviewFeedback } from '../ui/settings/ReviewFeedback';
 import { useT } from '../i18n/LocaleProvider';
 
 /** 最大输出档位文字：8000 → 「8K」，6000 → 「6K」。上下文走 formatContextWindow。 */
@@ -200,6 +201,8 @@ export function ModelFormScreen({
       modelId: upstream.trim(),
       protocol,
       baseUrl: baseUrl.trim(),
+      baseUrlRedacted: savedModel?.baseUrlRedacted,
+      draftApprovalId: savedModel?.draftApprovalId,
       apiKey: apiKey.trim(),
       contextWindow,
       maxOutputTokens: maxOutput,
@@ -212,6 +215,8 @@ export function ModelFormScreen({
       upstream,
       protocol,
       baseUrl,
+      savedModel?.baseUrlRedacted,
+      savedModel?.draftApprovalId,
       apiKey,
       contextWindow,
       maxOutput,
@@ -352,6 +357,7 @@ export function ModelFormScreen({
           testID="model-form-basic"
         >
             <View style={styles.stack}>
+              {savedModel?.review && <ReviewFeedback {...savedModel.review} />}
               <Field
                 label={t('modelForm.displayName')}
                 error={
@@ -412,7 +418,7 @@ export function ModelFormScreen({
                   testID="model-form-base-url"
                   value={baseUrl}
                   onChangeText={setBaseUrl}
-                  placeholder="https://api.example.com/v1"
+                  placeholder={savedModel?.baseUrlRedacted ? t('reviews.keepRedacted') : 'https://api.example.com/v1'}
                   placeholderTextColor={theme.color.textFaint}
                   autoCorrect={false}
                   autoCapitalize="none"

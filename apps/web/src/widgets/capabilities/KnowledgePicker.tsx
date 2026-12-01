@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖当前账号、知识库分页查询与共享图标、当前会话或草稿的已选库。
- * [OUTPUT]: 提供知识库多选面板。只读时保留搜索、翻页和重试，禁用选择、清空和管理入口。
+ * [OUTPUT]: 提供已发布知识库的分页多选面板。只读时保留搜索、翻页和重试。
  * [POS]: composer 的账号资源入口；不读取连接器开关，保存确认后才更新选中态。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -80,7 +80,7 @@ function AccountKnowledgePicker({ ids, requiredIds = [], disabled, onChange, onM
       </div>}
       <div className="capability-list" aria-busy={searching || pending}>
         {searching && !state.data && <div role="status" className="capability-note flex items-center gap-2"><Spinner className="size-4" />{t('session.loading')}</div>}
-        {state.data?.knowledge_bases.map(item => <DropdownMenuCheckboxItem key={item.id} checked={ids.includes(item.id)} closeOnClick={false}
+        {state.data?.knowledge_bases.filter(item => item.has_effective_content !== false).map(item => <DropdownMenuCheckboxItem key={item.id} checked={ids.includes(item.id)} closeOnClick={false}
           label={item.name} className="capability-choice" disabled={requiredIds.includes(item.id) || busy || searching || Boolean(state.error) || !ids.includes(item.id) && (!item.enabled || ids.length >= KNOWLEDGE_SELECTION_LIMIT)}
           onCheckedChange={checked => { void choose(checked ? [...ids, item.id] : ids.filter(id => id !== item.id)) }}>
           <span className="capability-initial" aria-hidden="true"><KnowledgeBaseIcon kb={item} /></span>
@@ -89,7 +89,7 @@ function AccountKnowledgePicker({ ids, requiredIds = [], disabled, onChange, onM
             <span className="capability-description">{t('settings.knowledgeBases.counts', { learned: item.learned_count, total: item.document_count })}</span>
           </span>
         </DropdownMenuCheckboxItem>)}
-        {!state.loading && !state.error && !state.data?.knowledge_bases.length && <p className="capability-empty">{t(query ? 'capabilities.noMatches' : 'settings.knowledgeBases.empty')}</p>}
+        {!state.loading && !state.error && !state.data?.knowledge_bases.some(item => item.has_effective_content !== false) && <p className="capability-empty">{t(query ? 'capabilities.noMatches' : 'settings.knowledgeBases.empty')}</p>}
       </div>
       {state.data && (state.data.total_count > KNOWLEDGE_PAGE_SIZE || page > 1) && <div className="flex items-center justify-between gap-2 px-3 py-2">
         <Button size="xs" variant="ghost" disabled={searching || page === 1} onClick={() => setPage(value => value - 1)}>{t('settings.knowledgeBases.previous')}</Button>

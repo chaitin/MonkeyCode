@@ -16,6 +16,13 @@ Android／iOS 本机崩溃日志由原生 `MonkeyCrashLogs` 管理，反馈页�
 
 - `src/api/`、`src/lib/contract.ts`：REST 请求、边界解码与归一；不要用类型断言代替运行时校验。
 - `src/api/http.ts`：调用方提前取消时返回 AbortError，等待账号令牌期间取消的请求不会发出。
+- `src/api/models.ts`、`tests/models-api.test.ts`：模型目录按原始行数翻页。首版草稿仅出现在作者清单，变更待审的已发布模型仍可选择。
+- `src/api/resource-reviews.ts`：以当前登录账号读取本人草稿和分页审核记录。旧服务端缺少历史接口时提示版本不支持。 重提前核对审核单和正式版本，仅 PUT 改动的字段。
+- `src/ui/settings/ResourceDrafts.tsx`：账号切换与回到前台时重读本人清单。保留设备目录尚未同步的正式条目，未发布条目可按审核单打开草稿编辑器。目录外条目分批展开。
+- `src/ui/settings/ResourceDraftEditor.tsx`：回填作者详情中的草稿。允许修改该类资源的文本字段，保存后刷新审核状态。 直接显示详情中的审核意见。
+- `src/ui/settings/ReviewFeedback.tsx`：目录、记录和编辑器共用状态、意见与可选中的审核单号。
+- `src/screens/ResourceReviewsScreen.tsx`：六类资源共用的审核记录页，按申请展示结果、接收对象和撤回状态。 创建或修改记录可打开对应草稿。
+- `tests/resource-reviews-screen.test.tsx`：验证六类申请的列表展示、逐对象撤回、旧服务端提示与账号切换后丢弃旧响应。 验证从驳回记录修改知识库简介。
 - `src/api/settings.ts`：按当前账号令牌查询成员资源策略，旧接口回退提交回执。 读取目录校验必选项，提交单个设备默认开关。旧设备提示升级。
 - `src/store/settings.ts`：模型和规则设置共用页面级策略查询，账号变更使旧响应失效。
 - `src/api/environments.ts`：云电脑列表只读，按每页 100 项、上限 10 页拉取并以 `machine_id` 给设备打标；授权不含 `environment:read` 或返回 403/404 时本次登录跳过，读取失败保留上一次标记，任何失败都不影响设备目录与连接。
@@ -40,7 +47,7 @@ Android／iOS 本机崩溃日志由原生 `MonkeyCrashLogs` 管理，反馈页�
 - `src/components/SessionRow.tsx`：项目任务列表行及状态／时间呈现的共享实现；旧 SessionsScreen、账号 HeaderMenu、底部 Tab、Modal TaskDrawer 和未挂载的多选操作条已移除，侧栏类型直接归 TaskSidebar。权限入口只保留当前两档开关，不保留旧执行模式列表弹层。
 - `src/screens/DirectoryScreen.tsx`：目录采用连续滚动列表，触底按服务端游标和 revision 续读并追加，不展示页码与翻页按钮；续读失败保留已载入条目并提供重试，目录发生变化时重新读取。目录快捷 pill 行最前为返回上一层，使用服务端 parent 路径并从第一页读取；根目录、未取得父目录及加载中均禁用，不能凭字符串猜测跨平台父路径。
 - `src/ui/native-navigation.ts`：空白新建与任务对话共用一个主页面；切换任务仅更新参数，设置及其二级页、工作区保留原生 push/pop 和返回手势；独立账号管理通过 `returnTo` 区分登录根页，直接返回进入前的对话；设置展示当前用户资料，账号切换入口仍在侧栏。
-- `src/screens/SettingsScreen.tsx`、`ResourceSettingsScreen.tsx`、`src/lib/settings-resources.ts`：设置首页用户信息和积分为独立 HeroUI 卡片，头像采用分组卡片圆角的一半，不标注「当前账号」；今日消耗及剩余／总额度以精确整数计算后四舍五入为两位小数。对话形象入口订阅用户与助手昵称，并在行尾显示「我的角色名 / AI 角色名」；隐藏任务通知入口。五类 AI 资源数量在行尾按「个人 N / 分享 N / 系统 N」展示，数量与列表共用归属分类和去重规则；专家、技能、规则、连接器按个人、分享、系统各聚合一张卡片，分享者信息保留在副标题。技能与可选规则的默认开关是行内尾随控件（`SettingsRow.trailing`），位于展开箭头左侧，不再单独占一行；行级点击区与开关各自承担无障碍语义，必选规则不显示开关；页头说明写明开关只作用于当前连接的执行设备。资源列表用 `useDeferredMount` 在首帧之后挂载，先进页面并显示 HeroUI Spinner，长列表不阻塞原生转场。创建或编辑资源后同步刷新已挂载的目录与计数。
+- `src/screens/SettingsScreen.tsx`、`ResourceSettingsScreen.tsx`、`src/lib/settings-resources.ts`：设置首页用户信息和积分为独立 HeroUI 卡片，头像采用分组卡片圆角的一半，不标注「当前账号」；今日消耗及剩余／总额度以精确整数计算后四舍五入为两位小数。对话形象入口订阅用户与助手昵称，并在行尾显示「我的角色名 / AI 角色名」；隐藏任务通知入口。五类 AI 资源数量在行尾按「个人 N / 分享 N / 系统 N」展示，数量与列表共用归属分类和去重规则；专家、技能、规则、连接器按个人、分享、系统各聚合一张卡片，分享者信息保留在副标题。技能与可选规则的默认开关是行内尾随控件（`SettingsRow.trailing`），位于展开箭头左侧，不再单独占一行；行级点击区与开关各自承担无障碍语义，必选规则不显示开关；页头说明写明开关只作用于当前连接的执行设备。资源列表用 `useDeferredMount` 在首帧之后挂载，先进页面并显示 HeroUI Spinner，长列表不阻塞原生转场。创建或编辑资源后同步刷新已挂载的目录与计数。 修改已发布规则前重读作者详情，核对正式版本、审核单和草稿正文。
 - `src/components/ConversationDrawer.tsx`、`TaskSidebar.tsx`：侧栏打底、对话浮层使用原生水平手势与 Reanimated 跟手，等比缩至 90% 高度；`drawer-motion.ts` 统一指数曲线与设备策略，仅 iPhone 通过 `ConversationBlur.tsx` 和本地 `MonkeyConversationBlur` 连续模糊至 10%，其他平台不透明度从 100% 降至 30%；Android 仅在抽屉活动期间缓存正文子层的硬件纹理，动画的圆角／阴影祖先不进入缓存，关闭后释放；抽屉活动期间暂停正文背景模糊，回位后恢复；输入区和二级页不接管；页面、草稿与侧栏列表保持挂载，开合不触发数据刷新；侧栏本体共享横向收回手势，搜索编辑区使用原生手势边界；`drawer-gesture.tsx` 将手势作用域共享到独立主页面，表格、代码块和输入区在 UI 线程声明触摸归属，父级在激活前拒绝这些手势，不能只依赖跨原生手势域的等待关系；设备 sheet 保持侧栏展开；切换任务先在消息区绘制 loading，布局确认后选择目标并收起，数据可以后台加载，但消息区必须等收起动画完成后才挂载渲染；现有任务之间切换保留标题栏和原生输入框，仅重建消息区，草稿、附件与异步回调按任务隔离；设置等二级导航等浮层回位完成后执行。鸿蒙独立 Surface 复用侧栏内容与 Modal 宿主，通过共享进度同步对话透明度，关闭或卸载时复原。
 - HeroUI 组合遵循 [组件规范](docs/UI-COMPOSITION.md)：操作文字放 `Button.Label`，列表内容用 `ListGroup` 子组件，表单状态通过 `TextField` 上下文传递；不要把普通点击区包装成列表项。原生页面和 sheet 的 Portal 宿主保持隔离。
 - `src/ui/motion.ts`：动效读取应用偏好与实时系统 Reduce Motion 的合并结果；系统状态不得持久化成应用设置。HeroUI 使用 Provider 动画接口，自定义动画使用同一 hook；`theme.elevation` 是自定义输入卡片的唯一阴影来源，HeroUI 浮层不叠加自定义阴影。

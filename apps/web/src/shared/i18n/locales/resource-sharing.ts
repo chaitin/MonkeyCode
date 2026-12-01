@@ -1,11 +1,34 @@
 /**
  * [INPUT]: 依赖账号资源的分享回执、接收对象和所有者语义。
- * [OUTPUT]: 覆盖提交前的写入与共享限制。 提供中英文分享弹窗、审核与逐项授权结果文案。
+ * [OUTPUT]: 提供中英文写入限制、分享授权和审核文案。卡片短标签区分首次发布与修改；页头区分个人资源写入和共享扩权，窄栏提供限制详情入口。
  * [POS]: 由两种基础语言的设置词表挂载到 resources.sharing。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 
 export const resourceSharingZh = {
+  comment: "审核意见",
+  noComment: "未填写审核意见",
+  ticket: "审核单号",
+  copyTicket: "复制审核单号",
+  cardReview: {
+    firstPublication: { pending: "发布待审核", rejected: "发布被驳回" },
+    revision: { pending: "修改待审核", rejected: "修改被驳回" },
+  },
+  firstPublication: "首次发布",
+  revision: "修改已发布版本",
+  shareRequest: "分享申请",
+  permissionRequest: "权限变更申请",
+  submittedName: "送审名称",
+  requestedAccess: "申请权限",
+  currentAccess: "当前权限",
+  noAccess: "无直接授权",
+  keepRedacted: "留空保留已保存的值",
+  review: { pending: '待审核', rejected: '已驳回', approved: '审核通过' },
+  published: '已发布',
+  reviewHistory: '分享审核记录',
+  historyUnsupported: '当前服务端不支持查看分享审核记录。',
+  noReviews: '暂无分享审核记录',
+  reviewLoadFailed: '未能读取审核记录。',
   action: '共享',
   title: '共享“{{name}}”',
   description: '接收者可使用资源，不能编辑或转共享。',
@@ -61,6 +84,7 @@ export const resourceSharingZh = {
   revokeHint: '取消共享仅撤销这条授权；用户仍可能通过其他分组或单独授权访问。',
   skippedBooks: "以下知识库未随专家分享：{{names}}",
   replaceGrants: "这里显示已生效的授权。保存时，本次选择会替换该知识库此前的待审分享申请。",
+  restriction: { compact: "操作受限", write: "个人资源禁止新建和修改", share: "禁止新增共享或提高权限", both: "个人资源禁止新建、修改或扩大共享" },
   writeDenied: "管理员已禁止创建或修改此类个人资源。",
   writeApproval: "创建或修改此类个人资源需要管理员审核。",
   shareDenied: "管理员已禁止新增共享或提高权限。你仍可撤销共享或降低权限。",
@@ -75,6 +99,29 @@ export const resourceSharingZh = {
 }
 
 export const resourceSharingEn = {
+  comment: "Review notes",
+  noComment: "No review notes provided",
+  ticket: "Review ID",
+  copyTicket: "Copy review ID",
+  cardReview: {
+    firstPublication: { pending: "Publication pending", rejected: "Publication rejected" },
+    revision: { pending: "Revision pending", rejected: "Revision rejected" },
+  },
+  firstPublication: "First publication",
+  revision: "Revision to published version",
+  shareRequest: "Share request",
+  permissionRequest: "Permission change",
+  submittedName: "Submitted name",
+  requestedAccess: "Requested access",
+  currentAccess: "Current access",
+  noAccess: "No direct grant",
+  keepRedacted: "Leave blank to keep the saved value",
+  review: { pending: 'Pending review', rejected: 'Rejected', approved: 'Approved' },
+  published: 'Published',
+  reviewHistory: 'Share review history',
+  historyUnsupported: 'This server does not support share review history.',
+  noReviews: 'No share review records',
+  reviewLoadFailed: 'Could not load review records.',
   action: 'Share',
   title: 'Share “{{name}}”',
   description: 'Recipients can use this resource, but cannot edit or reshare it.',
@@ -130,6 +177,7 @@ export const resourceSharingEn = {
   revokeHint: 'Revoking removes only this grant. Users may still have access through other groups or individual grants.',
   skippedBooks: "Knowledge bases excluded from sharing: {{names}}",
   replaceGrants: "This list shows active permissions. Saving replaces earlier pending sharing requests for this knowledge base with your selection.",
+  restriction: { compact: "Admin limits", write: "Personal resource creation and edits disabled", share: "New shares and access upgrades disabled", both: "Personal resource creation, edits and access increases disabled" },
   writeDenied: "Your administrator has disabled creating or editing this type of personal resource.",
   writeApproval: "Creating or editing this type of personal resource requires administrator approval.",
   shareDenied: "Your administrator has disabled new shares and access upgrades. You can still revoke or reduce existing access.",

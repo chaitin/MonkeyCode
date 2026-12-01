@@ -1,4 +1,9 @@
-/** Persist previously opened resource bodies, isolated by account, device and config revision. */
+/**
+ * [INPUT]: 依赖资源详情读取函数、账号设备范围和 ResourceCache。
+ * [OUTPUT]: 提供详情缓存、加载状态、错误和刷新方法。
+ * [POS]: 已打开的正式资源按账号、设备与配置版本缓存。审核单编辑独立读取作者详情。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import { useCallback, useEffect, useState } from 'react';
 import type {
   ExpertDetailsView,

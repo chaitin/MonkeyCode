@@ -15,7 +15,7 @@ jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest'),
 );
 jest.mock('../src/auth/session', () => ({
-  auth: { current: () => ({ userId: 'me' }) },
+  auth: { onChange: () => () => {}, current: () => ({ userId: 'me' }) },
 }));
 jest.mock('../src/api/settings', () => ({
   accountIdentity: () => 'account',
@@ -372,5 +372,21 @@ test('规则返回审核单时显示回执单号', async () => {
     expect(save).toBeDefined();
     await act(async () => save!.props.onPress());
     expect(showToast).toHaveBeenCalledWith('已提交审核 (review-123)');
+  } finally { await act(async () => tree.unmount()); }
+});
+
+test('规则保存前核对当前草稿，同一正式版本下的草稿变更会阻止覆盖', async () => {
+  const snapshot = (name: string) => ({ etag: '"3"', resource: { id: 'mine', name: '正式名称', content: '正式正文', approval_id: 'ticket', draft: { name, content: '待审正文' } } });
+  const request = jest.mocked(requestSettings);
+  request.mockClear();
+  request.mockResolvedValueOnce(snapshot('待审名称')).mockResolvedValueOnce(snapshot('另一端新名称'));
+  const tree = await mountScreen(<ResourceSettingsScreen page="rules" resourceId="mine" machineId="draft-device" deviceName="电脑" onBack={() => {}} onSelect={() => {}} />);
+  try {
+    const fields = tree.root.findAllByType(SettingsInput);
+    expect(fields.map(field => field.props.value)).toEqual(['待审名称', '待审正文']);
+    await act(async () => fields[1]!.props.onChangeText('修改正文'));
+    await act(async () => { await tree.root.findAllByType(SettingsButton).find(button => button.props.disabled === false)!.props.onPress(); });
+    expect(request.mock.calls.map(call => call[1])).toEqual(['_monkeyai/resources/get', '_monkeyai/resources/get']);
+    expect(fields[1]!.props.value).toBe('修改正文');
   } finally { await act(async () => tree.unmount()); }
 });

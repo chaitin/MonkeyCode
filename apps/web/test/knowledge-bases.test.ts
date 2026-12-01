@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖知识库客户端、真实 React 页面与隔离 DOM，替换账号传输。
- * [OUTPUT]: 验证账号隔离、按类别刷新总数与分页、导入的精确边界及五种失败、只读权限、原生窗口与目录、原 ETag，以及功能缺失空态、网络重试和轮询刷新。
+ * [OUTPUT]: 验证账号隔离、按类别刷新总数与分页、导入的精确边界及五种失败、只读权限、原生窗口与目录、原 ETag，以及功能缺失空态、网络重试和轮询刷新。 修改简介时保留待审名称并使用详情版本。
  * [POS]: 桌面知识库资源接入回归；不写真实服务器。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -77,11 +77,12 @@ test('knowledge UI opens a native window, preserves the catalog and reads docume
   const requests: Record<string, unknown>[] = [], writes: unknown[][] = [], opened: unknown[][] = []
   const countReads: unknown[] = []
   let detailReads = 0
+  let pendingName: string | undefined
   const team = { id: 'team-kb', name: '团队资料', description: '团队文档', ownership_type: 'system', user: { id: 'admin', name: '管理员' }, document_count: 1, learned_count: 1, tags: [], index_job_summary: { pending: 0, running: 0 }, embedding_configured: false }
   const mine = { ...team, id: 'my-kb', name: '个人资料', ownership_type: 'user', user: { id: 'me', name: '我' } }
   const client = {
     list: async (query: Record<string, unknown>) => { if (query.page_size === 1) countReads.push(query.owner); else requests.push(query); return { knowledge_bases: [query.owner === 'mine' ? mine : team], total_count: query.owner === 'mine' ? 3 : query.owner === 'shared' ? 7 : 21, page: query.page, page_size: query.page_size } },
-    get: async () => { detailReads++; return { resource: mine, etag: '"3"' } },
+    get: async () => { detailReads++; return { resource: pendingName ? { ...mine, draft: { name: pendingName, description: '' } } : mine, etag: '"3"' } },
     save: async (...args: unknown[]) => { writes.push(args); return { resource: mine, etag: '"4"' } },
     directory: async () => [{ id: 'doc', kb_id: team.id, title: '指南', status: 'learned', parent_id: 'folder' }, { id: 'folder', title: '参考', node_type: 'folder' }],
     document: async () => ({ id: 'doc', title: '指南', content: '共享正文', source_type: 'text' }),
@@ -166,10 +167,17 @@ test('knowledge UI opens a native window, preserves the catalog and reads docume
     await React.act(async () => { document.querySelector('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })) })
     assert.deepEqual(writes.at(-1), [{ name: mine.name, description: mine.description }, mine.id, '"3"'])
     const before = detailReads
+    pendingName = '审核中的新名称'
     await React.act(async () => { root.render(React.createElement(KnowledgeBaseDialog, { key: 'listed', client, id: mine.id, initial: { ...mine, revision: 8 }, onClose() {}, onSaved() {} })) })
+    const description = document.querySelector<HTMLTextAreaElement>('#kb-description')!
+    assert.equal(description.value, '')
+    await React.act(async () => {
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')!.set!.call(description, '补充简介')
+      description.dispatchEvent(new window.Event('input', { bubbles: true }))
+    })
     await React.act(async () => { document.querySelector('form')!.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })) })
-    assert.equal(detailReads, before)
-    assert.deepEqual(writes.at(-1), [{ name: mine.name, description: mine.description }, mine.id, '"8"'])
+    assert.equal(detailReads, before + 1)
+    assert.deepEqual(writes.at(-1), [{ name: pendingName, description: '补充简介' }, mine.id, '"3"'])
   } finally { await React.act(async () => { root.unmount() }); container.remove() }
 })
 

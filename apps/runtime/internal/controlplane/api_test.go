@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖控制面客户端与 HTTP 替身。
- * [OUTPUT]: 提供令牌刷新、错误字段及分页目录回归测试。
+ * [OUTPUT]: 验证令牌刷新、错误字段和分页目录。整页首版草稿保留分页位置，已生效的修订仍可执行。
  * [POS]: 控制面传输契约验证。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -211,6 +211,35 @@ func TestRefreshListToleratesRowsSkippedByValidate(t *testing.T) {
 	}
 	if got := len(catalog.Current()["models"].([]any)); got != 100 {
 		t.Fatalf("after 304 kept %d models", got)
+	}
+}
+
+func TestRefreshListSkipsUnpublishedBeforeValidation(t *testing.T) {
+	rows := make([]map[string]any, 100)
+	for i := range rows {
+		rows[i] = map[string]any{"id": fmt.Sprint(i), "has_effective_content": false, "review_status": "pending"}
+	}
+	rows = append(rows, map[string]any{"id": "live", "has_effective_content": true, "review_status": "pending"})
+	api, requests := pagedCatalog(t, rows)
+	var catalog Catalog
+	validate := func(doc Document) (Document, error) {
+		for _, value := range doc["models"].([]any) {
+			if value.(map[string]any)["id"] != "live" {
+				t.Fatal("unpublished resource reached the executable directory")
+			}
+		}
+		return doc, nil
+	}
+	for range 2 {
+		if _, err := catalog.RefreshList(context.Background(), api, "/api/v1/models", "models", validate); err != nil {
+			t.Fatal(err)
+		}
+		if len(catalog.Current()["models"].([]any)) != 1 {
+			t.Fatal("missing effective revision from the second page")
+		}
+	}
+	if requests.Load() != 4 {
+		t.Fatalf("expected two complete refreshes, got %d requests", requests.Load())
 	}
 }
 

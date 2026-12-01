@@ -1,6 +1,6 @@
 // [INPUT]: 个人对话模型的写入参数。
 // [OUTPUT]: 验证老目录回退、普通编辑保留开关，以及单项与批量保存的档位、审核单与缺失回执。
-// [POS]: sync 模型写入边界的容量回归。
+// [POS]: sync 模型写入边界的容量回归。 覆盖首版脱敏地址、草稿推理开关与过期审核单。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package sync
 
@@ -68,13 +68,56 @@ func TestEditPreservesCurrentReasoning(t *testing.T) {
 		"advanced_config": map[string]any{"context_window_tokens": 4096.0, "max_output_tokens": 2048.0, "supports_vision": false}}
 	for _, current := range []bool{true, false} {
 		enabled = current
-		if _, err := c.SaveModel(context.Background(), id, input, false); err != nil {
+		if _, err := c.SaveModel(context.Background(), id, "", input, false); err != nil {
 			t.Fatal(err)
 		}
 	}
 	readFails = true
-	if _, err := c.SaveModel(context.Background(), id, input, false); err == nil || writes != 2 {
+	if _, err := c.SaveModel(context.Background(), id, "", input, false); err == nil || writes != 2 {
 		t.Fatalf("详情失效后不能继续 PUT: writes=%d err=%v", writes, err)
+	}
+}
+
+func TestResubmitFirstModelDraftPreservesRedactedAddressAndReasoning(t *testing.T) {
+	const id = "11111111-1111-4111-8111-111111111111"
+	const ticket = "22222222-2222-4222-8222-222222222222"
+	approval := ticket
+	writes := 0
+	api := packageAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == modelPath(id):
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "ownership_type": "user", "has_effective_content": false, "review_status": "rejected", "approval_id": approval,
+				"draft": map[string]any{"base_url_redacted": true, "advanced_config": map[string]any{"supports_reasoning": true}}})
+		case r.Method == http.MethodPut && r.URL.Path == modelPath(id):
+			writes++
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+				return
+			}
+			caps, _ := body["advanced_config"].(map[string]any)
+			if _, sent := body["base_url"]; sent || body["api_key"] != nil || caps["supports_reasoning"] != true {
+				t.Errorf("unexpected draft update: %v", body)
+			}
+			w.WriteHeader(http.StatusAccepted)
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "resource_id": id, "approval_id": ticket})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/models":
+			_ = json.NewEncoder(w).Encode(map[string]any{"models": []any{}, "version": "v1"})
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	})
+	c := New(Options{API: api, UserID: "owner", Keys: &staticKeys{key: &identity.GatewayKey{ID: "key", APIKey: "gateway"}}})
+	t.Cleanup(c.Stop)
+	input := map[string]any{"protocol": "anthropic", "model_id": "chat", "display_name": "修改后的名称",
+		"advanced_config": map[string]any{"context_window_tokens": 4096.0, "max_output_tokens": 2048.0, "supports_vision": false}}
+	result, err := c.SaveModel(t.Context(), id, ticket, input, false)
+	if err != nil || result["approval_id"] != ticket {
+		t.Fatalf("draft resubmit: %v, %v", result, err)
+	}
+	approval = id
+	if _, err := c.SaveModel(t.Context(), id, ticket, input, false); err == nil || writes != 1 {
+		t.Fatalf("stale draft: writes=%v err=%v", writes, err)
 	}
 }
 
@@ -143,7 +186,7 @@ func TestReasoningWriteReceipts(t *testing.T) {
 	}
 	rows, version = []any{admin, legacy, disabled}, "v1"
 	for _, target := range []string{"", id} {
-		got, err := c.SaveModel(context.Background(), target, input, false)
+		got, err := c.SaveModel(context.Background(), target, "", input, false)
 		if err != nil || !reflect.DeepEqual(got, map[string]any{"id": id, "reasoning_saved": target != ""}) {
 			t.Fatalf("save(%q): receipt=%v err=%v", target, got, err)
 		}

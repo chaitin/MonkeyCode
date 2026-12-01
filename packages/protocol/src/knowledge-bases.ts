@@ -1,11 +1,12 @@
 /**
- * [INPUT]: 依赖资源归属、标签与带版本详情契约。
+ * [INPUT]: 依赖资源归属、标签与带版本详情契约。列表也接收仅供作者查看的首版占位行。
  * [OUTPUT]: 提供知识库图标读取与上传草稿、权限、带版本授权与文档写入契约、目录分页及内置连接器标识。原件格式与正文可编辑性分别建模，正文上限为 16 MiB，替换草稿文件上限为 1 MiB，原件导入上限为 100 MiB。阅读器和聊天取图共用位图 MIME 映射。文档标题独立于原件名称，可按版本单独修改。
  * [POS]: 独立账号资源契约；会话按库选择，runtime 收窄服务端 MCP 的访问范围。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { GroupSummary, ResourceOwnership, ResourceTag } from './resources'
 import type { UserSummary } from './models'
+import type { PendingShare } from './resource-reviews'
 
 export const KNOWLEDGE_BASE_CONNECTOR_ID = 'c7b5d0e2-4a1f-4f3e-9b2a-0d6e8c5f1a73'
 /** 与服务端 kb_search 的单次检索库数上限保持一致。 */
@@ -65,8 +66,13 @@ export interface KnowledgeGrant {
   user?: UserSummary | null
   group?: GroupSummary | null
 }
-export interface KnowledgeGrantsDetail { grants: KnowledgeGrant[]; revision: number; etag: string }
+export interface KnowledgeGrantsDetail { grants: KnowledgeGrant[]; revision?: number; etag?: string; pending_shares?: PendingShare[] }
 export interface KnowledgeBase extends ResourceOwnership {
+  draft?: { name: string; description?: string }
+  has_effective_content?: true
+  review_status?: 'pending' | 'rejected'
+  approval_id?: string
+  reason?: string
   id: string
   name: string
   /** 当前账号可读取的版本化图标路径；缺省或 null 使用默认图标。 */
@@ -92,7 +98,16 @@ export interface KnowledgeBaseDetail { resource: KnowledgeBase; etag: string }
 export interface KnowledgePageQuery { page: number; page_size: number; q?: string }
 export interface KnowledgeBaseQuery extends KnowledgePageQuery { owner: 'all' | 'team' | 'mine' | 'shared'; tag_ids?: string[] }
 export interface KnowledgeDocumentQuery extends KnowledgePageQuery { id: string; status?: KnowledgeDocumentStatus }
-export interface KnowledgeBasePage { knowledge_bases: KnowledgeBase[]; total_count: number; page: number; page_size: number; version: string }
+export interface UnpublishedKnowledgeBase {
+  id: string
+  name: string
+  has_effective_content: false
+  enabled: false
+  review_status: 'pending' | 'rejected'
+  approval_id: string
+  reason?: string
+}
+export interface KnowledgeBasePage { knowledge_bases: (KnowledgeBase | UnpublishedKnowledgeBase)[]; total_count: number; page: number; page_size: number; version?: string }
 export interface KnowledgeDocumentSummary {
   id: string
   kb_id: string

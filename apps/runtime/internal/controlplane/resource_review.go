@@ -1,6 +1,6 @@
 // [INPUT]: 依赖成员资源写入和分享接口的 HTTP 状态、审核单及逐项授权结果。
 // [OUTPUT]: 返回已受理的资源标识和审核单，保留每位分享对象的实际状态。模型已受理但缺少审核单时返回空回执。
-// [POS]: 控制面写回执边界；草稿无需正式版本，不进入可运行目录。
+// [POS]: 控制面写回执边界；草稿无需正式版本，不进入可运行目录。 首版编辑识别依赖作者专属草稿和审核单。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
 
@@ -13,6 +13,16 @@ import (
 
 	"github.com/chaitin/MonkeyAI/runtime/internal/store"
 )
+
+// 首版编辑详情只对作者返回。服务端在这里省略正式版本和 user 摘要。
+func IsOwnerCreationDraft(row map[string]any, id, owner string) bool {
+	draft, draftOK := row["draft"].(map[string]any)
+	approval, _ := row["approval_id"].(string)
+	_, err := store.ResourceID(approval)
+	return owner != "" && id != "" && row["id"] == id && row["ownership_type"] == "user" && row["has_effective_content"] == false &&
+		row["revision"] == nil && (row["review_status"] == "pending" || row["review_status"] == "rejected") &&
+		draftOK && len(draft) > 0 && err == nil && (row["user"] == nil || userIDOf(row) == owner)
+}
 
 type ApprovalReceipt struct {
 	ResourceID string `json:"resource_id"`
@@ -37,7 +47,7 @@ func contentApproval(row map[string]any, expectedID string) (*ApprovalReceipt, e
 
 func (c *ResourceClient) writeDetail(response *http.Response, id string) (*ResourceDetail, error) {
 	if response.StatusCode != http.StatusAccepted {
-		return c.detail(response, id)
+		return c.detail(response, id, false)
 	}
 	var row map[string]any
 	if err := readJSONBody(response, &row); err != nil {

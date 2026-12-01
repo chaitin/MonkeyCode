@@ -15,7 +15,7 @@ import { ResourceDialog, useResourceDetail } from '../ResourceEditor'
 
 export function ReplaceSkillDialog({ skill, onClose }: { skill: ServerSkill; onClose: () => void }) {
   const { t, i18n } = useTranslation()
-  const state = useResourceDetail('skill', skill.id)
+  const state = useResourceDetail('skill', skill.id, false)
   const upload = useSettings(s => s.uploadSkill), discover = useSettings(s => s.discoverSkills)
   const [file, setFile] = useState<{ name: string; uri: string; revision: number } | null>(null)
   const [phase, setPhase] = useState<'selecting' | 'checking' | null>(null), [error, setError] = useState<unknown>(null)
@@ -70,7 +70,7 @@ export function ReplaceSkillDialog({ skill, onClose }: { skill: ServerSkill; onC
     reload={state.reload}
     reloadOnFailure={failure => /HTTP 412\b|resource_revision_(?:required|unavailable)/.test(errorMessage(failure))}
     resetKey={String(file?.revision ?? 0)}
-    valid={Boolean(file && state.detail && !phase && !error)}
+    valid={Boolean(file && state.detail?.etag && !phase && !error)}
     onSave={() => upload(file!.uri, skill.id, state.detail!.etag)}
   >
     <Button type="button" variant="outline" disabled={phase !== null} onClick={() => void choose()}>{t('settings.skills.chooseZip')}</Button>

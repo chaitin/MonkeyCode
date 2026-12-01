@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖专家、技能、规则的成员写入策略，本机 ZIP 预检和导入仓库，以及连接器目录与知识库选择。
+ * [INPUT]: 收到审核单后刷新个人草稿，策略拒绝时重读限制。 依赖专家、技能、规则的成员写入策略，本机 ZIP 预检和导入仓库，以及连接器目录与知识库选择。
  * [OUTPUT]: 预览依赖，在弹窗边界内滚动选择连接器，展示运行时进度和本地化的部分结果。先引导选择包内引用的知识库，再选择连接器。支持核对已保存依赖后继续。待审依赖显示审核单与专家导入停止的位置。
  * [POS]: 专家库导入弹窗；仅在请求进行时锁定提交，运行时确认可继续后才提供恢复入口。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -22,7 +22,7 @@ import { ExpertPreview, ExpertResourceRow } from '../ExpertPreview'
 import { ExpertKnowledgePicker } from './ExpertKnowledgePicker'
 
 export function ExpertImportDialog({ path, onCreated, onClose }: { path: string; onCreated?: () => void; onClose: () => void }) {
-  const { canWrite, policy } = useResourcePolicy()
+  const { canWrite, policy, refresh: refreshReviews } = useResourcePolicy()
   const { t } = useTranslation()
   const discover = useSettings(s => s.discoverExpert)
   const importExpert = useSettings(s => s.importExpert)
@@ -74,12 +74,16 @@ export function ExpertImportDialog({ path, onCreated, onClose }: { path: string;
       const value = await importExpert(path, preview.sha256, Object.fromEntries(slugs.map(slug => [slug, mapping[slug]!])), hasAvatar, update => { if (active.current) setProgress(update) }, Object.fromEntries(refs.map(ref => [ref,books[ref]!])), reuseOnly)
       if (active.current) {
         setResult(value)
+        if (value.approval_id || value.error === 'member_resource_denied') refreshReviews?.()
         if (value.expert) onCreated?.()
       }
     } catch (err) {
       // 本机能力拒绝发生在发送前；其他异常仍不能推断服务端未写入。
       const message = errorMessage(err)
-      if (active.current) setResult({ skills: [], rules: [], error: message, outcomeUnknown: message !== 'expert_avatar_runtime_unsupported' })
+      if (active.current) {
+        if (message === 'member_resource_denied') refreshReviews?.()
+        setResult({ skills: [], rules: [], error: message, outcomeUnknown: message !== 'expert_avatar_runtime_unsupported' })
+      }
     } finally {
       sending.current = false
       if (active.current) setPhase('done')

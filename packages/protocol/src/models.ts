@@ -181,7 +181,7 @@ export interface UserModelInput {
   protocol: UserModelProtocol
   kind?: 'text' | 'image' | 'video'
   provider?: MediaModelProvider | 'passthrough'
-  base_url: string
+  base_url?: string
   /** 更新时省略或为空都保留原密钥 */
   api_key?: string
   /** 仅对话模型使用，媒体模型不提交 Token 能力。 */
@@ -191,6 +191,7 @@ export interface UserModelInput {
 }
 
 export interface CreateUserModelInput extends UserModelInput {
+  base_url: string
   api_key: string
 }
 
@@ -267,6 +268,9 @@ export interface ModelCreateResult extends ModelSaveReceipt {
 }
 
 export interface UserModel extends Omit<UserModelInput, 'api_key'> {
+  base_url: string
+  approval_id?: string
+  base_url_redacted?: boolean
   id: string
   ownership_type: 'user'
   user: UserSummary

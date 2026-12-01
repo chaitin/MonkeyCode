@@ -1,5 +1,5 @@
 // [INPUT]: 依赖服务端知识库权限、完整授权快照和强 ETag 校验。
-// [OUTPUT]: 分离内容写入与整库管理，读取及按原版本保存个人库授权。按提交的主体、权限和审核单核对逐项结果。
+// [OUTPUT]: 读取个人库授权与待审对象。首版草稿可读取无版本快照；写入仍按原版本校验逐项结果。
 // [POS]: 知识库授权边界；仅缺省权限的旧服务端回退创建者规则，不重放写入。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -153,6 +153,12 @@ func (c *ResourceClient) knowledgePermissions(ctx context.Context, action, id st
 		return nil, errors.New("invalid_knowledge_response")
 	}
 	etag := response.Header.Get("ETag")
+	if action == "permissions/list" && out["revision"] == nil && etag == "" {
+		grants, hasGrants := out["grants"].([]any)
+		if _, hasPending := out["pending_shares"].([]any); hasPending && hasGrants && len(grants) == 0 {
+			return out, nil
+		}
+	}
 	revision, valid := safeInteger(out["revision"])
 	if _, ok := out["grants"].([]any); !ok || !valid || revision < 1 || etag != `"`+itoa(revision)+`"` {
 		return nil, errors.New("invalid_knowledge_response")

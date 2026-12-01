@@ -1,4 +1,9 @@
-/** Settings home composed with HeroUI cards, list groups and account-scoped queries. */
+/**
+ * [INPUT]: 依赖账号摘要、设备设置、模型与资源目录。
+ * [OUTPUT]: 展示设置首页、AI 资源目录和审核记录入口。
+ * [POS]: 手机设置导航首页。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import React, { useCallback, useMemo } from 'react';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 import { Avatar } from 'heroui-native/avatar';
@@ -308,6 +313,7 @@ export function SettingsScreen({
           value={countFor('connectors')}
           onPress={open('connectors')}
         />
+        <SettingsRow icon="shield" label={t('reviews.title')} onPress={open('reviews')} />
       </SettingsSection>
       <SettingsSection
         label={t('settingsHome.diagnostics')}

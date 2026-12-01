@@ -1613,7 +1613,7 @@ test('connector detail load errors are distinct from save conflicts and reload r
   assert.equal(button('settings.common.save').disabled, false)
   await type('connector-name', 'Renamed')
   await submit()
-  const input = { name: 'Renamed', description: resource.description, url: resource.url, skip_tls_verify: false, authorization_mode: 'none', authorization_method: null }
+  const input = { name: 'Renamed', description: resource.description, url: resource.url, skip_tls_verify: false }
   assert.match(document.querySelector('[role="alert"]')!.textContent!, /settings.tools.tlsSettingUnconfirmed/)
   await submit()
   assert.deepEqual(writes.map(args => args.slice(0, 4)), [['connector', input, resource.id, '"1"'], ['connector', input, resource.id, '"2"']])

@@ -1,14 +1,15 @@
 /**
- * [INPUT]: 依赖当前资源的成员写入策略。 依赖设置仓库的连接器目录、资源偏好（连接器按 connectorServerKey 记）和本地 MCP 配置。
+ * [INPUT]: 个人连接器新建入口显示管理员禁用状态，本机入口独立。账号连接器保留服务端编号以匹配审核清单。 依赖当前资源的成员写入策略。 依赖设置仓库的连接器目录、资源偏好（连接器按 connectorServerKey 记）和本地 MCP 配置。
  * [OUTPUT]: 通过共享页头展示说明与操作；导出 ToolsSection，组合连接器卡片与列表，创建菜单合并个人与本机入口；访问配置与新对话默认值分开；实际命令和地址可复制；服务端连接器未明确选择时默认关闭，启用前引导补齐独立授权凭证。
  * [POS]: 设备身份缺少账号目录写权限时，目录编辑交给主窗口。设置页的连接器分区；内置知识库不进入连接器列表，由会话知识库入口独立选择；个人或本地连接器新建成功后显示未筛选的个人目录，凭证与工具交给 ConnectorAccess。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { availableCredentials } from '@/features/settings/connector-context'
-import { useEffect, useMemo, useState } from 'react'
+import { ResourceReviewContext } from '../ResourceReviews'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { ArrowDown01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
+import { ArrowDown01Icon, LockKeyIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { connectorServerKey, KNOWLEDGE_BASE_CONNECTOR_ID } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, DropdownMenuItem } from '@monkeyai/ui/components/dropdown-menu'
@@ -21,9 +22,9 @@ import { useResourceLibrary, type ResourceLibraryEntry } from '@/features/settin
 import { useResourcePolicy } from '../ResourcePolicy'
 import { ResourceGroup } from '../ResourceGroup'
 import { TagBadges } from '../TagFilter'
-import { ResourceList, ResourcePage } from '../ResourceList'
+import { ResourceCatalogStatus, ResourceList, ResourcePage } from '../ResourceList'
 import { ResourceActions, ResourceDeleteDialog, ResourceDialog } from '../ResourceEditor'
-import { ManageInMain, RefreshResources, RestartBanner, SectionHint, SectionLoading, useSettingsData } from '../shared'
+import { ManageInMain, RefreshResources, RestartBanner, useSettingsData } from '../shared'
 import { ConnectorDialog } from './ConnectorDialogs'
 import { ConnectorToolsDialog } from './ConnectorAccess'
 import { useLocalMcpTest, useServerConnectorTest } from './ConnectionTest'
@@ -32,10 +33,10 @@ import { ResourceSharingDialog } from './ResourceSharingDialog'
 import { ConnectorCatalogItem, type ConnectorCatalogEntry } from './ConnectorCatalogItem'
 
 export function ToolsSection() {
-  const { canWrite } = useResourcePolicy()
+  const { canWrite, rule } = useResourcePolicy()
   const { t } = useTranslation()
   const userId = useAuth(s => s.account?.user.id)
-  const { config, loading, error, catalogReadOnly } = useSettingsData()
+  const { config, error, catalogReadOnly } = useSettingsData()
   const saveMcp = useSettings(s => s.saveMcp)
   const setResourceEnabled = useSettings(s => s.setResourceEnabled)
   const testLocal = useLocalMcpTest(), testServer = useServerConnectorTest()
@@ -48,7 +49,7 @@ export function ToolsSection() {
   useEffect(() => { if (tools && config && !config.server.connectors.some(c => c.id === tools.connector.id)) setTools(null) }, [tools, config])
   const entries = useMemo<ResourceLibraryEntry<ConnectorCatalogEntry>[]>(() => [
     ...(config?.server.connectors ?? []).filter(connector => connector.id !== KNOWLEDGE_BASE_CONNECTOR_ID).map(connector => ({
-      id: 'server/' + connector.id, name: connector.name, category: resourceCategory(connector, userId),
+      id: 'server/' + connector.id, resourceId: connector.id, name: connector.name, category: resourceCategory(connector, userId),
       search: [resourceSearchText(connector), connector.user?.name, ...(connector.tools ?? []).map(tool => tool.name)].filter(Boolean).join(' '),
       defaultUse: config?.resourcePreferences.enabled['mcp/' + connectorServerKey(connector.id)] ?? false, tags: connector.tags, value: { kind: 'server' as const, connector },
     })),
@@ -57,7 +58,8 @@ export function ToolsSection() {
       defaultUse: config?.resourcePreferences.enabled['mcp/' + server.name] ?? server.enabled !== false, value: { kind: 'local' as const, server },
     })),
   ], [config?.server.connectors, config?.mcp, config?.resourcePreferences.enabled, userId])
-  const library = useResourceLibrary(entries)
+  const { inventory: authorItems } = useContext(ResourceReviewContext)
+  const library = useResourceLibrary(entries, authorItems)
   const category = library.category
   const getTags = useSettings(s => s.getConnectorTags)
   const actions = <>
@@ -68,17 +70,20 @@ export function ToolsSection() {
     </> : <DropdownMenu>
       <DropdownMenuTrigger render={<Button size="sm" disabled={!config} />}><HugeiconsIcon icon={PlusSignIcon} size={14} />{t('settings.tools.addTitle')}<HugeiconsIcon icon={ArrowDown01Icon} size={14} /></DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem disabled={!canWrite} onClick={() => setEditing({ id: null })}>{t('settings.tools.addTitle')}</DropdownMenuItem>
+        <DropdownMenuItem disabled={!canWrite} aria-description={rule?.write === 'deny' ? t('settings.resources.sharing.writeDenied') : undefined} onClick={() => setEditing({ id: null })}>
+          {rule?.write === 'deny' && <HugeiconsIcon icon={LockKeyIcon} size={14} aria-hidden="true" />}{t('settings.tools.addTitle')}
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={() => setLocalEditing({ server: null })}>{t('settings.tools.addLocal')}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>}
   </>
-  if (loading && !config) return <ResourcePage section="tools" actions={actions}><SectionLoading /></ResourcePage>
-  if (!config) return <ResourcePage section="tools" actions={actions}><SectionHint>{error ?? t('settings.common.loadError')}</SectionHint></ResourcePage>
+  if (!config) return <ResourcePage section="tools" actions={actions}>
+    <ResourceCatalogStatus error={error} />
+  </ResourcePage>
   return <ResourcePage section="tools" actions={actions}>
     <RestartBanner />
     <ResourceGroup library={library} searchLabel={t('settings.tools.search')} searchPlaceholder={t('settings.tools.listSearch')} defaults loadTags={getTags}>
-      <ResourceList label={t('settings.sections.tools')} empty={!library.total} emptyText={t(library.filtered ? 'settings.resources.noMatches' : 'settings.resources.empty.' + library.category)}>
+      <ResourceList onEditDraft={canWrite && !catalogReadOnly ? id => setEditing({ id }) : undefined} label={t('settings.sections.tools')} empty={!library.total} emptyText={t(library.filtered ? 'settings.resources.noMatches' : 'settings.resources.empty.' + library.category)}>
         {library.visible.map(({ id, value }) => {
           if (value.kind === 'local') {
             const server = value.server

@@ -1,14 +1,17 @@
 /**
- * [INPUT]: 依赖共享页头、布局状态、Empty 空态、资源头像与归属摘要和国际化文案。
- * [OUTPUT]: 资源页头下展示该类资源的操作限制。 导出资源页面、语义列表、资源卡片、独立空态、创建者与创建按钮；名称、描述、标签依次展示，管理菜单与默认开关分区。
+ * [INPUT]: 依赖作者清单、设备目录状态、共享页头、布局状态、资源头像与归属摘要和国际化文案。
+ * [OUTPUT]: 提供资源页头、卡片与新建按钮。个人资源按策略锁定新建；目录首次读取时显示加载提示，失败后展示作者清单。
  * [POS]: 设置资源列表的展示层；操作由分区组件注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import type { ComponentProps, ReactNode } from 'react'
+import { DraftRowsContext, DraftRows, DraftStatus, OwnerInventoryFallback } from './ResourceReviews'
+import { useContext, type ComponentProps, type ReactNode } from 'react'
+import type { MemberResourceItem } from '@monkeyai/protocol/resource-reviews'
 import type { ResourceImageKind, UserSummary } from '@monkeyai/protocol'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { PlusSignIcon } from '@hugeicons/core-free-icons'
+import { LockKeyIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
+import { useResourcePolicy } from './ResourcePolicy'
 import { Button } from '@monkeyai/ui/components/button'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@monkeyai/ui/components/empty'
 import { ItemMedia } from '@monkeyai/ui/components/item'
@@ -17,17 +20,21 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@monkeyai/ui/components
 import { resourceOwnerSummary } from '@/features/settings/resources'
 import { ResourceAvatar } from '@/features/settings/ResourceAvatar'
 import { ExpertAvatarFallback } from '@/features/settings/ExpertAvatarFallback'
-import { ResourcePolicyNotice } from './ResourcePolicy'
 import { ResourceHeader } from './ResourceHeader'
 import { ResourceLayout } from './ResourceLayout'
+import { SectionHint, SectionLoading } from './shared'
 
 export function ResourcePage({ section, actions, children }: { section: 'models' | 'experts' | 'rules' | 'skills' | 'tools'; actions?: ReactNode; children: ReactNode }) {
   const { t } = useTranslation()
   return <ResourceLayout className="resource-page">
     <ResourceHeader title={t(`settings.sections.${section}`)} hint={t(`settings.${section}.hint`)} actions={actions} />
-    <ResourcePolicyNotice />
     {children}
   </ResourceLayout>
+}
+
+export function ResourceCatalogStatus({ error }: { error: string | null }) {
+  if (error == null) return <SectionLoading />
+  return <><SectionHint>{error}</SectionHint><OwnerInventoryFallback /></>
 }
 
 export function ResourceEmpty({ title, icon, actions }: { title: string; icon?: ReactNode; actions?: ReactNode }) {
@@ -40,17 +47,20 @@ export function ResourceEmpty({ title, icon, actions }: { title: string; icon?: 
   </Empty>
 }
 
-export function ResourceList({ children, label, empty, emptyText, emptyIcon }: { children: ReactNode; label: string; empty?: boolean; emptyText?: string; emptyIcon?: ReactNode }) {
+export function ResourceList({ children, label, empty, emptyText, emptyIcon, drafts, onEditDraft }: { onEditDraft?: (id: string) => void; drafts?: MemberResourceItem[]; children: ReactNode; label: string; empty?: boolean; emptyText?: string; emptyIcon?: ReactNode }) {
   const { t } = useTranslation()
-  if (empty) return <ResourceEmpty title={emptyText ?? t('settings.resources.noMatches')} icon={emptyIcon} />
-  return <ul className="resource-list" aria-label={label}>{children}</ul>
+  const grouped = useContext(DraftRowsContext)
+  const rows = drafts ?? grouped
+  if (empty && !rows.length) return <ResourceEmpty title={emptyText ?? t('settings.resources.noMatches')} icon={emptyIcon} />
+  return <ul className="resource-list" aria-label={label}><DraftRows rows={rows} onEdit={onEditDraft} />{children}</ul>
 }
 
-export function ResourceRow({ icon, image, name, nameContent, description, metadata, user, badges, status, actions, toggle, onOpen, className, ...props }: Omit<ComponentProps<'li'>, 'children'> & {
+export function ResourceRow({ icon, image, reviewId, name, nameContent, description, metadata, user, badges, status, actions, toggle, onOpen, className, ...props }: Omit<ComponentProps<'li'>, 'children'> & {
   icon: ComponentProps<typeof HugeiconsIcon>['icon']
   /** 专家头像、连接器图标；取不到时退回 icon */
   image?: { kind: ResourceImageKind; id: string; path?: string }
   name: string
+  reviewId?: string
   nameContent?: ReactNode
   description?: ReactNode
   metadata?: ReactNode
@@ -66,11 +76,12 @@ export function ResourceRow({ icon, image, name, nameContent, description, metad
       <ItemMedia variant="icon" className="resource-item-media overflow-hidden">
         {image ? <ResourceAvatar {...image} className="size-full object-cover" fallback={image.kind === 'expert' ? <ExpertAvatarFallback id={image.id} className="size-full" /> : <HugeiconsIcon icon={icon} className="size-5" />} /> : <HugeiconsIcon icon={icon} className="size-5" />}
       </ItemMedia>
-      <h3 className="resource-card-name">
-        {onOpen
+      <div className="resource-card-name review-card-heading">
+        <h3>{onOpen
           ? <Button variant="link" className="resource-item-title" title={name} aria-label={name} onClick={onOpen}><span>{nameContent ?? name}</span></Button>
-          : <span className="resource-item-title" title={name}>{nameContent ?? name}</span>}
-      </h3>
+          : <span className="resource-item-title" title={name}>{nameContent ?? name}</span>}</h3>
+        {reviewId && <DraftStatus id={reviewId} name={name} />}
+      </div>
     </div>
     <div className="resource-card-content">
       {description && <div className="resource-card-description">{description}</div>}
@@ -102,8 +113,11 @@ export function ResourceOwner({ user }: { user?: UserSummary | null }) {
   </Tooltip>
 }
 
-export function ResourceCreateButton({ label, onClick, disabled = false }: { label: string; onClick: () => void; disabled?: boolean }) {
-  return <Button type="button" size="sm" disabled={disabled} onClick={onClick}>
-    <HugeiconsIcon icon={PlusSignIcon} size={14} />{label}
+export function ResourceCreateButton({ label, onClick, disabled = false, memberWrite = false }: { label: string; onClick: () => void; disabled?: boolean; memberWrite?: boolean }) {
+  const { t } = useTranslation()
+  const { rule, canWrite } = useResourcePolicy()
+  const denied = memberWrite && rule?.write === 'deny'
+  return <Button type="button" size="sm" disabled={disabled || (memberWrite && !canWrite)} aria-description={denied ? t('settings.resources.sharing.writeDenied') : undefined} onClick={onClick}>
+    <HugeiconsIcon icon={denied ? LockKeyIcon : PlusSignIcon} size={14} aria-hidden="true" />{label}
   </Button>
 }

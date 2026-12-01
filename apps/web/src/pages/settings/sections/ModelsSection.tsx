@@ -1,10 +1,10 @@
 /**
- * [INPUT]: 依赖当前资源的成员写入策略。 依赖设置仓库的模型目录、账号身份、资源分组、模型专用条目与模型表单。
+ * [INPUT]: 依赖账号草稿、成员写入策略、设置仓库的模型目录与账号身份、资源分组、模型专用条目与模型表单。
  * [OUTPUT]: 通过共享页头展示说明与操作；导出 ModelsSection，按身份、能力、归属与倍率展示模型目录；设备窗口只读目录，账号级编辑交给主窗口。
  * [POS]: 设置页的模型分区；首次同步失败展示目录未加载，账号恢复由工作台承接；新建成功后显示未筛选的个人目录，团队与收到的模型仅展示详情。支持的思考强度与默认档按目录分别展示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isChatModel, isReasoningConfig } from '@monkeyai/protocol/models'
 import { useSettings, type ModelListing } from '@/features/settings/store'
@@ -15,8 +15,9 @@ import { groupResources, modelKindUsage, modelProtocolLabel, modelUpstreamLabel,
 import { useResourceLibrary } from '@/features/settings/resource-library'
 import { useResourcePolicy } from '../ResourcePolicy'
 import { ResourceGroup } from '../ResourceGroup'
+import { ResourceReviewContext } from '../ResourceReviews'
 import { ResourceActions, ResourceDetailsDialog, ResourceDialog } from '../ResourceEditor'
-import { ResourceCreateButton, ResourceList, ResourcePage } from '../ResourceList'
+import { ResourceCatalogStatus, ResourceCreateButton, ResourceList, ResourcePage } from '../ResourceList'
 import { ManageInMain, RefreshResources, SectionHint, SectionLoading, useSettingsData } from '../shared'
 import { ModelDialog } from './ModelDialog'
 import { ModelCatalogItem } from './ModelCatalogItem'
@@ -24,10 +25,11 @@ import { ResourceSharingDialog } from './ResourceSharingDialog'
 
 export function ModelsSection() {
   const { canWrite } = useResourcePolicy()
+  const { inventory: authorItems } = useContext(ResourceReviewContext)
   const { t } = useTranslation()
   const remote = windowTarget()?.transport === 'relay'
   const userId = useAuth((s) => s.account?.user.id)
-  const { config, loading, error } = useSettingsData()
+  const { config, error } = useSettingsData()
   const remove = useSettings((s) => s.deleteModel)
   const [editing, setEditing] = useState<{ id: string | null } | null>(null)
   const [viewingId, setViewingId] = useState<string | null>(null)
@@ -40,16 +42,17 @@ export function ModelsSection() {
     id: model.id, name: model.display_name, category: resourceCategory(model, userId),
     search: [modelUpstreamLabel(model), modelProtocolLabel(model.protocol), model.user?.name].filter(Boolean).join(' '), value: model,
   })), [config?.models.all, userId])
-  const library = useResourceLibrary(entries)
+  const library = useResourceLibrary(entries, authorItems)
   const category = library.category
   const actions = <>
     <RefreshResources kind="model" />
     {remote
       ? <ManageInMain section="models" />
-      : <ResourceCreateButton label={t('settings.models.addTitle')} disabled={!canWrite || !config?.models.status} onClick={() => setEditing({ id: null })} />}
+      : <ResourceCreateButton memberWrite label={t('settings.models.addTitle')} disabled={!config?.models.status} onClick={() => setEditing({ id: null })} />}
   </>
-  if (loading && !config) return <ResourcePage section="models" actions={actions}><SectionLoading /></ResourcePage>
-  if (!config) return <ResourcePage section="models" actions={actions}><SectionHint>{error ?? t('settings.common.loadError')}</SectionHint></ResourcePage>
+  if (!config) return <ResourcePage section="models" actions={actions}>
+    <ResourceCatalogStatus error={error} />
+  </ResourcePage>
   const { all, status } = config.models
   const waitingForCatalog = status && !status.fetchedAt && !all.length &&
     (status.error || status.state === 'idle' || status.state === 'syncing')
@@ -64,11 +67,10 @@ export function ModelsSection() {
         </p>
       )}
       {!status?.error && !status?.keyPrefix && all.length > 0 && <p className="text-xs text-destructive">{t('settings.models.keyMissingHint')}</p>}
-      {waitingForCatalog
-        ? status.error ? <SectionHint>{t('settings.recovery.catalogNotLoaded')}</SectionHint> : <SectionLoading />
-        : (
+      {waitingForCatalog && (status.error ? <SectionHint>{t('settings.recovery.catalogNotLoaded')}</SectionHint> : <SectionLoading />)}
+      {(!waitingForCatalog || authorItems.size > 0) && (
           <ResourceGroup library={library} searchLabel={t('settings.models.search')} searchPlaceholder={t('settings.models.listSearch')}>
-            <ResourceList label={t('settings.sections.models')} empty={!library.total} emptyText={t(library.filtered ? 'settings.resources.noMatches' : 'settings.resources.empty.' + library.category)}>
+            <ResourceList onEditDraft={canWrite && !remote ? id => setEditing({ id }) : undefined} label={t('settings.sections.models')} empty={!library.total} emptyText={t(library.filtered ? 'settings.resources.noMatches' : 'settings.resources.empty.' + library.category)}>
               {library.visible.map(({ value: model }) => {
                 // 已支持的个人媒体模型使用独立表单；未知类型仍只读，不能当对话模型选用。
                 const chat = isChatModel(model)

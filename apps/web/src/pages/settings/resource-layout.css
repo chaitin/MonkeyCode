@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享主题、资源页头、分段控件与卡片的语义类名。
- * [OUTPUT]: 默认双列小卡片与无表头列表；名称、描述、标签连续阅读，创建者与默认开关分区，管理操作独立对齐。
+ * [OUTPUT]: 默认双列卡片与紧凑列表。禁止操作的短标签容纳在标题高度内，管理操作独立对齐。
  * [POS]: 设置资源目录的共用视觉层；布局切换只改变排版，窄窗自动单列，减少动效时取消过渡。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -10,8 +10,22 @@
 .resource-page { display: flex; flex-direction: column; gap: 24px; min-width: 0; container-type: inline-size; }
 .resource-page :is(button, [role=switch]):not(:disabled):not([aria-disabled=true]):not([data-disabled]) { cursor: pointer; }
 .resource-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
-.resource-heading { display: flex; align-items: center; gap: 6px; min-width: min(100%, 180px); flex: 1; }
+.resource-heading { display: flex; align-items: center; gap: 6px; min-width: min(100%, 180px); flex: 1; container: resource-heading / inline-size; }
 .settings-dialog .resource-heading h2 { margin: 0; font-size: 28px; line-height: 36px; font-weight: var(--weight-demibold); letter-spacing: -0.025em; overflow-wrap: anywhere; }
+.resource-heading h2 { flex-shrink: 0; max-width: calc(100% - 30px); }
+.resource-heading .resource-policy-limit { flex-shrink: 1; min-width: 0; height: auto; min-height: 24px; padding: 0 7px; border: 0; background: var(--muted); color: var(--foreground); text-align: start; }
+.resource-policy-limit span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: normal; font-size: 12px; line-height: 16px; }
+.resource-policy-limit .resource-limit-compact { display: none; }
+.resource-heading-help { display: contents; }
+@container resource-heading (max-width: 340px) {
+  .resource-heading h2 { flex-shrink: 1; min-width: 0; }
+  .resource-heading-help { display: grid; flex: none; align-items: center; justify-items: start; }
+  .resource-heading-help > button, .resource-heading-help::before { grid-area: 1 / 1; }
+  /* 等候策略时按当前语言预留锁图标、间隔和标签宽度。 */
+  .resource-heading-help::before { content: attr(data-compact-label); visibility: hidden; padding-inline: 7px; padding-inline-start: calc(7px + 1rem + 4px); font-size: 12px; font-weight: var(--weight-medium); white-space: nowrap; }
+  .resource-policy-limit .resource-limit-scope { display: none; }
+  .resource-policy-limit .resource-limit-compact { display: block; }
+}
 .resource-header-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; max-width: 100%; margin-inline-start: auto; }
 .resource-toolbar-block { display: grid; gap: 12px; min-width: 0; }
 .resource-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }

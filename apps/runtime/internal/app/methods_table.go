@@ -22,6 +22,7 @@ var methodFields = map[string][]fieldRule{
 		{Key: "serverUrl", Type: "string"},
 		{Key: "userId", Type: "string"},
 		{Key: "id", Type: "string"},
+		{Key: "forEdit", Type: "boolean", Optional: true},
 	},
 	"_monkeyai/kb/image": {
 		{Key: "serverUrl", Type: "string"},
@@ -64,6 +65,7 @@ var methodFields = map[string][]fieldRule{
 		{Key: "userId", Type: "string"},
 		{Key: "id", Type: "string", Optional: true},
 		{Key: "etag", Type: "string", Optional: true},
+		{Key: "draftApprovalId", Type: "string", Optional: true},
 		{Key: "input", Type: "object"},
 	},
 	"_monkeyai/kb/delete": {
@@ -603,6 +605,7 @@ var methodFields = map[string][]fieldRule{
 	},
 	"_monkeyai/config/models/save": {
 		{Key: "id", Type: "string", Optional: true},
+		{Key: "draftApprovalId", Type: "string", Optional: true},
 		{Key: "input", Type: "object"},
 		{Key: "_meta", Type: "object", Optional: true},
 	},
@@ -670,6 +673,7 @@ var methodFields = map[string][]fieldRule{
 	"_monkeyai/resources/get": {
 		{Key: "kind", Enum: []string{"rule", "skill", "connector", "expert"}},
 		{Key: "id", Type: "string"},
+		{Key: "forEdit", Type: "boolean", Optional: true},
 	},
 	"_monkeyai/resources/experts/details": {
 		{Key: "id", Type: "string"},
@@ -690,6 +694,7 @@ var methodFields = map[string][]fieldRule{
 		{Key: "kind", Enum: []string{"rule", "skill", "connector", "expert"}},
 		{Key: "id", Type: "string", Optional: true},
 		{Key: "etag", Type: "string", Optional: true},
+		{Key: "draftApprovalId", Type: "string", Optional: true},
 		{Key: "input", Type: "object"},
 		{Key: "_meta", Type: "object", Optional: true},
 	},
@@ -698,6 +703,18 @@ var methodFields = map[string][]fieldRule{
 		{Key: "id", Type: "string"},
 		{Key: "etag", Type: "string"},
 		{Key: "_meta", Type: "object", Optional: true},
+	},
+	"_monkeyai/resources/mine": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "kind", Enum: []string{"model", "rule", "skill", "expert", "connector", "kb"}},
+		{Key: "page", Type: "number"},
+	},
+	"_monkeyai/resources/share-history": {
+		{Key: "serverUrl", Type: "string"},
+		{Key: "userId", Type: "string"},
+		{Key: "kind", Enum: []string{"model", "rule", "skill", "expert", "connector", "kb"}},
+		{Key: "id", Type: "string"},
 	},
 	"_monkeyai/resources/member-policy": {
 		{Key: "serverUrl", Type: "string"},

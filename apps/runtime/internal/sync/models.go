@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 ConfigSync、控制面请求和 store 资源标识校验。
  * [OUTPUT]: 提供个人对话/图片/视频模型读写、用户搜索和模型共享接口；媒体输入按类型校验，不要求 Token 能力。 设置页可在后台核对模型目录与网关密钥，删除回执立即撤下对应模型。模型和其他资源共用逐项分享回执。
- * [POS]: sync 的模型写入边界。单项与批量写入均校验容量和思考配置，从控制面写回执提取审核单与档位确认结果。编辑其他字段时重读推理开关，让服务端保留当前档位。
+ * [POS]: sync 的模型写入边界。单项与批量写入均校验容量和思考配置，从控制面写回执提取审核单与档位确认结果。编辑其他字段时重读推理开关，让服务端保留当前档位。 审核中的模型读取草稿开关，脱敏地址留空时省略写入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package sync
@@ -58,10 +58,11 @@ func validateModelInput(value any, creating bool) (map[string]any, error) {
 	baseURL, _ := input["base_url"].(string)
 	baseURL = strings.TrimSpace(baseURL)
 	parsed, err := url.Parse(baseURL)
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+	_, hasURL := input["base_url"]
+	if err != nil || (creating || hasURL) && (parsed.Scheme == "" || parsed.Host == "") {
 		return nil, errors.New("Invalid URL")
 	}
-	if (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil {
+	if (creating || hasURL) && ((parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil) {
 		return nil, errors.New("Invalid upstream URL")
 	}
 	apiKey, hasKey := input["api_key"]
@@ -80,7 +81,9 @@ func validateModelInput(value any, creating bool) (map[string]any, error) {
 		"model_id":     strings.TrimSpace(modelID),
 		"display_name": strings.TrimSpace(displayName),
 		"protocol":     protocol,
-		"base_url":     strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+	}
+	if hasURL {
+		body["base_url"] = strings.TrimRight(baseURL, "/")
 	}
 	if hasKey {
 		body["api_key"] = apiKey
@@ -150,12 +153,12 @@ func (c *ConfigSync) RefreshModelsAfterMutation(ctx context.Context) {
 }
 
 // 服务端 PUT 需要当前推理开关才能保留档位。编辑其他字段时读取最新开关，旧目录的不透明 ID 同时核验归属。
-func (c *ConfigSync) preparePersonalModelWrite(ctx context.Context, id string, caps map[string]any) (string, error) {
+func (c *ConfigSync) preparePersonalModelWrite(ctx context.Context, id string, caps map[string]any, keepAddress bool, approvalID string) (string, error) {
 	normalized, err := store.ResourceID(id)
 	preserveReasoning := caps != nil && caps["supports_reasoning"] == nil
 	if err == nil {
 		id = normalized
-		if !preserveReasoning {
+		if !preserveReasoning && !keepAddress && approvalID == "" {
 			return id, nil
 		}
 	}
@@ -163,8 +166,15 @@ func (c *ConfigSync) preparePersonalModelWrite(ctx context.Context, id string, c
 	if err != nil {
 		return "", err
 	}
+	draft, hasDraft := item["draft"].(map[string]any)
+	if approvalID != "" && (!hasDraft || item["approval_id"] != approvalID) || keepAddress && draft["base_url_redacted"] != true {
+		return "", errors.New("resource_revision_required")
+	}
 	if preserveReasoning {
 		stored, _ := item["advanced_config"].(map[string]any)
+		if hasDraft {
+			stored, _ = draft["advanced_config"].(map[string]any)
+		}
 		if enabled, ok := stored["supports_reasoning"].(bool); ok {
 			caps["supports_reasoning"] = enabled
 		}
@@ -188,7 +198,7 @@ func (c *ConfigSync) GetModel(ctx context.Context, id string) (map[string]any, e
 	}
 	user, _ := item["user"].(map[string]any)
 	userID, _ := user["id"].(string)
-	if item["ownership_type"] != "user" || userID != c.o.UserID || item["id"] != id {
+	if !controlplane.IsOwnerCreationDraft(item, id, c.o.UserID) && (item["ownership_type"] != "user" || userID != c.o.UserID || item["id"] != id) {
 		return nil, errors.New("Model is not owned by the current user")
 	}
 	c.observeReasoningConfig(item)
@@ -245,14 +255,14 @@ func modelWriteReceipt(body, item map[string]any) map[string]any {
 }
 
 // SaveModel 新建（id 为空）或更新一条个人模型。
-func (c *ConfigSync) SaveModel(ctx context.Context, id string, input any, background bool) (map[string]any, error) {
+func (c *ConfigSync) SaveModel(ctx context.Context, id, approvalID string, input any, background bool) (map[string]any, error) {
 	body, err := validateModelInput(input, id == "")
 	if err != nil {
 		return nil, err
 	}
 	if id != "" {
 		caps, _ := body["advanced_config"].(map[string]any)
-		id, err = c.preparePersonalModelWrite(ctx, id, caps)
+		id, err = c.preparePersonalModelWrite(ctx, id, caps, body["base_url"] == nil, approvalID)
 		if err != nil {
 			return nil, err
 		}
@@ -298,7 +308,7 @@ func (c *ConfigSync) CreateModels(ctx context.Context, inputs any, background bo
 
 // DeleteModel 删除一条个人模型。
 func (c *ConfigSync) DeleteModel(ctx context.Context, id string, background bool) error {
-	id, err := c.preparePersonalModelWrite(ctx, id, nil)
+	id, err := c.preparePersonalModelWrite(ctx, id, nil, false, "")
 	if err != nil {
 		return err
 	}

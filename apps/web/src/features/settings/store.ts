@@ -4,6 +4,7 @@
  * [POS]: 设置数据入口；知识库共享与接收者搜索走账号代理，不依赖执行设备；账号授权与执行配置分别路由，配置读取与本机诊断独立。首次读取后接收变更通知，回执与通知共用满足修订的配置读取，按单项写入设备默认值，与凭证记忆在当前窗口按序提交，按回执修订拒绝旧配置，丢弃跨账号响应。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import type { EditDetail, EditVersion } from '@monkeyai/protocol/resource-reviews'
 import { create } from 'zustand'
 import { connect, type ClientContext } from '@/services/acp'
 import { host, windowTarget } from '@/services/host'
@@ -216,7 +217,7 @@ interface SettingsState {
   searchUsers(query: string): Promise<UserSummary[]>
   /** 空关键词列出全部分组，limit 仅用于搜索；旧服务端不支持列表时以 data.reason=group_list_unsupported 拒绝 */
   searchGroups(query: string, limit?: number): Promise<GroupSummary[]>
-  saveModel(input: UserModelInput, id?: string): Promise<ModelSaveReceipt | void>
+  saveModel(input: UserModelInput, id?: string, draftApprovalId?: string): Promise<ModelSaveReceipt | void>
   /** 用填写的接入信息向服务商拉取可选型号；密钥只用于本次请求 */
   discoverModels(input: DiscoverModelsInput): Promise<DiscoveredModel[]>
   /** 批量新建，逐条返回结果；服务端已建成的不回滚 */
@@ -234,8 +235,8 @@ interface SettingsState {
   syncNow(kind?: ManagedResourceType | 'model'): Promise<void>
   refreshConnectors(): Promise<void>
   restartEngine(): Promise<void>
-  getResource<K extends ManagedResourceType>(kind: K, id: string): Promise<ResourceDetail<ManagedResources[K]>>
-  saveResource<K extends ManagedResourceType>(kind: K, input: ResourceInputs[K], id?: string, etag?: string, refresh?: 'afterCredential'): Promise<ResourceApprovalReceipt | ResourceDetail<ManagedResources[K]> | (K extends 'connector' ? never : ResourceWriteReceipt)>
+  getResource<K extends ManagedResourceType>(kind: K, id: string, forEdit?: boolean): Promise<EditDetail<ManagedResources[K]>>
+  saveResource<K extends ManagedResourceType>(kind: K, input: ResourceInputs[K], id?: string, version?: EditVersion, refresh?: 'afterCredential'): Promise<ResourceApprovalReceipt | ResourceDetail<ManagedResources[K]> | (K extends 'connector' ? never : ResourceWriteReceipt)>
   deleteResource(kind: ManagedResourceType, id: string, etag: string): Promise<void>
   getSkillManifest(id: string): Promise<SkillManifest>
   getExpertDetails(id: string, builtin?: boolean): Promise<ExpertDetailsView>
@@ -530,8 +531,8 @@ export const useSettings = create<SettingsState>((set, get) => {
     loading: false,
     error: null,
     needsRestart: false,
-    getResource: (kind, id) => query('get', { kind, id }),
-    saveResource: (kind, input, id, etag, refresh) => mutate('save', { kind, input, id, etag }, false, undefined, refresh ?? 'background'),
+    getResource: (kind, id, forEdit) => query('get', { kind, id, ...(forEdit && { forEdit }) }),
+    saveResource: (kind, input, id, version, refresh) => mutate('save', { kind, input, id, ...(typeof version === 'object' ? version : { etag: version }) }, false, undefined, refresh ?? 'background'),
     deleteResource: (kind, id, etag) => mutate('delete', { kind, id, etag }, false, undefined, 'background'),
     getSkillManifest: (id) => query('skills/manifest', { id }),
     getExpertDetails: (id, builtin) => {
@@ -681,9 +682,9 @@ export const useSettings = create<SettingsState>((set, get) => {
     // 旧 runtime 会按 ACP 的 limit 截断列表，省略时只给 20 项。新版列举时忽略此参数。
     searchGroups: (q, limit = q.trim() ? 20 : 100) => scopedAccount<GroupSummary[]>('_monkeyai/groups/search', { q, limit }),
     searchUsers: (query) => scopedAccount<UserSummary[]>('_monkeyai/users/search', { q: query, limit: 20 }),
-    saveModel: async (input, id) => {
+    saveModel: async (input, id, draftApprovalId) => {
       const epoch = generation
-      const reply = await scoped(agent => agent.request<(ConfigView | ConfigReadReference) & { modelWrite?: ModelSaveReceipt }>('_monkeyai/config/models/save', { input, id, _meta: { catalogRefresh: 'background' } }))
+      const reply = await scoped(agent => agent.request<(ConfigView | ConfigReadReference) & { modelWrite?: ModelSaveReceipt }>('_monkeyai/config/models/save', { input, id, ...(draftApprovalId && { draftApprovalId }), _meta: { catalogRefresh: 'background' } }))
       await acceptReply(reply, false, epoch, true)
       return reply.modelWrite
     },

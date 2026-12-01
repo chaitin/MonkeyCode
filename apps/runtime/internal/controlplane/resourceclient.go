@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 API 的认证请求、store 的资源标识和技能打包。
  * [OUTPUT]: 提供资源读写的正式详情或审核单、含知识库的逐项共享回执和连接器凭证接口；输入校验、公开预览与技能上传由同包独立文件实现。
- * [POS]: 控制面资源客户端；编辑详情核对所有权，修改和删除由个人资源接口在事务中核对所有者和版本。知识库内容校验独立权限，上传计数限于本账号客户端。
+ * [POS]: 控制面资源客户端；编辑详情核对所有权，修改和删除由个人资源接口在事务中核对所有者和版本。知识库内容校验独立权限，上传计数限于本账号客户端。 作者首版草稿按审核单校验；正式版按 ETag 校验。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 package controlplane
@@ -128,12 +128,15 @@ func safeInteger(value any) (int64, bool) {
 	return int64(number), true
 }
 
-func (c *ResourceClient) detail(response *http.Response, id string) (*ResourceDetail, error) {
+func (c *ResourceClient) detail(response *http.Response, id string, editing bool) (*ResourceDetail, error) {
 	var resource map[string]any
 	if err := readJSONBody(response, &resource); err != nil {
 		return nil, errors.New("Invalid resource detail")
 	}
 	etag := response.Header.Get("ETag")
+	if editing && etag == "" && IsOwnerCreationDraft(resource, id, c.userID) {
+		return &ResourceDetail{Resource: resource}, nil
+	}
 	if _, err := revisionHeader(etag, "resource_revision_unavailable"); err != nil {
 		return nil, err
 	}
@@ -158,6 +161,15 @@ func itoa(value int64) string {
 
 // Get 读一个自己拥有的资源的编辑详情。
 func (c *ResourceClient) Get(ctx context.Context, kind, id string) (*ResourceDetail, error) {
+	return c.get(ctx, kind, id, false)
+}
+
+// GetForEdit 允许作者打开首版草稿，其他读取者继续要求正式版本。
+func (c *ResourceClient) GetForEdit(ctx context.Context, kind, id string) (*ResourceDetail, error) {
+	return c.get(ctx, kind, id, true)
+}
+
+func (c *ResourceClient) get(ctx context.Context, kind, id string, editing bool) (*ResourceDetail, error) {
 	resourceID, err := store.ResourceID(id)
 	if err != nil {
 		return nil, err
@@ -170,11 +182,16 @@ func (c *ResourceClient) Get(ctx context.Context, kind, id string) (*ResourceDet
 	if err != nil {
 		return nil, err
 	}
-	return c.detail(response, resourceID)
+	return c.detail(response, resourceID, editing)
 }
 
 // Save 新建（id 为空）或更新一个资源；更新时带编辑器持有的 ETag。
 func (c *ResourceClient) Save(ctx context.Context, kind string, input any, id, etag string) (*ResourceDetail, error) {
+	return c.SaveWithApproval(ctx, kind, input, id, etag, "")
+}
+
+// SaveWithApproval 核对首版草稿的审核单。正式资源的更新沿用打开编辑器时的版本。
+func (c *ResourceClient) SaveWithApproval(ctx context.Context, kind string, input any, id, etag, approvalID string) (*ResourceDetail, error) {
 	path, err := endpoint(kind, id)
 	if err != nil {
 		return nil, err
@@ -190,11 +207,22 @@ func (c *ResourceClient) Save(ctx context.Context, kind string, input any, id, e
 	method := http.MethodPost
 	resourceID := ""
 	if id != "" {
-		if headers, err = revisionHeader(etag, ""); err != nil {
-			return nil, err
-		}
 		method = http.MethodPut
 		if resourceID, err = store.ResourceID(id); err != nil {
+			return nil, err
+		}
+		if etag == "" && approvalID != "" {
+			if _, err := store.ResourceID(approvalID); err != nil {
+				return nil, err
+			}
+			current, readErr := c.GetForEdit(ctx, kind, resourceID)
+			if readErr != nil {
+				return nil, readErr
+			}
+			if !IsOwnerCreationDraft(current.Resource, resourceID, c.userID) || current.Resource["approval_id"] != approvalID {
+				return nil, errors.New("resource_revision_required")
+			}
+		} else if headers, err = revisionHeader(etag, ""); err != nil {
 			return nil, err
 		}
 	}

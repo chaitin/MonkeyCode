@@ -1,9 +1,10 @@
 /**
- * [INPUT]: 依赖知识库授权快照、账号接收者搜索、共用分组树、共享表单与紧凑授权样式。
+ * [INPUT]: 读取知识库授权快照的待审对象、生效授权与独立审核记录。仅生效授权进入权限表单。
  * [OUTPUT]: 共享受限时按已保存的直接授权判定降权或撤销。 用户列表与可折叠分组树编辑完整授权草稿；逐行展示已知继承权限，并向权限选择器提供对应的读屏说明，按 UTF-8 字节校验搜索，按原 ETag 保存。只在直接授权有改动时提交。混合回执按接收者展示授权结果。
  * [POS]: 个人知识库创建者的授权入口；根分组与普通分组均可授权，服务端拒绝时保留草稿。共享冲突按当前窗口语言显示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { ShareHistory, useShareHistory } from '../ResourceReviews'
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ROOT_GROUP_ID, type GroupSummary, type KnowledgeAccessLevel, type KnowledgeGrant } from '@monkeyai/protocol'
@@ -151,6 +152,7 @@ export function KnowledgePermissionsDialog({ client, id, name, userId, onClose, 
       </li>
     })
   }
+  const history = useShareHistory('kb', id)
   const [receipt, setReceipt] = useState<NamedShareOutcome[]>([])
   const searchLabel = t('settings.knowledgeBases.' + (kind === 'user' ? 'searchUsers' : 'searchGroups'))
   if (receipt.length) return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
@@ -160,10 +162,11 @@ export function KnowledgePermissionsDialog({ client, id, name, userId, onClose, 
     </DialogContent></Dialog>
   return <ResourceDialog title={t('settings.knowledgeBases.permissionsTitle', { name })}
     className="knowledge-permissions-dialog" onClose={onClose} onSaved={onSaved}
-    loading={state.loading} error={state.error} reload={state.refresh} reloadOnFailure={() => false} valid={changed && draft.every(grant => canChoose(grant, grant.access_level))}
+    loading={state.loading} error={state.error} reload={state.refresh} reloadOnFailure={() => false} valid={Boolean(state.data?.etag) && changed && draft.every(grant => canChoose(grant, grant.access_level))}
     formatFailure={knowledgeWriteError}
     onSave={async () => {
-      const result = await client.savePermissions(id, draft.map(knowledgeGrantInput), state.data!.etag)
+      if (!state.data?.etag) throw Error('precondition_required')
+      const result = await client.savePermissions(id, draft.map(knowledgeGrantInput), state.data.etag)
       if (!result?.results?.some(item => item.status !== 'effective' && item.status !== 'revoked')) return
       const names = new Map(known.map(grant => [knowledgeGrantKey(grant), label(grant)]))
       const rows = result.results.map(item => {
@@ -176,6 +179,7 @@ export function KnowledgePermissionsDialog({ client, id, name, userId, onClose, 
     }}>
     <div className="knowledge-permissions-content">
       <ResourcePolicyNotice action="share" />
+      <ShareHistory history={{ ...history, pending: history.pending ?? state.data?.pending_shares }} names={new Map(known.map(grant => [grant.user_id ? 'user/' + grant.user_id : 'group/' + (grant.group_id ?? ROOT_GROUP_ID), label(grant)]))} />
       <p className="text-sm text-muted-foreground">{t('settings.resources.sharing.replaceGrants')}</p>
       <div className="knowledge-permissions-toolbar">
         <InputGroup className="knowledge-permissions-search" data-search-field>

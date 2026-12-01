@@ -18,6 +18,7 @@ type ModelField = keyof typeof labels
 function fieldIssue(field: ModelField, value: string, required: boolean, video: boolean, max?: number) {
   switch (field) {
     case 'url': {
+      if (!required && !value.trim()) return undefined
       const { issue } = parseModelBaseUrl(value, video)
       return issue === 'invalidScheme' ? 'invalidUrl' : issue
     }

@@ -1991,6 +1991,34 @@
       }
     }
   },
+  "_monkeyai/resources/mine": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_serverUrl"
+      }
+    }
+  },
+  "_monkeyai/resources/share-history": {
+    "notObject": {
+      "code": -32602,
+      "data": {
+        "reason": "params_object_required"
+      }
+    },
+    "empty": {
+      "code": -32602,
+      "data": {
+        "reason": "missing_serverUrl"
+      }
+    }
+  },
   "_monkeyai/resources/member-policy": {
     "notObject": {
       "code": -32602,

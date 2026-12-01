@@ -57,6 +57,7 @@ export interface ResourceGrant {
   usage_requirement: 'optional' | 'required'
 }
 export interface UserResource extends ResourceOwnership {
+  approval_id?: string
   id: string
   name: string
   revision: number
@@ -192,6 +193,7 @@ export interface ExpertImportResult extends Partial<ResourceApprovalReceipt> {
   outcomeUnknown?: boolean
 }
 export interface UserSkill extends UserResource {
+  draft?: { content: string }
   description: string
   package_file_name?: string
   package_sha256: string
@@ -258,6 +260,8 @@ export interface UserConnectorInput {
   oauth_client_secret?: string
 }
 export interface UserConnector extends UserResource {
+  url_redacted?: boolean
+  oauth_config_redacted?: boolean
   description: string
   url: string
   skip_tls_verify?: boolean

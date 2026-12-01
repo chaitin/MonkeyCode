@@ -1,9 +1,8 @@
 /**
- * [INPUT]: Lucide React Native SVG components and the active theme.
- * [OUTPUT]: Shared operation icons with consistent strokes, scaling and accessibility.
- * [POS]: The only operation-icon entry point; device and model brand artwork stays separate.
- * [PROTOCOL]: Add semantic names here and import individual public Lucide modules so Metro
- *             includes only the icons used by the app. No icon fonts or custom View geometry.
+ * [INPUT]: 依赖当前主题和逐项引入的 Lucide 原生图标。
+ * [OUTPUT]: 提供统一笔画、显示比例与无障碍行为的操作图标。
+ * [POS]: 手机操作图标统一入口。设备和模型品牌图标独立维护。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -15,6 +14,7 @@ import ChevronDown from 'lucide-react-native/icons/chevron-down';
 import ChevronLeft from 'lucide-react-native/icons/chevron-left';
 import ChevronRight from 'lucide-react-native/icons/chevron-right';
 import ChevronUp from 'lucide-react-native/icons/chevron-up';
+import Clock from 'lucide-react-native/icons/clock';
 import Circle from 'lucide-react-native/icons/circle';
 import CircleDot from 'lucide-react-native/icons/circle-dot';
 import Cloud from 'lucide-react-native/icons/cloud';
@@ -95,6 +95,7 @@ const ICONS = {
   'chevron-up': ChevronUp,
   'square-terminal': Terminal,
   circle: Circle,
+  clock: Clock,
   cloud: Cloud,
   close: X,
   code: Code,

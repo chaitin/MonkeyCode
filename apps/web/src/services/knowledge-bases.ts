@@ -1,12 +1,13 @@
 /**
  * [INPUT]: 依赖账号请求代理、调用方注入的身份守卫和知识库协议。
  * [OUTPUT]: 提供绑定账号的知识库、图标、正文图片与文档客户端。目录分页可中止，文本导入按后缀、字节上限、正文和编码报告具体原因。整库保存和授权更新可返回审核单。按账号上传原件、查询传输进度和转换结果；文档可按读取版本单独改名。
- * [POS]: 设置页到账号控制面的接缝；请求前后核对身份，不重放写操作。
+ * [POS]: 设置页到账号控制面的接缝。请求前后核对身份，读取授权时校验逐接收人待审状态。 作者编辑请求携带 forEdit，首版重提携带审核单。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { KNOWLEDGE_DIRECTORY_PAGE_SIZE, KNOWLEDGE_DRAFT_FILE_MAX_BYTES } from '@monkeyai/protocol'
-import type { KnowledgeImportResult, KnowledgeImportInput, EnvironmentScope, KnowledgeBaseDetail, KnowledgeBaseInput, KnowledgeBasePage, KnowledgeBaseQuery, KnowledgeDocument, KnowledgeDocumentInput, KnowledgeDocumentPage, KnowledgeDocumentQuery, KnowledgeDocumentSummary, KnowledgeDocumentMove, KnowledgeDocumentBatch, KnowledgeDocumentBatchResult, KnowledgeGrantInput, KnowledgeGrantsDetail, ResourceApprovalReceipt, ResourceShareResult, ResourceImage } from '@monkeyai/protocol'
+import type { KnowledgeImportResult, KnowledgeImportInput, EnvironmentScope, KnowledgeBase, KnowledgeBaseDetail, KnowledgeBaseInput, KnowledgeBasePage, KnowledgeBaseQuery, KnowledgeDocument, KnowledgeDocumentInput, KnowledgeDocumentPage, KnowledgeDocumentQuery, KnowledgeDocumentSummary, KnowledgeDocumentMove, KnowledgeDocumentBatch, KnowledgeDocumentBatchResult, KnowledgeGrantInput, KnowledgeGrantsDetail, ResourceApprovalReceipt, ResourceShareResult, ResourceImage } from '@monkeyai/protocol'
 import { MONKEYAI_METHODS as M } from '@monkeyai/protocol/methods'
+import { readPendingShares, type EditDetail, type EditVersion } from '@monkeyai/protocol/resource-reviews'
 import { requestAccount } from './account'
 
 export function knowledgeClient(scope: EnvironmentScope, isCurrent: () => boolean) {
@@ -35,12 +36,15 @@ export function knowledgeClient(scope: EnvironmentScope, isCurrent: () => boolea
     importStatus: (id: string, task_context: string) => request<KnowledgeImportResult>(M.knowledgeImportQuery.name, { id, kind: 'task', context: task_context }),
     importResult: (id: string, import_context: string) => request<{ exists: boolean; document_id?: string }>(M.knowledgeImportQuery.name, { id, kind: 'result', context: import_context }),
     list: (query: KnowledgeBaseQuery) => request<KnowledgeBasePage>(M.knowledgeBasesList.name, query),
-    get: (id: string) => request<KnowledgeBaseDetail>(M.knowledgeBasesGet.name, { id }),
+    get: (id: string, forEdit = false) => request<EditDetail<KnowledgeBase>>(M.knowledgeBasesGet.name, { id, ...(forEdit && { forEdit }) }),
     image: (id: string) => request<ResourceImage>(M.knowledgeBasesImage.name, { id }),
     asset: (id: string, name: string) => request<ResourceImage>(M.knowledgeAssetsGet.name, { id, name }),
-    save: (input: KnowledgeBaseInput, id?: string, etag?: string) => request<KnowledgeBaseDetail | ResourceApprovalReceipt>(M.knowledgeBasesSave.name, { input, id, etag }),
+    save: (input: KnowledgeBaseInput, id?: string, version?: EditVersion) => request<KnowledgeBaseDetail | ResourceApprovalReceipt>(M.knowledgeBasesSave.name, { input, id, ...(typeof version === 'object' ? version : { etag: version }) }),
     remove: (id: string, etag: string) => request(M.knowledgeBasesDelete.name, { id, etag }),
-    permissions: (id: string) => request<KnowledgeGrantsDetail>(M.knowledgePermissionsGet.name, { id }),
+    permissions: async (id: string) => {
+      const snapshot = await request<KnowledgeGrantsDetail>(M.knowledgePermissionsGet.name, { id })
+      return { ...snapshot, pending_shares: readPendingShares(snapshot.pending_shares) }
+    },
     savePermissions: (id: string, grants: KnowledgeGrantInput[], etag: string) => request<(KnowledgeGrantsDetail | ResourceApprovalReceipt) & ResourceShareResult>(M.knowledgePermissionsSet.name, { id, grants, etag }),
     restudyDocument: (id: string, documentId: string) => request<KnowledgeDocumentBatchResult>(M.knowledgeDocumentsRestudy.name, { id, documentId }),
     documents: (query: KnowledgeDocumentQuery) => request<KnowledgeDocumentPage>(M.knowledgeDocumentsList.name, query),

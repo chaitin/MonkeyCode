@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖共享协议类型与参数校验规则。
+ * [INPUT]: 作者管理查询绑定服务端地址和账号。 依赖共享协议类型与参数校验规则。
  * [OUTPUT]: 按服务器和用户登记成员资源策略查询。 登记计划写入来源与会话列表变更通知、本机引擎请求日志查询与开关、图片版本核对参数、交付通知与展示回执方法；登记账号知识库、图标、正文图片与文档方法；独立的摘要生成与展示开关契约，生成默认关闭；ACP 方法表和参数校验，包含账号归属的云电脑镜像等目录查询与幂等变更、设备改名与移除、文件引用预算和会话配置。 登记会话目标控制与默认预算设置的方法形状；工作区查询声明活动输入选区；登记默认凭证与设备资源默认值的逐项写入入口。 登记专家 ZIP 预检和导入的受限依赖参数，进度仅推送给发起连接。 配置同步可指定单类目录。设置写入可指定后台核对目录或等首份凭证提交。知识库账号方法区分原件读取与模型、上传、在途字节、转换和保存结果查询。
  * [POS]: 客户端和 runtime 方法契约的唯一来源；单段/多段引用互斥且限定同会话，历史支持稳定消息编号定位。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -320,14 +320,14 @@ const capabilityRegisterParams = described({ manifest: 'object' }, 'manifest 按
 export const MONKEYAI_METHODS = {
   // ---------- 账号知识库；不经过执行设备的远程通道 ----------
   knowledgeBasesList: request<EnvironmentScope & KnowledgeBaseQuery>('_monkeyai/kb/list', '分页查询账号可访问的知识库', shape({ serverUrl: 'string', userId: 'string', owner: ['all', 'team', 'mine', 'shared'], page: 'number', page_size: 'number', q: 'string?', tag_ids: 'string[]?' })),
-  knowledgeBasesGet: request<EnvironmentScope & { id: string }>('_monkeyai/kb/get', '读取知识库详情和 ETag', shape({ serverUrl: 'string', userId: 'string', id: 'string' })),
+  knowledgeBasesGet: request<EnvironmentScope & { id: string; forEdit?: boolean }>('_monkeyai/kb/get', '读取知识库详情和 ETag', shape({ serverUrl: 'string', userId: 'string', id: 'string', forEdit: 'boolean?' })),
   knowledgeBasesImage: request<EnvironmentScope & { id: string }>('_monkeyai/kb/image', '按当前账号读取知识库图标，返回 data URL 和实际路径', shape({ serverUrl: 'string', userId: 'string', id: 'string' })),
   knowledgeAssetsGet: request<EnvironmentScope & { id: string; name: string }>('_monkeyai/kb/assets/get', '按当前账号读取知识库正文图片，返回 data URL 和原始路径', shape({ serverUrl: 'string', userId: 'string', id: 'string', name: 'string' })),
   knowledgeOriginal: request<EnvironmentScope & { id: string; documentId: string; url: string }>('_monkeyai/kb/documents/original', '按当前账号和文档资源路径读取原件', shape({ serverUrl: 'string', userId: 'string', id: 'string', documentId: 'string', url: 'string' })),
   knowledgeImportModels: request<EnvironmentScope & { id: string }>('_monkeyai/kb/imports/models', '列出知识库可用视觉模型', shape({ serverUrl: 'string', userId: 'string', id: 'string' })),
   knowledgeImportUpload: request<EnvironmentScope & { id: string; input: KnowledgeImportInput }>('_monkeyai/kb/imports/upload', '上传原件或使用原上下文继续导入', shape({ serverUrl: 'string', userId: 'string', id: 'string', input: 'object' })),
   knowledgeImportQuery: request<EnvironmentScope & { id: string; kind: 'task' | 'result' | 'progress'; context: string }>('_monkeyai/kb/imports/query', '按上传键读取发送进度，或按上下文查询转换和保存结果', shape({ serverUrl: 'string', userId: 'string', id: 'string', kind: ['task', 'result', 'progress'], context: 'string' })),
-  knowledgeBasesSave: request<EnvironmentScope & { id?: string; etag?: string; input: KnowledgeBaseInput }>('_monkeyai/kb/save', '创建或修改个人知识库；修改携带原 ETag', shape({ serverUrl: 'string', userId: 'string', id: 'string?', etag: 'string?', input: 'object' })),
+  knowledgeBasesSave: request<EnvironmentScope & { id?: string; etag?: string; draftApprovalId?: string; input: KnowledgeBaseInput }>('_monkeyai/kb/save', '创建或修改个人知识库；修改携带原 ETag', shape({ serverUrl: 'string', userId: 'string', id: 'string?', etag: 'string?', draftApprovalId: 'string?', input: 'object' })),
   knowledgeBasesDelete: request<EnvironmentScope & { id: string; etag: string }>('_monkeyai/kb/delete', '按原 ETag 删除个人知识库及文档', shape({ serverUrl: 'string', userId: 'string', id: 'string', etag: 'string' })),
   knowledgePermissionsGet: request<EnvironmentScope & { id: string }>('_monkeyai/kb/permissions/list', '读取个人知识库授权与原 ETag', shape({ serverUrl: 'string', userId: 'string', id: 'string' })),
   knowledgePermissionsSet: request<EnvironmentScope & { id: string; etag: string; grants: KnowledgeGrantInput[] }>('_monkeyai/kb/permissions/update', '按原 ETag 整体保存知识库读写授权', shape({ serverUrl: 'string', userId: 'string', id: 'string', etag: 'string', grants: 'array' })),
@@ -467,7 +467,7 @@ export const MONKEYAI_METHODS = {
   configModelsRecipients: request<{ id: string }>('_monkeyai/config/models/recipients', '模型的共享对象', shape(byId)),
   configModelsShare: request<{ id: string; user_ids: string[] }>('_monkeyai/config/models/share', '共享模型', shape({ ...byId, user_ids: 'string[]' })),
   configModelsUnshare: request<{ id: string; user_ids: string[] }>('_monkeyai/config/models/unshare', '撤销模型共享', shape({ ...byId, user_ids: 'string[]' })),
-  configModelsSave: request<CatalogWriteMeta & { id?: string; input: UserModelInput }>('_monkeyai/config/models/save', '新建或修改个人模型', shape({ id: 'string?', input: 'object', _meta: 'object?' })),
+  configModelsSave: request<CatalogWriteMeta & { id?: string; draftApprovalId?: string; input: UserModelInput }>('_monkeyai/config/models/save', '新建或修改个人模型', shape({ id: 'string?', draftApprovalId: 'string?', input: 'object', _meta: 'object?' })),
   configModelsDiscover: request<DiscoverModelsInput>('_monkeyai/config/models/discover', '新增模型前用填写的接口地址和密钥向服务商拉取可选型号；运行时代发请求，密钥只用于本次', shape({ protocol: CHAT_PROTOCOLS, base_url: 'string', api_key: 'string' })),
   configModelsCreateMany: request<CatalogWriteMeta & { inputs: CreateUserModelInput[] }>('_monkeyai/config/models/create-many', '批量新建个人模型：先全部校验再逐条创建并汇报每条结果，目录只刷新一次', modelsCreateManyParams),
   configModelsTest: request<ModelTestRequest>('_monkeyai/config/models/test', '发一次最小请求确认模型能调通：给 id 测已保存的模型（经网关），给接入信息测还没保存的草稿（直连服务商）；调不通是正常结果，带分类原因返回', modelTestParams),
@@ -486,13 +486,15 @@ export const MONKEYAI_METHODS = {
   usersSearch: request<{ q: string; limit?: number }>('_monkeyai/users/search', '搜索用户（共享对象）', shape({ q: 'string', limit: 'number?' })),
 
   // ---------- 服务端资源 ----------
-  resourcesGet: request<{ kind: ManagedResourceType; id: string }>('_monkeyai/resources/get', '读取资源详情', shape({ kind: MANAGED_RESOURCE_TYPES, ...byId })),
+  resourcesGet: request<{ kind: ManagedResourceType; id: string; forEdit?: boolean }>('_monkeyai/resources/get', '读取资源详情', shape({ kind: MANAGED_RESOURCE_TYPES, ...byId, forEdit: 'boolean?' })),
   resourcesExpertsDetails: request<{ id: string }>('_monkeyai/resources/experts/details', '按需读取专家指令与依赖，不准备技能包', shape(byId)),
   resourcesExpertsDiscover: request<{ path: string; reuseOnly?: ExpertDependencyKind[] }>('_monkeyai/resources/experts/discover', '只读预检专家 ZIP，核对指定类型的个人依赖能否复用', shape({ path: 'string', reuseOnly: 'string[]?' })),
   resourcesExpertsImport: request<{ path: string; sha256: string; connectors: Record<string, string>; knowledgeBases?: Record<string,string>; progressId?: string; reuseOnly?: ExpertDependencyKind[] }>('_monkeyai/resources/experts/import', '核对 ZIP 摘要，首次写入前核对只能复用的依赖，再按顺序导入；携带 progressId 时上报步骤', shape({ path: 'string', sha256: 'string', connectors: 'object', knowledgeBases: 'object?', progressId: 'string?', reuseOnly: 'string[]?' })),
-  resourcesSave: request<CatalogWriteMeta & { kind: ManagedResourceType; id?: string; etag?: string; input: ResourceInputs[ManagedResourceType] }>('_monkeyai/resources/save', '新建或修改资源', shape({ kind: MANAGED_RESOURCE_TYPES, id: 'string?', etag: 'string?', input: 'object', _meta: 'object?' })),
+  resourcesSave: request<CatalogWriteMeta & { kind: ManagedResourceType; id?: string; etag?: string; draftApprovalId?: string; input: ResourceInputs[ManagedResourceType] }>('_monkeyai/resources/save', '新建或修改资源', shape({ kind: MANAGED_RESOURCE_TYPES, id: 'string?', etag: 'string?', draftApprovalId: 'string?', input: 'object', _meta: 'object?' })),
   resourcesDelete: request<CatalogWriteMeta & { kind: ManagedResourceType; id: string; etag: string }>('_monkeyai/resources/delete', '删除资源', shape({ kind: MANAGED_RESOURCE_TYPES, ...byId, etag: 'string', _meta: 'object?' })),
   // 不可共享的类型由资源客户端给出明确原因，这里只要求是字符串
+  resourcesMine: request<EnvironmentScope & { kind: ShareableResourceType; page: number }>('_monkeyai/resources/mine', '分页读取本人的正式资源和草稿摘要', shape({ serverUrl: 'string', userId: 'string', kind: ['model', 'rule', 'skill', 'expert', 'connector', 'kb'], page: 'number' })),
+  resourcesShareHistory: request<EnvironmentScope & { kind: ShareableResourceType; id: string }>('_monkeyai/resources/share-history', '读取本人指定资源的分享审核记录', shape({ serverUrl: 'string', userId: 'string', kind: ['model', 'rule', 'skill', 'expert', 'connector', 'kb'], id: 'string' })),
   resourcesMemberPolicy: request<EnvironmentScope>('_monkeyai/resources/member-policy', '查询当前账号六类资源的写入与分享策略', shape({ serverUrl: 'string', userId: 'string' })),
   resourcesRecipients: request<{ kind: ShareableResourceType; id: string }>('_monkeyai/resources/recipients', '资源的直接共享对象 { users, groups }', shape({ kind: 'string', ...byId })),
   resourcesShare: request<{ kind: ShareableResourceType; id: string; user_ids?: string[]; group_ids?: string[]; remove?: boolean }>('_monkeyai/resources/share', '共享或撤销共享资源', shape({ kind: 'string', ...byId, user_ids: 'string[]?', group_ids: 'string[]?', remove: 'boolean?' })),

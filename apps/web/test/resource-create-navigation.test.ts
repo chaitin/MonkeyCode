@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖真实资源目录、创建菜单、筛选浮层、表单及 React DOM，替换设置仓库与宿主。
  * [OUTPUT]: 验证创建时的字段定位、规则与手动技能的正文校验、已有技能包的编辑兼容，以及创建、导入、取消和编辑后的目录状态。待审草稿显示单号；模型回执缺失时保留原目录。
- * [POS]: 资源创建后的导航回归，覆盖五类资源、媒体模型、本地 MCP 与部分导入成功。
+ * [POS]: 五类设备资源的目录与导航回归，覆盖首次同步、失败回退、个人连接器受限时的本机创建、编辑和部分导入成功。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { after, test, type TestContext } from 'node:test'
@@ -311,6 +311,111 @@ test('editing an existing skill with empty instructions can still save its descr
   await submit()
   assert.deepEqual(write.mock.calls.map(call => call.arguments), [['skill', { name: 'legacy', description: 'After', content: '' }, 'skill-new', 'v1']])
 })
+
+test('个人连接器写入被禁止时仍能从同一菜单新建本机连接器', async t => {
+  const { ResourcePolicyContext } = load(source('pages/settings/ResourcePolicy.tsx'))
+  const value = { kind: 'connector', policy: { connector: { write: 'deny', share: 'deny' } } }
+  const Page = () => React.createElement(ResourcePolicyContext.Provider, { value }, React.createElement(sections.Tools))
+  const { view } = await mount(t, Page)
+  await click(button('settings.tools.addTitle', view))
+  const menu = document.querySelector('[role=menu]')!
+  assert.equal(button('settings.tools.addTitle', menu).getAttribute('aria-disabled'), 'true')
+  await click(button('settings.tools.addLocal', menu))
+  await fill('s-name', 'local-only')
+  await fill('s-cmd', 'test-connector')
+  await submit()
+  assert.deepEqual(settings.getState().config.mcp.map((item: { name: string }) => item.name), ['local-only'])
+})
+
+test('技能目录首次同步等候正式卡片，失败才展示作者摘要', async t => {
+  const { ResourceReviewContext } = load(source('pages/settings/ResourceReviews.tsx'))
+  const inventory = new Map([['owned', { id: 'owned', name: 'author summary', effective: true, status: null, approvalId: null, reason: '' }]])
+  const Page = () => React.createElement(ResourceReviewContext.Provider, { value: { inventory } }, React.createElement(sections.Skills))
+  const { view } = await mount(t, Page)
+  const config = settings.getState().config
+  const sync = (state: string, error: string | null = null) => React.act(async () => {
+    settings.setState({ config: { ...config, resourceSyncStatus: { skills: { state, error } } } })
+  })
+  await sync('syncing')
+  await click(button('settings.skills.categories.mine', view))
+  assert.match(view.textContent!, /settings.common.loading/)
+  assert.equal(view.querySelector('.review-draft'), null)
+  await sync('error', 'offline')
+  assert.match(view.querySelector('.review-draft')!.textContent!, /author summary/)
+  await React.act(async () => { save('skill', { name: 'Published skill' }, 'owned') })
+  assert.equal(view.querySelector('.review-draft'), null)
+  assert.match(view.querySelector('[data-skill-row]')!.textContent!, /Published skill/)
+})
+
+for (const [section, kind] of Object.entries({ Rules: 'rule', Skills: 'skill', Experts: 'expert', Tools: 'connector', Models: 'model' })) {
+  test(section + ' waits for the device catalog before showing an author-only fallback', async t => {
+    const { ResourceReviewContext } = load(source('pages/settings/ResourceReviews.tsx'))
+    const inventory = new Map([['owned', { id: 'owned', name: 'author-only', effective: true, status: null, approvalId: null, reason: '' }]])
+    const Page = () => React.createElement(ResourceReviewContext.Provider, { value: { inventory } }, React.createElement(sections[section]))
+    const { view } = await mount(t, Page, { load: async () => {} })
+    const config = settings.getState().config
+    const update = (state: Record<string, unknown>) => React.act(async () => { settings.setState(state) })
+    for (const loading of [false, true]) {
+      await update({ config: null, loading, error: null })
+      assert.match(view.textContent!, /settings\.common\.loading/)
+      assert.doesNotMatch(view.textContent!, /author-only|settings\.common\.loadError/)
+    }
+    await update({ loading: false, error: 'device offline' })
+    assert.match(view.textContent!, /device offline/)
+    const fallback = view.querySelector('.review-draft')
+    assert.ok(fallback?.textContent?.includes('author-only'))
+    await update({ loading: true })
+    assert.equal(view.querySelector('.review-draft'), fallback)
+    await update({ config, loading: false, error: null })
+    assert.equal(view.querySelector('.review-draft'), null)
+    const tabs = view.querySelector('[role=tablist]')
+    assert.ok(tabs)
+    await update({ loading: true })
+    assert.equal(view.querySelector('[role=tablist]'), tabs)
+    assert.doesNotMatch(view.textContent!, /author-only/)
+  })
+
+  test(section + ' opens a rejected first draft from My resources and resubmits the same ID', async t => {
+    const id = 'first', ticket = 'review-first', writes: unknown[][] = []
+    const staged = { name: 'staged-name', content: 'complete draft content', prompt: 'draft prompt', description: 'staged description',
+      authorization_mode: 'independent', authorization_method: 'oauth', url_redacted: true, oauth_config_redacted: true,
+      model_id: 'chat', display_name: 'staged-name', protocol: 'anthropic', kind: 'text', base_url_redacted: true, api_key_configured: true,
+      advanced_config: { context_window_tokens: 8192, max_output_tokens: 1024, supports_vision: false } }
+    const resource = { id, name: 'old-name', approval_id: ticket, has_effective_content: false, review_status: 'rejected', reason: '请补充执行范围。\n明确输入示例。', draft: staged }
+    const { ResourceReviewContext } = load(source('pages/settings/ResourceReviews.tsx'))
+    const { ResourcePolicyContext } = load(source('pages/settings/ResourcePolicy.tsx'))
+    const inventory = new Map([[id, { id, name: 'staged-name', approvalId: ticket, status: 'rejected', reason: '', effective: false }]])
+    function Page() {
+      return React.createElement(ResourceReviewContext.Provider, { value: { inventory } },
+        React.createElement(ResourcePolicyContext.Provider, { value: { kind } }, React.createElement(sections[section])))
+    }
+    const { view } = await mount(t, Page, {
+      getResource: async () => ({ resource }), getModel: async () => resource,
+      getSkillManifest: () => { throw Error('draft requested a published manifest') },
+      saveResource: async (...args: unknown[]) => { writes.push(args); return { approval_id: 'next-review' } },
+      saveModel: async (...args: unknown[]) => { writes.push(args); return { id, approval_id: 'next-review' } },
+    })
+    await click(button(section === 'Skills' ? 'settings.skills.categories.mine' : 'settings.resources.categories.mine', view))
+    await click(button('settings.common.edit', view))
+    const dialog = document.querySelector('[role="dialog"]')!
+    assert.ok([...dialog.querySelectorAll<HTMLInputElement>('input')].some(input => input.value === 'staged-name'))
+    assert.equal(dialog.querySelector('.review-comment p')!.textContent, resource.reason)
+    if (kind === 'skill') assert.equal(dialog.querySelector<HTMLTextAreaElement>('#skill-content')!.value, staged.content)
+    await submit()
+    assert.equal(writes.length, 1)
+    if (kind === 'model') {
+      assert.equal(writes[0]![1], id)
+      assert.equal(writes[0]![2], ticket)
+      assert.ok(!('base_url' in (writes[0]![0] as object)))
+      assert.ok(!('api_key' in (writes[0]![0] as object)))
+    } else {
+      const [sentKind, input, sentId, version] = writes[0]!
+      assert.equal(sentKind, kind); assert.equal(sentId, id); assert.deepEqual(version, { draftApprovalId: ticket })
+      assert.equal((input as { name: string }).name, 'staged-name')
+      if (kind === 'connector') for (const field of ['url', 'oauth_config', 'oauth_client_secret']) assert.ok(!(field in (input as object)))
+    }
+  })
+}
 
 for (const successes of [0, 1, 2]) test(`skill import with ${successes} successful items switches only when something was created`, async t => {
   const sources = ['first', 'second'].map(name => ({ path: '/' + name, name, skillName: name, description: 'Instructions', fileCount: 1 }))

@@ -9,6 +9,7 @@
     "./models": "./src/models.ts",
     "./billing": "./src/billing.ts",
     "./member-resource-policy": "./src/member-resource-policy.ts",
+    "./resource-reviews": "./src/resource-reviews.ts",
     "./resource-writes": "./src/resource-writes.ts",
     "./desktop-locale": "./src/desktop-locale.ts",
     "./devices": "./src/devices.ts",

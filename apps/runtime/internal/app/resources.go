@@ -1,4 +1,4 @@
-// [INPUT]: 依赖控制面资源客户端、本机配置、资源目录与会话热更新。
+// [INPUT]: 注册账号审核查询。 依赖控制面资源客户端、本机配置、资源目录与会话热更新。
 // [OUTPUT]: 读取当前账号资源策略，区分旧接口与上游故障。 注册账号知识库及资源读写、按目录版本核对图片、专家包导入与热更新；明确选择的凭证仅校验本机目录并落盘，不等待上游，回执附配置修订以隔离旧读取；配置视图按连接返回正文或修订，技能拒绝保留有界原因摘要。 规则保存与资源删除先生成配置回执再广播。已发布的规则回执直接更新本机目录。待审回执只返回提交者。设置页可要求后台核对其他资源目录。规则删除就地撤下，其他资源删除后在后台核对目录。
 // [POS]: App 的资源入口；内置专家预览来自当前设备已启用的能力包，账号专家仍读公开清单。本机资源与服务端资源分别交给各自写入方，知识库共享不刷新配置目录。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -162,6 +162,7 @@ func (a *App) refreshAfterResourceDelete(kind string) {
 }
 
 func (a *App) registerResources() {
+	a.registerResourceReviews()
 	a.withParams("_monkeyai/preferences/connector-credential/set", func(ctx context.Context, conn *jsonrpc.Conn, p params) (any, error) {
 		if _, err := a.requireCatalog(); err != nil {
 			return nil, err
@@ -271,7 +272,7 @@ func (a *App) registerResources() {
 		if err != nil {
 			return nil, err
 		}
-		receipt, err := catalog.SaveModel(ctx, optionalText(p["id"]), p["input"], catalogRefreshMode(p) == "background")
+		receipt, err := catalog.SaveModel(ctx, optionalText(p["id"]), optionalText(p["draftApprovalId"]), p["input"], catalogRefreshMode(p) == "background")
 		if err != nil {
 			return nil, err
 		}
@@ -375,6 +376,9 @@ func (a *App) registerResources() {
 		if _, err := a.requireCatalog(); err != nil {
 			return nil, err
 		}
+		if p["forEdit"] == true {
+			return a.resourceClient.GetForEdit(ctx, p["kind"].(string), p["id"].(string))
+		}
 		return a.resourceClient.Get(ctx, p["kind"].(string), p["id"].(string))
 	})
 	a.withConfigReadParams("_monkeyai/resources/experts/details", func(ctx context.Context, p params) (any, error) {
@@ -396,7 +400,7 @@ func (a *App) registerResources() {
 			return nil, err
 		}
 		kind, id := p["kind"].(string), optionalText(p["id"])
-		detail, err := a.resourceClient.Save(ctx, kind, p["input"], id, optionalText(p["etag"]))
+		detail, err := a.resourceClient.SaveWithApproval(ctx, kind, p["input"], id, optionalText(p["etag"]), optionalText(p["draftApprovalId"]))
 		if err != nil {
 			return nil, err
 		}

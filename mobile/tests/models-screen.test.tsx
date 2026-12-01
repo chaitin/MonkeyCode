@@ -65,7 +65,7 @@ const mockModels = [
 ];
 
 const mockWritePolicy = { canWrite: true, hint: '', refresh: jest.fn() };
-jest.mock('../src/store/settings', () => ({ useMemberResourceWritePolicy: () => mockWritePolicy }));
+jest.mock('../src/store/settings', () => ({ ...jest.requireActual('../src/store/settings'), useMemberResourceWritePolicy: () => mockWritePolicy }));
 jest.mock('../src/store/models', () => ({
   useModelCatalog: () => ({
     models: mockModels,

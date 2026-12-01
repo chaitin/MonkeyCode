@@ -53,6 +53,64 @@ func TestMemberResourceContentApproval(t *testing.T) {
 	}
 }
 
+func TestFirstDraftEditsUseOwnedApprovalInsteadOfPublishedRevision(t *testing.T) {
+	approval := sharingGroup
+	puts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": sharingResourceID, "ownership_type": "user", "enabled": false,
+				"has_effective_content": false, "review_status": "rejected", "approval_id": approval, "draft": map[string]any{"name": "New name"}})
+			return
+		}
+		puts++
+		if r.Method != http.MethodPut || r.Header.Get("If-Match") != "" {
+			t.Fatalf("unexpected first revision write: %s %v", r.Method, r.Header)
+		}
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": sharingResourceID, "resource_id": sharingResourceID, "approval_id": sharingOwner})
+	}))
+	defer server.Close()
+	api := New(server.URL, func(context.Context) (string, error) { return "token", nil })
+	defer api.Stop()
+	c := NewResourceClient(api, sharingOwner)
+	for _, kind := range []string{"rule", "skill", "expert", "connector", "kb"} {
+		input := map[string]any{"name": "New name"}
+		if kind == "rule" {
+			input["content"] = "Updated instructions"
+		}
+		if kind == "kb" {
+			input["description"] = "Updated description"
+		}
+		write := func() error {
+			if kind == "kb" {
+				_, err := c.Knowledge(t.Context(), "save", map[string]any{"id": sharingResourceID, "input": input, "draftApprovalId": sharingGroup})
+				return err
+			}
+			_, err := c.SaveWithApproval(t.Context(), kind, input, sharingResourceID, "", sharingGroup)
+			return err
+		}
+		approval = sharingGroup
+		if kind == "kb" {
+			if _, err := c.Knowledge(t.Context(), "get", map[string]any{"id": sharingResourceID}); err == nil {
+				t.Fatal("draft visible to ordinary knowledge reads")
+			}
+			if _, err := c.Knowledge(t.Context(), "get", map[string]any{"id": sharingResourceID, "forEdit": true}); err != nil {
+				t.Fatal(err)
+			}
+		} else if _, err := c.Get(t.Context(), kind, sharingResourceID); err == nil {
+			t.Fatal("draft visible to published reads")
+		}
+		before := puts
+		if err := write(); err != nil || puts != before+1 {
+			t.Fatalf("%s failed: %v", kind, err)
+		}
+		approval = sharingOwner
+		if err := write(); err == nil || puts != before+1 {
+			t.Fatalf("%s overwrote a different review", kind)
+		}
+	}
+}
+
 func TestMemberShareResultsAndPolicyDenial(t *testing.T) {
 	group := ShareOutcome{ResourceType: "rule", ResourceID: sharingResourceID, SubjectType: "group", SubjectID: sharingGroup, Status: "pending", ApprovalID: sharingOwner}
 	user := ShareOutcome{ResourceType: "rule", ResourceID: sharingResourceID, SubjectType: "user", SubjectID: sharingUser, Status: "effective"}

@@ -71,6 +71,10 @@
           },
           "id": {
             "type": "string"
+          },
+          "forEdit": {
+            "type": "boolean",
+            "optional": true
           }
         }
       }
@@ -229,6 +233,10 @@
             "optional": true
           },
           "etag": {
+            "type": "string",
+            "optional": true
+          },
+          "draftApprovalId": {
             "type": "string",
             "optional": true
           },
@@ -2534,6 +2542,10 @@
             "type": "string",
             "optional": true
           },
+          "draftApprovalId": {
+            "type": "string",
+            "optional": true
+          },
           "input": {
             "type": "object"
           },
@@ -2832,6 +2844,10 @@
           },
           "id": {
             "type": "string"
+          },
+          "forEdit": {
+            "type": "boolean",
+            "optional": true
           }
         }
       }
@@ -2920,6 +2936,10 @@
             "type": "string",
             "optional": true
           },
+          "draftApprovalId": {
+            "type": "string",
+            "optional": true
+          },
           "input": {
             "type": "object"
           },
@@ -2954,6 +2974,64 @@
           "_meta": {
             "type": "object",
             "optional": true
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/mine",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "分页读取本人的正式资源和草稿摘要",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "model",
+              "rule",
+              "skill",
+              "expert",
+              "connector",
+              "kb"
+            ]
+          },
+          "page": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "_monkeyai/resources/share-history",
+      "direction": "client→runtime",
+      "kind": "request",
+      "summary": "读取本人指定资源的分享审核记录",
+      "params": {
+        "fields": {
+          "serverUrl": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "model",
+              "rule",
+              "skill",
+              "expert",
+              "connector",
+              "kb"
+            ]
+          },
+          "id": {
+            "type": "string"
           }
         }
       }

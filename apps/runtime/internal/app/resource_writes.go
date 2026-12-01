@@ -116,7 +116,7 @@ func (a *App) resourceWriteHTTP(w http.ResponseWriter, r *http.Request, auth *ac
 		if input.Method == "_monkeyai/resources/skills/create" {
 			detail, err = a.resourceClient.CreateSkill(ctx, payload["name"].(string), payload["description"].(string), payload["content"].(string))
 		} else {
-			detail, err = a.resourceClient.Save(ctx, kind, payload["input"], optionalText(payload["id"]), optionalText(payload["etag"]))
+			detail, err = a.resourceClient.SaveWithApproval(ctx, kind, payload["input"], optionalText(payload["id"]), optionalText(payload["etag"]), optionalText(payload["draftApprovalId"]))
 		}
 		if err != nil {
 			if attempt.OutcomeUnknown(err) {

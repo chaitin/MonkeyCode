@@ -4,18 +4,17 @@
  * [POS]: 通用分享弹窗和整库权限表单共用的提交结果。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
-import { useTranslation } from 'react-i18next'
+import { ReviewBadge, ReviewTicket } from '../ReviewFeedback'
 import type { ResourceShareOutcome } from '@monkeyai/protocol'
 
 export type NamedShareOutcome = ResourceShareOutcome & { name: string }
 
 export function ShareOutcomeList({ items }: { items: NamedShareOutcome[] }) {
-  const { t } = useTranslation()
   if (!items.length) return null
-  return <ul role="status" className="max-h-72 space-y-1 overflow-auto text-sm">{items.map(item =>
-    <li key={item.subject_type + '/' + item.subject_id}>
-      <bdi>{item.name}</bdi> · {t('settings.resources.sharing.outcome.' + item.status)}
-      {item.approval_id && <> · <bdi className="select-text">{item.approval_id}</bdi></>}
+  return <ul role="status" className="review-records">{items.map(item =>
+    <li className="review-record" key={[item.resource_type, item.resource_id, item.subject_type, item.subject_id].join('/')}>
+      <div className="review-target"><bdi>{item.name}</bdi><ReviewBadge status={item.status} outcome /></div>
+      <ReviewTicket id={item.approval_id} />
     </li>,
   )}</ul>
 }

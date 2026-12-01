@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖账号写入策略决定能否新建个人模型。 依赖 store/models 的服务端模型目录、主题 token 与 toast。
+ * [INPUT]: 依赖个人模型草稿查询。 依赖账号写入策略决定能否新建个人模型。 依赖 store/models 的服务端模型目录、主题 token 与 toast。
  * [OUTPUT]: 模型配置页：账号可用模型列表、个人模型编辑入口、添加模型入口。
  * [POS]: 设置页「模型配置」的下钻页；读写全部走控制面 HTTP，不依赖设备在线。
  * 目录行显示账号配置的默认思考档位，新建任务与会话分别选择模型。
@@ -8,6 +8,8 @@
 
 import React, { useCallback, useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { DraftFeedback } from '../ui/settings/ReviewFeedback';
+import { MissingDraftRows, usePersonalInventory } from '../ui/settings/ResourceDrafts';
 import { ResourceLoading } from '../ui/settings/ResourceLoading';
 import { showToast } from '../ui/toast';
 import {
@@ -86,15 +88,17 @@ export function ModelScreen({
   } = useModelCatalog();
 
   const { canWrite, hint, loading: policyLoading, refresh: refreshPolicy } = useMemberResourceWritePolicy('model');
+  const reviews = usePersonalInventory('model');
+  const refreshDrafts = reviews.reload;
   const refresh = useCallback(async () => {
-    await Promise.all([refreshPolicy(), (manualRefresh ?? reload)()]).catch(issue =>
+    await Promise.all([refreshPolicy(), refreshDrafts(), (manualRefresh ?? reload)()]).catch(issue =>
       showToast(
         issue instanceof Error ? issue.message : t('model.refreshFailed'),
       ),
     );
-  }, [manualRefresh, reload, refreshPolicy]);
+  }, [manualRefresh, reload, refreshPolicy, refreshDrafts]);
 
-  const showEmpty = ready && models.length === 0;
+  const showEmpty = ready && models.length === 0 && !reviews.inventory.size;
 
   /*
     按来源分组。
@@ -135,6 +139,7 @@ export function ModelScreen({
         </SettingsButton>
       }
     >
+      <MissingDraftRows reviews={reviews} catalogIds={new Set(models.map(model => model.id))} />
       {models.length === 0 && (loading || !ready) ? (
         <SettingsSection label={t('model.available')} testID="models-section-list">
           <View style={styles.loadingBox} testID="models-loading">
@@ -182,12 +187,13 @@ export function ModelScreen({
           >
             {group.models.map((model, index) => {
               const editable = model.mine;
+              const draft = reviews.inventory.get(model.id);
               return (
                 <SettingsListGroup.Item
                   key={model.id}
                   testID={`models-option-${model.id}`}
                   accessibilityRole={editable ? 'button' : undefined}
-                  accessibilityLabel={
+                  accessibilityLabel={draft?.status ? undefined :
                     editable
                       ? t('model.mineLabel', { name: model.displayName })
                       : model.displayName
@@ -217,6 +223,7 @@ export function ModelScreen({
                     <SettingsListGroup.ItemDescription style={styles.modelMeta}>
                       {modelSummary(model)}
                     </SettingsListGroup.ItemDescription>
+                    <DraftFeedback draft={draft} name={model.displayName} />
                   </SettingsListGroup.ItemContent>
                   {editable ? (
                     <Icon

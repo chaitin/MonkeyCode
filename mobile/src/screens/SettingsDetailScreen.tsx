@@ -1,4 +1,9 @@
-/** Secondary settings pages reuse HeroUI fields, list groups, cards and buttons. */
+/**
+ * [INPUT]: 依赖设置子页路由、执行设备与显示偏好。
+ * [OUTPUT]: 打开指定设置页，将审核记录交给账号查询页。
+ * [POS]: 设置导航的二级入口。
+ * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
+ */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -47,6 +52,7 @@ import {
 } from '../store/ui';
 import { useDevices } from '../store/devices';
 import { useSettingsConfig, useSettingsQuery } from '../store/settings';
+import { ResourceReviewsScreen } from './ResourceReviewsScreen';
 import { SettingsPage } from '../ui/settings/SettingsPage';
 import { LanguageSettings } from './LanguageSettings';
 import {
@@ -81,6 +87,7 @@ import {
 } from './ResourceSettingsScreen';
 
 export type SettingsDetailPage =
+  | 'reviews'
   | 'conversation'
   | 'interaction'
   | 'language'
@@ -92,6 +99,7 @@ export type SettingsDetailPage =
   | ResourcePage;
 /** 页面标题。用取值函数：写成常量会在模块加载时就定下文案。 */
 const titles: Record<SettingsDetailPage, () => string> = {
+  reviews: () => t('reviews.title'),
   chatDebug: () => 'Debug 参数',
   conversation: () => t('settingsX.conversation'),
   interaction: () => t('settingsX.interaction'),
@@ -125,6 +133,7 @@ export function SettingsDetailScreen({
   const deviceName =
     devices.find(x => x.machineId === machineId)?.displayName ||
     t('settingsX.noDevice');
+  if (page === 'reviews') return <ResourceReviewsScreen onBack={onBack} />;
   if (['experts', 'skills', 'rules', 'connectors'].includes(page))
     return (
       <ResourceSettingsScreen

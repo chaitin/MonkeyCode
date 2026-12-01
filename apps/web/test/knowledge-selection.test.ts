@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实知识库菜单、草稿投影和隔离账号查询。
- * [OUTPUT]: 验证默认库继承与单次覆盖、多选、停用库取消、分页缩减、保存失败、功能缺失和连接器隐藏。
+ * [OUTPUT]: 验证默认库继承与单次覆盖、多选、首版草稿过滤、停用库取消、分页缩减、保存失败、功能缺失和连接器隐藏。
  * [POS]: 会话知识库选择的交互回归；不访问真实账号。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -55,7 +55,7 @@ test('knowledge picker keeps selections across pages and reports save failures w
     '@/services/knowledge-bases': { knowledgeClient: () => ({ list: async (query: Record<string, any>) => {
       queries.push(query)
       const page = query.q ? items.filter(item => item.name.includes(query.q)) : query.page === 1 ? items.slice(0, 2) : items.slice(2)
-      return { knowledge_bases: page, total_count: query.q ? page.length : 21, page: query.page, page_size: 20 }
+      return { knowledge_bases: [{ id: 'draft', name: 'Unpublished knowledge base', has_effective_content: false }, ...page], total_count: query.q ? page.length + 1 : 22, page: query.page, page_size: 20 }
     } }) },
     '@/shared/errors': { errorMessage: (error: unknown) => String(error) },
   })
@@ -77,6 +77,7 @@ test('knowledge picker keeps selections across pages and reports save failures w
   try {
     await React.act(async () => { root.render(React.createElement(Harness)) })
     assert.equal(queries[0].owner, 'all')
+    assert.doesNotMatch(document.body.textContent!, /Unpublished knowledge base/)
     await click(row('Alpha')); await click(row('Beta'))
     assert.deepEqual(selected, ['0', '1'])
     await click([...document.querySelectorAll<HTMLElement>('button')].find(item => item.textContent === 'settings.knowledgeBases.next'))

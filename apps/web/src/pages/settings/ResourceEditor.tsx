@@ -1,7 +1,7 @@
 /**
- * [INPUT]: 依赖设置仓库的资源详情与写入、共享资源表单及当前窗口的错误译文。调用方可提供业务写入失败的译法。
- * [OUTPUT]: memberWrite 将个人定义表单的提交绑定到成员写入策略。 资源详情、操作及通用弹窗；只读详情支持局部样式与头部元信息；共享文字提供窄栏样式标记；resetKey 清除旧错误，reloadOnFailure 指定提交失败的重读条件，错误按原因本地化。 成功通知使用回执到达时的界面语言。删除有独立等待文案，其他操作可提供 busyLabel。待审核的提交显示审核单号，跳过已生效回调。
- * [POS]: 设置资源的通用表单边界。支持调用方在提交时校验并定位无效字段，校验通过后才锁定写入；写入期间阻止关闭，失败时保留输入。账号技能删除说明共享接收者会失去访问权限。删除固定用户看到的版本；旧目录缺少版本或用户选择重新加载时读取详情。
+ * [INPUT]: 成员写入成功后刷新审核状态，策略拒绝时重读操作限制。 依赖设置仓库的资源详情与写入、共享资源表单及当前窗口的错误译文。调用方可提供业务写入失败的译法。
+ * [OUTPUT]: 共享按钮在禁止新增共享时说明限制，仍可打开已有授权。memberWrite 将个人定义表单的提交绑定到成员写入策略。 资源详情、操作及通用弹窗；只读详情支持局部样式与头部元信息；共享文字提供窄栏样式标记；resetKey 清除旧错误，reloadOnFailure 指定提交失败的重读条件，错误按原因本地化。 成功通知使用回执到达时的界面语言。删除有独立等待文案，其他操作可提供 busyLabel。待审核的提交显示审核单号，跳过已生效回调。
+ * [POS]: 设置资源的通用表单边界。支持调用方在提交时校验并定位无效字段，校验通过后才锁定写入；写入期间阻止关闭，失败时保留输入。账号技能删除说明共享接收者会失去访问权限。删除固定用户看到的版本；旧目录缺少版本或用户选择重新加载时读取详情。 定义编辑读取作者草稿，删除和替换包使用正式详情。 编辑时展示该次详情返回的审核意见。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { Children, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -10,19 +10,21 @@ import type { TFunction } from 'i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { MoreHorizontalIcon, Share08Icon } from '@hugeicons/core-free-icons'
 import { toast } from 'sonner'
-import type { ManagedResources, ManagedResourceType, ResourceDetail } from '@monkeyai/protocol'
+import type { ManagedResources, ManagedResourceType } from '@monkeyai/protocol'
 import { Button } from '@monkeyai/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@monkeyai/ui/components/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@monkeyai/ui/components/dropdown-menu'
 import { Spinner } from '@monkeyai/ui/components/spinner'
 import { ResourcePolicyNotice, useResourcePolicy } from './ResourcePolicy'
+import { AuthorReview } from './ReviewFeedback'
 import { ResourceForm } from './ResourceForm'
+import { resourceForEditing, readEditReview, type EditDetail } from '@monkeyai/protocol/resource-reviews'
 import { useSettings } from '@/features/settings/store'
 import { errorMessage, friendlyError } from '@/shared/errors'
 
-export function useResourceDetail<K extends ManagedResourceType>(kind: K, id: string | null) {
+export function useResourceDetail<K extends ManagedResourceType>(kind: K, id: string | null, forEdit = true) {
   const get = useSettings((s) => s.getResource)
-  const [detail, setDetail] = useState<ResourceDetail<ManagedResources[K]> | null>(null)
+  const [detail, setDetail] = useState<EditDetail<ManagedResources[K]> | null>(null)
   const [loading, setLoading] = useState(Boolean(id))
   const [error, setError] = useState<unknown>(null)
   const [retry, setRetry] = useState(0)
@@ -32,9 +34,9 @@ export function useResourceDetail<K extends ManagedResourceType>(kind: K, id: st
     setError(null)
     setLoading(Boolean(id))
     if (id)
-      void get(kind, id)
+      void get(kind, id, forEdit)
         .then((value) => {
-          if (active) setDetail(value)
+          if (active) setDetail(forEdit ? { ...value, resource: resourceForEditing(value.resource) } : value)
         })
         .catch((err) => {
           if (active) setError(err)
@@ -45,7 +47,7 @@ export function useResourceDetail<K extends ManagedResourceType>(kind: K, id: st
     return () => {
       active = false
     }
-  }, [kind, id, get, retry])
+  }, [kind, id, get, forEdit, retry])
   return { detail, loading, error, reload: () => setRetry((value) => value + 1) }
 }
 
@@ -63,13 +65,15 @@ export function ResourceActions({
   children?: ReactNode
 }) {
   const { t } = useTranslation()
+  const { rule } = useResourcePolicy()
+  const shareRestriction = rule?.share === 'deny' ? t('settings.resources.sharing.shareDenied') : undefined
   // 调用方常传条件渲染的菜单项，全是空值时不能留一个点开为空的 ⋯
   const hasMenu = Boolean(onEdit || onDelete || Children.toArray(children).length)
   return (
     // 共享单独放在行上，不藏进 ⋯：用户反馈找不到。窄窗口只留图标，可访问名称带上资源名，逐行区分得开。
     <div className="inline-flex shrink-0 items-center gap-1">
       {onShare && (
-        <Button type="button" variant="ghost" size="sm" onClick={onShare} aria-label={t('settings.resources.sharing.title', { name })}>
+        <Button type="button" variant="ghost" size="sm" onClick={onShare} aria-label={t('settings.resources.sharing.title', { name })} aria-description={shareRestriction} title={shareRestriction}>
           <HugeiconsIcon icon={Share08Icon} size={16} />
           <span className="resource-share-label max-md:hidden">{t('settings.resources.sharing.action')}</span>
         </Button>
@@ -108,6 +112,7 @@ export function ResourceDialog({
   onClose,
   valid: fieldsValid = true,
   memberWrite = false,
+  review,
   validateFields,
   loading = false,
   error,
@@ -129,6 +134,7 @@ export function ResourceDialog({
   onSaved?: () => void
   onClose: () => void
   memberWrite?: boolean
+  review?: object | null
   valid?: boolean
   /** 提交时显示字段错误并聚焦首错。 */
   validateFields?: boolean
@@ -150,7 +156,8 @@ export function ResourceDialog({
   resetKey?: string
 }) {
   const { t } = useTranslation()
-  const { canWrite } = useResourcePolicy()
+  const { canWrite, refresh } = useResourcePolicy()
+  const feedback = readEditReview(review)
   const valid = fieldsValid && (!memberWrite || canWrite)
   const [busy, setBusy] = useState(false)
   const successMessage = successText ?? t(destructive ? 'settings.resources.deleted' : 'settings.resources.saved')
@@ -211,6 +218,7 @@ export function ResourceDialog({
               .then(onSave)
               .then((receipt: unknown) => {
                 if (!active.current) return
+                if (memberWrite) refresh?.()
                 if (receipt === KEEP_RESOURCE_DIALOG_OPEN) return
                 if (receipt && typeof receipt === 'object' && 'approval_id' in receipt && typeof receipt.approval_id === 'string') {
                   toast.message(t('settings.models.reviewPending') + ' · ' + receipt.approval_id, {
@@ -225,7 +233,10 @@ export function ResourceDialog({
                 onClose()
               })
               .catch((err) => {
-                if (active.current) setFailure(err)
+                if (active.current) {
+                  setFailure(err)
+                  if (errorMessage(err) === 'member_resource_denied') refresh?.()
+                }
               })
               .finally(() => {
                 sending.current = false
@@ -240,6 +251,7 @@ export function ResourceDialog({
                 {t('settings.common.loading')}
               </div>
             )}
+            {!loading && feedback && <AuthorReview status={feedback.status} id={feedback.ticket} reason={feedback.reason} effective={feedback.effective} />}
             <fieldset disabled={busy || loading} className="min-w-0 space-y-4">
               {children}
             </fieldset>
@@ -283,7 +295,7 @@ export function ResourceDeleteDialog({ kind, item, onClose }: { kind: ManagedRes
   // 固定打开弹窗时的名称和版本；后台列表更新不能代替用户确认新版本。
   const [listed] = useState(item)
   const [readDetail, setReadDetail] = useState(() => !Number.isSafeInteger(listed.revision) || (listed.revision ?? 0) < 1)
-  const state = useResourceDetail(kind, readDetail ? listed.id : null)
+  const state = useResourceDetail(kind, readDetail ? listed.id : null, false)
   const etag = readDetail ? state.detail?.etag : `"${listed.revision}"`
   const remove = useSettings((s) => s.deleteResource)
   const skill = kind === 'skill'

@@ -39,18 +39,18 @@ export function resourceUrlIssue(value: string) {
   if (issue && issue !== 'urlRequired') return 'settings.models.invalidUrl'
 }
 
-export function ResourceTextField({ id, label, value, issue, hint, immediate, type, ...props }: Omit<ComponentProps<typeof Input>, 'id' | 'value'> & {
+export function ResourceTextField({ id, label, value, issue, hint, immediate, type, required = true, ...props }: Omit<ComponentProps<typeof Input>, 'id' | 'value'> & {
   id: string; label: string; value: string; issue?: string; hint?: ReactNode; immediate?: boolean
 }) {
   const { t } = useTranslation()
   const field = useResourceFields()
   const urlIssue = type === 'url' && resourceUrlIssue(value)
-  const message = !value.trim() ? t('settings.resources.fieldRequired', { field: label }) : urlIssue ? t(urlIssue) : issue
+  const message = required && !value.trim() ? t('settings.resources.fieldRequired', { field: label }) : urlIssue ? t(urlIssue) : issue
   const error = field(id, message, immediate)
   const hintId = hint ? id + '-hint' : undefined
   return <Field data-invalid={error.props['aria-invalid']}>
-    <FieldLabel htmlFor={id}>{label}<span aria-hidden="true">*</span></FieldLabel>
-    <Input {...props} {...error.props} aria-describedby={error.props['aria-describedby'] ?? hintId} type={type} value={value} required />
+    <FieldLabel htmlFor={id}>{label}{required && <span aria-hidden="true">*</span>}</FieldLabel>
+    <Input {...props} {...error.props} aria-describedby={error.props['aria-describedby'] ?? hintId} type={type} value={value} required={required} />
     {error.error || (hint && <FieldDescription id={hintId}>{hint}</FieldDescription>)}
   </Field>
 }

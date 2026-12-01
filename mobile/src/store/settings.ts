@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
+import type { ShareableResourceType } from '@monkeyai/protocol';
 import { auth } from '../auth/session';
 import { accountIdentity, readMemberResourcePolicy } from '../api/settings';
 import { t } from '../i18n';
@@ -85,14 +86,14 @@ export function useSettingsConfig(
 function subscribeAccount(listener: () => void) { return auth.onChange(listener); }
 
 /** 只在有个人资源写入口的页面查询，页面卸载时丢弃策略。 */
-export function useMemberResourceWritePolicy(kind?: 'model' | 'rule') {
+export function useMemberResourceWritePolicy(kind?: ShareableResourceType) {
   const account = useSyncExternalStore(subscribeAccount, accountIdentity);
   const load = useCallback((signal?: AbortSignal) => kind && account
     ? readMemberResourcePolicy(account, signal) : Promise.resolve(null), [account, kind]);
   const { value, loading, error, reload } = useSettingsQuery(account, load);
   useEffect(() => {
     if (!kind) return;
-    const listener = AppState.addEventListener('change', status => { if (status === 'active') void reload(); });
+    const listener = AppState.addEventListener('change', status => { if (status === 'active') reload(); });
     return () => listener.remove();
   }, [kind, reload]);
   const mode = kind && value?.[kind].write;

@@ -4,6 +4,7 @@
  * [POS]: 专家分区的双栏编辑器；角色正文与可切换的资源列表分区，字段与页签直接标识用途，窄屏纵向排列。新建不绑定模型，编辑保留原配置并仅提交变化字段。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { resourceEditVersion } from '@monkeyai/protocol/resource-reviews'
 import { ConnectorDependencies } from './ConnectorDependencies'
 import { ExpertKnowledgePicker } from './ExpertKnowledgePicker'
 import { useEffect, useState } from 'react'
@@ -96,7 +97,7 @@ function ServerExpertForm({ id, onCreated, onClose }: ExpertDialogProps) {
     if (!original || JSON.stringify(form.rules) !== JSON.stringify(original.rule_ids ?? [])) input.rule_ids = form.rules
     if (!original || JSON.stringify(form.skills) !== JSON.stringify(original.skill_ids ?? [])) input.skill_ids = form.skills
     if (!original || JSON.stringify(form.connectors) !== JSON.stringify(original.connectors ?? [])) input.connectors = form.connectors
-    return save('expert', input, id ?? undefined, state.detail?.etag)
+    return save('expert', input, id ?? undefined, resourceEditVersion(state.detail))
   }
 
   const connectorCount = form.connectors.filter(item => item.connector_id !== KNOWLEDGE_BASE_CONNECTOR_ID).length
@@ -108,7 +109,7 @@ function ServerExpertForm({ id, onCreated, onClose }: ExpertDialogProps) {
   ]
 
   return (
-    <ResourceDialog memberWrite
+    <ResourceDialog review={state.detail?.resource} memberWrite
       className={id ? 'expert-dialog expert-edit-dialog' : 'expert-dialog'}
       title={t(id ? 'settings.experts.editServer' : 'settings.experts.addTitle')}
       successText={t('settings.common.savedNextSession')}

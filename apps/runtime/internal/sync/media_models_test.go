@@ -109,7 +109,7 @@ func TestPersonalMediaSaveAndSharing(t *testing.T) {
 	})
 	c := New(Options{API: api, UserID: owner, Keys: &staticKeys{key: &identity.GatewayKey{ID: "key", APIKey: "gateway-key"}}})
 	t.Cleanup(c.Stop)
-	if _, err := c.SaveModel(context.Background(), "", mediaInput("image", "agnes", "agnes-image-2.5-flash"), false); err != nil {
+	if _, err := c.SaveModel(context.Background(), "", "", mediaInput("image", "agnes", "agnes-image-2.5-flash"), false); err != nil {
 		t.Fatal(err)
 	}
 	if posted["kind"] != "image" || posted["provider"] != "agnes" || refreshes != 1 {

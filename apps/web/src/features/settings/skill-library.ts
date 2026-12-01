@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖技能目录、归属分类、实时默认启用状态和可选的排序快照。
+ * [INPUT]: 依赖技能目录、作者提交的名称、归属分类、默认启用状态和排序快照。
  * [OUTPUT]: 导出技能索引、检索、标签筛选与排序函数。
  * [POS]: 技能列表的纯查询层；筛选使用实时状态，排序可沿用本次进入分区时的默认值。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -30,14 +30,14 @@ export interface SkillEntry {
   search: { name: string; names: string; tags: string; description: string }
 }
 
-export function indexSkills(config: Pick<ConfigView, 'server' | 'skills'>, userId?: string): SkillEntry[] {
+export function indexSkills(config: Pick<ConfigView, 'server' | 'skills'>, userId?: string, authorItems?: ReadonlyMap<string, { name: string }>): SkillEntry[] {
   return [
     ...config.server.skills.map(skill => {
       const category = resourceCategory(skill, userId)
       // 服务端技能的名称、描述按所有语言检索，切换界面语言前后都能搜到
       return { id: skill.resourceId, name: skill.name, description: skill.description, category, tags: category === 'team' ? skill.tags : [], server: skill,
         command: resourceBaseName(skill),
-        text: { name: resourceNameVariants(skill), description: resourceSearchText(skill) } }
+        text: { name: [resourceNameVariants(skill), category === 'mine' && authorItems?.get(skill.id)?.name].filter(Boolean).join(' '), description: resourceSearchText(skill) } }
     }),
     ...config.skills.map(skill => ({ id: skill.id, name: skill.name, description: skill.description, category: 'mine' as const, tags: [], command: skill.name,
       text: { name: skill.name, description: skill.description } })),

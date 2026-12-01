@@ -1,9 +1,10 @@
 /**
- * [INPUT]: 依赖知识库摘要与共享图标、资源排版、标签、菜单和创建者展示。
+ * [INPUT]: 从正式知识库及作者摘要读取修订状态。依赖共享图标、标签、菜单和创建者展示。
  * [OUTPUT]: 提供知识库卡片；权限跟随标题，标签位于描述下，创建者、学习进度和默认开关位于页脚；未完成学习时展示进度条。
  * [POS]: 知识库目录的展示层；整卡打开详情，编辑、共享和删除动作由分区按独立管理权限注入。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { DraftStatus } from '../ResourceReviews'
 import { useId, type MouseEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '@monkeyai/ui/components/badge'
@@ -32,6 +33,7 @@ export function KnowledgeBaseCard({ kb, onOpen, onEdit, onShare, onDelete, defau
       </div>
     </div>
     <div className="resource-card-content">
+      <DraftStatus id={kb.id} name={kb.name} fallback={kb.review_status && kb.approval_id ? { id: kb.id, name: kb.name, effective: true, status: kb.review_status, approvalId: kb.approval_id, reason: kb.reason ?? '' } : undefined} />
       {kb.description?.trim() && <p className="resource-card-description">{kb.description}</p>}
       {Boolean(kb.tags?.length) && <div className="resource-card-badges">
         {kb.tags!.slice(0, 3).map(tag => <Badge key={tag.id} className="rounded-full"><span className="truncate" title={tag.name}>{tag.name}</span></Badge>)}

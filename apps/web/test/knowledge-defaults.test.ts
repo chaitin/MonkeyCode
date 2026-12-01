@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实知识库分区、共享开关和隔离 DOM，注入账号目录与执行配置。
- * [OUTPUT]: 验证分类总数独立于搜索、布局切换不重建条目或查询、共享库默认启用、失败回显和停用库取消。
+ * [OUTPUT]: 验证分类总数、首版草稿去重与审核入口、目录等待读取与失败回退、布局切换、默认启用和停用库取消。
  * [POS]: 知识库默认偏好的界面回归；设置仓库与 runtime 的落盘另由契约测试覆盖。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -21,6 +21,7 @@ after(() => dom.close())
 test('knowledge counts remain category totals and defaults are independent of ownership and editing', { timeout: UI_TEST_TIMEOUT }, async () => {
   const useAuth = create(() => ({ account: { user: { id: 'me' }, server: { url: 'https://server.test' } } }))
   let failed = true, stopped = false, opens = 0
+  let pendingMinePage: Promise<void> | undefined
   const errors: unknown[] = [], queries: { owner: string; q?: string; page_size: number }[] = []
   const totals: Record<string, number> = { team: 23, mine: 2, shared: 7 }
   const useSettings = create(() => ({
@@ -39,8 +40,10 @@ test('knowledge counts remain category totals and defaults are independent of ow
     '@/shared/markdown/Markdown': { Markdown: () => null },
     '@/services/knowledge-bases': { knowledgeClient: () => ({ list: async (query: typeof queries[number]) => {
       queries.push(query)
+      if (query.owner === 'mine' && query.page_size > 1) await pendingMinePage
       const item = { id: query.owner, name: query.owner, enabled: !stopped, ownership_type: query.owner === 'team' ? 'system' : 'user', user: { id: query.owner === 'mine' ? 'me' : 'other', name: 'Creator' }, document_count: 0, learned_count: 0 }
-      return { knowledge_bases: query.q ? [] : [item], total_count: query.q ? 0 : totals[query.owner], page: 1, page_size: query.page_size }
+      const nativeDraft = { id: 'draft', name: 'First edition', has_effective_content: false, enabled: false, review_status: 'rejected', approval_id: 'approval-first', reason: 'Needs citations' }
+      return { knowledge_bases: query.q ? [] : query.owner === 'mine' && query.page_size > 1 ? [item, nativeDraft] : [item], total_count: query.q ? 0 : totals[query.owner], page: 1, page_size: query.page_size }
     } }) },
     '@/services/host': { host: { kind: 'electron', knowledgeBases: { open: async () => { opens++ } } } },
     'react-router': { useNavigate: () => () => {} },
@@ -97,5 +100,30 @@ test('knowledge counts remain category totals and defaults are independent of ow
     await click(toggle())
     assert.deepEqual(useSettings.getState().config.resourcePreferences.knowledge_base_ids, ['other-default', 'team'])
     assert.equal(toggle().getAttribute('aria-disabled'), 'true', 'disabled knowledge cannot be newly enabled')
+    await click(container.querySelector('[role="tab"][aria-label="settings.resources.categories.mine"]'))
+    const nativeDraft = [...container.querySelectorAll('li')].find(row => row.textContent?.includes('First edition'))
+    assert.ok(nativeDraft)
+    assert.match(nativeDraft.textContent!, /cardReview\.firstPublication\.rejected/)
+    assert.doesNotMatch(nativeDraft.textContent!, /approval-first|Needs citations/)
+    await click(nativeDraft.querySelector('.review-trigger'))
+    const feedback = document.querySelector('.review-popover')!
+    assert.equal(feedback.querySelector('.review-ticket bdi')?.textContent, 'approval-first')
+    assert.equal(feedback.querySelector('.review-comment p')?.textContent, 'Needs citations')
+    assert.equal(opens, 0)
+    assert.equal(nativeDraft.querySelector('[data-knowledge-id], [role="switch"], .knowledge-card-menu'), null)
+    const { ResourceReviewContext } = loader.load(loader.source('pages/settings/ResourceReviews.tsx'))
+    const inventory = new Map([['draft', { id: 'draft', name: 'First edition', effective: false, status: 'rejected', approvalId: 'approval-first', reason: 'Needs citations' }]])
+    await React.act(async () => root.render(React.createElement(ResourceReviewContext.Provider, { value: { inventory } }, React.createElement(KnowledgeBasesSection))))
+    let failPage!: (error: Error) => void
+    pendingMinePage = new Promise((_, reject) => { failPage = reject })
+    await click(container.querySelector('[role="tab"][aria-label="settings.resources.categories.mine"]'))
+    assert.ok(container.querySelector('[role=status][aria-label="settings.common.loading"]'))
+    assert.equal(container.querySelector('.review-draft'), null)
+    await React.act(async () => failPage(new Error('catalog offline')))
+    assert.match(container.querySelector('.review-draft')!.textContent!, /First edition/)
+    pendingMinePage = undefined
+    await click(container.querySelector('button[aria-label="settings.resources.refresh"]'))
+    assert.deepEqual(counts(), ['23', '2', '7'])
+    assert.equal(container.textContent!.split('First edition').length, 2)
   } finally { await React.act(async () => { root.unmount() }); container.remove() }
 })

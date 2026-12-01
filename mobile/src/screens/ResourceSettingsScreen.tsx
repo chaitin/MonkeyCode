@@ -1,11 +1,14 @@
 /**
- * [INPUT]: 依赖设备资源目录、当前账号规则写入策略与保存回执。
+ * [INPUT]: 依赖本人审核状态展示未发布的首版和已发布资源的修订。 依赖设备资源目录、当前账号规则写入策略与保存回执。
  * [OUTPUT]: 展示资源列表与默认开关，创建和修改个人规则前检查策略并区分审核单。
- * [POS]: 移动设置的资源分区，规则正文与设备启用偏好分别提交。
+ * [POS]: 移动设置的资源分区，规则正文与设备启用偏好分别提交。 保存已有规则前核对草稿基线。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import type { ResourceWriteReceipt } from '@monkeyai/protocol/resource-writes';
+import { resourceForEditing, readEditReview } from '@monkeyai/protocol/resource-reviews';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { DraftFeedback, ReviewFeedback } from '../ui/settings/ReviewFeedback';
+import { MissingDraftRows, usePersonalInventory } from '../ui/settings/ResourceDrafts';
 import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { auth } from '../auth/session';
 import {
@@ -105,6 +108,8 @@ export function ResourceSettingsScreen({
 }) {
   const styles = useStyles(makeStyles);
   const policy = useMemberResourceWritePolicy(page === 'rules' ? 'rule' : undefined);
+  const kinds = { experts: 'expert', skills: 'skill', rules: 'rule', connectors: 'connector' } as const;
+  const reviews = usePersonalInventory(!resourceId ? kinds[page] : undefined);
   const accountKey = accountIdentity();
   const query = useSettingsConfig(machineId, accountKey);
   // 列表页可能一次挂几十上百行 HeroUI 列表项；先出页头与指示器，下一帧再挂列表。
@@ -207,12 +212,14 @@ export function ResourceSettingsScreen({
       : null,
     detailLoad,
   );
+  const editReview = detail.value && 'resource' in detail.value ? readEditReview(detail.value.resource) : undefined;
   const [name, setName] = useState('');
   const [body, setBody] = useState('');
   useEffect(() => {
     if (page === 'rules' && detail.value && 'resource' in detail.value) {
-      setName(detail.value.resource.name);
-      setBody(detail.value.resource.content);
+      const rule = resourceForEditing(detail.value.resource);
+      setName(rule.name);
+      setBody(rule.content);
     } else if (resourceId === 'new') {
       setName('');
       setBody('');
@@ -246,8 +253,16 @@ export function ResourceSettingsScreen({
     try {
       const existing =
         detail.value && 'resource' in detail.value ? detail.value : null;
-      if (resourceId !== 'new' && !existing)
+      if (resourceId !== 'new' && (!existing || detail.loading || detail.error))
         throw new Error(t('resources.needLatestRule'));
+      if (existing && resourceId) {
+        const current = await requestSettings<ResourceDetail<UserRule>>(machineId, '_monkeyai/resources/get', { kind: 'rule', id: resourceId, forEdit: true });
+        const before = resourceForEditing(existing.resource);
+        const latest = resourceForEditing(current.resource);
+        if (current.etag !== existing.etag || latest.approval_id !== before.approval_id || latest.name !== before.name || latest.content !== before.content) {
+          throw new Error(t('reviews.draftChanged'));
+        }
+      }
       const receipt = await requestSettings<ResourceWriteReceipt>(
         machineId,
         '_monkeyai/resources/save',
@@ -275,7 +290,7 @@ export function ResourceSettingsScreen({
     page === 'rules' ? `rule/server/${x.id}` : x.resourceId || x.id;
   const refreshRules = async () => {
     if (resourceId) await policy.refresh();
-    else await Promise.all([policy.refresh(), query.refresh()]);
+    else await Promise.all([policy.refresh(), query.refresh(), reviews.reload()]);
   };
   const scopeHint =
     page === 'rules'
@@ -330,7 +345,8 @@ export function ResourceSettingsScreen({
                         key={x.id}
                         label={x.name}
                         subtitle={resourceSubtitle(x, userId)}
-                        subtitleLines={page === 'skills' ? 1 : undefined}
+                        detail={reviews.inventory.get(x.id)?.status && <DraftFeedback draft={reviews.inventory.get(x.id)} name={x.name} />}
+                        subtitleLines={reviews.inventory.get(x.id)?.status ? 0 : page === 'skills' ? 1 : undefined}
                         testID={`resource-row-${x.id}`}
                         value={x.required ? t('resources.required') : undefined}
                         icon={
@@ -378,7 +394,7 @@ export function ResourceSettingsScreen({
       }
       onRefresh={
         page === 'rules' ? refreshRules
-          : resourceId ? detail.refresh : query.refresh
+          : resourceId ? detail.refresh : async () => { await Promise.all([query.refresh(), reviews.reload()]); }
       }
       refreshing={(resourceId ? detail.loading : query.loading) || (page === 'rules' && policy.loading)}
       description={
@@ -391,7 +407,7 @@ export function ResourceSettingsScreen({
               !policy.canWrite || saving ||
               !name.trim() ||
               !body.trim() ||
-              (resourceId !== 'new' && !detail.value)
+              (resourceId !== 'new' && (!detail.value || detail.loading || Boolean(detail.error)))
             }
             onPress={() => saveRule()}
           >
@@ -421,6 +437,7 @@ export function ResourceSettingsScreen({
       />
       {!mounted ? null : editRule && canEdit ? (
         <SettingsSection label={t('resources.ruleContent')} padded>
+          {editReview && <ReviewFeedback {...editReview} />}
           <SettingsField label={t('resources.nameField')}>
             <SettingsInput
               value={name}
@@ -464,6 +481,7 @@ export function ResourceSettingsScreen({
             </SettingsSection>
           ) : detail.value && 'resource' in detail.value ? (
             <SettingsSection label={t('resources.ruleContent')} padded>
+          {editReview && <ReviewFeedback {...editReview} />}
               <Text selectable style={styles.text}>
                 {detail.value.resource.content}
               </Text>
@@ -489,7 +507,8 @@ export function ResourceSettingsScreen({
         </>
       ) : (
         <>
-          {config && !items.length && !query.loading ? (
+          <MissingDraftRows reviews={reviews} catalogIds={new Set(items.map(item => item.id))} />
+          {config && !items.length && !reviews.inventory.size && !query.loading ? (
             <Text style={styles.messageText}>
               {t('c4.unavailable', { label: titles[page]() })}
             </Text>

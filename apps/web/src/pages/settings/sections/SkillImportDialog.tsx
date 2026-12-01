@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖成员写入策略校验导入确认。 依赖宿主选择的路径、技能发现与导入接口、个人技能目录和共享错误文案。
+ * [INPUT]: 收到审核单后刷新个人草稿，策略拒绝时重读限制。 依赖成员写入策略校验导入确认。 依赖宿主选择的路径、技能发现与导入接口、个人技能目录和共享错误文案。
  * [OUTPUT]: 导出 SkillImportDialog，用当前语言的分类名称说明新技能去向和同名跳过原因、按当地数字格式区分已处理数量和成功数量，有成功项时通知列表。逐项展示待审核的技能和审核单号。
  * [POS]: 技能分区的导入表单；排除重名技能，提交期间阻止关闭，保留部分失败结果。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -23,7 +23,7 @@ const skillName = (source: SkillImportSource) => source.skillName ?? source.name
 const nameKey = (name: string) => name.trim().toLowerCase()
 
 export function SkillImportDialog({ paths, onCreated, onClose }: { paths: string[]; onCreated?: () => void; onClose: () => void }) {
-  const { canWrite } = useResourcePolicy()
+  const { canWrite, refresh } = useResourcePolicy()
   const { t } = useTranslation()
   const category = t('settings.skills.categories.mine')
   const userId = useAuth((s) => s.account?.user.id)
@@ -106,10 +106,15 @@ export function SkillImportDialog({ paths, onCreated, onClose }: { paths: string
       })
       if (active.current) {
         setResults(imported)
+        if (imported.some(result => result.approval_id || result.error === 'member_resource_denied')) refresh?.()
         if (imported.some(result => !result.error && !result.approval_id)) onCreated?.()
       }
     } catch (err) {
-      if (active.current) setError(errorMessage(err))
+      if (active.current) {
+        const reason = errorMessage(err)
+        setError(reason)
+        if (reason === 'member_resource_denied') refresh?.()
+      }
     } finally {
       sending.current = false
       if (active.current) setPhase('done')

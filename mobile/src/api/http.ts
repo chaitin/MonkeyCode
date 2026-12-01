@@ -44,6 +44,8 @@ export interface RequestOptions {
   /** Bearer token；不传则匿名请求 */
   token?: string;
   headers?: Record<string, string>;
+  /** 读取成功回包的版本，用于后续条件写入。 */
+  onResponseHeaders?: (headers: Headers) => void;
   timeoutMs?: number;
   /** 不跟随重定向；控制面关键接口一律开启 */
   noRedirect?: boolean;
@@ -236,6 +238,7 @@ export async function requestJson<T>(
       throw apiError;
     }
     log.info(`${method} ${label} 成功 ${response.status} (${cost}ms)`);
+    options.onResponseHeaders?.(response.headers);
     const text = await response.text();
     if (!text) return undefined as T;
     try {

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 src/api/http 的 requestJson/joinUrl/ApiError、src/session/models 的 ModelOption 与共享的接入地址解析和容量默认值。
  * [OUTPUT]: 服务端模型目录读取、个人模型创建/修改/删除与表单校验。保存和端点预览使用同一地址。对话输出须给输入留出空间。编辑其他字段时重读推理开关。写回执区分档位已保存、未确认和待审核。
- * [POS]: 账号级模型资源的唯一 HTTP 入口；不依赖设备在线。
+ * [POS]: 账号模型 HTTP 入口。分页按原始行数推进，模型选择只读取已生效的内容。 作者编辑读取草稿；提交前核对审核单，保留未改的脱敏地址。
  * 见 ../mcai-monorepo/mcai-gh/monkeyai/backend/api/agent.yaml
  *             「/api/v1/models」。目录分页 page_size 上限 100，需要翻页；
  *             ownership_type 区分 system/user，分享来的个人模型也是 user，
@@ -10,6 +10,7 @@
  */
 
 import { DEFAULT_CHAT_TOKEN_LIMITS, parseModelBaseUrl, isReasoningConfig, sameReasoningConfig, type ReasoningConfig, type ModelSaveReceipt } from '@monkeyai/protocol/models';
+import { resourceForEditing, readEditReview, type EditReview } from '@monkeyai/protocol/resource-reviews';
 import {
   MODEL_SOURCE_ORDER,
   MODEL_SOURCE_TITLE,
@@ -64,6 +65,9 @@ export interface RemoteModel {
   protocol: ChatProtocol;
   baseUrl: string;
   baseUrlKnown: boolean;
+  baseUrlRedacted?: boolean;
+  draftApprovalId?: string;
+  review?: EditReview;
   /** 创建/修改时提交的密钥；目录响应里只有「是否已配置」 */
   apiKeyConfigured: boolean;
   contextWindow: number;
@@ -101,6 +105,8 @@ function readModelWrite(payload: unknown, userId: string, requested?: ReasoningC
 
 /** 新增/修改个人模型的入参（只做对话模型）。 */
 export interface ModelDraft {
+  baseUrlRedacted?: boolean;
+  draftApprovalId?: string;
   modelId: string;
   displayName: string;
   protocol: ChatProtocol;
@@ -141,7 +147,7 @@ export function normalizeRemoteModel(
 ): RemoteModel | null {
   const item = record(value);
   const id = str(item?.id);
-  if (!item || !id) return null;
+  if (!item || !id || item.has_effective_content === false) return null;
 
   const kind = str(item.kind) ?? 'text';
   if (kind !== 'text') return null;
@@ -213,7 +219,8 @@ export function normalizeUserModel(
   payload: unknown,
   currentUserId: string | null,
 ): RemoteModel {
-  const item = record(payload);
+  const raw = record(payload);
+  const item = raw && resourceForEditing(raw);
   const id = str(item?.id);
   if (!item || !id) {
     throw new ApiError(ClientError.invalidResponse, 0, t('api.mod.missingId'));
@@ -234,7 +241,10 @@ export function normalizeUserModel(
     displayName: str(item.display_name) ?? id,
     protocol,
     baseUrl: str(item.base_url) ?? '',
-    baseUrlKnown: true,
+    baseUrlKnown: item.base_url_redacted !== true,
+    ...(item.draft ? { review: readEditReview(item) } : {}),
+    ...(item.draft && typeof item.approval_id === 'string' ? { draftApprovalId: item.approval_id } : {}),
+    ...(item.base_url_redacted === true && { baseUrlRedacted: true }),
     apiKeyConfigured: item.api_key_configured === true,
     contextWindow: num(advanced?.context_window_tokens),
     maxOutputTokens: num(advanced?.max_output_tokens),
@@ -317,7 +327,7 @@ export function modelWriteBody(draft: ModelDraft, creating: boolean) {
     display_name: draft.displayName,
     protocol: draft.protocol,
     kind: 'text',
-    base_url: validated.url,
+    ...(validated.url !== undefined && { base_url: validated.url }),
     ...(creating || draft.apiKey ? { api_key: draft.apiKey } : {}),
     advanced_config: {
       context_window_tokens: draft.contextWindow,
@@ -369,9 +379,10 @@ export async function updateUserModel(
   const body = modelWriteBody(draft, false);
   const url = joinUrl(source.serverUrl, `/api/v1/models/${encodeURIComponent(modelId)}`);
   const token = await source.getToken();
-  if (draft.supportsReasoning === undefined) {
+  if (draft.supportsReasoning === undefined || draft.draftApprovalId || draft.baseUrlRedacted) {
     const current = await readUserModel(url, token, source.userId);
-    body.advanced_config.supports_reasoning = current.supportsReasoning;
+    if ((draft.draftApprovalId && current.draftApprovalId !== draft.draftApprovalId) || (!draft.baseUrl.trim() && !current.baseUrlRedacted)) throw Error(t('reviews.draftChanged'));
+    if (draft.supportsReasoning === undefined) body.advanced_config.supports_reasoning = current.supportsReasoning;
   }
   const payload = await requestJson<unknown>(url, { method: 'PUT', token, body }, 'models.update');
   return readModelWrite(payload, source.userId, draft.reasoning);
@@ -555,12 +566,12 @@ export interface ModelDraftIssue {
   message: string;
 }
 
-function checkModelDraft(draft: ModelDraft, creating: boolean): ModelDraftIssue | { url: string } {
+function checkModelDraft(draft: ModelDraft, creating: boolean): ModelDraftIssue | { url?: string } {
   if (!draft.displayName.trim())
     return { field: 'displayName', message: t('api.mod.needName') };
   if (!draft.modelId.trim())
     return { field: 'modelId', message: t('api.mod.needModel') };
-  const address = modelDraftAddress(draft.baseUrl);
+  const address = !creating && draft.baseUrlRedacted && !draft.baseUrl.trim() ? { url: undefined, error: undefined } : modelDraftAddress(draft.baseUrl);
   if (address.error !== undefined) return { field: 'baseUrl', message: address.error };
   if (creating && !draft.apiKey.trim())
     return { field: 'apiKey', message: t('api.mod.needKey') };

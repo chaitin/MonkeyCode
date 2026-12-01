@@ -74,14 +74,15 @@ export function useMediaModelForm({ id, kind, model }: { id: string | null; kind
   const submit = () => {
     if (!canSubmit || !preset || kind === 'text') return Promise.reject(new Error(t('settings.models.media.invalid')))
     const address = parseModelBaseUrl(url, kind === 'video')
-    if (address.issue) return Promise.reject(new Error(t('settings.models.invalidUrl')))
-    const common = { display_name: name.trim(), model_id: upstream.trim(), base_url: address.url, provider: preset.provider, ...(key.trim() ? { api_key: key.trim() } : {}) }
+    const keepAddress = Boolean(model?.base_url_redacted && !url.trim())
+    if (!keepAddress && address.issue) return Promise.reject(new Error(t('settings.models.invalidUrl')))
+    const common = { display_name: name.trim(), model_id: upstream.trim(), ...(!keepAddress && { base_url: address.url }), provider: preset.provider, ...(key.trim() ? { api_key: key.trim() } : {}) }
     const input: UserModelInput = kind === 'image'
       ? { ...common, kind, protocol: 'image_generation', image_config: { qualities: image.qualities, aspect_ratios: image.aspect_ratios, default_quality: image.default_quality, default_aspect_ratio: image.default_aspect_ratio } }
       : { ...common, kind, protocol: 'video_generation', video_config: userVideoConfig(video) }
-    return save(input, id ?? undefined)
+    return save(input, id ?? undefined, ...(model?.approval_id ? [model.approval_id] : []))
   }
-  return { draft, preset, presets, update, selectPreset, capabilitiesValid, canSubmit, submit, editing: Boolean(id), apiKeyConfigured: Boolean(model?.api_key_configured) }
+  return { draft, preset, presets, update, selectPreset, capabilitiesValid, canSubmit, submit, editing: Boolean(id), apiKeyConfigured: Boolean(model?.api_key_configured), redacted: model?.base_url_redacted === true }
 }
 
 export function MediaModelFields({ form }: { form: ReturnType<typeof useMediaModelForm> }) {
@@ -95,7 +96,7 @@ export function MediaModelFields({ form }: { form: ReturnType<typeof useMediaMod
     <ModelFormField field="upstream" value={draft.upstream} readOnly={preset?.fixedModel} onChange={upstream => update({ upstream })}>
       <FieldDescription>{t('settings.models.media.modelHint')}</FieldDescription>
     </ModelFormField>
-    <ModelFormField field="url" value={draft.url} video={preset?.kind === 'video'} placeholder="https://api.example.com/v1" onChange={url => update({ url })}>
+    <ModelFormField field="url" value={draft.url} required={!form.redacted} video={preset?.kind === 'video'} placeholder={form.redacted ? t('settings.resources.sharing.keepRedacted') : 'https://api.example.com/v1'} onChange={url => update({ url })}>
       <FieldDescription>{t('settings.models.media.urlHint')}</FieldDescription>
     </ModelFormField>
     <ModelFormField field="key" value={draft.key} required={!editing} placeholder={t(apiKeyConfigured ? 'settings.models.apiKeyKeep' : 'settings.models.apiKeyNew')} onChange={key => update({ key })} />

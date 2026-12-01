@@ -1,9 +1,10 @@
 /**
- * [INPUT]: 依赖连接器目录、可用凭证规则和资源头像；业务操作与默认开关由分区注入。
+ * [INPUT]: 服务端个人连接器展示修订审核状态。 依赖连接器目录、可用凭证规则和资源头像；业务操作与默认开关由分区注入。
  * [OUTPUT]: 导出 ConnectorCatalogItem 与 ConnectorCatalogEntry；标签位于说明下方，卡片说明最多两行，列表一行；页脚区分创建者与访问操作。
  * [POS]: 连接器专用目录条目，只读取目录快照。列表可用空工具数组占位，此时通过详情入口按需查看工具。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { DraftStatus } from '../ResourceReviews'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -41,6 +42,7 @@ export function ConnectorCatalogItem({ entry, tags, actions, toggle, onOpen }: {
     </span>
     <div className="connector-resource-identity">
       <h3 className="connector-resource-name"><Button variant="link" className="connector-resource-open" aria-label={name} title={name} onClick={onOpen}>{name}</Button></h3>
+      {connector && <DraftStatus id={connector.id} name={name} />}
       {authorization && <span className="connector-resource-status">{t('settings.tools.authStatus.' + authorization, { defaultValue: authorization })}</span>}
     </div>
     {(description || tags) && <div className="connector-resource-content">

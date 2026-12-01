@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖知识库客户端、查询生命周期、共享头像、必填字段与资源弹窗。
  * [OUTPUT]: 提供知识库元信息、图标草稿、文件夹表单与文档重命名；图标随元信息保存，文档正文交给原地编辑器。
- * 目录行含有效版本时用该版本填表，冲突后重读。
+ * 编辑先读作者详情并回填草稿；删除可使用打开时的目录版本。
  * [POS]: 知识库表单边界；保留读取时的 ETag 或目录节点版本，冲突与权限撤回不覆盖草稿，保存回传节点 ID。文件夹写入失败的原因随界面语言显示。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -17,32 +17,36 @@ import { KnowledgeBaseIcon } from '@/features/settings/KnowledgeBaseIcon'
 import { ResourceDialog } from '../ResourceEditor'
 import { ResourceTextField } from '../ResourceForm'
 import { ResourceAvatarField } from '../ResourceAvatarField'
+import { resourceForEditing, resourceEditVersion } from '@monkeyai/protocol/resource-reviews'
 
 type DialogProps = { client: KnowledgeClient; onClose(): void; onSaved(nodeId?: string): void }
 type ContentAccess = { versioned?: boolean; writeAllowed?: boolean; onFailure?(): void }
 
 export function KnowledgeBaseDialog({ client, id, initial, remove = false, onClose, onSaved }: DialogProps & { id?: string; initial?: KnowledgeBase; remove?: boolean }) {
   const { t } = useTranslation()
-  // 使用打开时看到的版本。发生冲突后，用户可以重读详情再确认。
-  const [readDetail, setReadDetail] = useState(!initial || initial.id !== id || typeof initial.name !== 'string' || typeof initial.description !== 'string' || !Number.isSafeInteger(initial.revision) || initial.revision < 1)
+  // 编辑读取作者最新提交的内容。删除固定用户打开弹窗时看到的版本。
+  const [readDetail, setReadDetail] = useState(!remove || !initial || initial.id !== id || !Number.isSafeInteger(initial.revision) || initial.revision < 1)
   const load = useCallback(() => {
     if (!id) return Promise.resolve(null)
-    if (readDetail || !initial) return client.get(id)
+    if (readDetail || !initial) return client.get(id, !remove)
     return Promise.resolve({ resource: initial, etag: `"${initial.revision}"` })
-  }, [client, id, initial, readDetail])
+  }, [client, id, initial, readDetail, remove])
   const state = useKnowledgeQuery(load)
   const allowed = state.data?.resource.permissions === undefined || state.data.resource.permissions?.[remove ? 'can_delete_knowledge_base' : 'can_manage_knowledge_base'] === true
   const [name, setName] = useState(''), [description, setDescription] = useState('')
   const [avatar, setAvatar] = useState<string>(), [preparingAvatar, setPreparingAvatar] = useState(false)
   useEffect(() => {
-    if (state.data) { setName(state.data.resource.name); setDescription(state.data.resource.description) }
+    if (state.data) {
+      const resource = remove ? state.data.resource : resourceForEditing(state.data.resource)
+      setName(resource.name); setDescription(resource.description ?? '')
+    }
     setAvatar(undefined); setPreparingAvatar(false)
-  }, [state.data])
-  return <ResourceDialog memberWrite={!remove} title={remove ? t('settings.resources.deleteTitle', { name }) : t(id ? 'settings.knowledgeBases.edit' : 'settings.knowledgeBases.create')}
+  }, [state.data, remove])
+  return <ResourceDialog review={remove ? undefined : state.data?.resource} memberWrite={!remove} title={remove ? t('settings.resources.deleteTitle', { name }) : t(id ? 'settings.knowledgeBases.edit' : 'settings.knowledgeBases.create')}
     description={remove ? t('settings.knowledgeBases.deleteHint') : undefined} destructive={remove}
     onClose={onClose} onSaved={onSaved} loading={state.loading} error={state.error} reload={() => readDetail ? state.refresh() : setReadDetail(true)}
-    validateFields={!remove} valid={allowed && !preparingAvatar && (!id || Boolean(state.data)) && (!remove || Boolean(name.trim()))}
-    onSave={() => remove ? client.remove(id!, state.data!.etag) : client.save({ name: name.trim(), description, ...(avatar !== undefined ? { avatar } : {}) }, id, state.data?.etag)}>
+    validateFields={!remove} valid={allowed && !preparingAvatar && (!id || Boolean(state.data)) && (!remove || Boolean(name.trim() && state.data?.etag))}
+    onSave={() => remove ? client.remove(id!, state.data!.etag!) : client.save({ name: name.trim(), description, ...(avatar !== undefined ? { avatar } : {}) }, id, resourceEditVersion(state.data))}>
     {!allowed && <p role="alert" className="text-sm text-destructive">{t('settings.knowledgeBases.editPermissionRequired')}</p>}
     {!remove && <>
       <div className="resource-avatar-identity">

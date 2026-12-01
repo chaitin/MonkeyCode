@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖当前资源的成员写入策略。 依赖设置仓库的专家目录、账号身份、必填字段、新建向导与宿主文件选择。
+ * [INPUT]: 账号专家按服务端资源编号关联审核状态。 依赖当前资源的成员写入策略。 依赖设置仓库的专家目录、账号身份、必填字段、新建向导与宿主文件选择。
  * [OUTPUT]: 导出 ExpertsSection；共享目录展示服务端与本机专家，描述和标签连续阅读，管理操作位于标题旁；可编辑账号目录时，各分类提供个人专家创建入口。
  * [POS]: 设备身份缺少账号目录写权限时，目录编辑交给主窗口。设置页的专家分区；排除应用内置专家，向导分流 AI 会话、本机 ZIP 导入与手动创建，后两者成功后显示未筛选的个人目录。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -7,7 +7,8 @@
 import { isChatModel } from '@monkeyai/protocol/models'
 import { useResourcePolicy } from '../ResourcePolicy'
 import { ConnectorDependencies } from './ConnectorDependencies'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { ResourceReviewContext } from '../ResourceReviews'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { GraduationCapIcon } from '@hugeicons/core-free-icons'
@@ -28,9 +29,9 @@ import { ResourceGroup } from '../ResourceGroup'
 import { TagBadges } from '../TagFilter'
 import { ResourceActions, ResourceDeleteDialog, ResourceDialog } from '../ResourceEditor'
 import { ResourceTextField, ResourceTextareaField } from '../ResourceForm'
-import { ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '../ResourceList'
+import { ResourceCatalogStatus, ResourceCreateButton, ResourceList, ResourcePage, ResourceRow } from '../ResourceList'
 import { ExpertDetails } from '../ResourceItems'
-import { ManageInMain, RefreshResources, SectionHint, SectionLoading, useSettingsData } from '../shared'
+import { ManageInMain, RefreshResources, useSettingsData } from '../shared'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 import { ServerExpertDialog } from './ServerExpertDialog'
 import { ExpertImportDialog } from './ExpertImportDialog'
@@ -74,7 +75,7 @@ export function ExpertsSection() {
       pickingRef.current = false
     }
   }
-  const { config, loading, error, catalogReadOnly } = useSettingsData()
+  const { config, error, catalogReadOnly } = useSettingsData()
   const save = useSettings((s) => s.saveExperts)
   function pickCreate(kind: ExpertCreateKind) {
     setWizard(false)
@@ -92,10 +93,11 @@ export function ExpertsSection() {
   }, [sharingId, config, sharing])
   const [viewingId, setViewingId] = useState<string | null>(null)
   const entries = useMemo<ResourceLibraryEntry<ExpertEntry>[]>(() => [
-    ...(config?.server.experts ?? []).map(expert => ({ id: 'server/' + expert.id, name: expert.name, category: resourceCategory(expert, userId), search: [resourceSearchText(expert), expert.prompt, expert.user?.name].filter(Boolean).join(' '), tags: expert.tags, value: { kind: 'server' as const, expert } })),
+    ...(config?.server.experts ?? []).map(expert => ({ id: 'server/' + expert.id, resourceId: expert.id, name: expert.name, category: resourceCategory(expert, userId), search: [resourceSearchText(expert), expert.prompt, expert.user?.name].filter(Boolean).join(' '), tags: expert.tags, value: { kind: 'server' as const, expert } })),
     ...(config?.experts ?? []).filter(expert => expert.source === 'user').map(expert => ({ id: 'local/' + expert.id, name: expert.name, category: resourceCategory(expert, userId), search: expert.description + ' ' + expert.prompt, value: { kind: 'local' as const, expert } })),
   ], [config?.server.experts, config?.experts, userId])
-  const library = useResourceLibrary(entries)
+  const { inventory: authorItems } = useContext(ResourceReviewContext)
+  const library = useResourceLibrary(entries, authorItems)
   const category = library.category
   const getTags = useSettings(s => s.getExpertTags)
   const viewing = config?.server.experts.find(expert => expert.id === viewingId)
@@ -103,10 +105,11 @@ export function ExpertsSection() {
     <RefreshResources kind="expert" />
     {catalogReadOnly
       ? <ManageInMain section="experts" />
-      : <ResourceCreateButton label={t('settings.experts.create')} disabled={!canWrite || !config} onClick={() => setWizard(true)} />}
+      : <ResourceCreateButton memberWrite label={t('settings.experts.create')} disabled={!config} onClick={() => setWizard(true)} />}
   </>
-  if (loading && !config) return <ResourcePage section="experts" actions={actions}><SectionLoading /></ResourcePage>
-  if (!config) return <ResourcePage section="experts" actions={actions}><SectionHint>{error ?? t('settings.common.loadError')}</SectionHint></ResourcePage>
+  if (!config) return <ResourcePage section="experts" actions={actions}>
+    <ResourceCatalogStatus error={error} />
+  </ResourcePage>
   const missingSkillsText = (missing?: RemovedSkill[]) => {
     if (!missing?.length) return undefined
     const names = missing.flatMap(skill => skill.name ? [skill.name] : [])
@@ -117,10 +120,10 @@ export function ExpertsSection() {
   return (
     <ResourcePage section="experts" actions={actions}>
       <ResourceGroup library={library} searchLabel={t('settings.experts.search')} loadTags={getTags}>
-        <ResourceList label={t('settings.sections.experts')} empty={!library.total} emptyText={t(library.filtered ? 'settings.resources.noMatches' : 'settings.resources.empty.' + library.category)}>
+        <ResourceList onEditDraft={canWrite && !catalogReadOnly ? id => setServerEditing({ id }) : undefined} label={t('settings.sections.experts')} empty={!library.total} emptyText={t(library.filtered ? 'settings.resources.noMatches' : 'settings.resources.empty.' + library.category)}>
           {library.visible.map(({ id, value }) => {
             const expert = value.expert
-            if (value.kind === 'server') return <ResourceRow key={id} icon={GraduationCapIcon} image={{ kind: 'expert', id: value.expert.id, path: value.expert.avatar_path }} name={expert.name} description={expert.description || expert.prompt.slice(0, 120)} user={expert.user ?? null}
+            if (value.kind === 'server') return <ResourceRow key={id} reviewId={value.expert.id} icon={GraduationCapIcon} image={{ kind: 'expert', id: value.expert.id, path: value.expert.avatar_path }} name={expert.name} description={expert.description || expert.prompt.slice(0, 120)} user={expert.user ?? null}
               badges={<>
                 {config.expertSummaries?.find(e => e.id === expert.id)?.missingKnowledgeAccess && <Badge variant="outline">{t('settings.experts.missingKnowledge')}</Badge>}
                 {!value.expert.available && <Badge variant="outline">{t('settings.experts.unavailable')}</Badge>}

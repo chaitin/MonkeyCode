@@ -1,5 +1,5 @@
 // [INPUT]: 依赖真实 HTTP 替身、有效权限和版本化授权/文档接口。
-// [OUTPUT]: 验证内容写入与整库管理隔离、撤权、原版本映射到 expected_revisions 及失败不重放。
+// [OUTPUT]: 验证内容写入与整库管理隔离、首版草稿无版本授权快照、撤权及失败不重放。
 // [POS]: 新服务端知识库权限契约回归；旧服务端兼容由 knowledge_test.go 覆盖。
 // [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
 package controlplane
@@ -14,6 +14,26 @@ import (
 
 	"github.com/google/uuid"
 )
+
+func TestKnowledgeUnpublishedPermissionSnapshot(t *testing.T) {
+	grants := []any{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"grants": grants, "pending_shares": []any{}})
+	}))
+	defer server.Close()
+	api := New(server.URL, func(context.Context) (string, error) { return "oauth", nil })
+	defer api.Stop()
+	client := NewResourceClient(api, uuid.NewString())
+	params := map[string]any{"id": uuid.NewString()}
+	result, err := client.Knowledge(t.Context(), "permissions/list", params)
+	if err != nil || result.(map[string]any)["etag"] != nil {
+		t.Fatal(result, err)
+	}
+	grants = []any{map[string]any{"user_id": uuid.NewString(), "access_level": "read_only"}}
+	if _, err := client.Knowledge(t.Context(), "permissions/list", params); err == nil {
+		t.Fatal("active grants require a published revision")
+	}
+}
 
 func TestKnowledgeContentPermissionsAndVersions(t *testing.T) {
 	id, doc, actor, owner := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()

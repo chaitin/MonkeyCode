@@ -1,9 +1,10 @@
 /**
- * [INPUT]: 依赖模型目录、真实型号解析、品牌图标、创建者展示与调用方提供的操作。
+ * [INPUT]: 个人模型展示提交的修订状态。 依赖模型目录、真实型号解析、品牌图标、创建者展示与调用方提供的操作。
  * [OUTPUT]: 导出 ModelCatalogItem；分开展示名称与型号、用途与能力、归属与团队积分倍率，按界面语言显示数值。
  * [POS]: 模型设置目录的专用条目；卡片与列表复用节点，接入协议保留在详情中，不推断模型能力。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { DraftStatus } from '../ResourceReviews'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -47,6 +48,7 @@ export function ModelCatalogItem({ model, category, onOpen, actions }: {
       </span>
       <div className="model-resource-name">
         <h3><Button variant="link" className="model-resource-open" aria-label={model.display_name} title={model.display_name} onClick={onOpen}>{model.display_name}</Button></h3>
+        <DraftStatus id={model.id} name={model.display_name} />
         {upstream && <p className="model-resource-upstream" title={`${t('settings.models.model')}: ${upstream}`}>{upstream}</p>}
       </div>
     </div>

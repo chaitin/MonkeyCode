@@ -1,9 +1,10 @@
 /**
  * [INPUT]: 个人模型详情、共享接入地址解析与对话容量和思考预设、媒体表单状态和设置接口。
- * [OUTPUT]: 模型进入审核时保留审核单，已创建数量只计有正式回执的模型，缺少单号与正式资源标识时展示未确认。对话/图片/视频共用稳定弹窗，切换只替换字段并保留各类型草稿、对话型号选择与测试结果；刷新型号列表保留仍在列表中的草稿，刷新失败保留上次结果。接入信息变化后丢弃旧测试与发现回包。服务端思考档位和默认值随模型保存。对话容量预填可改，手填和批量添加均提示输出超限。
- * [POS]: 新建先填写接入信息，可从服务商选取或手填型号。每个型号独立配置高级设置，编辑仅提交改动的思考配置。各类型共用保存回执、首错聚焦和列表通知。
+ * [OUTPUT]: 批量部分失败时刷新已受理的审核单，策略拒绝时重读限制。模型进入审核时保留审核单，已创建数量只计有正式回执的模型，缺少单号与正式资源标识时展示未确认。对话/图片/视频共用稳定弹窗，切换只替换字段并保留各类型草稿、对话型号选择与测试结果；刷新型号列表保留仍在列表中的草稿，刷新失败保留上次结果。接入信息变化后丢弃旧测试与发现回包。服务端思考档位和默认值随模型保存。对话容量预填可改，手填和批量添加均提示输出超限。
+ * [POS]: 新建先填写接入信息，可从服务商选取或手填型号。每个型号独立配置高级设置，编辑仅提交改动的思考配置。各类型共用保存回执、首错聚焦和列表通知。 编辑回填作者草稿并按原审核单保存。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { useResourcePolicy } from '../ResourcePolicy'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -23,6 +24,7 @@ import { ModelAdvancedSettings, type ModelAdvancedDraft } from './ModelAdvancedS
 import { ModelFormField } from './ModelFormField'
 import { ResourceDialog } from '../ResourceEditor'
 import { MediaModelFields, ModelKindField, useMediaModelForm, type EditableModelKind } from './MediaModelDialog'
+import { resourceForEditing } from '@monkeyai/protocol/resource-reviews'
 
 /** 对话模型的接口类型；图片和视频使用独立能力表单。 */
 const CHAT_TYPES: Record<ModelType, string> = { openai_chat_completions: 'OpenAI Chat', openai_responses: 'OpenAI Responses', anthropic: 'Anthropic' }
@@ -82,6 +84,7 @@ function discoveryErrorText(t: ReturnType<typeof useTranslation>['t'], error: un
 }
 
 export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onCreated?: () => void; onClose: () => void }) {
+  const { refresh: refreshReviews } = useResourcePolicy()
   const { t } = useTranslation()
   const get = useSettings((s) => s.getModel),
     save = useSettings((s) => s.saveModel),
@@ -130,8 +133,9 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
       setLoading(true)
       setError(null)
       void get(id)
-        .then((value) => {
+        .then((detail) => {
           if (!active) return
+          const value = resourceForEditing(detail)
           setModel(value)
           setName(value.display_name)
           setUpstream(value.model_id)
@@ -278,7 +282,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
         display_name: name.trim(),
         model_id: upstream.trim(),
         protocol,
-        base_url: connection.base_url,
+        ...(!model?.base_url_redacted || url.trim() ? { base_url: connection.base_url } : {}),
         ...(key.trim() ? { api_key: key.trim() } : {}),
         advanced_config: {
           context_window_tokens: Number(context), max_output_tokens: Number(output), supports_vision: vision,
@@ -286,6 +290,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
         },
       },
       id ?? undefined,
+      ...(model?.approval_id ? [model.approval_id] : []),
     )
     published.current = Boolean(receipt?.id && !receipt.approval_id)
     saveNotice.current = receiptNotice(receipt, changed ? reasoning : undefined)
@@ -327,6 +332,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
       return next
     })
     if (failed) {
+      if (results.some(result => result.approval_id || result.error === 'member_resource_denied')) refreshReviews?.()
       if (failed < results.length) {
         if (published.current) onCreated?.()
         toast.success(saveNotice.current)
@@ -336,7 +342,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
   }
 
   return (
-    <ResourceDialog memberWrite
+    <ResourceDialog review={model} memberWrite
       title={t(id ? 'settings.models.editTitle' : 'settings.models.addTitle')}
       onClose={onClose}
       onSaved={() => { if (!id && published.current) onCreated?.() }}
@@ -387,7 +393,7 @@ export function ModelDialog({ id, onCreated, onClose }: { id: string | null; onC
           )}
         </div>
         {kind === 'text' && <>
-          <ModelFormField field="url" value={url} onChange={changeUrl} placeholder="https://api.example.com/v1" />
+          <ModelFormField field="url" value={url} onChange={changeUrl} required={!model?.base_url_redacted} placeholder={model?.base_url_redacted ? t('settings.resources.sharing.keepRedacted') : 'https://api.example.com/v1'} />
           <ModelFormField field="key" value={key} onChange={changeKey} required={!id}
             placeholder={t(model?.api_key_configured ? 'settings.models.apiKeyKeep' : 'settings.models.apiKeyNew')}
             action={!id && (

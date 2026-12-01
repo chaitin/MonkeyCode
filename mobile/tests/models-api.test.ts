@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 src/api/models 与 mock 掉的全局 fetch。
- * [OUTPUT]: 验证服务端模型目录归一、过滤、翻页，个人模型增删改的地址与正文，以及本地校验。
+ * [OUTPUT]: 验证模型目录归一、按原始页翻页、首版草稿过滤，以及个人模型增删改与校验。
  * [POS]: 模型资源 HTTP 层的回归；目录归错会让用户选到发不出消息的模型。
  * 端点与字段见 backend/api/agent.yaml 的 /api/v1/models。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
@@ -165,6 +165,15 @@ describe('normalizeModelCatalog', () => {
 });
 
 describe('fetchModelCatalog', () => {
+  it('首版草稿占满第一页时仍能选用下一页已有正式版的待审模型', async () => {
+    const fetch = mockFetch();
+    fetch.mockReturnValueOnce(reply(200, { models: Array.from({ length: 100 }, (_, i) => ({
+      ...SYSTEM_MODEL, id: 'draft-' + i, has_effective_content: false, review_status: 'pending',
+    })), total_count: 101 })).mockReturnValueOnce(reply(200, { models: [{
+      ...MY_MODEL, has_effective_content: true, review_status: 'pending',
+    }], total_count: 101 }));
+    expect((await fetchModelCatalog(source)).models.map(item => item.id)).toEqual([MY_MODEL.id]);
+  });
   it('逐页取到 total_count 为止，并合并到一份目录', async () => {
     const fetch = mockFetch();
     fetch

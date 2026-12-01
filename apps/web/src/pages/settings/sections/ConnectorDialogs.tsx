@@ -1,9 +1,10 @@
 /**
  * [INPUT]: 依赖设置仓库的连接器详情、保存与凭证创建接口，以及共享字段校验、ResourceDialog 与请求头编辑器。
  * [OUTPUT]: 导出 ConnectorDialog 和 looksLikeSecret。表单核对保存回执中的 TLS 设置，再提交首份凭证。定义待审时跳过凭证写入。
- * [POS]: 连接器定义编辑器；描述只属于连接器本身，密钥只进凭证。新建请求头认证时一并保存首份个人凭证，已有凭证由 ConnectorAccess 管理。
+ * [POS]: 连接器定义编辑器；描述只属于连接器本身，密钥只进凭证。新建请求头认证时一并保存首份个人凭证，已有凭证由 ConnectorAccess 管理。 编辑仅在认证方式或 OAuth 字段改变后提交认证配置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
+import { resourceEditVersion } from '@monkeyai/protocol/resource-reviews'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { UserConnectorInput } from '@monkeyai/protocol'
@@ -44,7 +45,7 @@ export function ConnectorDialog({ id, onCreated, onClose }: { id: string | null;
       setForm({
         name: p.name,
         description: p.description ?? '',
-        url: p.url,
+        url: p.url ?? '',
         skipTlsVerify: p.skip_tls_verify ?? false,
         auth: p.authorization_mode === 'none' ? 'none' : (p.authorization_method ?? 'http_header'),
         authorizationUrl: p.oauth_config?.authorization_url ?? '',
@@ -58,8 +59,14 @@ export function ConnectorDialog({ id, onCreated, onClose }: { id: string | null;
   const authItems = { none: t('settings.tools.noAuth'), http_header: t('settings.tools.headerAuth'), oauth: 'OAuth' }
   const inlineCredential = !id && form.auth === 'http_header'
   const secretInDescription = looksLikeSecret(form.description)
+  const original = detail.detail?.resource
+  const originalAuth = original?.authorization_mode === 'none' ? 'none' : original?.authorization_method
+  const authChanged = !original || form.auth !== originalAuth
+  const oauth = original?.oauth_config
+  const oauthChanged = !original || authChanged || form.authorizationUrl !== (oauth?.authorization_url ?? '') || form.tokenUrl !== (oauth?.token_url ?? '') || form.clientId !== (oauth?.client_id ?? '') || form.scopes !== (oauth?.scopes ?? '')
+  const keepOAuth = original?.oauth_config_redacted === true && ![form.authorizationUrl, form.tokenUrl, form.clientId, form.scopes].some(value => value.trim())
   return (
-    <ResourceDialog memberWrite
+    <ResourceDialog review={detail.detail?.resource} memberWrite
       title={t(id ? 'settings.tools.editTitle' : 'settings.tools.addTitle')}
       description={id ? t('settings.tools.connectionEditHint') : undefined}
       onClose={onClose}
@@ -73,12 +80,14 @@ export function ConnectorDialog({ id, onCreated, onClose }: { id: string | null;
         const input: UserConnectorInput = {
           name: form.name,
           description: form.description,
-          url: form.url.trim(),
-          authorization_mode: form.auth === 'none' ? 'none' : 'independent',
-          authorization_method: form.auth === 'none' ? null : (form.auth as 'http_header' | 'oauth'),
+          ...(!original?.url_redacted || form.url.trim() ? { url: form.url.trim() } : {}),
+          ...(authChanged && {
+            authorization_mode: form.auth === 'none' ? 'none' : 'independent',
+            authorization_method: form.auth === 'none' ? null : (form.auth as 'http_header' | 'oauth'),
+          }),
         }
         if (form.auth === 'oauth') {
-          input.oauth_config = { authorization_url: form.authorizationUrl.trim(), token_url: form.tokenUrl.trim(), client_id: form.clientId.trim(), scopes: form.scopes.trim() }
+          if (oauthChanged && !keepOAuth) input.oauth_config = { ...original?.oauth_config, authorization_url: form.authorizationUrl.trim(), token_url: form.tokenUrl.trim(), client_id: form.clientId.trim(), scopes: form.scopes.trim() }
           if (form.secret) input.oauth_client_secret = form.secret
         }
         const withCredential = inlineCredential && headers.length > 0
@@ -88,7 +97,7 @@ export function ConnectorDialog({ id, onCreated, onClose }: { id: string | null;
           if (form.skipTlsVerify !== previousTls) input.skip_tls_verify = form.skipTlsVerify
           const receipt = await save(
             'connector', input, saved.current?.id ?? id ?? undefined,
-            saved.current?.etag ?? detail.detail?.etag, withCredential ? 'afterCredential' : undefined,
+            saved.current?.etag ?? resourceEditVersion(detail.detail), withCredential ? 'afterCredential' : undefined,
           )
           if ('approval_id' in receipt) return withCredential ? { ...receipt, reviewHint: t('settings.resources.sharing.credentialDeferred') } : receipt
           const { resource, etag } = receipt
@@ -121,7 +130,7 @@ export function ConnectorDialog({ id, onCreated, onClose }: { id: string | null;
         />
         {secretInDescription && <FieldError id="connector-description-error">{t('settings.tools.descriptionSecret')}</FieldError>}
       </Field>
-      <ResourceTextField label={t('settings.tools.url')} id="connector-url" type="url" value={form.url} placeholder="https://mcp.example.com/mcp" onChange={(event) => setForm({ ...form, url: event.target.value })} />
+      <ResourceTextField label={t('settings.tools.url')} id="connector-url" type="url" value={form.url} required={!original?.url_redacted} placeholder={original?.url_redacted ? t('settings.resources.sharing.keepRedacted') : 'https://mcp.example.com/mcp'} onChange={(event) => setForm({ ...form, url: event.target.value })} />
       <Field orientation="horizontal">
         <FieldLabel htmlFor="connector-skip-tls">{t('settings.tools.skipTlsVerify')}</FieldLabel>
         <Switch id="connector-skip-tls" checked={form.skipTlsVerify} onCheckedChange={skipTlsVerify => setForm({ ...form, skipTlsVerify })} />
@@ -149,9 +158,10 @@ export function ConnectorDialog({ id, onCreated, onClose }: { id: string | null;
       </Field>
       {form.auth === 'oauth' && (
         <>
-          <ResourceTextField label={t('settings.tools.authorizationUrl')} id="connector-authorize" type="url" value={form.authorizationUrl} onChange={(event) => setForm({ ...form, authorizationUrl: event.target.value })} />
-          <ResourceTextField label={t('settings.tools.tokenUrl')} id="connector-token" type="url" value={form.tokenUrl} onChange={(event) => setForm({ ...form, tokenUrl: event.target.value })} />
-          <ResourceTextField label="Client ID" id="connector-client" value={form.clientId} onChange={(event) => setForm({ ...form, clientId: event.target.value })} />
+          {original?.oauth_config_redacted && <FieldDescription>{t('settings.resources.sharing.keepRedacted')}</FieldDescription>}
+          <ResourceTextField label={t('settings.tools.authorizationUrl')} id="connector-authorize" required={!keepOAuth} type="url" value={form.authorizationUrl} onChange={(event) => setForm({ ...form, authorizationUrl: event.target.value })} />
+          <ResourceTextField label={t('settings.tools.tokenUrl')} id="connector-token" required={!keepOAuth} type="url" value={form.tokenUrl} onChange={(event) => setForm({ ...form, tokenUrl: event.target.value })} />
+          <ResourceTextField label="Client ID" id="connector-client" required={!keepOAuth} value={form.clientId} onChange={(event) => setForm({ ...form, clientId: event.target.value })} />
           <Field>
             <FieldLabel htmlFor="connector-secret">Client Secret</FieldLabel>
             <SecretInput id="connector-secret" value={form.secret} onChange={(event) => setForm({ ...form, secret: event.target.value })} />

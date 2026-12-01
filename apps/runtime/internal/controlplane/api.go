@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 HTTP、OAuth 令牌提供器、可选前置条件信号与 JSON。
  * [OUTPUT]: 提供可取消等待的控制面请求、账号恢复状态和安全错误；网络失败记录类型、系统错误码与耗时，AfterReady 等待设备证明，Stop 同时取消认证与请求，响应体保持独立生命周期。传输层可报告当前请求已读取的正文字节。 分页目录合并时保留读取期间保存的行，并过滤已确认删除的编号。
- * [POS]: 控制面传输入口；不透传服务端错误正文。
+ * [POS]: 控制面传输入口。执行目录按原始行数校验分页，向调用方仅发布已有生效内容的资源。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 // Package controlplane 是对控制面（MonkeyAI 服务端）的 HTTP 客户端：OAuth access token 做鉴权，
@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -429,6 +430,17 @@ type Catalog struct {
 // Validate 校验并归一化一份目录文档（含 version 与 key 对应的数组）。
 type Validate func(value Document) (Document, error)
 
+func effectiveCatalogRows(rows []any) []any {
+	kept := make([]any, 0, len(rows))
+	for _, row := range rows {
+		item, _ := row.(map[string]any)
+		if item["has_effective_content"] != false {
+			kept = append(kept, row)
+		}
+	}
+	return kept
+}
+
 // RefreshList 拉取整个目录（可能分页），校验通过后原子发布；返回版本是否变化。
 // 分页一致性只核对服务端原始行数；validate 可能跳过不认识的行（例如新类型的模型），
 // 所以它只在所有页合并之后跑一次，跳过的行不会被当成"目录在分页期间变了"。
@@ -505,7 +517,9 @@ func (c *Catalog) RefreshList(ctx context.Context, api *API, path, key string, v
 		}
 		// 第一页结构就不对的（缺版本、缺网关），不必再把后面的页都拉一遍；结果不用，合并后仍会完整校验一次
 		if count > 1 {
-			if _, err := validate(first); err != nil {
+			probe := maps.Clone(first)
+			probe[key] = effectiveCatalogRows(first[key].([]any))
+			if _, err := validate(probe); err != nil {
 				return false, err
 			}
 		}
@@ -541,9 +555,6 @@ func (c *Catalog) RefreshList(ctx context.Context, api *API, path, key string, v
 	} else {
 		items, _ = first[key].([]any)
 	}
-	if items == nil {
-		items = []any{}
-	}
 	var version string
 	if paged {
 		var versions []string
@@ -564,7 +575,7 @@ func (c *Catalog) RefreshList(ctx context.Context, api *API, path, key string, v
 		}
 		document[k] = v
 	}
-	document[key] = items
+	document[key] = effectiveCatalogRows(items)
 	document["version"] = version
 	value, err := validate(document)
 	if err != nil {

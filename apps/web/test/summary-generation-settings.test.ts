@@ -29,6 +29,7 @@ async function fixture(t: TestContext) {
   }
   const stub = (name: string) => ({ [name]: () => null })
   const dependencies: Record<string, unknown> = {
+    '@hugeicons/core-free-icons': {}, '@hugeicons/react': { HugeiconsIcon: () => null },
     'react-i18next': fakeTranslation(),
     'sonner': { toast: { error: (value: string) => errors.push(value) } },
     '@/features/settings/store': { useSettings: (select: (value: typeof state) => unknown) => select(state) },
