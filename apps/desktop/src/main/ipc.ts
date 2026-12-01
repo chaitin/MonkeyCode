@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 Electron 窗口、登记的工作台及两代共有的 frame 属性。
- * [OUTPUT]: 提供可信 IPC、工作台查找、主 frame 身份快照与存活检查、参数校验。
+ * [OUTPUT]: 提供可信 IPC、工作台查找、主 frame 身份快照、渲染进程崩溃与 frame 存活检查、参数校验。
  * [POS]: renderer 进入原生宿主的边界；只有窗口主页面或显式登记的工作台主 frame 可调用。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -90,8 +90,8 @@ export function mainFrameAlive(contents: WebContents, expected?: MainFrameIdenti
 }
 
 export function rendererAlive(win: WorkspaceOwner): boolean {
-  // 渲染进程崩溃不销毁窗口和 WebContents；失效的主 frame 不能接收状态广播。
-  return !win.isDestroyed() && mainFrameAlive(win.webContents)
+  // 崩溃后仍可能读到空 URL 的主 frame；首次导航前的正常页面也可能有空 URL。
+  return !win.isDestroyed() && mainFrameAlive(win.webContents) && !win.webContents.isCrashed()
 }
 
 export function liveWindows(): WorkspaceOwner[] {

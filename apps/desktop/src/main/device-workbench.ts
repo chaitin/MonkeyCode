@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖 Electron 窗口、平台工作台视图，以及主进程的可信页面登记。
- * [OUTPUT]: 提供带显示原因的工作台激活事件，在窗口内保留独立页面、原生视图和生命周期。
- * [POS]: 本机与远程页面共用的显示宿主；页面置于容器内，切换和移动保留连接与存储分区。
+ * [OUTPUT]: 提供带显示原因的工作台激活事件。fitToWindow 将工作台及页面调整为原生窗口的内容区尺寸。
+ * [POS]: 本机与远程页面共用的显示宿主。内容区尺寸暂不可用时保留已有布局。切换和移动保留连接与存储分区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { EventEmitter } from 'node:events'
@@ -60,24 +60,25 @@ export class DeviceWorkbench extends EventEmitter implements WorkspaceOwner {
     this.window.setTitle(this.deviceName ? `${this.deviceName} · ${title}` : title)
   }
 
-  private readonly resize = () => {
+  readonly fitToWindow = () => {
     if (this.window.isDestroyed()) return
     const [width, height] = this.getContentSize()
+    if (width <= 0 || height <= 0) return
     this.page.setBounds({ x: 0, y: 0, width, height })
   }
 
   private attach(window: BrowserWindow): void {
     this.window = window
-    window.on('resize', this.resize)
+    window.on('resize', this.fitToWindow)
     window.once('closed', this.dispose)
-    this.resize()
+    this.fitToWindow()
   }
 
   /** 页面及其预览作为一个整体换容器，主 frame、票据和恢复记录保持不变。 */
   move(window: BrowserWindow): void {
     if (this.isDestroyed() || window === this.window) return
     if (this.application) throw new Error('Application workbench cannot move')
-    this.window.off('resize', this.resize)
+    this.window.off('resize', this.fitToWindow)
     this.window.off('closed', this.dispose)
     this.page.move(window.id)
     this.attach(window)
@@ -88,7 +89,7 @@ export class DeviceWorkbench extends EventEmitter implements WorkspaceOwner {
     this.visible = visible
     this.page.setVisible(visible)
     if (visible) {
-      this.resize()
+      this.fitToWindow()
       this.updateTitle()
       this.webContents.send('devices:activated', reason)
     }
@@ -98,7 +99,7 @@ export class DeviceWorkbench extends EventEmitter implements WorkspaceOwner {
     if (this.destroyed) return
     this.destroyed = true
     this.unregister?.()
-    this.window.off('resize', this.resize)
+    this.window.off('resize', this.fitToWindow)
     this.window.off('closed', this.dispose)
     this.emit('closed')
     this.page.dispose()

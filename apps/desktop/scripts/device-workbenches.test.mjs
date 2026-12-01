@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实工作台协调器、现代平台、页面宿主、IPC 和 Electron 视图替身。
- * [OUTPUT]: 验证单窗口切换、含裁切层的原生预览复用、页面移动、普通激活与设置返回、通知定位及账号清理的隔离。
+ * [OUTPUT]: 验证托盘单次唤起的布局、重绘与崩溃重载，以及工作台和预览复用、页面移动、设置返回、通知定位及账号清理。
  * [POS]: 工作台显示与原生权限边界回归；复用实际协调代码，不重建业务实现。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,18 +15,24 @@ const require = createRequire(import.meta.url), ts = require('typescript')
 const target = { serverId: '10000000-0000-4000-8000-000000000001', userId: '10000000-0000-4000-8000-000000000002', machineId: '10000000-0000-4000-8000-000000000003', name: 'Windows', transport: 'relay' }
 const other = { ...target, machineId: '10000000-0000-4000-8000-000000000004', name: 'Linux' }
 
-function fixture() {
+function fixture(hostPlatform = process.platform) {
   const windows = [], pages = [], handlers = new Map()
   let platform
   class Contents extends EventEmitter {
     mainFrame = { url: 'app://monkeyai' }
     sent = []
     dead = false
+    crashed = false
+    reloads = 0
     title = 'MonkeyAI'
     draft = ''
     focusCount = 0
+    repaints = 0
+    invalidate() { this.repaints++ }
     getTitle() { return this.title }
     isDestroyed() { return this.dead }
+    isCrashed() { return this.crashed }
+    reload() { this.reloads++ }
     send(...value) { this.sent.push(value) }
     focus() { this.focused = true; this.focusCount++; this.emit('focus') }
     close() { this.dead = true; this.emit('destroyed') }
@@ -40,15 +46,16 @@ function fixture() {
   }
   class Window extends EventEmitter {
     webContents = new Contents(); contentView = new View(); dead = false; focused = false; size = [1000, 700]
+    visible = false; minimized = false
     constructor() { super(); this.id = windows.length + 1; windows.push(this); platform.registerWindow(this) }
     isDestroyed() { return this.dead }
-    isVisible() { return true }
+    isVisible() { return this.visible }
     isFocused() { return this.focused }
-    isMinimized() { return false }
+    isMinimized() { return this.minimized }
     getContentSize() { return this.size }
     setTitle(value) { this.title = value }
-    show() {}
-    restore() {}
+    show() { this.visible = true }
+    restore() { this.minimized = false }
     focus() { for (const window of windows) window.focused = window === this }
     destroy() { if (!this.dead) { this.dead = true; this.emit('closed') } }
   }
@@ -66,7 +73,7 @@ function fixture() {
     const file = new URL(`../src/main/${name}.ts`, import.meta.url)
     const code = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
     const module = { exports: {} }
-    new Function('require', 'exports', 'module', code)(id => id === 'electron' ? electron : id === '../platform' ? platform : id.startsWith('./') ? load(id.slice(2)) : require(id), module.exports, module)
+    new Function('require', 'exports', 'module', 'process', code)(id => id === 'electron' ? electron : id === '../platform' ? platform : id.startsWith('./') ? load(id.slice(2)) : require(id), module.exports, module, { platform: hostPlatform })
     modules.set(name, module.exports)
     return module.exports
   }
@@ -88,6 +95,65 @@ function fixture() {
   const container = owner => owner.nativeWindow().contentView.children.find(view => view.children[0]?.webContents === owner.webContents)
   return { main, local, manager, pages, windows, ipc, event, Contents, View, container, platform: platform.desktopPlatform() }
 }
+
+for (const state of ['hidden', 'minimized']) {
+  test(`one Windows tray activation restores the ${state} workbench with its current bounds and draft`, () => {
+    const f = fixture('win32')
+    f.manager.open(target, false)
+    const active = f.pages[0], container = f.container(active)
+    active.webContents.draft = 'unfinished input'
+    f.main.visible = state !== 'hidden'
+    f.main.minimized = state === 'minimized'
+    f.main.focused = false
+    // 模拟恢复前暂不可用的内容区。显示时没有额外 resize 事件替调用方补布局。
+    f.main.getContentSize = () => f.main.visible && !f.main.minimized ? [1200, 800] : [0, 0]
+    const before = f.main.webContents.repaints
+
+    f.manager.showMain()
+
+    assert.deepEqual(container.bounds, { x: 0, y: 0, width: 1200, height: 800 })
+    assert.deepEqual(container.children[0].bounds, container.bounds)
+    assert.equal(f.main.webContents.repaints, before + 1)
+    assert.equal(active.isVisible(), true)
+    assert.equal(active.isFocused(), true)
+    assert.equal(active.webContents.draft, 'unfinished input')
+    assert.equal(f.local.isVisible(), false)
+    f.manager.showMain()
+    assert.equal(f.main.webContents.repaints, before + 1, 'an already visible window only needs activation')
+  })
+}
+
+test('one tray activation retries each crashed renderer once, even with a readable empty frame URL', () => {
+  const f = fixture('win32'), local = f.local.webContents
+  local.mainFrame.url = ''
+  local.crashed = true
+  f.manager.showMain()
+  assert.equal(local.reloads, 1)
+
+  f.manager.open(target, false)
+  const remote = f.pages[0].webContents
+  remote.mainFrame.url = ''
+  remote.crashed = true
+  f.manager.showMain(true)
+  assert.equal(local.reloads, 1, 'a local payload retry already started for this activation')
+  assert.equal(remote.reloads, 1)
+  assert.equal(f.pages[0].isFocused(), true)
+})
+
+test('a transient empty content area preserves the page until the next valid resize', () => {
+  const f = fixture('win32'), container = f.container(f.local)
+  const original = container.bounds
+  for (const size of [[0, 700], [1000, 0]]) {
+    f.main.size = size
+    f.main.emit('resize')
+    assert.deepEqual(container.bounds, original)
+    assert.deepEqual(container.children[0].bounds, original)
+  }
+  f.main.size = [1280, 720]
+  f.main.emit('resize')
+  assert.deepEqual(container.bounds, { x: 0, y: 0, width: 1280, height: 720 })
+  assert.deepEqual(container.children[0].bounds, container.bounds)
+})
 
 test('switching devices reuses the exact page and its native preview container', () => {
   const f = fixture()

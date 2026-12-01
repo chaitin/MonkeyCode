@@ -2,7 +2,7 @@
  * [INPUT]: 依赖 Electron 生命周期、窗口创建与显示策略、已安装平台、账号与运行时、隔离设备工作台、图片 worker 监督器、界面协议、服务器证书策略及原生恢复策略。
  * [OUTPUT]: 启动宿主，在同窗口切换或独立窗口承载工作台与知识库并恢复界面缩放；新设备窗口在当前窗口所在屏幕错开，装配原生接口与退出清理；
  * 原生标题栏与页面共用高度；Windows / Linux 标题栏按钮按宿主采用透明或主题实色底色，符号色跟随主题；Windows 会话结束时这次退出不安装更新（只是要求关闭应用时不算），更新安装与数据位置迁移互斥。
- * [POS]: 桌面主进程装配入口；data-startup 在 ready 前选定数据目录并开启日志。标准 Windows 主实例在同阶段设置渲染模式，仅本机主工作台接入首屏恢复。
+ * [POS]: 桌面主进程装配入口。唤起时将本机资源重试结果交给工作台协调器。data-startup 在 ready 前选定数据目录并开启日志。标准 Windows 主实例在同阶段设置渲染模式，仅本机主工作台接入首屏恢复。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { homedir } from 'node:os'
@@ -29,7 +29,7 @@ import { fetchRemoteImage, saveImage } from './images'
 import { saveFile } from './file-save'
 import { encodeCapture } from './capture'
 import { HTML_PREVIEW_SCHEME } from './html-preview'
-import { handle, integer, none, rendererAlive, text, trustedWindow } from './ipc'
+import { handle, integer, none, text, trustedWindow } from './ipc'
 import { setDesignMediaOrigins } from './design-csp'
 import { flushLogs, setupDiagnosticsIpc, writeLog } from './logging'
 import { desktopPlatform } from '../platform'
@@ -130,9 +130,7 @@ function showMainWindow(): void {
     createWindow()
     return
   }
-  // 资源不可读或渲染进程消失时，用户主动唤起会重试；正常唤起只恢复窗口。
-  if (!payloadRecovery.retry() && mainWorkbench && !mainWorkbench.isDestroyed() && !rendererAlive(mainWorkbench)) mainWorkbench.webContents.reload()
-  workbenches.showMain()
+  workbenches.showMain(payloadRecovery.retry())
 }
 
 function createWindow(target?: DeviceTarget, empty = false): BrowserWindow {

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 Electron、现代平台、工作台协调器、IPC 与隔离的临时 profile。
- * [OUTPUT]: 验证设置打开与返回、页面移动、存储和 IPC 隔离；可选 macOS 原生鼠标点击。
+ * [OUTPUT]: 验证关窗后单次唤起、后台页面崩溃后原地重载、设置往返、页面移动、存储和 IPC 隔离。macOS 可选原生鼠标点击。
  * [POS]: 原生工作台冒烟；不读取用户账号，不连接正式 runtime 或服务端。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -45,7 +45,7 @@ writeFileSync(join(dir, 'preload.cjs'), `const {contextBridge,ipcRenderer}=requi
 contextBridge.exposeInMainWorld('probe',()=>ipcRenderer.invoke('workbench:probe'));
 contextBridge.exposeInMainWorld('appSettings',{open:()=>ipcRenderer.invoke('settings:open'),closed:()=>ipcRenderer.invoke('settings:closed'),onOpen:callback=>ipcRenderer.on('settings:open',()=>callback())});
 `)
-const html = `<!doctype html><html><body>
+const html = `<!doctype html><html style="background:#167942"><body>
 <input id="draft"><div id="page">workbench</div>
 <button id="settings" style="position:absolute;left:40px;top:80px;width:160px;height:50px" onclick="if(new URLSearchParams(location.search).has('remote'))appSettings.open();else document.getElementById('settings-dialog').showModal()">Settings</button>
 <dialog id="settings-dialog"><p>Application settings</p><button id="settings-close" onclick="document.getElementById('settings-dialog').close();appSettings.closed()">Close settings</button></dialog>
@@ -53,6 +53,7 @@ const html = `<!doctype html><html><body>
 </body></html>`
 writeFileSync(join(dir, 'main.cjs'), `
 const assert = require('node:assert/strict');
+const {once} = require('node:events');
 const electron = require('electron');
 const {app,BrowserWindow,WebContentsView,session} = electron;
 const platform = require('./platform.cjs');platform.installDesktopPlatform(require('./platform-modern.cjs').modernPlatform);
@@ -74,6 +75,15 @@ app.whenReady().then(async()=>{
   const makeWindow=()=>{const win=new BrowserWindow({show:false,x:110,y:110,width:700,height:450,title:'MonkeyAI workbench test',titleBarStyle:'hidden',titleBarOverlay:true,webPreferences:{sandbox:true,contextIsolation:true}});windows.push(win);return win;};
   const {DeviceWorkbench}=load('device-workbench'),{DeviceWorkbenches}=load('device-workbenches'),ipc=load('ipc');
   const main=makeWindow();let manager;
+  load('window-visibility').hideMainWindowOnClose(main, () => false);
+  async function closeToTray() {
+    assert.equal(main.isVisible(), true);
+    const closing = once(main, 'close');
+    main.close();
+    await closing;
+    assert.equal(main.isDestroyed(), false);
+    assert.equal(main.isVisible(), false);
+  }
   const applicationPreferences={sandbox:true,contextIsolation:true,preload:${JSON.stringify(join(dir, 'preload.cjs'))}};
   const local=new DeviceWorkbench(main,applicationPreferences,value=>manager.activate(value),undefined,true);
   const target={serverId:'server',userId:'user',machineId:'win',transport:'relay',name:'Windows'};
@@ -114,6 +124,19 @@ app.whenReady().then(async()=>{
     assert.equal(pages.length,2);assert.equal(windows.length,1);
     assert.equal(win.webContents.mainFrame.routingId,frame);
     assert.equal(await win.webContents.executeJavaScript("document.querySelector('#draft').value"),'win draft');
+    await closeToTray();
+    manager.showMain();
+    assert.equal(main.isVisible(), true);
+    const remoteContainer = main.contentView.children.find(view => view.children[0]?.webContents === win.webContents);
+    assert.equal(remoteContainer.getVisible(), true);
+    const [width, height] = main.getContentSize();
+    assert.ok(width > 0 && height > 0);
+    assert.deepEqual(remoteContainer.children[0].getBounds(), { x: 0, y: 0, width, height });
+    await win.webContents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+    const sample = await win.webContents.capturePage({ x: 200, y: 200, width: 8, height: 8 });
+    const pixel = sample.toBitmap();
+    assert.ok(pixel[1] > pixel[0] && pixel[1] > pixel[2], 'the restored page must paint the green fixture background');
+    assert.equal(await win.webContents.executeJavaScript("document.querySelector('#draft').value"), 'win draft');
     assert.equal(await local.webContents.executeJavaScript("localStorage.getItem('device')"),'mac');
     manager.open(target,true);
     assert.equal(win.webContents.mainFrame.routingId,frame);
@@ -135,14 +158,27 @@ app.whenReady().then(async()=>{
     assert.equal(await reopened.webContents.executeJavaScript("localStorage.getItem('device')"),'win');
     const operation=await reopened.webContents.executeJavaScript("new Promise((resolve,reject)=>{const r=indexedDB.open('monkeyai-operations',1);r.onerror=()=>reject(r.error);r.onsuccess=()=>{const db=r.result,q=db.transaction('pending').objectStore('pending').get('operation');q.onsuccess=()=>{db.close();resolve(q.result)}}})");
     assert.equal(operation.operationId,'pending-win');
-    process.stdout.write('工作台原生冒烟通过：${nativeMouse ? '真实鼠标点击、' : ''}本机设置、远程设置往返、页面移动、存储恢复和 IPC 隔离\\n');
+    await closeToTray();
+    const contents = reopened.webContents;
+    const originalURL = contents.getURL();
+    const gone = once(contents, 'render-process-gone');
+    contents.forcefullyCrashRenderer();
+    await gone;
+    assert.equal(contents.isCrashed(), true);
+    const recovered = once(contents, 'did-finish-load');
+    manager.showMain();
+    await recovered;
+    assert.equal(contents.getURL(), originalURL);
+    assert.equal(await contents.executeJavaScript("document.querySelector('#page').textContent"), 'workbench');
+    assert.equal(await local.webContents.executeJavaScript("document.querySelector('#draft').value"), 'mac draft');
+    process.stdout.write('工作台原生冒烟通过：${nativeMouse ? '真实鼠标点击、' : ''}托盘单次唤起、设置往返、页面移动、存储恢复和 IPC 隔离\\n');
   } finally {manager.clear();for(const win of windows)if(!win.isDestroyed())win.destroy();server.closeAllConnections();server.close();}
 }).then(()=>app.exit(0)).catch(error=>{process.stderr.write(String(error.stack||error)+'\\n');app.exit(1);});
 `)
 
 try {
   const child = spawn(electronBinary(), electronSmokeArguments(join(dir, 'main.cjs')), { env: electronEnvironment(), stdio: 'inherit' })
-  const timer = setTimeout(() => child.kill(), 45_000)
+  const timer = setTimeout(() => child.kill('SIGKILL'), 45_000)
   try {
     const code = await new Promise((resolve, reject) => { child.on('error', reject); child.on('exit', resolve) })
     if (code !== 0) throw new Error(`Workbench smoke exited with ${code}`)

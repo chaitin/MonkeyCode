@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖真实 IPC 模块、窗口及主 frame 生命周期替身。
- * [OUTPUT]: 验证可信发送方、参数校验、两代共用的 frame 存活及异步来源绑定。
+ * [OUTPUT]: 验证可信发送方、参数校验、两代共用的 frame 存活及异步来源绑定。空 URL 页面按渲染进程崩溃状态参与广播。
  * [POS]: 主进程 IPC 边界回归；失效 frame 不进入状态广播。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -15,7 +15,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/main/ipc.ts', impor
 
 function fixture() {
   const handlers = new Map()
-  const webContents = { mainFrame: { url: '', processId: 1, routingId: 1 }, isDestroyed: () => false }
+  const webContents = { mainFrame: { url: '', processId: 1, routingId: 1 }, isDestroyed: () => false, isCrashed: () => false }
   // 同一窗口里的子视图：fromWebContents 也返回该窗口，但 sender 不是窗口自己的 webContents
   const childView = { mainFrame: {} }
   const window = { webContents, isDestroyed: () => false }
@@ -65,6 +65,10 @@ test('没有 frame.isDestroyed 的 Electron 22 窗口仍可广播；空 URL 也�
     assert.equal(f.ipc.rendererAlive(f.window), true)
     assert.deepEqual(f.ipc.liveWindows(), [f.window])
   }
+  f.window.webContents.mainFrame.url = ''
+  f.window.webContents.isCrashed = () => true
+  assert.equal(f.ipc.rendererAlive(f.window), false)
+  assert.deepEqual(f.ipc.liveWindows(), [])
 })
 
 test('已销毁的窗口和 WebContents 不读取主 frame', () => {

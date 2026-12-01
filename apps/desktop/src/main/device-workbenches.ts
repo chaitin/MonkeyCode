@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖可信设备目标、固定页面工作台，以及窗口工厂与应用设置返回记录。
- * [OUTPUT]: 提供 DeviceWorkbenches，选择设备、另开窗口和返回应用设置前的工作台。
+ * [OUTPUT]: 提供 DeviceWorkbenches，选择设备、另开窗口和返回应用设置前的工作台。唤起时按页面恢复崩溃进程。Windows 窗口从隐藏或最小化恢复后重新布局并请求重绘。
  * [POS]: 客户端显示协调器；同一设备复用同一页面，显示切换不改变票据或执行归属。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -39,9 +39,16 @@ export class DeviceWorkbenches {
       })
     }
     if (previous !== workbench) previous?.setVisible(false)
+    const minimized = window.isMinimized()
+    const restoringOnWindows = process.platform === 'win32' && (minimized || !window.isVisible())
     workbench.setVisible(true, reason)
-    if (window.isMinimized()) window.restore()
+    if (minimized) window.restore()
     showAppWindow(window)
+    if (restoringOnWindows) {
+      // 显示前先选好页面，显示后用实际内容区重新布局。恢复窗口不一定伴随 resize。
+      workbench.fitToWindow()
+      window.webContents.invalidate()
+    }
     workbench.focus()
   }
 
@@ -50,11 +57,12 @@ export class DeviceWorkbenches {
     this.activate(this.factory.local())
   }
 
-  showMain(): void {
+  showMain(localPayloadRetryStarted = false): void {
     const local = this.factory.local()
-    const current = this.active.get(local.nativeWindow()) ?? local
-    if (current.isDestroyed()) { this.activate(local); return }
-    if (!rendererAlive(current)) current.webContents.reload()
+    const active = this.active.get(local.nativeWindow())
+    const current = active && !active.isDestroyed() ? active : local
+    if (!localPayloadRetryStarted && !rendererAlive(local)) local.webContents.reload()
+    if (current !== local && !rendererAlive(current)) current.webContents.reload()
     this.activate(current)
   }
 

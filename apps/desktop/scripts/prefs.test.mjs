@@ -78,7 +78,7 @@ function fixture(t, saved, systemLanguages = ['zh-CN']) {
   }
   // IPC 只接受主窗口主 frame；handler 调用统一注入可信事件
   const broadcasts = []
-  const webContents = { mainFrame: { url: 'app://monkeyai' }, isDestroyed: () => false, send: (...args) => broadcasts.push(args) }
+  const webContents = { mainFrame: { url: 'app://monkeyai' }, isDestroyed: () => false, isCrashed: () => false, send: (...args) => broadcasts.push(args) }
   const window = { webContents, isDestroyed: () => false }
   const event = { sender: webContents, senderFrame: webContents.mainFrame }
   const electron = { app: { getPath: () => dir, getPreferredSystemLanguages: () => systemLanguages, getLocale: () => 'fr-CA', isReady: () => true }, ipcMain: { handle: (name, fn) => handlers.set(name, (...args) => fn(event, ...args.slice(1))) }, BrowserWindow: { getAllWindows: () => [window], fromWebContents: contents => (contents === webContents ? window : null) }, nativeTheme }

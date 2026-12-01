@@ -49,8 +49,8 @@
 - `platform-boundary.test.mjs`：按 TypeScript 符号禁止业务直用版本敏感 API，含 WebFrameMain.isDestroyed；验证两版工作台的预览归属、移动、捕获计数和回收；嵌套截图失败与销毁仍释放各自状态。被主进程 fork 出来的实例（IPC 通道加 ELECTRON_RUN_AS_NODE）直接退出，以同名结尾的深链不受影响。
 - `platform-smoke.mjs`：验证顶部直角时裁切层延伸而网页尺寸不变，恢复四角裁切；真实 Electron 验证协议、网络、分区、导航、frame 规则和异步视图释放。
 
-- `device-workbenches.test.mjs`：工作台切换及含裁切层的原生预览复用、页面移动、普通激活与应用设置返回的区分、通知定位、账号清理及 IPC 来源隔离。
-- `device-workbenches-smoke.mjs`：真实 Electron 验证本机设置、远程设置往返、页面移动、存储恢复及 IPC 隔离；macOS 可启用原生鼠标点击，捕捉原生视图遮挡。
+- `device-workbenches.test.mjs`：验证 Windows 托盘单次唤起时按恢复后的尺寸布局并请求重绘，临时空尺寸保留原布局。验证本机与当前设备的渲染进程崩溃后独立恢复，本机资源重试与崩溃重载互斥。覆盖工作台与预览复用、页面移动、设置返回、通知定位、账号清理及 IPC 来源隔离。
+- `device-workbenches-smoke.mjs`：真实 Electron 验证关窗隐藏后单次唤起时的页面尺寸、绘制像素与草稿。隐藏期间让远程渲染进程崩溃，验证单次唤起重载原地址并保留本机草稿。另覆盖本机设置、远程设置往返、页面移动、存储恢复及 IPC 隔离。macOS 可启用原生鼠标点击，捕捉原生视图遮挡。
 - `account-requests.test.mjs`：账号代理白名单、执行方法拒绝和业务错误信封。 验证视觉模型查询和文件上传原样通过 IPC。
 
 - `branding.test.mjs`：验证公开品牌与 PNG 路径、部署别名和前缀、版本更新、无凭据读取、超时、有界读取、图片独立回退及证书错误透传；按语言的默认品牌与产品名留空时的兜底。

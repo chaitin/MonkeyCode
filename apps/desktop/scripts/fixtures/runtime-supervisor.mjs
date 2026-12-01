@@ -67,7 +67,7 @@ export function runtimeFixture(t, { platform, machineId = '20000000-0000-4000-80
     get init() { return JSON.parse(this.stdin.lines[0]) }
   }
   // IPC 只接受主窗口主 frame：连接请求带上主窗口的 webContents
-  const webContents = { mainFrame: { url: 'app://monkeyai', processId: 1, routingId: 1 }, isDestroyed: () => false, postMessage: () => {}, send: () => {} }
+  const webContents = { mainFrame: { url: 'app://monkeyai', processId: 1, routingId: 1 }, isDestroyed: () => false, isCrashed: () => false, postMessage: () => {}, send: () => {} }
   const window = { isDestroyed: () => false, webContents }
   const appEvents = new Map(), quits = []
   const electron = {
