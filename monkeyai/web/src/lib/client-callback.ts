@@ -2,6 +2,7 @@ const registeredCallbacks: Record<string, string> = {
   "monkeyai-desktop": "monkeyai-desktop://oauth/callback",
   "monkeyai-mobile": "monkeyai-mobile://oauth/callback",
 }
+const localWebCallback = "http://localhost:5173/client/oauth/callback"
 
 const localOrigin = /^(https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):[1-9]\d{0,4})(?:\/|$)/
 
@@ -10,6 +11,18 @@ export function isLocalRedirect(uri: string, origins: readonly string[] = []) {
   return !!match && !/[?#\\\s]/.test(uri) && origins.includes(match[1])
 }
 
+export function webDeviceListOnCancel(clientID: string, redirectURI: string) {
+  if (
+    clientID !== "monkeyai-web" ||
+    (redirectURI !== window.location.origin + "/client/oauth/callback" &&
+      redirectURI !== localWebCallback)
+  )
+    return null
+  return new URL("/client?authorization=cancelled", redirectURI).href
+}
+
+// Mirror the server's native/loopback destinations, and bind the issued URL to
+// the destination shown on the confirmation page. Never navigate arbitrary URLs.
 export function isSafeClientLaunchURL(
   clientID: string,
   redirectURI: string,
