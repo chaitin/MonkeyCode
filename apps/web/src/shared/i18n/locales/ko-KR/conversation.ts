@@ -260,6 +260,7 @@ export default {
   },
   session: {
     fork: {
+      creating: "대화 분기를 만드는 중…",
       confirm: "다시 확인",
       unknown: "대화 분기가 생성되었는지 아직 확인되지 않았습니다. 다시 확인해도 분기가 추가로 생성되지는 않습니다.",
       boundaryMissing: "저장된 기록에서 이 답변을 찾을 수 없습니다. 원래 대화는 변경되지 않았습니다.",

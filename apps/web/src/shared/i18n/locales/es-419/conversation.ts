@@ -266,6 +266,7 @@ export default {
   },
   session: {
     fork: {
+      creating: "Creando la rama del chat…",
       confirm: "Volver a comprobar",
       unknown: "Aún no se sabe si se creó la rama del chat. Volver a comprobarlo no creará otra.",
       boundaryMissing: "No se encontró esta respuesta en el historial guardado. El chat original no cambió.",

@@ -263,6 +263,7 @@ export default {
   },
   session: {
     fork: {
+      creating: "Chat-Abzweigung wird erstellt…",
       confirm: "Erneut prüfen",
       unknown: "Es ist noch unklar, ob die Chat-Verzweigung erstellt wurde. Eine erneute Prüfung erstellt keine weitere Verzweigung.",
       boundaryMissing: "Diese Antwort wurde im gespeicherten Verlauf nicht gefunden. Der ursprüngliche Chat bleibt unverändert.",

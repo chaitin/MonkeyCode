@@ -579,6 +579,13 @@ func (m *Manager) newSession(ctx context.Context, cwd string, meta map[string]an
 	}
 	m.resources.rememberBindings(usedBindings, true)
 	response := map[string]any{"goal": created.Goal, "goalModeAvailable": created.GoalModeAvailable, "cwd": cwd, "isDefaultWorkspace": isDefaultWorkspace, "model": modelID, "thinking": selectedThinking, "contextWindow": nil}
+	if forkSource != "" {
+		if stored.Title != nil {
+			response["title"] = *stored.Title
+		}
+		response["createdAt"] = stored.CreatedAt
+		response["updatedAt"] = stored.UpdatedAt
+	}
 	if info.MediaImageModelID != "" {
 		response["mediaImageModelId"] = info.MediaImageModelID
 	}

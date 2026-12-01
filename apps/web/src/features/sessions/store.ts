@@ -799,7 +799,14 @@ export const useSessions = create<SessionsState>((set, get) => {
       if (!connection.current(epoch)) throw new Error('Account changed')
       const result = onPrepared ? await requestWithRecovery<NewSessionResponse>(agent, methods.agent.session.new, { cwd: '', mcpServers: [], _meta: { operationId, chatFork: { source, answer, destination } } }, undefined, onPrepared) : await confirmChatFork<NewSessionResponse>(agent, operationId)
       if (!connection.current(epoch)) throw new Error('Account changed')
+      const meta = result._meta as { cwd?: string; projectId?: string; title?: string; createdAt?: string; updatedAt?: string; isDefaultWorkspace?: boolean; expertId?: string } | undefined
+      const original = destination === 'shared' ? get().sessions.find(s => s.id === source) : undefined
+      const now = new Date().toISOString()
+      list.ensure({ id: result.sessionId, cwd: meta?.cwd ?? original?.cwd ?? '', projectId: meta?.projectId ?? original?.projectId,
+        title: meta?.title ?? '', status: 'idle', createdAt: meta?.createdAt ?? now, updatedAt: meta?.updatedAt ?? now,
+        isDefaultWorkspace: meta?.isDefaultWorkspace, expertId: meta?.expertId })
       await acknowledgeOperation(result)
+      if (!connection.current(epoch)) throw new Error('Account changed')
       return result.sessionId
     },
     create: async (cwd, text, options = {}, attachments = [], onCreated) => {

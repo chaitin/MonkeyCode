@@ -260,6 +260,7 @@ export default {
   },
   session: {
     fork: {
+      creating: "正在建立聊天分支…",
       confirm: "繼續確認",
       unknown: "尚未確認分支是否已建立。再次確認不會另建分支。",
       boundaryMissing: "找不到與這則回答相符的歷史紀錄。原對話未變更。",

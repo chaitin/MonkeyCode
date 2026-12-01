@@ -266,6 +266,7 @@ export default {
   },
   session: {
     fork: {
+      creating: "Création de la branche de discussion…",
       confirm: "Vérifier à nouveau",
       unknown: "La création de la branche n’est pas encore confirmée. Une nouvelle vérification ne créera pas d’autre branche.",
       boundaryMissing: "Cette réponse est introuvable dans l’historique enregistré. La conversation d’origine reste inchangée.",

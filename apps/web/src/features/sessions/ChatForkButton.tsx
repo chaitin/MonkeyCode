@@ -60,6 +60,7 @@ export function ChatForkButton({ source, answer }: { source: string; answer: str
   </Tooltip>
     <Dialog open={open} onOpenChange={next => { if (!lock.current) setOpen(next) }}><DialogContent className="max-w-sm"><DialogTitle>{t('session.fork.title')}</DialogTitle>
       {pending.length ? pending.map(mode => <Button key={mode} className="h-auto min-h-9 min-w-0 max-w-full whitespace-normal py-2 text-start" disabled={busy} onClick={() => void fork(mode)}><span className="min-w-0 [overflow-wrap:anywhere]">{t('session.fork.confirm')} · {t('session.fork.' + mode)}</span></Button>) : destinations.map(mode => <button type="button" key={mode} className="rounded-lg border p-3 text-start focus-visible:ring-2 disabled:opacity-50" disabled={busy || (mode === 'worktree' && !git)} onClick={() => void fork(mode)}><strong>{t('session.fork.' + mode)}</strong><small className="block text-muted-foreground">{t('session.fork.' + (mode === 'worktree' && !git ? (filtered ? 'filtered' : 'unavailable') : mode + 'Hint'))}</small></button>)}
+      {busy && <p role="status">{t(pending.length ? 'session.loading' : 'session.fork.creating')}</p>}
       {error && <p role="alert">{t('session.fork.' + error)}</p>}
     </DialogContent></Dialog></>
 }
