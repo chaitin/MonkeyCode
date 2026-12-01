@@ -485,6 +485,12 @@ export function AppSidebar({ onResize, devicePlatform = host.platform, preview }
                 <span>{t('settings.sections.knowledgeBases')}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
+            {showSchedules && <SidebarMenuItem>
+              <SidebarMenuButton className="sidebar-compose" isActive={schedulesPage} aria-current={schedulesPage ? 'page' : undefined} onClick={() => navigate('/schedules')}>
+                <HugeiconsIcon icon={Clock01Icon} size={16} strokeWidth={1.6} />
+                <span>{t('schedule.title')}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>}
           </SidebarMenu>
         </SidebarGroupContent>
       </SidebarGroup>
