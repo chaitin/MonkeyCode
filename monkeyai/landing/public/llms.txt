@@ -1,14 +1,36 @@
-# 百智办公（MonkeyAI）
+# MonkeyAI
 
-> 百智办公（英文名 MonkeyAI）是面向团队的开源 AI 办公工作台，可协助制作演示文稿、处理表格、编写代码，并支持在企业自己的服务器上部署。
+> MonkeyAI is an open-source AI workspace for teams that want to turn requests and source files into finished work. A team can run its own workspace server, connect its choice of AI models and tools, and manage who can use them.
 
-## 产品与部署
+## What teams use it for
 
-- [官网首页](https://work.baizhi.cloud/): 了解产品能做什么，或下载适合设备的客户端。
-- [版本与价格](https://work.baizhi.cloud/#pricing): 核对免费版与付费版的当前权益；价格和套餐差异以此处为准。
-- [安装部署](https://work.docs.baizhi.cloud/node/01a14442-25b2-7c57-80f6-9436f2f5387d): 在自己的服务器上部署百智办公时，查阅官方安装指南。
+- Office work: Give MonkeyAI a spreadsheet and meeting notes and ask for a slide deck that explains the figures. Review the deck and check the numbers against the source spreadsheet before sharing it.
+- Coding and design: Ask it to implement a feature, fix a bug, or turn an event brief into a poster and a registration page.
+- Shared resources: Administrators can give members access to approved models, knowledge bases, skills, experts, rules, and tools connected through the Model Context Protocol (MCP). They can also review usage and costs.
 
-## 产品比较与选型
+## Try MonkeyAI or join a team
 
-- [百智办公与 WorkBuddy 对比](https://work.baizhi.cloud/blog/monkeyai-vs-workbuddy/): 比较两款产品的团队协作和部署方式。
-- [企业是否需要私有化 AI 办公软件？](https://work.baizhi.cloud/blog/why-enterprises-need-private-ai-office/): 从数据访问权限和运维成本判断自建还是使用托管服务。
+- To try it without running a server, select **Demo** on the [English homepage](https://work.baizhi.cloud/en/). Open the demo admin console in a browser to explore team settings, or connect a client to the demo server and sign in with the code sent to your email. Use sample files for the demo.
+- If your team already has a workspace, ask your administrator for its server URL and sign-in instructions. Download the client for your device from the homepage, enter the team's URL instead of the demo URL, and sign in. You do not need to install the server. See the [client guide (in Chinese)](https://work.docs.baizhi.cloud/node/01a1682b-5ba3-71a3-a5f0-33b394c5ba2c).
+
+## Install a team server
+
+1. Choose a Linux server you administer. The installer requires root privileges. The [deployment overview](https://work.baizhi.cloud/en/#deployment) lists one CPU core and 1 GB of RAM for a lightweight workspace server, not for running a language model locally.
+2. On that server, download the official installer over HTTPS and review it before running it with administrator privileges. Follow the [installation guide (in Chinese)](https://work.docs.baizhi.cloud/node/01a14442-25b2-7c57-80f6-9436f2f5387d) for the release-specific steps.
+
+   ```sh
+   curl --fail --show-error --location --proto '=https' --output monkeyai-install.sh https://release.monkeycode-ai.com/public/monkeyai-install.sh
+   # After reviewing the downloaded file:
+   sudo sh ./monkeyai-install.sh
+   ```
+
+3. Sign in to your own admin console, not the public demo. Follow the [initial configuration guide (in Chinese)](https://work.docs.baizhi.cloud/node/01a14442-b75a-7354-8584-2d4b28175332) to connect a model service and give a team member access. Share the workspace URL, not your admin credentials. To check the setup, have that member sign in and ask for a summary of a non-sensitive file.
+
+Self-hosting puts the workspace server under your control. It does not make every model call local: an external model or connector may receive the data it needs for a task. Check the configured destinations before working with confidential files.
+
+## Plans, source code, and comparisons
+
+- [Plans and pricing](https://work.baizhi.cloud/en/#pricing): Check current prices, seat limits, and which features are included in each plan.
+- [Source code and license](https://github.com/chaitin/MonkeyAI): Inspect the code and license, or consult the [Docker Compose deployment notes](https://github.com/chaitin/MonkeyAI/blob/main/monkeyai/README.md) to build from source.
+- [MonkeyAI vs WorkBuddy](https://work.baizhi.cloud/en/blog/monkeyai-vs-workbuddy/): Compare how the two products support teamwork and where they can be deployed.
+- [Why would an enterprise self-host its AI workspace?](https://work.baizhi.cloud/en/blog/why-enterprises-need-private-ai-office/): Weigh data access requirements and operating costs when choosing between self-hosting and a managed service.
