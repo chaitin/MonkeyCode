@@ -17,6 +17,15 @@ import (
 
 type userContextKey struct{}
 type browserSessionContextKey struct{}
+type adminCredentialKey struct{}
+
+const adminTokenHeader = "X-MK-API-TOKEN"
+
+// 空 ID 表示浏览器会话；上下文中不保存凭证明文。
+func AdminTokenID(ctx context.Context) string {
+	id, _ := ctx.Value(adminCredentialKey{}).(string)
+	return id
+}
 
 func UserFromContext(ctx context.Context) (User, bool) {
 	user, ok := ctx.Value(userContextKey{}).(User)
@@ -48,21 +57,34 @@ func (s *Service) RequireAdminOrGroupSupervisor(next http.Handler) http.Handler 
 
 func (s *Service) requireAdmin(next http.Handler, allowSupervisor bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie(sessionCookie)
-		if err != nil || cookie.Value == "" {
-			if err != nil && !errors.Is(err, http.ErrNoCookie) {
-				slog.WarnContext(r.Context(), "操作失败", "module", "identity", "operation", "RequireAdmin", "error", err)
+		var user User
+		var tokenID string
+		if values, present := r.Header[http.CanonicalHeaderKey(adminTokenHeader)]; present {
+			if len(values) != 1 || !strings.HasPrefix(values[0], adminTokenPrefix) || !validChallenge(strings.TrimPrefix(values[0], adminTokenPrefix)) {
+				writeError(r.Context(), w, 401, "invalid_token", "凭证无效或已过期")
+				return
 			}
-			writeError(r.Context(), w, http.StatusUnauthorized, "unauthorized", "请先登录")
-			return
-		}
-		user, _, err := s.userByBrowserToken(r.Context(), tokenHash(cookie.Value))
-		if err != nil {
-			if !errors.Is(err, pgx.ErrNoRows) {
-				logging.Event(r.Context(), slog.Default(), slog.LevelError, "identity.request.failed", "查询管理员会话失败", "module", "identity", "operation", "RequireAdmin", "error", err)
+			row, err := sqlc.New(s.db).AuthenticateAdminToken(r.Context(), tokenHash(values[0]))
+			if errors.Is(err, pgx.ErrNoRows) {
+				writeError(r.Context(), w, 401, "invalid_token", "凭证无效或已过期")
+				return
 			}
-			writeError(r.Context(), w, http.StatusUnauthorized, "unauthorized", "请先登录")
-			return
+			if err != nil {
+				writeError(r.Context(), w, 503, "service_unavailable", "认证服务暂不可用")
+				return
+			}
+			user = User{ID: row.ID, Name: row.Name, Email: row.Email, AvatarURL: row.AvatarUrl, Role: row.Role, Status: row.Status, JoinedAt: row.JoinedAt, LastLoginAt: row.LastLoginAt}
+			tokenID = row.TokenID
+			// 不向业务处理器或其代理的上游传递后台密钥或其他人的会话。
+			r = r.Clone(r.Context())
+			r.Header.Del(adminTokenHeader)
+			r.Header.Del("Cookie")
+		} else {
+			var ok bool
+			if user, ok = s.BrowserUser(r); !ok {
+				writeError(r.Context(), w, 401, "unauthorized", "请先登录")
+				return
+			}
 		}
 		if user.Role != "admin" {
 			allowed := false
@@ -81,7 +103,8 @@ func (s *Service) requireAdmin(next http.Handler, allowSupervisor bool) http.Han
 			}
 		}
 		logging.Bind(r.Context(), slog.String("user_id", user.ID))
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userContextKey{}, user)))
+		ctx := context.WithValue(r.Context(), userContextKey{}, user)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, adminCredentialKey{}, tokenID)))
 	})
 }
 

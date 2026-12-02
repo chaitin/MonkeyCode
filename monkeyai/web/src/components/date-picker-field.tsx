@@ -37,6 +37,13 @@ const DATE_LOCALES: Record<string, Locale> = {
   "zh-TW": zhTW,
 }
 
+function spaceMixedDateText(text: string) {
+  return text.replace(
+    /\p{Script=Han}(?=[A-Za-z0-9])|[A-Za-z](?=[\p{Script=Han}0-9])|[0-9](?=[\p{Script=Han}A-Za-z])/gu,
+    "$& ",
+  )
+}
+
 export function DatePickerField({
   id,
   className,
@@ -44,8 +51,10 @@ export function DatePickerField({
   placeholder,
   locale,
   value,
+  defaultMonth,
   onChange,
   disabled,
+  errorId,
 }: {
   id: string
   className?: string
@@ -53,8 +62,10 @@ export function DatePickerField({
   placeholder: string
   locale: string
   value: Date | undefined
+  defaultMonth?: Date
   onChange: (value: Date | undefined) => void
   disabled?: ComponentProps<typeof Calendar>["disabled"]
+  errorId?: string
 }) {
   const [open, setOpen] = useState(false)
   const language = locale.split("-")[0]
@@ -63,6 +74,7 @@ export function DatePickerField({
     () => new Intl.DateTimeFormat(locale, { dateStyle: "medium" }),
     [locale]
   )
+  const displayText = value ? formatter.format(value) : placeholder
 
   return (
     <Field className={cn("sm:w-48", className)}>
@@ -75,6 +87,8 @@ export function DatePickerField({
             <Button
               id={id}
               type="button"
+              aria-invalid={errorId ? true : undefined}
+              aria-describedby={errorId}
               variant="outline"
               className={cn(
                 "w-full justify-start px-2.5 font-normal",
@@ -83,13 +97,13 @@ export function DatePickerField({
             />
           }
         >
-          {value ? formatter.format(value) : placeholder}
+          {language === "zh" ? spaceMixedDateText(displayText) : displayText}
         </PopoverTrigger>
         <PopoverContent className="w-auto p-0" align="start">
           <Calendar
             mode="single"
             selected={value}
-            defaultMonth={value}
+            defaultMonth={value ?? defaultMonth}
             onSelect={(date) => {
               onChange(date)
               if (date) setOpen(false)

@@ -6,7 +6,98 @@ servers:
   - url: /
 security:
   - AdminSession: []
+  - AdminApiToken: []
 paths:
+  /api/admin/v1/admin-tokens:
+    get:
+      summary: 列出本实例的后台自动化凭证，不返回密钥或摘要
+      security: &tokenManagement [{AdminSession: []}]
+      responses:
+        '200':
+          description: 按创建时间降序排列
+          content:
+            application/json:
+              schema: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/AdminTokenInfo'}}}}
+        '401': &tokenUnauthorized {description: 凭证无效、过期、已禁用或创建者不再有效；显式提供自动化凭证时不回退到会话}
+        '403': &tokenForbidden {description: 只允许网页登录的超级管理员管理后台凭证}
+    post:
+      summary: 以浏览器会话中的管理员为创建者签发 Token
+      security: *tokenManagement
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, expires_on]
+              additionalProperties: false
+              properties:
+                name: {type: string, minLength: 1, maxLength: 80}
+                expires_on: &tokenDate {type: string, format: date, description: 上海业务日期 YYYY-MM-DD。基准日期之后的第 1–365 天可选；通常有效至所选日末，第 365 天不超过基准时刻加 365 天。}
+      responses:
+        '201': &issuedAdminToken
+          description: 密钥仅在本次响应返回，关闭后无法取回
+          headers: {Cache-Control: {schema: {type: string, const: no-store}}}
+          content:
+            application/json:
+              schema: {type: object, required: [token, secret], properties: {token: {$ref: '#/components/schemas/AdminTokenInfo'}, secret: {type: string}}}
+        '400': &tokenBadInput {description: 无效名称、日期、状态或 ID}
+        '401': *tokenUnauthorized
+        '403': *tokenForbidden
+  /api/admin/v1/admin-tokens/{id}/expiry:
+    parameters: &adminTokenID [{$ref: '#/components/parameters/ResourceID'}]
+    patch:
+      summary: 从原到期时刻和当前时刻中较晚者起续期，不更换密钥或启用凭证
+      security: *tokenManagement
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [expires_on], additionalProperties: false, properties: {expires_on: *tokenDate}}
+      responses:
+        '200': &adminTokenInfoResponse {description: 更新后的凭证信息, content: {application/json: {schema: {$ref: '#/components/schemas/AdminTokenInfo'}}}}
+        '400': *tokenBadInput
+        '401': *tokenUnauthorized
+        '403': *tokenForbidden
+        '404': &adminTokenMissing {description: 凭证不存在}
+  /api/admin/v1/admin-tokens/{id}/rotate:
+    parameters: *adminTokenID
+    post:
+      summary: 原子替换密钥；创建者、名称、状态和到期日不变
+      security: *tokenManagement
+      responses:
+        '200': *issuedAdminToken
+        '400': *tokenBadInput
+        '401': *tokenUnauthorized
+        '403': *tokenForbidden
+        '404': *adminTokenMissing
+  /api/admin/v1/admin-tokens/{id}/status:
+    parameters: *adminTokenID
+    patch:
+      summary: 禁用或启用；启用不会延长有效期
+      security: *tokenManagement
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [disabled], additionalProperties: false, properties: {disabled: {type: boolean}}}
+      responses:
+        '200': *adminTokenInfoResponse
+        '400': *tokenBadInput
+        '401': *tokenUnauthorized
+        '403': *tokenForbidden
+        '404': *adminTokenMissing
+  /api/admin/v1/admin-tokens/{id}:
+    parameters: *adminTokenID
+    delete:
+      summary: 删除后台自动化凭证，保留审计事件
+      security: *tokenManagement
+      responses:
+        '204': {description: 已删除，无响应体}
+        '400': *tokenBadInput
+        '401': *tokenUnauthorized
+        '403': *tokenForbidden
+        '404': *adminTokenMissing
   /api/admin/v1/settings/client_access_policy:
     get:
       summary: 查询客户端登录与令牌续期策略（仅超级管理员）
@@ -7541,6 +7632,11 @@ components:
       in: cookie
       name: monkeyai_session
       description: 管理后台登录后设置的 HttpOnly Session Cookie。
+    AdminApiToken:
+      type: apiKey
+      in: header
+      name: X-MK-API-TOKEN
+      description: HTTP 和 HTTPS 均可使用；在请求头直接传递原始密钥，不加 Bearer。HTTP 不加密传输，跨不可信网络请使用 HTTPS。每次请求按创建者当前身份和权限鉴权；无有效身份返回 401，权限不足返回 403。
   parameters:
     ResourceID:
       name: id
@@ -7666,6 +7762,17 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
   schemas:
+    AdminTokenInfo:
+      type: object
+      additionalProperties: false
+      required: [id, name, created_by, creator_name, expires_at, disabled]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        created_by: {type: string, format: uuid}
+        creator_name: {type: string}
+        expires_at: {type: string, format: date-time}
+        disabled: {type: boolean}
     BrandingSettingRecord:
       type: object
       required: [key, value, schema_version, updated_by_user_id, updated_at]

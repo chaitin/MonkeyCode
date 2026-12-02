@@ -63,6 +63,15 @@ type bodyReader struct {
 }
 
 func (s *Service) Middleware(actor func(*http.Request) Actor) func(http.Handler) http.Handler {
+	return s.middleware(actor, true)
+}
+
+// MetadataMiddleware 用于可能签发凭证的路由，禁止采集请求和响应正文。
+func (s *Service) MetadataMiddleware(actor func(*http.Request) Actor) func(http.Handler) http.Handler {
+	return s.middleware(actor, false)
+}
+
+func (s *Service) middleware(actor func(*http.Request) Actor, captureBodies bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.Method {
@@ -88,11 +97,13 @@ func (s *Service) Middleware(actor func(*http.Request) Actor) func(http.Handler)
 			if mediaErr != nil && r.Header.Get("Content-Type") != "" {
 				logging.Event(r.Context(), s.logger, slog.LevelWarn, "audit.operation.warn", "操作审计请求类型无法解析", "module", "audit", "operation", "Middleware", "error", mediaErr)
 			}
-			if r.Body != nil && media == "application/json" {
+			if captureBodies && r.Body != nil && media == "application/json" {
 				r.Body = bodyReader{Reader: io.TeeReader(r.Body, &body), Closer: r.Body}
 			}
 			writer := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
-			writer.Tee(&response)
+			if captureBodies {
+				writer.Tee(&response)
+			}
 			defer func() {
 				panicked := recover()
 				status := writer.Status()
@@ -175,6 +186,8 @@ func routeEvent(r *http.Request) Event {
 		event.Category, event.TargetType = "settings", "setting"
 	case "api-keys":
 		event.Category, event.TargetType = "security", "api_key"
+	case "admin-tokens":
+		event.Category, event.TargetType = "security", "admin_api_token"
 	case "billing":
 		event.Category = "billing"
 		if len(parts) > 1 {
@@ -209,6 +222,9 @@ func (s *Service) complete(ctx context.Context, r *http.Request, state *requestS
 		event.TargetID = state.actor.ID
 	}
 	request := map[string]any{"method": r.Method, "route": chi.RouteContext(r.Context()).RoutePattern()}
+	if state.actor.AdminTokenID != "" {
+		request["admin_token_id"] = state.actor.AdminTokenID
+	}
 	section := chi.URLParam(r, "key")
 	if section == "" {
 		section = chi.URLParam(r, "section")

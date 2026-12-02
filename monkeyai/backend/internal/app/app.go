@@ -295,14 +295,16 @@ func newApplicationHandlerWithMembers(ctx context.Context, logger *slog.Logger, 
 	resources := agentconfig.NewResources(store, connectors, skills)
 
 	audits := audit.NewService(pool, logger)
-	auditAdmin := audits.Middleware(func(r *http.Request) audit.Actor {
+	adminActor := func(r *http.Request) audit.Actor {
 		user, _ := identity.UserFromContext(r.Context())
-		return audit.Actor{ID: user.ID, Name: user.Name, Email: user.Email}
-	})
+		return audit.Actor{ID: user.ID, Name: user.Name, Email: user.Email, AdminTokenID: identity.AdminTokenID(r.Context())}
+	}
+	auditAdmin := audits.Middleware(adminActor)
 	rootGroup := rootgroup.Middleware(settings)
 	admin := chi.NewRouter()
 	admin.Use(identities.RequireAdmin, rootGroup, auditAdmin)
 	console := chi.NewRouter()
+	identities.RegisterAdminTokens(console.With(identities.RequireAdmin, rootGroup, audits.MetadataMiddleware(adminActor)))
 	shared := console.With(identities.RequireAdminOrGroupSupervisor, rootGroup, auditAdmin)
 	scopedGet := identities.MemberReads(shared.Get)
 	audits.RegisterMemberReads(scopedGet)

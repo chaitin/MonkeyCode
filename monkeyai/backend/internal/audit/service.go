@@ -29,7 +29,7 @@ func NewService(pool *pgxpool.Pool, logger *slog.Logger) *Service {
 	return &Service{pool: pool, logger: logger}
 }
 
-type Actor struct{ ID, Name, Email string }
+type Actor struct{ ID, Name, Email, AdminTokenID string }
 
 type Event struct {
 	ActorID, Action, Category, TargetType, TargetID string

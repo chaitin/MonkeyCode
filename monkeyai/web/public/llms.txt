@@ -1,0 +1,13 @@
+# MonkeyAI Admin API
+
+> Use the admin API to automate tasks on this MonkeyAI instance.
+
+1. **Create a token.** Sign in to the admin console as a super administrator. Go to **Security > API Token**, enter a name, choose an expiration date, and create the token. Save the secret; it is shown only once.
+2. **Read the API documentation first.** Before performing any operation, fetch the full OpenAPI document. It also requires authentication. Set `MK_BASE_URL` to your instance URL and `MK_API_TOKEN` to your token secret:
+
+   ```sh
+   curl -fsS -H "X-MK-API-TOKEN: $MK_API_TOKEN" \
+     "${MK_BASE_URL%/}/api/admin/v1/openapi/admin.yaml"
+   ```
+
+**Sensitive operations:** Routine reads are usually low risk. Before writing data, triggering an action, or reading sensitive information, review the endpoint documentation. Verify the target IDs, parameter values, and which resources will be affected. If the scope is unclear, the action affects many users, or it is hard to undo, explain the expected impact and wait for the user to confirm before proceeding.

@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next"
 import { Navigate } from "react-router-dom"
 
 import { NetworkSettingsCard } from "@/components/network-settings-card"
+import { AdminTokenCard } from "@/components/admin-token-card"
 import { TableLoading } from "@/components/table-loading"
 import { useAppToast } from "@/components/animated-toast-provider"
 import { LocalizedMessage } from "@/components/localized-message"
@@ -480,6 +481,7 @@ function SecuritySettings() {
               </Card>
             )
         )}
+        <AdminTokenCard />
       </section>
     </PolicyContext.Provider>
   )
