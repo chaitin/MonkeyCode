@@ -32,13 +32,20 @@ export async function handoff(mode, target, env = process.env, root = process.cw
     const out = join(root, 'dist/resource-input')
     for (const id of targets) {
       let records
-      const status = await webdavRequest(address(cfg.base, run + '/' + id + '.json'), { ...cfg, method: 'GET', verifyResponse: async body => {
+      const manifest = run + '/' + id + '.json'
+      const context = '[collect] 平台/目标 ' + id + '，交接清单 ' + manifest
+      const status = await webdavRequest(address(cfg.base, manifest), { ...cfg, method: 'GET', verifyResponse: async body => {
         const chunks = []; let bytes = 0
-        for await (const chunk of body) { bytes += chunk.length; if (bytes > 256 * 1024) throw Error('交接清单过大'); chunks.push(chunk) }
-        records = JSON.parse(Buffer.concat(chunks))
+        for await (const chunk of body) { bytes += chunk.length; if (bytes > 256 * 1024) throw Error(context + '：HTTP 200，清单超过 256 KiB'); chunks.push(chunk) }
+        const raw = Buffer.concat(chunks).toString('utf8')
+        try { records = JSON.parse(raw) } catch {
+          const html = /^\s*(?:<!doctype\s+html\b|<html\b)/i.test(raw) || /^text\/html\b/i.test(body.headers['content-type'] || '')
+          throw Error(context + '：HTTP 200，预期 JSON 数组，实际收到' + (html ? ' HTML 页面；请检查 WebDAV 路径和认证代理' : '无效 JSON'))
+        }
       } })
       if (status === 404) continue
-      if (status !== 200 || !Array.isArray(records)) throw Error(id + ' 交接清单不可用：HTTP ' + status)
+      if (status !== 200) throw Error(context + '：HTTP ' + status)
+      if (!Array.isArray(records)) throw Error(context + '：HTTP 200，JSON 顶层不是数组')
       for (const { local, remote, size, hash } of records) {
         const scoped = id.startsWith('runtime-') ? 'monkeyai-runtime-linux-' + id.slice(8) : 'resource-' + id
         if (!local.startsWith(scoped + '/')) throw Error('交接目标与清单不一致')

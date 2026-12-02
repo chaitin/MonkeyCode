@@ -49,4 +49,11 @@ test('共享 WebDAV：复用原安装包，按运行清单收包，拒绝被覆�
   await rm(join(root, 'dist/resource-input'), { recursive: true })
   files.set('/dav/release/v1.2.3/win/x64/产品 win-x64.bin', Buffer.from('bad-x64'))
   await assert.rejects(handoff('collect', null, env, root), /产物已改变/)
+  files.set('/dav/builds/.resource-input/438/win7-x64.json', Buffer.from('<!doctype html>private-login-content'))
+  await assert.rejects(handoff('collect', null, { ...env, BUILD_PLATFORMS: '["win7"]' }, root), err => {
+    assert.ok(err.message.includes('builds/.resource-input/438/win7-x64.json'))
+    assert.match(err.message, /HTTP 200.*HTML 页面/)
+    assert.doesNotMatch(err.message, /private-login-content/)
+    return true
+  })
 })
