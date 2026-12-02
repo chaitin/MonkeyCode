@@ -27,7 +27,7 @@ func (q *Queries) Activate(ctx context.Context, arg ActivateParams) (int64, erro
 }
 
 const downloads = `-- name: Downloads :one
-SELECT (CASE WHEN mode='online' THEN $1::jsonb ELSE coalesce(r.downloads,'{}'::jsonb) END)::jsonb FROM client_dist_state s LEFT JOIN client_dist_releases r ON r.id=s.active WHERE singleton
+SELECT (CASE WHEN mode='online' THEN $1::jsonb ELSE coalesce(r.downloads,'{}'::jsonb) END)::jsonb FROM client_dist_state s LEFT JOIN client_releases r ON r.id=s.active WHERE singleton
 `
 
 func (q *Queries) Downloads(ctx context.Context, dollar_1 []byte) ([]byte, error) {
@@ -38,7 +38,7 @@ func (q *Queries) Downloads(ctx context.Context, dollar_1 []byte) ([]byte, error
 }
 
 const insertRelease = `-- name: InsertRelease :exec
-INSERT INTO client_dist_releases(id,publisher,release_id,digest,version,root_url,downloads,targets,actor) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::uuid)
+INSERT INTO client_releases(id,publisher,release_id,digest,version,root_url,downloads,targets,actor) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::uuid)
 `
 
 type InsertReleaseParams struct {
@@ -69,7 +69,7 @@ func (q *Queries) InsertRelease(ctx context.Context, arg InsertReleaseParams) er
 }
 
 const readState = `-- name: ReadState :one
-SELECT s.mode,s.destination,s.revision,coalesce(s.active::text,'')::text AS active_id,coalesce(s.previous::text,'')::text AS previous_id,coalesce(r.version,'')::text AS version,s.secret FROM client_dist_state s LEFT JOIN client_dist_releases r ON r.id=s.active WHERE singleton
+SELECT s.mode,s.destination,s.revision,coalesce(s.active::text,'')::text AS active_id,coalesce(s.previous::text,'')::text AS previous_id,coalesce(r.version,'')::text AS version,s.secret FROM client_dist_state s LEFT JOIN client_releases r ON r.id=s.active WHERE singleton
 `
 
 type ReadStateRow struct {
@@ -98,7 +98,7 @@ func (q *Queries) ReadState(ctx context.Context) (ReadStateRow, error) {
 }
 
 const releaseConflict = `-- name: ReleaseConflict :one
-SELECT EXISTS(SELECT 1 FROM client_dist_releases WHERE publisher=$1 AND release_id=$2 AND digest<>$3)
+SELECT EXISTS(SELECT 1 FROM client_releases WHERE publisher=$1 AND release_id=$2 AND digest<>$3)
 `
 
 type ReleaseConflictParams struct {
@@ -151,7 +151,7 @@ func (q *Queries) SaveState(ctx context.Context, arg SaveStateParams) (int64, er
 }
 
 const source = `-- name: Source :one
-SELECT mode,coalesce(r.root_url,'')::text AS root FROM client_dist_state s LEFT JOIN client_dist_releases r ON r.id=s.active WHERE singleton
+SELECT mode,coalesce(r.root_url,'')::text AS root FROM client_dist_state s LEFT JOIN client_releases r ON r.id=s.active WHERE singleton
 `
 
 type SourceRow struct {
