@@ -55,16 +55,17 @@ test('上传后签发读链接并把下载地址回传平台', async t => {
     if (init.method === 'POST' && String(dest).startsWith('https://api.test')) {
       const payload = JSON.parse(init.body)
       seen.push(payload.perm)
+      assert.equal(payload.ttl, payload.perm === 'write' ? 600 : 1209600)
       return payload.perm === 'write'
         ? Response.json({ url: 'https://oss.test/files/pkg.zip?put=1', method: 'PUT', ttl: 600 })
-        : Response.json({ url: download, method: 'GET', ttl: 86400 })
+        : Response.json({ url: download, method: 'GET', ttl: 1209600 })
     }
     if (init.method === 'PUT') return new Response(null, { status: 200 })
     assert.equal(String(dest), callback)
     assert.equal(init.method, 'POST')
     const body = JSON.parse(init.body)
     assert.equal(body.url, download)
-    assert.ok(body.expiresAt >= before + 86400 - 5, '下载链接应带上真实有效期')
+    assert.ok(body.expiresAt >= before + 1209600 && body.expiresAt <= Math.floor(Date.now() / 1000) + 1209600, '下载链接应带上真实有效期')
     return new Response(null, { status: 204 })
   }, callback)
   assert.deepEqual(seen, ['write', 'read'])

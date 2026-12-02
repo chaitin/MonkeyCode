@@ -57,7 +57,7 @@ async function sign(request, api, authorization, payload, method) {
   try {
     const result = await signed.json()
     const dest = new URL(result.url)
-    if (result.method !== method || !Number.isInteger(result.ttl) || result.ttl < 1 || result.ttl > 86400 ||
+    if (result.method !== method || !Number.isInteger(result.ttl) || result.ttl < 1 || result.ttl > payload.ttl ||
         dest.protocol !== 'https:' || dest.username || dest.password || dest.hash) throw new Error()
     return { url: result.url, ttl: result.ttl }
   } catch { throw new Error('OSS 签发响应无效，需要 HTTPS url、' + method + ' method 和有效 ttl') }
@@ -105,7 +105,7 @@ export async function uploadResourceZip(file, endpoint, profile, request = fetch
   } finally { body.destroy() }
   if (!callback) return path
   // 平台只负责展示下载按钮，链接的有效期由这里签发的 ttl 决定。
-  const link = await sign(signRequest, api, authorization, { perm: 'read', target, ttl: 86400, path }, 'GET')
+  const link = await sign(signRequest, api, authorization, { perm: 'read', target, ttl: 14 * 24 * 3600, path }, 'GET')
   const posted = await request(callbackTarget(callback), {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30_000),
     headers: { 'Content-Type': 'application/json' },
