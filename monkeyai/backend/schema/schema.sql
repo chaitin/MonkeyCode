@@ -2313,7 +2313,7 @@ CREATE TABLE knowledge_base_models (
 ALTER TABLE knowledge_base_documents DROP CONSTRAINT knowledge_base_documents_file_type_check;
 
 ALTER TABLE knowledge_base_documents ADD CONSTRAINT knowledge_base_documents_file_type_check
- CHECK (file_type IS NULL OR file_type IN ('txt','md','html','svg','csv','docx','xls','xlsx','pptx','pdf','jpg','png','webp'));
+    CHECK (file_type IS NULL OR file_type IN ('txt','md','html','svg','csv','docx','xls','xlsx','pptx','pdf','jpg','png','webp'));
 
 CREATE TABLE admin_api_tokens (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -2324,3 +2324,7 @@ CREATE TABLE admin_api_tokens (
     disabled boolean NOT NULL DEFAULT false,
     created_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE settings DROP CONSTRAINT settings_key_check;
+
+ALTER TABLE settings ADD CONSTRAINT settings_key_check CHECK (key IN ('branding','authentication','email','billing','session_reporting','proxies','mcp','model_network','member_resource_policy','kb_concurrency'));

@@ -153,8 +153,8 @@ func validateKnowledgeModel(in *knowledgeModelInput) error {
 		default:
 			return resource.Invalid("视觉模型协议无效")
 		}
-		if in.Concurrency != nil && (*in.Concurrency < 1 || *in.Concurrency > 10) {
-			return resource.Invalid("视觉模型并发数必须为1至10的整数")
+		if in.Concurrency != nil && (*in.Concurrency < 1 || *in.Concurrency > 20) {
+			return resource.Invalid("视觉模型并发数必须为1至20的整数")
 		}
 		if in.MaxOutputTokens < 1 || in.MaxOutputTokens > 65536 {
 			return resource.Invalid("视觉模型输出上限必须为1至65536")

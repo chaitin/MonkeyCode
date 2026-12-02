@@ -16,6 +16,7 @@ import (
 
 func (s *Service) RegisterAdmin(r chi.Router) {
 	s.registerModelConfig(r)
+	s.registerConcurrencyConfig(r)
 	s.CRUD.Register(r)
 	r.Post("/kb", s.saveKb)
 	r.Put("/kb/{id}", s.saveKb)
