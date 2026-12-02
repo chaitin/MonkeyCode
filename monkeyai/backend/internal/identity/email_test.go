@@ -112,6 +112,32 @@ func TestEmailAutoRegistrationDefaultDisabled(t *testing.T) {
 	}
 }
 
+func TestEmailCodeLimitBehindIngress(t *testing.T) {
+	pool := emailDatabase(t)
+	s := newTestService(pool, authenticationStub{json.RawMessage(`{"email_code_enabled":true}`)}, "http://localhost").WithEmailSender(&mailStub{})
+	s.emailIngress = "192.0.2.10"
+	const client = "198.51.100.9"
+	if _, err := pool.Exec(t.Context(), `INSERT INTO email_code_deliveries (email, ip_hash)
+		SELECT 'prior' || n || '@example.com', $1 FROM generate_series(1,30) n`, tokenHash(client)); err != nil {
+		t.Fatal(err)
+	}
+	handler := s.AuthRouter()
+	send := func(ip string, want int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/email/code", strings.NewReader(`{"email":"next@example.com","purpose":"login"}`))
+		req.RemoteAddr = "192.0.2.10:443"
+		req.Header.Set("X-Real-IP", ip)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("来源 %s: 状态码=%d，期望=%d", ip, rec.Code, want)
+		}
+	}
+	send(client, http.StatusTooManyRequests)
+	send("198.51.100.10", http.StatusOK)
+	send("198.51.100.11", http.StatusTooManyRequests) // 换来源也不能重复发送同一邮箱。
+}
+
 func TestEmailAuthentication(t *testing.T) {
 	pool := emailDatabase(t)
 	sender := &mailStub{}

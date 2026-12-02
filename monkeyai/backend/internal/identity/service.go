@@ -142,6 +142,7 @@ type Service struct {
 	runtimeAccess    RuntimeAccess
 	device           *deviceAuthorization
 	email            EmailSender
+	emailIngress     string
 	accounts         AccountPreserver
 	writer           member.UserWriter
 	avatars          ProfileStorage
@@ -167,6 +168,7 @@ type Service struct {
 func NewService(db *pgxpool.Pool, settings SettingReader, publicURL string) *Service {
 	return &Service{
 		db:           db,
+		emailIngress: "nginx",
 		settings:     settings,
 		client:       &http.Client{Timeout: 15 * time.Second},
 		publicURL:    strings.TrimRight(publicURL, "/"),
