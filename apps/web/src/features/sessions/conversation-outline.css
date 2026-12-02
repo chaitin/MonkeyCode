@@ -86,6 +86,10 @@
   box-shadow: var(--shadow-floating);
   transform: translateY(-50%);
 }
+:root[data-theme='century-blue']:not([data-custom-background]) .conversation-outline-panel {
+  border: 0.5px solid #d7dfe7;
+  box-shadow: none;
+}
 .conversation-outline-body {
   flex: 1;
   min-height: 0;
