@@ -90,7 +90,8 @@ env:
 jobs:
 
   runtime:
-    if: ${{ !inputs.build-ohos }}
+    needs: oem-profile
+    if: ${{ contains(fromJSON(needs.oem-profile.outputs.platforms), 'linux') }}
     uses: ./.github/workflows/runtime.yml
     with:
       signed: ${{ github.ref_type == 'tag' }}
@@ -99,7 +100,8 @@ jobs:
 
   android:
     # 手动触发时勾了 build-ohos 就只跑鸿蒙，其余三个 job 一起跳过。
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build-ohos) }}
+    needs: oem-profile
+    if: ${{ contains(fromJSON(needs.oem-profile.outputs.platforms), 'android') }}
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 90
     container:
@@ -311,7 +313,8 @@ jobs:
 
   ios:
     # 手动触发时勾了 build-ohos 就只跑鸿蒙。
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build-ohos) }}
+    needs: oem-profile
+    if: ${{ contains(fromJSON(needs.oem-profile.outputs.platforms), 'ios') }}
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 90
     env:
@@ -575,8 +578,8 @@ jobs:
   ohos:
     # tag 构建自动跑；手动触发时勾 build-ohos 就是「只跑鸿蒙」，其余 job（Android / iOS / 三个桌面 job）都会跳过。
     # 等 Windows/Linux 桌面矩阵和 Android 结束，不等 macOS 或 iOS；上游失败或按条件跳过不阻塞鸿蒙。
-    needs: [desktop, android]
-    if: ${{ !cancelled() && !contains(needs.*.result, 'cancelled') && ((github.ref_type == 'tag' && !inputs.oem-profile-url) || (github.event_name == 'workflow_dispatch' && inputs.build-ohos)) }}
+    needs: [oem-profile, desktop, android]
+    if: ${{ !cancelled() && needs.oem-profile.result == 'success' && contains(fromJSON(needs.oem-profile.outputs.platforms), 'ohos') }}
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 90
     container:
@@ -719,6 +722,7 @@ jobs:
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
           node scripts/artifact-webdav.mjs --os ohos --arch arm64
+          node scripts/resource-webdav.mjs record ohos
 
   # 桌面端：步骤与 desktop.yml 的 build job 同源，但只保留构建，不搬类型检查、单测、Electron 冒烟与 Win7 验收工具包。
   # 六个目标拆成三组：Windows 与 Linux 继续并行；macOS 拆成 desktop-mac-arm64 / desktop-mac-x64，
@@ -728,34 +732,12 @@ jobs:
   # 全程不执行 arm64 程序，所以不需要 arm64 主机或 qemu。产物里的每个二进制仍按目标架构逐个读回核对。
   desktop:
     # 手动触发时勾了 build-ohos 就只跑鸿蒙。
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build-ohos) }}
+    needs: oem-profile
+    if: ${{ contains(fromJSON(needs.oem-profile.outputs.platforms), 'linux') || contains(fromJSON(needs.oem-profile.outputs.platforms), 'win') || contains(fromJSON(needs.oem-profile.outputs.platforms), 'win7') }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: [self-hosted, windows, x64]
-            target: --win --x64
-            platform: win
-            artifact: win-x64
-            arch: x64
-          - os: [self-hosted, windows, x64]
-            target: --win7
-            platform: win
-            artifact: win7-x64
-            flavor: win7
-            arch: x64
-          - os: [self-hosted, linux, x64]
-            target: --linux --x64
-            platform: linux
-            artifact: linux-x64
-            arch: x64
-          # 交叉编译：同一批 x64 runner 出 arm64 包，不单独维护 arm64 机器。
-          - os: [self-hosted, linux, x64]
-            target: --linux --arm64
-            platform: linux
-            artifact: linux-arm64
-            arch: arm64
+      matrix: ${{ fromJSON(needs.oem-profile.outputs.desktop) }}
     runs-on: ${{ matrix.os }}
     # Windows 的默认 shell 是 pwsh，而签名判定与打包分支都是 bash 语法；所有目标统一用 bash。
     # 三个 job 的步骤与环境完全相同，只靠矩阵区分平台，用锚点共享，避免 macOS 两份复制粘贴。
@@ -945,7 +927,8 @@ jobs:
   # macOS 两个目标各自只有一个矩阵项，步骤/环境/容器全部复用 desktop job 上的锚点。
   # 拆成两个 job 才能用 needs 严格保证顺序：arm64 先出包，x64 等它结束再开始。
   desktop-mac-arm64:
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build-ohos) }}
+    needs: oem-profile
+    if: ${{ contains(fromJSON(needs.oem-profile.outputs.platforms), 'mac') }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -966,7 +949,6 @@ jobs:
   desktop-mac-x64:
     # 只约束 macOS 两个 job；Windows / Linux 的 desktop job 与本 job 无依赖，照旧并行。
     needs: desktop-mac-arm64
-    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build-ohos) }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -985,8 +967,9 @@ jobs:
     steps: *desktop_steps
 
   oem-profile:
-    # 打包平台派发会同时带任务号、快照地址、受信 origin 与 profile；普通手动触发缺少这些输入，因此不会跑。
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.build-job-id != '' && inputs.oem-profile-url != '' && inputs.oem-snapshot-origin != '' && inputs.oem-profile != '' }}
+    outputs:
+      platforms: ${{ steps.plan.outputs.platforms }}
+      desktop: ${{ steps.plan.outputs.desktop }}
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 15
     container:
@@ -1001,11 +984,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: 配置 Cargo 镜像
-        shell: bash
-        run: bash .github/scripts/setup-cargo-mirror.sh
-
       - name: 下载并校验定制方案快照
+        if: ${{ inputs.oem-profile-url || inputs.build-job-id || inputs.oem-snapshot-origin }}
         env:
           OEM_JOB_ID: ${{ inputs.build-job-id }}
           OEM_PROFILE_URL: ${{ inputs.oem-profile-url }}
@@ -1015,19 +995,30 @@ jobs:
           if command -v python3 >/dev/null; then python3 -B .github/scripts/install-oem-snapshot.py
           else python -B .github/scripts/install-oem-snapshot.py; fi
 
-      # 与各端产物同前缀；一个任务只留一份 profile，重跑直接覆盖。brand.json 最后上传。
-      - name: 归档 OEM profile 到 WebDAV
+      - name: 解析打包平台
+        id: plan
         env:
+          ONLY_OHOS: ${{ inputs.build-ohos }}
+          SNAPSHOT: ${{ inputs.oem-profile-url }}
+        run: python3 .github/scripts/build_platforms.py
+
+      - name: 交接 OEM 品牌信息并归档快照
+        if: ${{ inputs.oem-profile }}
+        env:
+          OEM_JOB_ID: ${{ inputs.build-job-id }}
           ARTIFACTS_WEBDAV: ${{ secrets.ARTIFACTS_WEBDAV || vars.ARTIFACTS_WEBDAV }}
           ARTIFACTS_WEBDAV_INSECURE: ${{ secrets.ARTIFACTS_WEBDAV_INSECURE || vars.ARTIFACTS_WEBDAV_INSECURE || '1' }}
           ARTIFACTS_WEBDAV_PREFIX: ${{ format('builds/oem/{0}/{1}', inputs.oem-profile, inputs.build-job-id) }}
         run: |
           node --input-type=module -e "import { webdavConfiguration } from './scripts/artifact-webdav.mjs'; webdavConfiguration();"
-          node scripts/artifact-webdav.mjs --oem-profile "$MONKEYAI_OEM_PROFILE"
+          node scripts/resource-webdav.mjs record profile
+          if [[ -n "$OEM_JOB_ID" ]]; then node scripts/artifact-webdav.mjs --oem-profile "$MONKEYAI_OEM_PROFILE"; fi
 
   resource-package:
     needs: [android, ios, ohos, desktop, desktop-mac-arm64, desktop-mac-x64, runtime, oem-profile]
-    if: ${{ !cancelled() && !inputs.build-ohos && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    if: ${{ !cancelled() && needs.oem-profile.result == 'success' }}
+    env:
+      BUILD_PLATFORMS: ${{ needs.oem-profile.outputs.platforms }}
     runs-on: [self-hosted, linux, x64]
     timeout-minutes: 90
     container:

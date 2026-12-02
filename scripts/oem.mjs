@@ -73,8 +73,11 @@ export function contractProblems(data) {
   const problems = []
   if (data.schema !== 2) problems.push('schema 必须是 2：主题字段请迁入 theme')
   for (const key of Object.keys(data)) {
-    if (!['schema', 'id', 'names', 'team', 'comment', 'server', 'update', 'theme'].includes(key)) problems.push('不支持的品牌字段：' + key)
+    if (!['schema', 'id', 'names', 'team', 'comment', 'server', 'update', 'theme', 'platforms'].includes(key)) problems.push('不支持的品牌字段：' + key)
   }
+  if ('platforms' in data && (!Array.isArray(data.platforms) || !data.platforms.length ||
+      data.platforms.some(p => !['android', 'ios', 'win', 'win7', 'linux', 'mac', 'ohos'].includes(p)) ||
+      new Set(data.platforms).size !== data.platforms.length)) problems.push('platforms 必须是非空且不重复的平台数组')
   if (data.server?.acceptBrandOverride !== undefined && typeof data.server.acceptBrandOverride !== 'boolean') {
     problems.push('server.acceptBrandOverride 必须为布尔值')
   }

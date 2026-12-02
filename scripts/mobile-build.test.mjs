@@ -21,7 +21,7 @@ test('每个构建 job 在 checkout 后、依赖安装前启用上海交大镜�
     const workflow = load(readFileSync(new URL('../.github/workflows/' + name + '.yml', import.meta.url), 'utf8'))
     for (const [id, job] of Object.entries(workflow.jobs)) {
       if (name === 'ci' && id === 'check') continue // 仅汇总其他 job 的结果
-      if (name === 'build' && ['resource-package', 'runtime'].includes(id)) continue // 仅收包，或由 runtime.yml 自己检查
+      if (name === 'build' && ['resource-package', 'oem-profile', 'runtime'].includes(id)) continue // 仅收包，或由 runtime.yml 自己检查
       const env = { ...workflow.env, ...job.env }
       if (name === 'build') {
         // build.yml 允许手动覆盖镜像；push/tag 没有 inputs，走 || 后面的默认值。
@@ -141,7 +141,7 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
       assert.deepEqual(job.needs.slice().sort(), Object.keys(workflow.jobs).filter(k => k !== platform).sort())
       assert.deepEqual(job['runs-on'], ['self-hosted', 'linux', 'x64'])
       assert.match(job.if, /!cancelled()/)
-      assert.match(job.if, /'failure'/)
+      assert.doesNotMatch(job.if, /'failure'/)
       assert.equal(job.steps.at(-1).run, 'node scripts/upload-resource-oss.mjs')
       assert.deepEqual(job.steps.at(-1).env, {
         ARTIFACTS_OSSURL_API: '${{ secrets.ARTIFACTS_OSSURL_API }}',
@@ -152,9 +152,7 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
     }
     assert.deepEqual(job['runs-on'], runners[platform], `${platform} 的构建机器不符合预期`)
     if (platform === 'ohos') {
-      // 鸿蒙改成手动开关：main/tag 一律跳过，不按分支判断。
-      assert.match(job.if, /workflow_dispatch/)
-      assert.match(job.if, /inputs\.build-ohos/)
+      assert.match(job.if, /outputs.platforms.*'ohos'/)
       assert.doesNotMatch(job.if, /head\.repo\.full_name/)
     } else {
       // 没有 PR 触发也就没有 fork 代码来源，job 不再是持久 runner 上的外部代码。
@@ -190,10 +188,7 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   const android = workflow.jobs.android
   // profile 留档只在平台派发时运行：平台输入缺一不可，人工手动触发不会误跑。
   const oemProfile = workflow.jobs['oem-profile']
-  assert.match(oemProfile.if, /github\.event_name == 'workflow_dispatch'/)
-  for (const input of ['build-job-id', 'oem-profile-url', 'oem-snapshot-origin', 'oem-profile']) {
-    assert.match(oemProfile.if, new RegExp(`inputs\\.${input} != ''`), input + ' 应作为运行条件')
-  }
+  assert.equal(oemProfile.outputs.platforms, '${{ steps.plan.outputs.platforms }}')
   const profileSnapshot = oemProfile.steps.find(step => step.name === '下载并校验定制方案快照')
   assert.equal(profileSnapshot.env.OEM_JOB_ID, '${{ inputs.build-job-id }}')
   assert.match(profileSnapshot.run, /install-oem-snapshot\.py/)
@@ -301,9 +296,9 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   assert.equal(ios.steps.find(step => step.name === '清理签名材料').if, '${{ always() }}')
   const ohos = workflow.jobs.ohos
   // 鸿蒙只等待 Windows/Linux 桌面矩阵和 Android，不等待 mac runner。
-  assert.deepEqual(ohos.needs, ['desktop', 'android'])
+  assert.deepEqual(ohos.needs, ['oem-profile', 'desktop', 'android'])
   // 桌面端失败不阻塞鸿蒙出包：只拦取消，不再汇总 failure。
-  assert.match(ohos.if, /!contains\(needs\.\*\.result, 'cancelled'\)/)
+  assert.match(ohos.if, /!cancelled/)
   assert.doesNotMatch(ohos.if, /'failure'/)
   assert.match(ohos.container.image, /ohos-hap-builder/)
   // --unsigned 只在判定为未签名时传，否则由 package-ohos 自己按凭据签名。
@@ -337,19 +332,16 @@ test('工作流仅 main/tag 与手动触发、自托管构建，签名凭据只�
   // desktop job 搬的是 desktop.yml 的构建段落：Windows 与 Linux 四目标（含 Linux arm64 交叉），
   // 不带类型检查、单测、冒烟与验收工具包；macOS 两个目标拆成独立 job，用 needs 严格串行。
   const desktop = workflow.jobs.desktop
-  assert.deepEqual(desktop.strategy.matrix.include.map(entry => entry.artifact), ['win-x64', 'win7-x64', 'linux-x64', 'linux-arm64'])
+  assert.equal(desktop.strategy.matrix, '${{ fromJSON(needs.oem-profile.outputs.desktop) }}')
   const macArm64 = workflow.jobs['desktop-mac-arm64']
   const macX64 = workflow.jobs['desktop-mac-x64']
   assert.deepEqual(macArm64.strategy.matrix.include, [{ os: ['self-hosted', 'macOS', 'ARM64'], target: '--mac --arm64', platform: 'mac', artifact: 'mac-arm64', flavor: 'modern', arch: 'arm64' }])
   assert.deepEqual(macX64.strategy.matrix.include, [{ os: ['self-hosted', 'macOS', 'ARM64'], target: '--mac --x64', platform: 'mac', artifact: 'mac-x64', flavor: 'modern', arch: 'x64' }])
   // 严格串行：x64 依赖 arm64；arm64 不依赖任何桌面 job，Windows / Linux 照旧与它并行。
   assert.equal(macX64.needs, 'desktop-mac-arm64')
-  assert.equal(macArm64.needs, undefined)
+  assert.equal(macArm64.needs, 'oem-profile')
   // Linux arm64 与 linux-x64 共用 x64 runner，靠交叉编译出包：不额外申请 arm64 主机。
-  const linuxArm64 = desktop.strategy.matrix.include.find(entry => entry.artifact === 'linux-arm64')
-  assert.deepEqual(linuxArm64, { os: ['self-hosted', 'linux', 'x64'], target: '--linux --arm64', platform: 'linux', artifact: 'linux-arm64', arch: 'arm64' })
-  const win7 = desktop.strategy.matrix.include.find(entry => entry.artifact === 'win7-x64')
-  assert.deepEqual(win7, { os: ['self-hosted', 'windows', 'x64'], target: '--win7', platform: 'win', artifact: 'win7-x64', flavor: 'win7', arch: 'x64' })
+  // 动态矩阵的目标由 test_build_platforms.py 验证。
   const desktopBuild = desktop.steps.find(step => step.name === '构建安装包')
   // tag 走 package-ci（公证密钥落盘、发行环境校验、发行门禁）；PR/main 走带占位更新地址的未签名测试包。
   assert.match(desktopBuild.run, /package-ci\.mjs \$\{\{ matrix\.target \}\}/)

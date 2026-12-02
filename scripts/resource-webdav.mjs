@@ -23,7 +23,10 @@ export async function handoff(mode, target, env = process.env, root = process.cw
   const cfg = webdavConfiguration(env)
   const run = 'builds/.resource-input/' + env.GITHUB_RUN_ID
   const version = JSON.parse(await readFile(join(root, 'apps/desktop/package.json'))).version
-  const targets = [...desktops, 'android', ...(env.GITHUB_REF_TYPE === 'tag' ? ['runtime-x64', 'runtime-arm64'] : [])]
+  const selected = env.BUILD_PLATFORMS ? JSON.parse(env.BUILD_PLATFORMS) : null
+  const targets = [...desktops, 'android', 'ohos', ...(env.GITHUB_REF_TYPE === 'tag' ? ['runtime-x64', 'runtime-arm64'] : [])]
+    .filter(id => !selected || selected.includes(id.startsWith('runtime-') ? 'linux' : id.split('-')[0]))
+  if (env.MONKEYAI_OEM_PROFILE) targets.push('profile')
   if (mode === 'collect') {
     let total = 0
     const out = join(root, 'dist/resource-input')
@@ -34,10 +37,11 @@ export async function handoff(mode, target, env = process.env, root = process.cw
         for await (const chunk of body) { bytes += chunk.length; if (bytes > 256 * 1024) throw Error('交接清单过大'); chunks.push(chunk) }
         records = JSON.parse(Buffer.concat(chunks))
       } })
-      if (status !== 200 || !Array.isArray(records) || !records.length) throw Error(id + ' 交接清单不可用：HTTP ' + status)
+      if (status === 404) continue
+      if (status !== 200 || !Array.isArray(records)) throw Error(id + ' 交接清单不可用：HTTP ' + status)
       for (const { local, remote, size, hash } of records) {
         const scoped = id.startsWith('runtime-') ? 'monkeyai-runtime-linux-' + id.slice(8) : 'resource-' + id
-        if (!local.startsWith(scoped + '/') && !(id === 'android' && env.MONKEYAI_OEM_PROFILE && ['resource-profile/brand.json', 'resource-profile/icon-1024.png'].includes(local))) throw Error('交接目标与清单不一致')
+        if (!local.startsWith(scoped + '/')) throw Error('交接目标与清单不一致')
         const file = join(out, ...parts(local))
         if (!Number.isSafeInteger(size) || size < 0 || (total += size) > limit || !/^[a-f0-9]{64}$/.test(hash)) throw Error('交接清单大小或摘要无效')
         await mkdir(dirname(file), { recursive: true })
@@ -49,12 +53,13 @@ export async function handoff(mode, target, env = process.env, root = process.cw
           } }), createWriteStream(file, { flags: 'wx' }))
           if (count !== size || digest.digest('hex') !== hash) throw Error(id + ' 产物已改变：' + local)
         } })
+        if (result === 404) continue
         if (result !== 200) throw Error(local + ' 下载失败：HTTP ' + result)
       }
     }
     return
   }
-  if (mode !== 'record' || ![...desktops, 'android', 'runtime-x64', 'runtime-arm64'].includes(target)) throw Error('未知的资源交接目标')
+  if (mode !== 'record' || ![...desktops, 'android', 'ohos', 'profile', 'runtime-x64', 'runtime-arm64'].includes(target)) throw Error('未知的资源交接目标')
   const records = [], additions = []
   async function record(file, local, existing) {
     const digest = createHash('sha256'); let size = 0
@@ -63,7 +68,10 @@ export async function handoff(mode, target, env = process.env, root = process.cw
     if (!existing) additions.push({ path: file, relative })
     records.push({ local, remote: existing || run + '/' + local, size, hash: digest.digest('hex') })
   }
-  if (target.startsWith('runtime-')) {
+  if (target === 'profile') {
+    if (!/^[a-z0-9][a-z0-9_-]*$/.test(env.MONKEYAI_OEM_PROFILE || '')) throw Error('OEM 标识无效')
+    for (const name of ['brand.json', 'icon-1024.png']) await record(join(root, 'oem', env.MONKEYAI_OEM_PROFILE, name), 'resource-profile/' + name)
+  } else if (target.startsWith('runtime-')) {
     const arch = target.slice(8), rel = 'linux/' + arch
     const directory = join(root, 'dist/runtime', rel)
     for (const name of await readdir(directory)) {
@@ -72,21 +80,18 @@ export async function handoff(mode, target, env = process.env, root = process.cw
       await record(join(directory, name), 'monkeyai-runtime-linux-' + arch + '/' + rel + '/' + name, existing)
     }
   } else {
-    const [platform, arch] = target === 'android' ? ['android', 'arm64'] : target.split('-')
+    const [platform, arch] = ['android', 'ohos'].includes(target) ? [target, 'arm64'] : target.split('-')
     const spec = { os: platform === 'win7' ? 'win' : platform, arch, ...(platform === 'win7' ? { flavor: 'win7' } : {}) }
     const dir = artifactSources(root, spec).updates
     const prefix = env.ARTIFACTS_WEBDAV_PREFIX || defaultArtifactPrefix(env)
     const dest = webdavDestination(version, spec, cfg.base, prefix, env.ARTIFACTS_WEBDAV_VERSION_DIR || version).slice(cfg.base.length)
     for (const ent of await readdir(dir, { withFileTypes: true })) {
+      if (target === 'ohos' && !ent.name.endsWith('.app')) continue
       if (!ent.isFile()) throw Error('更新目录含非普通文件')
       await record(join(dir, ent.name), 'resource-' + target + '/' + (target === 'android' ? 'apk/' : '') + ent.name, dest + ent.name)
     }
     if (target === 'android') {
       await record(join(root, 'mobile/dist/resource-android/release-android.json'), 'resource-android/release-android.json')
-      if (env.MONKEYAI_OEM_PROFILE) {
-        if (!/^[a-z0-9][a-z0-9_-]*$/.test(env.MONKEYAI_OEM_PROFILE)) throw Error('OEM 标识无效')
-        for (const name of ['brand.json', 'icon-1024.png']) await record(join(root, 'oem', env.MONKEYAI_OEM_PROFILE, name), 'resource-profile/' + name)
-      }
     }
   }
   const temp = await mkdtemp(join(tmpdir(), 'resource-handoff-'))

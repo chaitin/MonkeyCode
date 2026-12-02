@@ -41,6 +41,8 @@ def package(root, output, version, env):
     files, targets, seen = {}, [], set()
 
     def add(src, rel):
+        if not src.exists() and not src.is_symlink():
+            return
         path = PREFIX + rel
         if (not src.is_file() or src.resolve() != src.absolute() or path.casefold() in seen or
                 any(not s or s in ('.', '..') or re.search(r'[\\:\x00-\x1f]', s) for s in path.split('/'))):
@@ -51,35 +53,43 @@ def package(root, output, version, env):
     for target, (index, *extensions) in DESKTOP.items():
         directory = root / ('resource-' + target.replace('/', '-'))
         dest = 'desktop/' + target
-        targets.append(dest)
+        before = len(files)
         add(directory/index, dest + '/' + index)
         for ext in extensions:
             matches = sorted(p for p in directory.glob('*' + ext) if '-' + version + '-' in p.name)
-            if not matches:
-                raise ValueError(f'{target} 缺少本版本 {ext}')
             for p in matches:
                 add(p, dest + '/' + p.name)
                 blockmap = p.with_name(p.name + '.blockmap')
                 if ext in ('.exe', '.dmg', '.zip') or blockmap.exists():
                     add(blockmap, dest + '/' + blockmap.name)
+        if len(files) > before:
+            targets.append(dest)
 
     if tag:
         for arch in ('arm64', 'x64'):
             directory = root / ('monkeyai-runtime-linux-' + arch) / 'linux' / arch
             dest = 'runtime/linux/' + arch
-            targets.append(dest)
+            before = len(files)
             for name in ('latest.json', 'release.json', f'monkeyai-runtime-{version}-linux-{arch}', f'LICENSES-{version}.txt'):
                 add(directory/name, f'desktop/{dest}/{name}')
+            if len(files) > before:
+                targets.append(dest)
 
     mobile = root/'resource-android'
-    targets.append('mobile/android')
+    before = len(files)
     add(mobile/'release-android.json', 'mobile/release-android.json')
     apks = list((mobile/'apk').glob(f'*-{version}-*.apk'))
-    if len(apks) != 1:
-        raise ValueError('需要本次版本唯一的 APK')
-    add(apks[0], 'mobile/apk/' + apks[0].name)
+    for apk in apks:
+        add(apk, 'mobile/apk/' + apk.name)
+    if len(files) > before:
+        targets.append('mobile/android')
+    apps = sorted((root/'resource-ohos').glob('*.app'))
+    for app in apps:
+        add(app, 'mobile/ohos/' + app.name)
+    if apps:
+        targets.append('mobile/ohos')
     marker = root/'store-channels.json'
-    if tag and not profile and marker.exists():
+    if tag and not profile and marker.exists() and (mobile/'release-android.json').is_file():
         published = json.loads(marker.read_bytes())
         for platform in ('ios', 'harmonyos'):
             if platform not in published['platforms']:
@@ -100,8 +110,10 @@ def package(root, output, version, env):
         name = brand['names']['zh']
         if brand['id'] != profile or not name.strip():
             raise ValueError('OEM profile 与派发任务不匹配')
-        add(directory/'icon-1024.png', '.assets/logo.png')
-        section['oem_profile'] = {'id': profile, 'product_name': name, 'logo_file': PREFIX + '.assets/logo.png'}
+        section['oem_profile'] = {'id': profile, 'product_name': name}
+        if files and (directory/'icon-1024.png').is_file():
+            add(directory/'icon-1024.png', '.assets/logo.png')
+            section['oem_profile']['logo_file'] = PREFIX + '.assets/logo.png'
 
     if sum(p.stat().st_size for p in files.values()) > LIMIT:
         raise ValueError('解压后超过 5 GiB')

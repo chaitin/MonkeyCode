@@ -1,6 +1,6 @@
 # .github/workflows/
 
-定制平台的 ZIP 模式：手动派发到目标 tag，使用 `build-job-id` 等输入，显示名为 `OEM <任务号>`；不同任务不互相取消。runner 需要 Python 3，平台通过 oem-snapshot-origin 下发来源，runner 精确限定 https://monkeyai-skin.app.baizhi.cloud 和 https://monkeyai-skin.app.baizhiyun.vip，Actions Secret `OEM_SNAPSHOT_KEY` 与该平台专用的 32 字节 Base64 密钥一致。仅下载步骤可见该密钥；不要使用 GitHub Token 或数据库加密密钥代替。按所选 ref 检出，核对 profile 标识和文件清单后再注入，产物写到 builds/oem/<profile>/<任务号>/ 下，不走官方 tag 签名发布。独立的 `oem-profile` job 只在平台派发（同时带 build-job-id、oem-profile-url、oem-snapshot-origin 与 profile）时运行，复用同一份快照，把 `oem/<profile>` 按原结构归档到 builds/oem/<profile>/<任务号>/.oem-profile/，brand.json 最后上传作为完整标志；普通手动触发缺少任务号或快照地址，因此不会跑。首次启用需先合入默认分支，再从包含接入代码的提交创建新 tag。
+定制平台的 ZIP 模式：手动派发到目标 tag，使用 `build-job-id` 等输入，显示名为 `OEM <任务号>`；不同任务不互相取消。runner 需要 Python 3，平台通过 oem-snapshot-origin 下发来源，runner 精确限定 https://monkeyai-skin.app.baizhi.cloud 和 https://monkeyai-skin.app.baizhiyun.vip，Actions Secret `OEM_SNAPSHOT_KEY` 与该平台专用的 32 字节 Base64 密钥一致。仅下载步骤可见该密钥；不要使用 GitHub Token 或数据库加密密钥代替。按所选 ref 检出，核对 profile 标识和文件清单后再注入，产物写到 builds/oem/<profile>/<任务号>/ 下，不走官方 tag 签名发布。`oem-profile` 先读取 brand.json 的 `platforms` 并输出打包计划；只给选中的平台分配 runner。Windows 与 Win7 分开选择，Linux 同时控制两个架构和 runtime。平台快照未声明 platforms 时仍不启用鸿蒙。方案品牌信息独立交接，不依赖 Android；平台派发时还按原结构归档完整快照。
 
 > L2 | 父级: [guidelines.md](../guidelines.md)
 
@@ -9,9 +9,9 @@ desktop 在两项 Electron 冒烟前先跑 desktop-session.mjs：macOS 无 GUI �
 
 成员清单：
 
-完整 build 调用 runtime.yml 的双架构矩阵，不再由 tag 触发第二次 runtime 构建。tag 构建签名 runtime；仅通用版发布到原 runtime 上传根。分支构建 development runtime，没有签名 latest.json，不作为可分发 target。手动仅鸿蒙模式不触发 runtime 或资源包。
+完整 build 调用 runtime.yml 的双架构矩阵，不再由 tag 触发第二次 runtime 构建。tag 构建签名 runtime；仅通用版发布到原 runtime 上传根。分支构建 development runtime，没有签名 latest.json，不作为可分发 target。手动仅鸿蒙模式不触发 runtime，仍归档资源包。
 
-末尾 resource-package 等待本次所有 job（允许有意跳过，不放行失败或取消），从共享 WebDAV 的 builds/.resource-input/<run_id>/ 读取各 job 最后写入的交接清单，流式下载并复核大小及 SHA-256；复用已上传安装包，不使用 GitHub Artifact。六个桌面目标和 Android 为必需，tag 还要求两个 runtime。Android 清单用于离线导入，不改变正式 OTA 的签名门禁；通用 tag 另读取该 tag 的 WebDAV 商店发布标记，有真实发布记录才收录对应的 iOS、鸿蒙清单，不含 IPA/HAP，不向 OEM 混入通用版的链接。ZIP 解压上限 5 GiB，顶层只有 manifest.json、client-dist-objects/。最终 ZIP 不写 WebDAV。用 Actions Secret ARTIFACTS_OSSURL_API（完整 HTTPS /oss-url 地址，以 URL 用户名和密码携带服务账号及密钥，特殊字符需百分号编码）按组包时的 MONKEYAI_OEM_PROFILE 申请写链接：未指定 profile 用 release-default，指定 profile 用 release-cust，再流式 PUT。目标根由服务端映射，path 只传 <tag>.zip 或 <ProfileID>-<tag>.zip；无 tag 时用 v<客户端版本>-build-<run_id> 避免覆盖发行包。
+末尾 resource-package 等待本次所有 job（未取消且计划成功时，即使某端失败也汇总已有产物），从共享 WebDAV 的 builds/.resource-input/<run_id>/ 读取各 job 最后写入的交接清单，流式下载并复核大小及 SHA-256；复用已上传安装包，不使用 GitHub Artifact。只收集已选择且实际存在的对象；缺清单或文件（404）可跳过，鉴权、大小和摘要错误仍失败。鸿蒙只收 .app 到 mobile/ohos/；iOS 不收安装包，仅选 iOS 也生成含当前版本 manifest、无 objects 的 ZIP。Android 清单用于离线导入，不改变正式 OTA 的签名门禁；通用 tag 另读取该 tag 的 WebDAV 商店发布标记，有真实发布记录才收录对应的 iOS、鸿蒙清单，不含 IPA/HAP，不向 OEM 混入通用版的链接。ZIP 解压上限 5 GiB，顶层只有 manifest.json、client-dist-objects/。最终 ZIP 不写 WebDAV。用 Actions Secret ARTIFACTS_OSSURL_API（完整 HTTPS /oss-url 地址，以 URL 用户名和密码携带服务账号及密钥，特殊字符需百分号编码）按组包时的 MONKEYAI_OEM_PROFILE 申请写链接：未指定 profile 用 release-default，指定 profile 用 release-cust，再流式 PUT。目标根由服务端映射，path 只传 <tag>.zip 或 <ProfileID>-<tag>.zip；无 tag 时用 v<客户端版本>-build-<run_id> 避免覆盖发行包。
 
 移动端 APP_RELEASE_URL Variable 使用公开 HTTPS 目录地址（如 `https://download.example.com/mobile/`），不带 release.json 或 release-<platform>.json 文件名；Babel 补末尾斜杠。Android/iOS 分别读取 release-android.json/release-ios.json，单文件内嵌版本详情；更改地址或协议需重编安装包。
 

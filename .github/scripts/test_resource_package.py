@@ -72,8 +72,25 @@ class ResourcePackageTest(unittest.TestCase):
 
     def test_missing_blockmap(self):
         next(self.root.glob('resource-win7-x64/*.blockmap')).unlink()
-        with self.assertRaises(ValueError):
-            self.build()
+        with zipfile.ZipFile(self.build()) as z:
+            self.assertFalse(any('win7/' in n and n.endswith('.blockmap') for n in z.namelist()))
+
+    def test_mobile_only_and_empty(self):
+        self.root = self.root/'subset'
+        self.env['MONKEYAI_OEM_PROFILE'] = 'brand'
+        self.put('resource-profile/brand.json', b'{"id":"brand","names":{"zh":"Demo"}}')
+        self.put('resource-profile/icon-1024.png')
+        self.put('resource-ios/unsigned.ipa')
+        with zipfile.ZipFile(self.build()) as z:
+            self.assertEqual(z.namelist(), ['manifest.json'])
+            section = json.loads(z.read('manifest.json'))['client_dist']
+            self.assertEqual((section['version'], section['targets'], section['files']), (self.version, [], []))
+        self.env['GITHUB_REF_TYPE'] = 'branch'
+        self.put('resource-ohos/test.app')
+        self.put('resource-ohos/test.hap')
+        with zipfile.ZipFile(self.build()) as z:
+            self.assertEqual(z.read(rp.PREFIX + 'mobile/ohos/test.app'), b'fixture')
+            self.assertFalse(any(n.endswith(('.ipa', '.hap')) for n in z.namelist()))
 
     def test_size_limit(self):
         with patch.object(rp, 'LIMIT', 1), self.assertRaises(ValueError):
