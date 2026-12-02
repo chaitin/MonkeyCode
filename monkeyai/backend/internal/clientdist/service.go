@@ -81,13 +81,14 @@ func (s *Service) storage(v State) (*store, error) {
 	}
 	return newStore(v.Destination, string(secret), s.public)
 }
-func (s *Service) save(ctx context.Context, input struct {
-	State
-	Secret string `json:"secret"`
-}) error {
-	if input.Mode != "online" && input.Mode != "offline" {
-		return resource.Invalid("更新模式无效")
-	}
+
+type storageInput struct {
+	Destination Destination `json:"destination"`
+	Secret      string      `json:"secret"`
+	Revision    int64       `json:"revision"`
+}
+
+func (s *Service) saveStorage(ctx context.Context, input storageInput, actor string) error {
 	if e := input.Destination.validate(); e != nil {
 		return resource.Invalid(e.Error())
 	}
@@ -114,7 +115,14 @@ func (s *Service) save(ctx context.Context, input struct {
 			enc = v.secret
 		}
 	}
-	cmd, e := sqlc.New(s.db).SaveState(ctx, sqlc.SaveStateParams{Mode: input.Mode, Destination: secretBinding(input.Destination), Secret: enc, Revision: input.Revision})
+	raw, e := json.Marshal(struct {
+		Destination Destination `json:"destination"`
+		Secret      []byte      `json:"secret,omitempty"`
+	}{input.Destination, enc})
+	if e != nil {
+		return e
+	}
+	cmd, e := sqlc.New(s.db).SaveStorage(ctx, sqlc.SaveStorageParams{Config: raw, Actor: actor, Revision: input.Revision})
 	if e == nil && cmd != 1 {
 		return resource.Conflict
 	}
@@ -129,16 +137,17 @@ func respond(w http.ResponseWriter, r *http.Request, data any, err error) {
 	resource.JSON(r.Context(), w, 200, data)
 }
 func (s *Service) RegisterAdmin(r chi.Router) {
-	r.Route("/client-distribution", func(r chi.Router) {
-		r.Get("/", func(w http.ResponseWriter, r *http.Request) { v, e := s.state(r.Context()); respond(w, r, v, e) })
+	r.Route("/settings/object-storage", func(r chi.Router) {
+		r.Get("/", func(w http.ResponseWriter, r *http.Request) {
+			v, e := s.state(r.Context())
+			respond(w, r, resource.Object{"destination": v.Destination, "has_secret": v.HasSecret, "revision": v.Revision}, e)
+		})
 		r.Put("/", func(w http.ResponseWriter, r *http.Request) {
-			var v struct {
-				State
-				Secret string `json:"secret"`
-			}
+			var v storageInput
 			e := resource.Decode(w, r, &v)
 			if e == nil {
-				e = s.save(r.Context(), v)
+				actor, _ := identity.UserFromContext(r.Context())
+				e = s.saveStorage(r.Context(), v, actor.ID)
 			}
 			respond(w, r, struct{}{}, e)
 		})
@@ -153,6 +162,31 @@ func (s *Service) RegisterAdmin(r chi.Router) {
 			}
 			if e != nil {
 				e = resource.Invalid("存储测试失败，请检查写权限、匿名下载根、TLS 与 Range：" + probeReason(e))
+			}
+			respond(w, r, struct{}{}, e)
+		})
+	})
+	r.Route("/client-distribution", func(r chi.Router) {
+		r.Get("/", func(w http.ResponseWriter, r *http.Request) {
+			v, e := s.state(r.Context())
+			respond(w, r, resource.Object{"mode": v.Mode, "revision": v.Revision, "active": v.Active, "previous": v.Previous, "version": v.Version, "storage_kind": v.Destination.Kind}, e)
+		})
+		r.Patch("/mode", func(w http.ResponseWriter, r *http.Request) {
+			var input struct {
+				Mode     string `json:"mode"`
+				Revision int64  `json:"revision"`
+			}
+			e := resource.Decode(w, r, &input)
+			if e == nil {
+				if input.Mode != "online" && input.Mode != "offline" {
+					e = resource.Invalid("更新模式无效")
+				} else {
+					var n int64
+					n, e = sqlc.New(s.db).SaveMode(r.Context(), sqlc.SaveModeParams{Mode: input.Mode, Revision: input.Revision})
+					if e == nil && n != 1 {
+						e = resource.Conflict
+					}
+				}
 			}
 			respond(w, r, struct{}{}, e)
 		})

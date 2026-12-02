@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react"
-import { api } from "@/lib/api"
+import { Link } from "react-router-dom"
+import { useTranslation } from "react-i18next"
+import { api, ApiError } from "@/lib/api"
+import { CONSOLE_ROUTES } from "@/lib/routes"
 import {
   uploadBase,
   uploadArchives,
@@ -7,32 +10,42 @@ import {
   type ResourceUpload,
 } from "@/lib/resource-upload"
 import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
   DialogDescription,
+  DialogTrigger,
+  DialogFooter,
+  DialogClose,
 } from "@/components/ui/dialog"
+import {
+  Field,
+  FieldLabel,
+  FieldDescription,
+  FieldGroup,
+} from "@/components/ui/field"
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select"
+import { FileInput } from "@/components/ui/file-input"
+import { Progress } from "@/components/ui/progress"
+import { Separator } from "@/components/ui/separator"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 
 const base = "/api/admin/v1/client-distribution"
-type Dest = {
-  kind: "instance" | "oss"
-  endpoint?: string
-  region?: string
-  bucket?: string
-  prefix?: string
-  access_key?: string
-  download_root?: string
-}
 type State = {
   mode: "online" | "offline"
-  destination: Dest
   revision: number
   previous: string
   version: string
-  has_secret: boolean
+  storage_kind: "instance" | "oss"
 }
 type Preview = {
   publisher_id: string
@@ -40,29 +53,29 @@ type Preview = {
   targets: string[]
   package_sha256: string
   revision: number
-  destination: string
+  destination: "instance" | "oss"
   oem_profile?: { product_name: string }
 }
-const fields = {
-  endpoint: "写入端点（HTTPS）",
-  region: "区域",
-  bucket: "桶名",
-  prefix: "对象前缀",
-  access_key: "访问密钥标识",
-  download_root: "下载根地址（HTTPS，以 / 结尾）",
-} as const
+function load(signal: AbortSignal) {
+  return Promise.all([
+    api<State>(base, { signal }),
+    api<{ items: ResourceUpload[] }>(uploadBase, { signal }),
+  ])
+}
 export function ClientDistributionDialog() {
+  const { t } = useTranslation()
   return (
     <Dialog>
       <DialogTrigger render={<Button variant="outline" />}>
-        客户端分发
+        {t("distributionUi.title")}
       </DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl"
+        closeLabel={t("common.close")}
+      >
         <DialogHeader>
-          <DialogTitle>客户端分发</DialogTitle>
-          <DialogDescription>
-            管理安装包的更新源与发布版本。保存存储配置不会迁移已发布文件。
-          </DialogDescription>
+          <DialogTitle>{t("distributionUi.title")}</DialogTitle>
+          <DialogDescription>{t("distributionUi.subtitle")}</DialogDescription>
         </DialogHeader>
         <DistributionForm />
       </DialogContent>
@@ -70,26 +83,22 @@ export function ClientDistributionDialog() {
   )
 }
 function DistributionForm() {
+  const { t } = useTranslation()
+  const l = (k: string) => t("distributionUi." + k)
   const [state, setState] = useState<State | null>(null),
-    [secret, setSecret] = useState(""),
+    [mode, setMode] = useState<State["mode"]>("online"),
     [file, setFile] = useState<File | null>(null),
     [uploads, setUploads] = useState<ResourceUpload[]>([]),
     [selected, select] = useState(""),
     [preview, setPreview] = useState<Preview | null>(null),
     [busy, setBusy] = useState(false),
-    [notice, setNotice] = useState(""),
-    [dirty, setDirty] = useState(false)
+    [progress, setProgress] = useState<number | null>(null),
+    [message, setMessage] = useState(""),
+    [error, setError] = useState("")
   const request = useRef<AbortController | null>(null)
-  function load(signal: AbortSignal) {
-    return Promise.all([
-      api<State>(base, { signal }),
-      api<{ items: ResourceUpload[] }>(uploadBase, { signal }),
-    ])
-  }
-  function apply([s, u]: [State, { items: ResourceUpload[] }]) {
+  function apply([s, u]: Awaited<ReturnType<typeof load>>) {
     setState(s)
-    setSecret("")
-    setDirty(false)
+    setMode(s.mode)
     setUploads(u.items.filter((x) => x.purpose === "client"))
   }
   useEffect(() => {
@@ -99,7 +108,7 @@ function DistributionForm() {
         if (!c.signal.aborted) apply(v)
       })
       .catch((e) => {
-        if (!c.signal.aborted) setNotice(String(e))
+        if (!c.signal.aborted) setError(e.message)
       })
     return () => {
       c.abort()
@@ -115,45 +124,39 @@ function DistributionForm() {
     const c = new AbortController()
     request.current = c
     setBusy(true)
-    setNotice("")
+    setMessage("")
+    setError("")
     try {
-      setNotice(await fn(c.signal))
+      const m = await fn(c.signal)
+      if (!c.signal.aborted) setMessage(m)
     } catch (e) {
-      if (!c.signal.aborted)
-        setNotice(e instanceof Error ? e.message : String(e))
+      if (!c.signal.aborted) {
+        if (e instanceof ApiError && e.status === 412) {
+          setPreview(null)
+          await reload(c.signal).catch(() => {})
+        }
+        setError((e as Error).message)
+      }
     } finally {
       request.current = null
       setBusy(false)
+      setProgress(null)
     }
   }
-  if (!state) return <p role="status">{notice || "读取设置中…"}</p>
-  const save = () =>
-    run(async (signal) => {
-      await api(base, {
-        method: "PUT",
-        signal,
-        body: JSON.stringify({
-          mode: state.mode,
-          destination: state.destination,
-          secret,
-          revision: state.revision,
-        }),
-      })
-      await reload(signal)
-      setPreview(null)
-      return "配置已保存"
-    })
-  function change(next: State) {
-    setState(next)
-    setDirty(true)
-    setPreview(null)
-  }
+  if (!state)
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        {error || l("loading")}
+      </p>
+    )
+  const dirty = state.mode !== mode
+  const session = uploads.find((x) => x.id === selected)
   const upload = () =>
     run(async (signal) => {
-      if (!file) throw Error("请选择 ZIP")
-      let session = uploads.find((x) => x.id === selected)
-      if (!session) {
-        session = await api<ResourceUpload>(uploadBase, {
+      if (!file) throw Error(l("choose"))
+      let u = session
+      if (!u) {
+        u = await api<ResourceUpload>(uploadBase, {
           method: "POST",
           signal,
           body: JSON.stringify({
@@ -161,224 +164,251 @@ function DistributionForm() {
             files: [{ name: file.name, size: file.size }],
           }),
         })
-        setUploads((x) => [session!, ...x])
-        select(session.id)
+        const created = u
+        setUploads((x) => [created, ...x])
+        select(created.id)
       } else {
-        session = await api<ResourceUpload>(uploadBase + "/" + session.id, {
-          signal,
-        })
+        u = await api<ResourceUpload>(uploadBase + "/" + u.id, { signal })
       }
-      if (!matchArchives([file], session.files))
-        throw Error("请选择与上传会话相同的原文件")
-      await uploadArchives(session, [file], signal, (p) =>
-        setNotice(
-          "上传中：" +
-            Math.floor(
-              (100 * (p.chunks.reduce((n, x) => n + x.size, 0) + p.loaded)) /
-                file.size
-            ) +
-            "%"
+      if (!matchArchives([file], u.files)) throw Error(l("sameFile"))
+      setProgress(0)
+      await uploadArchives(u, [file], signal, (p) =>
+        setProgress(
+          Math.floor(
+            (100 * (p.chunks.reduce((n, x) => n + x.size, 0) + p.loaded)) /
+              file.size
+          )
         )
       )
-      setNotice("正在校验资源包…")
       setPreview(
         await api<Preview>(base + "/preview", {
           method: "POST",
           signal,
-          body: JSON.stringify({ upload_id: session.id }),
+          body: JSON.stringify({ upload_id: u.id }),
         })
       )
-      return "预览完成，尚未发布"
+      return l("previewReady")
+    })
+  const publish = () =>
+    run(async (signal) => {
+      if (!preview) return ""
+      await api(base + "/publish", {
+        method: "POST",
+        signal,
+        body: JSON.stringify({
+          upload_id: selected,
+          package_sha256: preview.package_sha256,
+          revision: preview.revision,
+        }),
+      })
+      select("")
+      setFile(null)
+      setPreview(null)
+      await reload(signal)
+      return l("published")
     })
   return (
-    <fieldset disabled={busy} className="grid gap-3 text-sm">
-      <p>已发布版本：{state.version || "暂无"}</p>
-      <label>
-        更新模式{" "}
-        <select
-          value={state.mode}
-          onChange={(e) =>
-            change({ ...state, mode: e.target.value as State["mode"] })
-          }
-        >
-          <option value="online">厂商在线源</option>
-          <option value="offline">实例离线源</option>
-        </select>
-      </label>
-      <label>
-        发布存储{" "}
-        <select
-          value={state.destination.kind}
-          onChange={(e) =>
-            change({
-              ...state,
-              destination: { kind: e.target.value as Dest["kind"] },
-            })
-          }
-        >
-          <option value="instance">实例默认存储（标准部署为 RustFS）</option>
-          <option value="oss">第三方 OSS</option>
-        </select>
-      </label>
-      {state.destination.kind === "oss" && (
-        <>
-          {(Object.keys(fields) as (keyof typeof fields)[]).map((k) => (
-            <label key={k}>
-              {fields[k]}
-              <input
-                className="block w-full rounded border p-1"
-                value={state.destination[k] ?? ""}
-                onChange={(e) =>
-                  change({
-                    ...state,
-                    destination: { ...state.destination, [k]: e.target.value },
+    <>
+      <FieldGroup className="gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm font-medium">{l("current")}</span>
+          <Badge variant="secondary">{state.version || l("none")}</Badge>
+        </div>
+        <Field>
+          <FieldLabel htmlFor="dist-mode">{l("mode")}</FieldLabel>
+          <div className="flex items-center gap-2">
+            <Select
+              value={mode}
+              disabled={busy}
+              onValueChange={(v) => {
+                if (v === "online" || v === "offline") {
+                  setMode(v)
+                  setPreview(null)
+                }
+              }}
+            >
+              <SelectTrigger id="dist-mode" className="min-w-0 flex-1">
+                <SelectValue>{l(mode)}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {(["online", "offline"] as const).map((v) => (
+                  <SelectItem value={v} key={v}>
+                    {l(v)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {dirty && (
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  run(async (signal) => {
+                    await api(base + "/mode", {
+                      method: "PATCH",
+                      signal,
+                      body: JSON.stringify({ mode, revision: state.revision }),
+                    })
+                    await reload(signal)
+                    return l("saved")
                   })
                 }
-              />
-            </label>
-          ))}
-          <label>
-            访问密钥
-            <input
-              type="password"
-              autoComplete="new-password"
-              className="block w-full rounded border p-1"
-              placeholder={
-                state.has_secret ? "已配置；目标未变可留空" : "请输入密钥"
-              }
-              value={secret}
-              onChange={(e) => {
-                setSecret(e.target.value)
-                setDirty(true)
+              >
+                {l("save")}
+              </Button>
+            )}
+          </div>
+        </Field>
+        <FieldDescription>
+          {l("publishTo")}{" "}
+          <span className="font-medium text-foreground">
+            {l(state.storage_kind)}
+          </span>{" "}
+          ·{" "}
+          <Link to={CONSOLE_ROUTES.otherSettings + "#object-storage"}>
+            {l("manageStorage")}
+          </Link>
+        </FieldDescription>
+        <Separator />
+        {uploads.length > 0 && (
+          <Field>
+            <FieldLabel htmlFor="dist-session">{l("session")}</FieldLabel>
+            <Select
+              value={selected || "new"}
+              disabled={busy}
+              onValueChange={(v) => {
+                select(v === "new" ? "" : (v ?? ""))
+                setFile(null)
                 setPreview(null)
+                setMessage("")
+                setError("")
+              }}
+            >
+              <SelectTrigger id="dist-session" className="w-full">
+                <SelectValue>
+                  {session
+                    ? session.files[0].name + " · " + session.id.slice(0, 8)
+                    : l("newUpload")}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="new">{l("newUpload")}</SelectItem>
+                {uploads.map((u) => (
+                  <SelectItem key={u.id} value={u.id}>
+                    {u.files[0].name} · {u.id.slice(0, 8)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        )}
+        <Field>
+          <FieldLabel>{l("package")}</FieldLabel>
+          <fieldset disabled={busy} className="min-w-0">
+            <FileInput
+              accept=".zip"
+              chooseLabel={l("choose")}
+              file={file}
+              onChange={(v) => {
+                setFile(v)
+                setPreview(null)
+                setMessage("")
+                setError("")
               }}
             />
-          </label>
-        </>
-      )}
-      <div className="flex gap-2">
-        <Button onClick={save} disabled={!dirty}>
-          保存配置
-        </Button>
-        <Button
-          variant="outline"
-          disabled={dirty}
-          onClick={() =>
-            run(async (signal) => {
-              await api(base + "/test", { method: "POST", signal })
-              return "写入、匿名下载和断点续传测试通过"
-            })
-          }
-        >
-          测试已保存的存储
-        </Button>
-      </div>
-      <hr />
-      <label>
-        上传会话{" "}
-        <select
-          value={selected}
-          onChange={(e) => {
-            select(e.target.value)
-            setPreview(null)
-          }}
-        >
-          <option value="">新建上传</option>
-          {uploads.map((u) => (
-            <option key={u.id} value={u.id}>
-              {u.files[0].name} · {u.id.slice(0, 8)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <input
-        aria-label="客户端资源包"
-        type="file"
-        accept=".zip"
-        onChange={(e) => {
-          setFile(e.target.files?.[0] ?? null)
-          setPreview(null)
-        }}
-      />
-      <div className="flex gap-2">
-        <Button disabled={dirty || !file} onClick={upload}>
-          上传或续传并预览
-        </Button>
-        {selected && (
-          <Button
-            variant="outline"
-            onClick={() =>
-              run(async (signal) => {
-                await api(uploadBase + "/" + selected, {
-                  method: "DELETE",
-                  signal,
-                })
-                select("")
-                setPreview(null)
-                await reload(signal)
-                return "已放弃上传"
-              })
-            }
-          >
-            放弃会话
-          </Button>
+          </fieldset>
+          <FieldDescription>
+            {session ? l("sameFile") : l("zipHint")}
+          </FieldDescription>
+        </Field>
+        {progress !== null && (
+          <Progress aria-label={l("upload")} value={progress}>
+            <span className="text-xs text-muted-foreground">{progress}%</span>
+          </Progress>
         )}
-      </div>
-      {preview && (
-        <>
-          <p>
-            {preview.publisher_id} · {preview.version} ·{" "}
-            {preview.oem_profile?.product_name || "通用版"} ·{" "}
-            {preview.targets.join("、")} →{" "}
-            {preview.destination === "oss" ? "第三方 OSS" : "实例存储"}
+        {preview && (
+          <div className="grid gap-2 rounded-lg border bg-muted/30 p-3 text-sm">
+            <strong>
+              {preview.version} ·{" "}
+              {preview.oem_profile?.product_name || l("generic")}
+            </strong>
+            <span className="break-all text-muted-foreground">
+              {preview.publisher_id} → {l(preview.destination)}
+            </span>
+            <div className="flex flex-wrap gap-1">
+              {preview.targets.map((v) => (
+                <Badge key={v} variant="outline">
+                  {v}
+                </Badge>
+              ))}
+            </div>
+          </div>
+        )}
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        {message && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {message}
           </p>
-          <Button
-            disabled={dirty}
-            onClick={() =>
-              run(async (signal) => {
-                await api(base + "/publish", {
-                  method: "POST",
-                  signal,
-                  body: JSON.stringify({
-                    upload_id: selected,
-                    package_sha256: preview.package_sha256,
-                    revision: preview.revision,
-                  }),
+        )}
+      </FieldGroup>
+      <DialogFooter className="flex-wrap">
+        <div className="me-auto flex flex-wrap gap-1">
+          {selected && (
+            <Button
+              variant="ghost"
+              disabled={busy || dirty}
+              onClick={() =>
+                run(async (signal) => {
+                  await api(uploadBase + "/" + selected, {
+                    method: "DELETE",
+                    signal,
+                  })
+                  select("")
+                  setFile(null)
+                  setPreview(null)
+                  await reload(signal)
+                  return l("discarded")
                 })
-                select("")
-                setPreview(null)
-                await reload(signal)
-                return "发布成功"
-              })
-            }
-          >
-            确认发布此版本
-          </Button>
-        </>
-      )}
-      {state.previous && (
+              }
+            >
+              {l("discard")}
+            </Button>
+          )}
+          {state.previous && (
+            <Button
+              variant="ghost"
+              disabled={busy || dirty}
+              onClick={() =>
+                run(async (signal) => {
+                  await api(base + "/rollback", {
+                    method: "POST",
+                    signal,
+                    body: JSON.stringify({ revision: state.revision }),
+                  })
+                  setPreview(null)
+                  await reload(signal)
+                  return l("rolledBack")
+                })
+              }
+            >
+              {l("rollback")}
+            </Button>
+          )}
+        </div>
+        <DialogClose render={<Button variant="outline" />}>
+          {t("common.close")}
+        </DialogClose>
         <Button
-          variant="outline"
-          disabled={dirty}
-          onClick={() =>
-            run(async (signal) => {
-              await api(base + "/rollback", {
-                method: "POST",
-                signal,
-                body: JSON.stringify({ revision: state.revision }),
-              })
-              setPreview(null)
-              await reload(signal)
-              return "已切回上一发布版本"
-            })
-          }
+          disabled={busy || dirty || !file}
+          loading={busy}
+          onClick={preview ? publish : upload}
         >
-          回滚到上一发布版本
+          {l(preview ? "publish" : "upload")}
         </Button>
-      )}
-      <p role="status" aria-live="polite">
-        {notice}
-      </p>
-    </fieldset>
+      </DialogFooter>
+    </>
   )
 }

@@ -2347,3 +2347,8 @@ CREATE TABLE client_distribution (
     destination jsonb NOT NULL DEFAULT '{"kind":"instance"}', secret bytea,
     active uuid REFERENCES client_releases(id), previous uuid REFERENCES client_releases(id), revision bigint NOT NULL DEFAULT 1
 );
+
+ALTER TABLE settings DROP CONSTRAINT settings_key_check,
+ ADD CONSTRAINT settings_key_check CHECK (key IN ('branding','authentication','email','billing','session_reporting','proxies','mcp','model_network','member_resource_policy','object_storage'));
+
+ALTER TABLE client_distribution DROP COLUMN destination, DROP COLUMN secret;

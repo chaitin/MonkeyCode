@@ -69,7 +69,11 @@ func (q *Queries) InsertRelease(ctx context.Context, arg InsertReleaseParams) er
 }
 
 const readState = `-- name: ReadState :one
-SELECT s.mode,s.destination,s.revision,coalesce(s.active::text,'')::text AS active_id,coalesce(s.previous::text,'')::text AS previous_id,coalesce(r.version,'')::text AS version,s.secret FROM client_distribution s LEFT JOIN client_releases r ON r.id=s.active WHERE singleton
+SELECT s.mode, coalesce(o.value->'destination','{"kind":"instance"}'::jsonb)::jsonb AS destination,
+ s.revision,coalesce(s.active::text,'')::text AS active_id,coalesce(s.previous::text,'')::text AS previous_id,
+ coalesce(r.version,'')::text AS version,decode(o.value->>'secret','base64')::bytea AS secret
+FROM client_distribution s LEFT JOIN client_releases r ON r.id=s.active
+LEFT JOIN settings o ON o.key='object_storage' WHERE singleton
 `
 
 type ReadStateRow struct {
@@ -126,24 +130,40 @@ func (q *Queries) RollbackRelease(ctx context.Context, revision int64) (int64, e
 	return result.RowsAffected(), nil
 }
 
-const saveState = `-- name: SaveState :execrows
-UPDATE client_distribution SET mode=$1,destination=$2,secret=$3,revision=revision+1 WHERE singleton AND revision=$4
+const saveMode = `-- name: SaveMode :execrows
+UPDATE client_distribution SET mode=$1,revision=revision+1 WHERE singleton AND revision=$2
 `
 
-type SaveStateParams struct {
-	Mode        string
-	Destination []byte
-	Secret      []byte
-	Revision    int64
+type SaveModeParams struct {
+	Mode     string
+	Revision int64
 }
 
-func (q *Queries) SaveState(ctx context.Context, arg SaveStateParams) (int64, error) {
-	result, err := q.db.Exec(ctx, saveState,
-		arg.Mode,
-		arg.Destination,
-		arg.Secret,
-		arg.Revision,
-	)
+func (q *Queries) SaveMode(ctx context.Context, arg SaveModeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveMode, arg.Mode, arg.Revision)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const saveStorage = `-- name: SaveStorage :execrows
+WITH changed AS (
+ UPDATE client_distribution AS d SET revision=d.revision+1 WHERE d.singleton AND d.revision=$3 RETURNING d.singleton
+)
+INSERT INTO settings (key,value,updated_by_user_id)
+SELECT 'object_storage',$1::jsonb,$2::uuid FROM changed
+ON CONFLICT (key) DO UPDATE SET value=excluded.value,updated_by_user_id=excluded.updated_by_user_id,updated_at=now()
+`
+
+type SaveStorageParams struct {
+	Config   []byte
+	Actor    string
+	Revision int64
+}
+
+func (q *Queries) SaveStorage(ctx context.Context, arg SaveStorageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveStorage, arg.Config, arg.Actor, arg.Revision)
 	if err != nil {
 		return 0, err
 	}

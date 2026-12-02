@@ -458,14 +458,25 @@ paths:
         '200': {description: 平台键到下载链接的映射，离线无发布时为空对象}
   /api/admin/v1/client-distribution:
     get:
-      summary: 读取存储配置、revision、active 与 previous；密钥不返回
+      summary: 读取模式、发布状态和系统存储类型，不返回 OSS 配置或凭据
       responses:
         '200': {description: 操作成功}
+  /api/admin/v1/client-distribution/mode:
+    patch:
+      summary: 仅修改客户端更新模式；提交 mode 与 revision
+      responses:
+        '200': {description: 已保存}
+        '412': {description: 配置已变化}
+  /api/admin/v1/settings/object-storage:
+    get:
+      summary: 读取全局对象存储 destination、has_secret、revision；不返回密钥
+      responses:
+        '200': {description: 系统对象存储配置}
     put:
-      summary: 保存 mode、destination、revision 及可选写入密钥 secret，不更换活动版本
+      summary: 保存系统对象存储 destination、revision 及可选密钥 secret，不改变更新模式或活动版本
       responses:
         '200': {description: 操作成功}
-  /api/admin/v1/client-distribution/test:
+  /api/admin/v1/settings/object-storage/test:
     post:
       summary: 测试当前存储的写入、匿名读取和分段下载
       responses:

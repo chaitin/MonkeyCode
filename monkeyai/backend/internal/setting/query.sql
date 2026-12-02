@@ -19,6 +19,7 @@ SELECT
     updated_at
 FROM
     settings
+WHERE key <> 'object_storage'
 ORDER BY
     KEY;
 

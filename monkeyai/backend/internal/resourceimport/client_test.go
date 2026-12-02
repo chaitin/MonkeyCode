@@ -10,6 +10,7 @@ import (
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/designcatalog"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/identity"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/resource"
+	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/setting"
 	"github.com/go-chi/chi/v5"
 	"net/http"
 	"net/http/httptest"
@@ -87,14 +88,15 @@ func TestClientDistributionRoundTrip(t *testing.T) {
 		return v
 	}
 	const base = "/admin/client-distribution"
+	const oss = "/admin/settings/object-storage"
 	if call("GET", "/downloads.json", nil, 200)["windows"] == nil {
 		t.Fatal("在线基线丢失")
 	}
-	call("PUT", base, map[string]any{"mode": "offline", "destination": map[string]string{"kind": "instance"}, "revision": 1}, 200)
+	call("PATCH", base+"/mode", map[string]any{"mode": "offline", "revision": 1}, 200)
 	if len(call("GET", "/downloads.json", nil, 200)) != 0 {
 		t.Fatal("离线回退公网")
 	}
-	call("POST", base+"/test", nil, 200)
+	call("POST", oss+"/test", nil, 200)
 	publish := func(v string) {
 		t.Helper()
 		mobile := []byte(fmt.Sprintf(`{"versions":{"%s":{"ios":{"appStoreUrl":"https://apps.apple.com/test"}}}}`, v))
@@ -124,12 +126,26 @@ func TestClientDistributionRoundTrip(t *testing.T) {
 	writer := httptest.NewTLSServer(httputil.NewSingleHostReverseProxy(target))
 	defer writer.Close()
 	cfg := map[string]any{"kind": "oss", "endpoint": writer.URL, "bucket": "monkeyai-client-downloads", "prefix": "releases/external", "region": "us-east-1", "download_root": read.URL + "/external/", "access_key": os.Getenv("MONKEYAI_S3_ACCESS_KEY")}
-	call("PUT", base, map[string]any{"mode": "offline", "destination": cfg, "secret": os.Getenv("MONKEYAI_S3_SECRET_KEY"), "revision": first["revision"]}, 200)
+	call("PUT", oss, map[string]any{"destination": cfg, "secret": os.Getenv("MONKEYAI_S3_SECRET_KEY"), "revision": first["revision"]}, 200)
 	saved := call("GET", base, nil, 200)
-	if saved["active"] != first["active"] || saved["has_secret"] != true || saved["secret"] != nil {
+	stored := call("GET", oss, nil, 200)
+	general := setting.NewService(setting.NewPostgres(db))
+	agentCfg, err := general.AgentConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, found := agentCfg.Settings["object_storage"]; found {
+		t.Fatal("终端通用配置不得下发系统对象存储")
+	}
+	var raw string
+	if err = db.QueryRow(ctx, "SELECT value::text FROM settings WHERE key='object_storage'").Scan(&raw); err != nil || strings.Contains(raw, os.Getenv("MONKEYAI_S3_SECRET_KEY")) {
+		t.Fatal("系统存储设置缺失或含明文密钥")
+	}
+	if saved["active"] != first["active"] || saved["mode"] != "offline" || saved["destination"] != nil || stored["has_secret"] != true || stored["secret"] != nil {
 		t.Fatal("存储切换不应提前发布或返回凭据")
 	}
-	call("POST", base+"/test", nil, 200)
+	call("PATCH", base+"/mode", map[string]any{"mode": "online", "revision": first["revision"]}, 412)
+	call("POST", oss+"/test", nil, 200)
 	publish("1.0.1")
 	ext := call("GET", "/auth/branding", nil, 200)["client_updates"].(map[string]any)["feed_urls"].(map[string]any)
 	if !strings.HasPrefix(ext["desktop"].(string), read.URL+"/external/") {
