@@ -35,7 +35,7 @@ export async function browserFileAction(kind: 'passwords'|'cookies'|'use-passwor
       current(); if (response===0) return null
       if (response===1) {
         await clipboard.writeText(row.password)
-        const timer=setTimeout(()=>{ void (async()=>{ if (await clipboard.readText()===row.password) await clipboard.clear() })().catch(()=>{}) },20000)
+        const timer=setTimeout(()=>{ void (async()=>{ if (await clipboard.readText()===row.password) clipboard.clear() })().catch(()=>{}) },20000)
         timer.unref(); return 1
       }
     }

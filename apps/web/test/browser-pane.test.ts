@@ -209,6 +209,7 @@ test('workspace browser offers Chrome cookie import only after a newly entered a
     return address
   }
   const loader = createSourceLoader({
+    '@/shared/ui/SelectField': { SelectField: ({ value, options, onChange }: {value: string; options: {value: string; label: string}[]; onChange(value: string): void}) => React.createElement('select', {value, onChange: (e: React.ChangeEvent<HTMLSelectElement>) => onChange(e.target.value)}, React.createElement('option', {value: ''}), options.map(o => React.createElement('option', {key: o.value, value: o.value}, o.label))) },
     'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
     sonner: { toast: { success: () => {}, error: () => {} } },
     '@hugeicons/react': { HugeiconsIcon: () => null },
@@ -274,20 +275,22 @@ test('workspace browser offers Chrome cookie import only after a newly entered a
   assert.ok(importItem, 'the more menu keeps a manual cookie import')
   assert.equal(importItem.disabled, false)
   await React.act(async () => importItem.click())
+  const chooser = () => document.querySelector('.browser-import-dialog')
+  const dialogButton = (label: string) => [...chooser()!.querySelectorAll('button')].find(button => button.textContent === label)!
   const selectWork = async () => {
-    const select = container.querySelector('select')!
+    const select = chooser()!.querySelector('select')!
     assert.equal(select.value, '')
-    assert.equal(select.form!.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled, true)
+    assert.equal(dialogButton('workspace.browser.cookieImport.confirm').disabled, true)
     await React.act(async () => { select.value = 'work'; select.dispatchEvent(new window.Event('change', { bubbles: true })) })
-    await React.act(async () => select.form!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+    await React.act(async () => dialogButton('workspace.browser.cookieImport.confirm').click())
   }
-  const cancel = container.querySelector('select')!.form!.querySelector<HTMLButtonElement>('button[type="button"]')!
+  const cancel = dialogButton('common.cancel')
   await React.act(async () => cancel.click())
-  assert.equal(container.querySelector('select'), null)
+  assert.equal(chooser(), null)
   assert.equal(imports.length, 0, '取消不读取 Cookie')
   await React.act(async () => importItem.click())
   await React.act(async () => emitState(loaded('https://other.test', { accountId: 'a', sessionId: 'blank' }, 'reloaded')))
-  assert.equal(container.querySelector('select'), null, '同址重载使旧选择失效，需要重新确认')
+  assert.equal(chooser(), null, '同址重载使旧选择失效，需要重新确认')
   await React.act(async () => importItem.click())
   assert.equal(imports.length, 0, '列出来源不是导入授权')
   await selectWork()

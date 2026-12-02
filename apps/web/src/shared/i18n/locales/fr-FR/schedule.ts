@@ -156,6 +156,7 @@ export default {
     noMatch: "Aucune tâche correspondante.",
     noMatchingRuns: "Aucun run correspondant",
     noNext: "Aucune exécution prévue",
+    noRunMessage: "Aucun message de la conversation ne correspond à cette exécution.",
     noRunRecord: "Aucune exécution enregistrée",
     noRuns: "Aucun exécution encore.",
     noSession: "Aucune conversation disponible pour ce lancement",

@@ -156,6 +156,7 @@ export default {
     noMatch: "沒有符合條件的任務。",
     noMatchingRuns: "沒有符合條件的執行記錄",
     noNext: "沒有下次安排",
+    noRunMessage: "沒有可跳轉至此次執行的聊天訊息。",
     noRunRecord: "無執行記錄",
     noRuns: "還沒有執行記錄。",
     noSession: "本輪尚無結果對話",

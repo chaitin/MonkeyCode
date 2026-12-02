@@ -156,6 +156,7 @@ export default {
     noMatch: "일치하는 작업이 없습니다.",
     noMatchingRuns: "일치하는 실행 없음",
     noNext: "다음 실행 없음",
+    noRunMessage: "이번 실행에 해당하는 채팅 메시지가 없습니다.",
     noRunRecord: "실행 기록 없음",
     noRuns: "실행 기록이 아직 없습니다.",
     noSession: "이 실행에 대한 채팅이 없습니다",

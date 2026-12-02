@@ -156,6 +156,7 @@ export default {
     noMatch: "一致するタスクがありません。",
     noMatchingRuns: "一致する実行が見つかりません",
     noNext: "次の実行はありません",
+    noRunMessage: "この実行に対応するチャットメッセージはありません。",
     noRunRecord: "実行記録なし",
     noRuns: "実行はまだありません。",
     noSession: "この実行には会話が利用できません",

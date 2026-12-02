@@ -13,6 +13,7 @@ test('会话只为真实回执展示查看按钮，原地查看最新任务', as
   t.after(async () => { await React.act(async () => root.unmount()); dom.close() })
   const id = 'ab66f96d-235b-4118-a1ef-47e01b66bfc0'
   const loader = createSourceLoader({
+    '@/pages/settings/SkillDetails': { SkillDetails: () => null },
     '@hugeicons/react': { HugeiconsIcon: () => null }, '@hugeicons/core-free-icons': {},
     '@/pages/SchedulesPage': {SchedulesPage: ({chatDetail}: {chatDetail:{id:string; close:()=>void}}) => {
       assert.equal(chatDetail.id, id)

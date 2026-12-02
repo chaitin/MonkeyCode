@@ -156,6 +156,7 @@ export default {
     noMatch: "Keine übereinstimmenden Aufgaben.",
     noMatchingRuns: "Keine übereinstimmenden Ausführungen",
     noNext: "Kein nächster Ausführungstermin",
+    noRunMessage: "Für diesen Lauf gibt es keine Chatnachricht, zu der Sie springen können.",
     noRunRecord: "Keine Ausführung gespeichert",
     noRuns: "Noch keine Ausführungen.",
     noSession: "Kein Chat verfügbar für diese Ausführung",

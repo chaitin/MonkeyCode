@@ -156,6 +156,7 @@ export default {
     noMatch: "No se encontraron tareas coincidentes.",
     noMatchingRuns: "No se encontraron ejecuciones",
     noNext: "No próximo ejecución",
+    noRunMessage: "No hay ningún mensaje de chat al que puedas ir para esta ejecución.",
     noRunRecord: "No se ha registrado ninguna ejecución",
     noRuns: "Aún no hay ejecuciones.",
     noSession: "No hay chat disponible para esta ejecución",
