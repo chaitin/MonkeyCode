@@ -3,7 +3,7 @@ import SiteHeader from './SiteHeader.astro';
 ---
 
 <div class="site-topbar" data-site-topbar>
-  <SiteHeader isHome={Astro.props.isHome} />
+  <SiteHeader pathname={Astro.props.pathname} />
 </div>
 
 <script>

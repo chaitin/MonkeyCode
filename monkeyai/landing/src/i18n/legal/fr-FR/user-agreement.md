@@ -1,0 +1,37 @@
+Entrée en vigueur et dernière mise à jour : 4 septembre 2026.
+
+Bienvenue sur MonkeyAI, messagerie collaborative développée et publiée en code source ouvert par Beijing Chaitin Technology Co., Ltd. Elle relie messages, connaissances et tâches et intègre les agents au travail des équipes. Vous pouvez utiliser la démonstration officielle, les clients ou votre propre infrastructure. Lisez cet accord avant utilisation.
+
+## 1. Acceptation et champ d’application
+En visitant le site, utilisant la démonstration, créant un compte, rejoignant un espace, téléchargeant un client, déployant ou utilisant le logiciel, vous reconnaissez avoir lu, compris et accepté cet accord et la [politique de confidentialité](../privacy-policy/). En cas de désaccord, cessez d’utiliser les fonctions concernées. Si vous représentez une organisation, vous confirmez être légalement habilité à accepter en son nom. Ses administrateurs peuvent configurer membres, autorisations, applications et accès aux données selon ses besoins.
+
+## 2. Services proposés
+Le logiciel et la démonstration permettent les conversations privées et de groupe, les contacts, projets, tâches, documents collaboratifs en temps réel, fichiers, assistants IA, intégrations et extensions. Les fonctions effectives dépendent de la version, de la configuration et des descriptions affichées. Pour des raisons d’exploitation, de sécurité, de droit ou d’évolution du produit, nous pouvons modifier, mettre à jour, suspendre ou arrêter certaines fonctions de la démonstration en vous informant dans une mesure raisonnable.
+
+## 3. Compte et espace de travail
+Fournissez des informations sincères, exactes et complètes et tenez-les à jour. Protégez votre compte, vos mots de passe, identifiants de connexion et appareils. Vous ou votre organisation répondez conformément à la loi des pertes dues à une mauvaise conservation, à un partage interdit ou à l’autorisation donnée à autrui d’utiliser le compte. Les administrateurs peuvent inviter ou exclure des membres, modifier des autorisations, désactiver des comptes et traiter les données de l’espace selon les règles de l’organisation. Respectez ses règles internes applicables.
+
+## 4. Règles d’utilisation
+N’utilisez pas le service pour commettre ou faciliter des actes illicites. Il est interdit de téléverser, publier, diffuser, conserver ou traiter des contenus illicites, nuisibles, contrefaisants, frauduleux, harcelants, discriminatoires, haineux, pornographiques, violents, malveillants ou portant atteinte à la vie privée, aux secrets d’affaires ou à la propriété intellectuelle. Ne harcelez, menacez ni intimidez autrui, n’usurpez pas d’identité, ne perturbez pas le service, ne tentez pas de contourner les autorisations, d’attaquer les systèmes, d’extraire des données non publiques, de diffuser du code malveillant, de vendre ou céder un compte ni de léser les droits légitimes du service, des utilisateurs ou des tiers.
+
+## 5. Sécurité des contenus, signalement et blocage
+**Aucune tolérance pour les contenus répréhensibles et les utilisateurs abusifs.** La démonstration officielle combine règles, filtres techniques et examen humain pour détecter et traiter les contenus illicites, nuisibles, harcelants, haineux, pornographiques, violents, frauduleux ou autrement répréhensibles, sans garantir la détection de toutes les infractions.
+
+Dans le client, vous pouvez signaler les messages suspects et bloquer leur auteur. Ses contenus concernés disparaissent immédiatement de votre fil. Le blocage et le contenu associé nous sont transmis comme signalement. Pour enquêter, nous pouvons examiner dans la mesure nécessaire le contenu, les comptes associés, le motif et les traces des opérations.
+
+Nous examinons les signalements de la démonstration dans les 24 heures suivant leur réception. Selon le cas nous supprimons les contenus en infraction, limitons des fonctions ou suspendons ou fermons les comptes fautifs. Nous nous réservons le droit de saisir légalement les autorités. Les signalements malveillants ou mensongers peuvent aussi entraîner des restrictions. En auto-hébergement, les signalements, blocages et mesures relèvent de l’exploitant ou de l’administrateur.
+
+## 6. Fonctions d’IA
+L’IA apporte une assistance ; ses résultats peuvent être incomplets, inexacts ou inadaptés. Exercez votre jugement et assumez les décisions, actes et conséquences fondés sur ces résultats. Pour la sécurité des personnes, la médecine, le droit, la finance, les décisions commerciales importantes ou autres sujets à haut risque, consultez un professionnel qualifié. Ne fournissez que des contenus pour lesquels vous détenez les droits et autorisations nécessaires. N’utilisez pas d’instructions, d’appels d’outils ou d’autres moyens pour faire contourner des autorisations, obtenir des informations non autorisées ou effectuer des opérations illicites, à haut risque ou non confirmées.
+
+## 7. Contenus et propriété intellectuelle
+Vous ou votre organisation conservez vos droits sur vos contenus. Pour la démonstration, vous nous autorisez à les traiter, conserver, transmettre, afficher et sauvegarder dans la mesure nécessaire à la messagerie, à la collaboration, aux documents en ligne et à l’IA. En auto-hébergement, l’exploitant gère les contenus selon ses règles. Vos contenus ne doivent pas porter atteinte aux droits d’autrui. Les droits sur les marques, interfaces, documents techniques et autres éléments protégés du logiciel, du site et de la démonstration appartiennent à Beijing Chaitin Technology Co., Ltd. ou aux titulaires concernés. Les composants libres relèvent de leurs licences ; cet accord ne confère pas de droits au-delà de ces licences ou de la loi.
+
+## 8. Exclusions et limites de responsabilité
+Dans toute la mesure permise par la loi, la démonstration est fournie « en l’état » et selon disponibilité. Malgré nos efforts raisonnables de continuité et de sécurité, nous ne garantissons ni l’absence d’interruptions, d’erreurs ou de virus, ni l’adéquation à votre objectif particulier. Le fonctionnement du logiciel libre et des installations autonomes dépend aussi de l’environnement, de la configuration et des composants tiers. Dans les limites légales, nous déclinons la responsabilité des pertes dues à la force majeure, aux pannes de réseau ou de matériel, aux services tiers, aux actes des utilisateurs ou administrateurs, au non-respect de cet accord ou à d’autres causes non imputables à notre faute intentionnelle ou lourde. Les dispositions légales impératives prévalent.
+
+## 9. Modifications, cessation et litiges
+Nous pouvons actualiser cet accord pour des motifs légaux, techniques ou opérationnels et annoncer les modifications sur le site, dans la démonstration ou par d’autres moyens raisonnables. Continuer à utiliser les fonctions après modification vaut acceptation. En cas de violation de l’accord, de la loi ou des droits d’autrui dans la démonstration, nous pouvons restreindre des fonctions, suspendre ou mettre fin à l’utilisation ou supprimer les contenus illicites. L’exploitant d’une instance autonome applique ses règles. Les parties cherchent d’abord une solution amiable ; à défaut, elles peuvent saisir le tribunal populaire compétent conformément à la loi.
+
+## 10. Contact
+Pour toute question ou suggestion relative à l’accord, à la sécurité des contenus ou au traitement d’un signalement, écrivez à [changzhi.li@chaitin.com](mailto:changzhi.li@chaitin.com) ou contactez [Chaitin](https://www.chaitin.cn/) ou [Baizhi Cloud](https://www.baizhi.cloud/).

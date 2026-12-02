@@ -3,13 +3,17 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import hugeicons from '@iconify-json/hugeicons/icons.json';
 import downloads from '../../../public/downloads.json';
 
-const title = '百智办公 APP';
-const description = '下载或在手机 App 中打开百智办公。';
+import { pageCopy } from '../../i18n/page';
+import { homePath, pageLanguage } from '../../i18n/languages';
+const { t } = pageCopy(Astro.params.lang);
+const clients = homePath(import.meta.env.BASE_URL, pageLanguage(Astro.params.lang)) + '#clients';
+const title = t('百智办公移动应用');
+const description = t('下载或在手机 App 中打开百智办公。');
 
 const downloadLinks = {
-  android: downloads.android || '/#clients',
-  ios: downloads.ios || '/#clients',
-  harmony: downloads.harmony || '/#clients',
+  android: downloads.android || clients,
+  ios: downloads.ios || clients,
+  harmony: downloads.harmony || clients,
 };
 
 const platformIcons = {
@@ -30,33 +34,34 @@ const platformIcons = {
   <main id="main-content" class="app-link-page">
     <section class="app-link-card" aria-labelledby="app-link-title">
       <img class="app-link-logo" src={`${import.meta.env.BASE_URL}monkeyai-logo.png`} width="72" height="72" alt="" />
-      <h1 id="app-link-title">百智办公 APP</h1>
-      <p class="app-link-description">点击下载 APP，登录后即可在手机端随时远程接管电脑上的任务</p>
+      <h1 id="app-link-title">{title}</h1>
+      <p class="app-link-description">{t('下载并登录后，即可用手机远程接管电脑上的任务。')}</p>
 
-      <div class="app-link-downloads" aria-label="下载百智办公 App">
+      <div class="app-link-downloads" aria-label={t('下载百智办公 App')}>
         <a class="app-link-download" data-app-link-platform="android" href={downloadLinks.android} hidden>
           <svg class="app-link-download-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="currentColor" set:html={platformIcons.android} />
-          <span>下载 Android APK</span>
+          <span>{t('下载 Android APK')}</span>
         </a>
         <a class="app-link-download" data-app-link-platform="ios" href={downloadLinks.ios} hidden>
           <svg class="app-link-download-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="currentColor" set:html={platformIcons.ios} />
-          <span>从 AppStore 安装</span>
+          <span>{t('从 App Store 安装')}</span>
         </a>
         <a class="app-link-download" data-app-link-platform="harmony" href={downloadLinks.harmony} hidden>
           <svg class="app-link-download-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="currentColor" set:html={platformIcons.harmony} />
-          <span>从 华为应用市场 安装</span>
+          <span>{t('从华为应用市场安装')}</span>
         </a>
       </div>
 
       <div class="app-link-divider" role="presentation"></div>
 
-      <p class="app-link-open-hint">已安装 APP 但没有自动打开？请点击：</p>
-      <a class="app-link-open" data-app-link-open href="monkeyai-mobile://pair/scan">打开 APP</a>
+      <p class="app-link-open-hint">{t('已安装应用但没有自动打开？')}</p>
+      <a class="app-link-open" data-app-link-open href="monkeyai-mobile://pair/scan">{t('打开应用')}</a>
     </section>
   </main>
 </BaseLayout>
 
 <script>
+  import { withoutLocaleHint } from '../../i18n/languages';
   import {
     appLinkOpenUrl,
     platformFromUserAgent,
@@ -65,7 +70,7 @@ const platformIcons = {
 
   const platform = platformFromUserAgent(navigator.userAgent);
   const open = document.querySelector<HTMLAnchorElement>('[data-app-link-open]');
-  if (open) open.href = appLinkOpenUrl(window.location.search);
+  if (open) open.href = appLinkOpenUrl(withoutLocaleHint(window.location.search));
 
   const visible = new Set(visibleDownloadPlatforms(platform));
   const downloadButtons = document.querySelectorAll<HTMLAnchorElement>('[data-app-link-platform]');

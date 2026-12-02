@@ -1,3 +1,14 @@
 ---
-return Astro.redirect(`${import.meta.env.BASE_URL}privacy-policy/`);
+const target = `${import.meta.env.BASE_URL}privacy-policy/`;
 ---
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>正在跳转至隐私政策</title>
+    <meta name="robots" content="noindex" />
+    <link rel="canonical" href={target} />
+    <meta http-equiv="refresh" content={`0;url=${target}`} />
+  </head>
+  <body><p>若未自动跳转，请<a href={target}>查看隐私政策</a>。</p></body>
+</html>

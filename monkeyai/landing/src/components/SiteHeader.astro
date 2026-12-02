@@ -14,6 +14,6 @@ const home = homePath(import.meta.env.BASE_URL, pageLanguage(Astro.params.lang))
       <span>{t("百智办公")}</span>
     </a>
     <nav class="site-section-nav" aria-label={t("网站导航")}><a href="https://work.docs.baizhi.cloud" target="_blank" rel="noopener noreferrer">{t("帮助文档")}</a></nav>
-    <div class="header-tools"><HeaderActions messages={copy('experience', 'clipboard', 'header')} home={home} client:load /><LanguageMenu label={t("切换语言")} isHome={Astro.props.isHome} /></div>
+    <div class="header-tools"><HeaderActions messages={copy('experience', 'clipboard', 'header')} home={home} client:load /><LanguageMenu label={t("切换语言")} pathname={Astro.props.pathname} /></div>
   </div>
 </header>

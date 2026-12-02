@@ -1,0 +1,6 @@
+---
+import Scan from '../../app-link/scan.astro';
+import { languages } from '../../../i18n/languages';
+export const getStaticPaths = () => languages.filter(item => item.path).map(item => ({ params: { lang: item.path } }));
+---
+<Scan />

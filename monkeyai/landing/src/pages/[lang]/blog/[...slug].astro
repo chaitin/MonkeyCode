@@ -1,0 +1,10 @@
+---
+import BlogPage from '../../../components/BlogPage.astro';
+import { posts } from '../../../lib/blog';
+import { languages } from '../../../i18n/languages';
+export function getStaticPaths() {
+  return languages.filter(language => language.path).flatMap(({ path: lang }) =>
+    [undefined, ...posts.map(post => post.slug)].map(slug => ({ params: { lang, slug } })));
+}
+---
+<BlogPage slug={Astro.params.slug} />

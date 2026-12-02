@@ -18,6 +18,10 @@
 /* The page reserves the measured banner + header height via scroll-padding-top. */
 .site-theme .legal-document section { scroll-margin-top: 20px; }
 .site-theme .legal-document section + section { margin-top: 34px; }
+.legal-translation > h2 { margin-block: 34px 12px; scroll-margin-top: 20px; }
+.legal-translation > h3 { margin-block: 20px 8px; }
+.legal-translation > p + p, .legal-translation > ul { margin-block-start: 10px; }
+.legal-translation > ul { padding-inline-start: 1.5em; list-style: disc; }
 .site-theme .user-service-document section > h2 { border-color: var(--studio-line); }
 .site-theme .user-service-document .user-service-indent { color: var(--studio-muted); }
 .site-theme .user-service-document .user-service-path { color: var(--green); font-weight: var(--weight-heading); }

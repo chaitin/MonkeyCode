@@ -1,6 +1,7 @@
 ---
 import { pageCopy } from '../i18n/page';
 const { t } = pageCopy(Astro.params.lang);
+const home = homePath(import.meta.env.BASE_URL, pageLanguage(Astro.params.lang));
 import { pageLanguage, homePath } from '../i18n/languages';
 ---
 <footer class="site-footer">
@@ -41,15 +42,16 @@ import { pageLanguage, homePath } from '../i18n/languages';
     <div class="footer-column">
       <h2>{t("资源")}</h2>
       <a href="https://work.docs.baizhi.cloud" target="_blank" rel="noopener noreferrer">{t("产品文档")}</a>
+      <a href={home + 'blog/'}>{t("博客")}</a>
       <a href="https://github.com/chaitin/monkeycode" target="_blank" rel="noopener noreferrer">{t("GitHub 仓库")}</a>
       <a href="https://www.baizhi.cloud/" target="_blank" rel="noopener noreferrer">{t("长亭百智云")}</a>
     </div>
     <div class="footer-column">
       <h2>{t("关于我们")}</h2>
       <a href="https://www.chaitin.cn/" target="_blank" rel="noopener noreferrer">{t("长亭科技")}</a>
-      <a href={`${import.meta.env.BASE_URL}user-service/`}>{t("服务协议")}</a>
-      <a href={`${import.meta.env.BASE_URL}privacy-policy/`}>{t("隐私政策")}</a>
-      <a href={`${import.meta.env.BASE_URL}user-agreement/`}>{t("用户协议")}</a>
+      <a href={`${home}user-service/`}>{t("服务协议")}</a>
+      <a href={`${home}privacy-policy/`}>{t("隐私政策")}</a>
+      <a href={`${home}user-agreement/`}>{t("用户协议")}</a>
     </div>
     <div class="footer-community">
       <h2>{t("微信交流群")}</h2>

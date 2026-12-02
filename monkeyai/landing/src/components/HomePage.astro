@@ -76,13 +76,13 @@ const faqs = [
     <DeploymentSection />
 
     <section class="studio-section studio-container" id="solution" aria-labelledby="solution-title">
-      <div class="studio-section-heading"><span class="studio-eyebrow"><i></i>{t("三大场景")} <span>WORK SCENARIOS</span></span><SectionTitle id="solution-title">{t("办公、编程、设计，")}<span>{t("让 AI 直接交付工作成果")}</span></SectionTitle><p>{t("办公、编程、设计，一个工作台覆盖多种工作模式。")}<br class="studio-mobile-break" />{t("只要说出需求，AI 就会开始执行任务，并交付完整成果。")}</p></div>
+      <div class="studio-section-heading"><span class="studio-eyebrow"><i></i>{t("三大场景")} <span>{t("工作场景")}</span></span><SectionTitle id="solution-title">{t("办公、编程、设计，")}<span>{t("让 AI 直接交付工作成果")}</span></SectionTitle><p>{t("办公、编程、设计，一个工作台覆盖多种工作模式。")}<br class="studio-mobile-break" />{t("只要说出需求，AI 就会开始执行任务，并交付完整成果。")}</p></div>
       <StudioWorkspace />
     </section>
 
     <section class="studio-section-band" id="why" aria-labelledby="advantages-title">
       <div class="studio-container">
-      <div class="studio-section-heading"><span class="studio-eyebrow"><i></i>{t("四大优势")} <span>BUILT FOR TEAMS</span></span><SectionTitle id="advantages-title">{t("企业级管理，")}<span>{t("让团队协作有章可循")}</span></SectionTitle><p>{t("完善的企业管理面板，覆盖资源共享、计费管理、权限审计与使用统计。")}</p></div>
+      <div class="studio-section-heading"><span class="studio-eyebrow"><i></i>{t("四大优势")} <span>{t("为团队打造")}</span></span><SectionTitle id="advantages-title">{t("企业级管理，")}<span>{t("让团队协作有章可循")}</span></SectionTitle><p>{t("完善的企业管理面板，覆盖资源共享、计费管理、权限审计与使用统计。")}</p></div>
       <div class="studio-capabilities" aria-label={t("为什么选择百智办公")}>{teamBenefits.map(([icon, heading, body]) => <article><Icon name={icon} size={23} aria-hidden="true" /><h3>{heading}</h3><p>{body}</p></article>)}</div>
       </div>
     </section>
@@ -91,7 +91,7 @@ const faqs = [
 
     <section class="studio-section-band" id="capabilities" aria-labelledby="capability-title">
       <div class="studio-container">
-      <div class="studio-section-heading"><span class="studio-eyebrow"><i></i>{t("产品对比")} <span>THE DIFFERENCE</span></span><SectionTitle id="capability-title">{t("WorkBuddy 的")}<span>{t("企业级开源平替")}</span></SectionTitle><p>{t("从团队协作到部署方式，找到适合你的工作空间。")}</p></div>
+      <div class="studio-section-heading"><span class="studio-eyebrow"><i></i>{t("产品对比")} <span>{t("功能差异")}</span></span><SectionTitle id="capability-title">{t("WorkBuddy 的")}<span>{t("企业级开源平替")}</span></SectionTitle><p>{t("从团队协作到部署方式，找到适合你的工作空间。")}</p></div>
       <div class="studio-comparison" role="region" aria-label={t("产品能力对比，可横向滚动")} tabindex="0"><table><thead><tr><th scope="col">{t("比较维度")}</th><th scope="col" class="studio-highlight">{t("百智办公")}</th>{['WorkBuddy', t("豆包工作"), 'Codex'].map((product) => <th scope="col">{product}</th>)}</tr></thead><tbody>{comparisonRows.map(([dimension, ...support]) => <tr><th scope="row">{dimension}</th>{support.map((supported, index) => <td class:list={[index === 0 && 'studio-highlight', supported === false && 'studio-unsupported']}>{supported === null ? <span>{t("待确认")}</span> : <><span class="sr-only">{supported ? t("支持") : t("不支持")}</span><Icon name={supported ? 'hugeicons:tick-02' : 'hugeicons:cancel-01'} size={17} aria-hidden="true" /></>}</td>)}</tr>)}</tbody></table></div>
       </div>
     </section>
@@ -100,7 +100,7 @@ const faqs = [
 
     <section class="studio-section-band" id="faq" aria-labelledby="faq-title">
       <div class="studio-container studio-faq">
-      <div class="studio-section-heading"><span class="studio-eyebrow"><i></i>{t("常见问题")} <span>FAQ</span></span><SectionTitle id="faq-title">{t("你可能还想了解")}</SectionTitle><p>{t("关于产品、部署和 AI 协作。")}</p><a class="studio-resource-link studio-text-action" href="https://work.docs.baizhi.cloud" target="_blank" rel="noopener noreferrer"><span>{t("查看产品文档")}</span><Icon name="hugeicons:arrow-up-right-01" size={20} aria-hidden="true" /></a></div>
+      <div class="studio-section-heading"><span class="studio-eyebrow"><i></i>{t("常见问题")} <span>{t("常见问答")}</span></span><SectionTitle id="faq-title">{t("你可能还想了解")}</SectionTitle><p>{t("关于产品、部署和 AI 协作。")}</p><a class="studio-resource-link studio-text-action" href="https://work.docs.baizhi.cloud" target="_blank" rel="noopener noreferrer"><span>{t("查看产品文档")}</span><Icon name="hugeicons:arrow-up-right-01" size={20} aria-hidden="true" /></a></div>
       <FaqAccordion client:visible items={faqs.map(([question, answer], index) => ({ id: `faq-${index}`, question, answer }))} />
       </div>
     </section>

@@ -14,7 +14,7 @@ const { label, sections } = Astro.props;
 
 <script>
   const nav = document.querySelector<HTMLElement>('[data-legal-nav]');
-  const sections = Array.from(document.querySelectorAll<HTMLElement>('.legal-sections > section'));
+  const sections = Array.from(document.querySelectorAll<HTMLElement>('.legal-sections > section, .legal-translation > h2[id]'));
 
   if (nav && sections.length) {
     const links = new Map(Array.from(nav.querySelectorAll<HTMLAnchorElement>('a')).map((link) => [link.hash.slice(1), link]));

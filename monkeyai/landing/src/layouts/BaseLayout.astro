@@ -8,7 +8,7 @@ import '../styles/shadcn.css';
 import '../styles/typography.css';
 import SiteTopbar from '../components/SiteTopbar.astro';
 import SiteFooter from '../components/SiteFooter.astro';
-import { languages, homePath, pageLanguage } from '../i18n/languages';
+import { languages, localizedPath, pageLanguage } from '../i18n/languages';
 
 interface Props {
   title: string;
@@ -39,14 +39,15 @@ const {
 const siteOrigin = Astro.site ?? Astro.url.origin;
 const baseUrl = new URL(import.meta.env.BASE_URL, siteOrigin);
 const language = pageLanguage(Astro.params.lang);
-const canonical = isHome ? new URL(homePath(import.meta.env.BASE_URL, language), siteOrigin) : new URL(pathname.replace(/^\//, ''), baseUrl);
+const canonical = new URL(localizedPath(import.meta.env.BASE_URL, language, pathname), siteOrigin);
+const original = new URL(pathname.slice(1), baseUrl);
 const socialImage = new URL(image.replace(/^\//, ''), baseUrl);
 const gaId = import.meta.env.PUBLIC_GA_ID?.trim() || 'G-8T3M5CWFM4';
 const hasValidGaId = /^G-[A-Z0-9]+$/.test(gaId);
 ---
 
 <!doctype html>
-<html lang={language.code} dir={language.code === 'ar' ? 'rtl' : 'ltr'} data-language-root={isHome && !language.path ? '' : undefined}>
+<html lang={language.code} dir={language.code === 'ar' ? 'rtl' : 'ltr'} data-language-root={!language.path && (isHome || pathname === '/app-link/scan/') ? pathname : undefined}>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -57,15 +58,16 @@ const hasValidGaId = /^G-[A-Z0-9]+$/.test(gaId);
     <meta name="theme-color" content="#fafcfb" />
     <meta name="color-scheme" content="light" />
     <link rel="canonical" href={canonical} />
-    {isHome ? languages.map(item => <link rel="alternate" hreflang={item.code} href={new URL(homePath(import.meta.env.BASE_URL, item), siteOrigin)} />) : <link rel="alternate" hreflang="zh-CN" href={canonical} />}
-    <link rel="alternate" hreflang="x-default" href={isHome ? baseUrl : canonical} />
+    {languages.map(item => <link rel="alternate" hreflang={item.code} href={new URL(localizedPath(import.meta.env.BASE_URL, item, pathname), siteOrigin)} />)}
+    <link rel="alternate" hreflang="x-default" href={original} />
     <script>
-      import { homePath, preferredLanguage, preferenceKey } from '../i18n/languages';
-      if (document.documentElement.hasAttribute('data-language-root') && new URL(location.href).searchParams.get('_landingLocale') !== 'zh-CN') {
+      import { localizedPath, preferredLanguage, preferenceKey } from '../i18n/languages';
+      const pathname = document.documentElement.dataset.languageRoot;
+      if (pathname && new URL(location.href).searchParams.get('_landingLocale') !== 'zh-CN') {
         let saved = null;
         try { saved = localStorage.getItem(preferenceKey); } catch { /* Storage is optional. */ }
         const preferred = preferredLanguage(saved, navigator.languages?.length ? navigator.languages : [navigator.language]);
-        if (preferred.path) location.replace(homePath(import.meta.env.BASE_URL, preferred) + location.search + location.hash);
+        if (preferred.path) location.replace(localizedPath(import.meta.env.BASE_URL, preferred, pathname) + location.search + location.hash);
       }
     </script>
     <link rel="icon" type="image/png" href={`${import.meta.env.BASE_URL}monkeyai-logo.png`} />
@@ -101,7 +103,7 @@ const hasValidGaId = /^G-[A-Z0-9]+$/.test(gaId);
   </head>
   <body class:list={['site-theme', bodyClass]}>
     <a class="skip-link" href="#main-content">{t("跳到主要内容")}</a>
-    <SiteTopbar isHome={isHome} />
+    <SiteTopbar pathname={pathname} />
     <slot />
     {showFooter && <SiteFooter />}
     {language.code === 'zh-CN' && <script is:inline defer src="https://work.docs.baizhi.cloud/widget-bot.js"></script>}

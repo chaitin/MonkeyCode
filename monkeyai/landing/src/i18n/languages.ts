@@ -20,6 +20,15 @@ export const pageLanguage = (slug?: string) => languages.find(item => item.path 
 export const homePath = (base: string, language: Language) =>
   base.replace(/\/?$/, '/') + (language.path ? language.path + '/' : '');
 
+export const localizedPath = (base: string, language: Language, pathname: string) =>
+  homePath(base, language) + (pathname.startsWith('/') ? pathname.slice(1) : pathname);
+
+// Preserve the exact encoding of pairing parameters when removing the UI-only hint.
+export function withoutLocaleHint(search: string) {
+  const query = search.slice(1).split('&').filter(part => !/^_landingLocale(?:=|$)/.test(part)).join('&');
+  return query ? '?' + query : '';
+}
+
 export function preferredLanguage(stored: string | null, browser: readonly string[]): Language {
   const saved = languages.find(item => item.code === stored);
   if (saved) return saved;

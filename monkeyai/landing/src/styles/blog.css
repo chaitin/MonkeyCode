@@ -1,0 +1,18 @@
+.blog-page { width: min(48rem, calc(100% - 2.5rem)); margin-inline: auto; padding-block: clamp(2rem, 6vw, 5rem); min-height: 55vh; color: var(--studio-text); }
+.blog-heading { padding-block: 1.25rem 2rem; border-bottom: 1px solid var(--studio-line); }
+.blog-heading h1 { margin-block: .5rem .75rem; font-size: var(--type-section); line-height: 1.25; font-weight: var(--weight-heading); overflow-wrap: anywhere; }
+.blog-heading p, .blog-list p { color: var(--studio-muted); line-height: var(--leading-body); }
+.blog-language { font-size: var(--type-caption); color: var(--studio-subtle); }
+.blog-back, .blog-prose a { color: var(--green); text-decoration: underline; text-underline-offset: .2em; }
+.blog-list { list-style: none; margin: 0; padding: 0; }
+.blog-list li { padding-block: 1.75rem; border-bottom: 1px solid var(--studio-line); }
+.blog-list h2, .blog-prose h2 { font-size: var(--type-heading); font-weight: var(--weight-heading); line-height: 1.45; }
+.blog-list h2 { margin-block: .4rem; }
+.blog-list h2 a:hover, .blog-list h2 a:focus-visible { color: var(--green); text-decoration: underline; }
+.blog-prose { padding-block-start: 1.5rem; font-size: var(--type-body); line-height: 1.85; overflow-wrap: anywhere; }
+.blog-prose h2 { margin-block: 2rem .65rem; }
+.blog-prose p + p, .blog-prose li + li { margin-block-start: .7rem; }
+.blog-prose ol, .blog-prose ul { margin-block: 1rem; padding-inline-start: 1.6rem; }
+.blog-prose ol { list-style: decimal; }
+.blog-prose ul { list-style: disc; }
+.blog-prose blockquote { margin: 1.1rem 0; padding: .85rem 1.15rem; border-inline-start: 3px solid var(--green); background: var(--studio-surface); }

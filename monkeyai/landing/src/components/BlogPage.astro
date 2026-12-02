@@ -1,0 +1,42 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { pageCopy } from '../i18n/page';
+import { homePath, pageLanguage } from '../i18n/languages';
+import { posts, readPost } from '../lib/blog';
+import '../styles/blog.css';
+
+interface Props { slug?: string }
+const { slug } = Astro.props;
+const language = pageLanguage(Astro.params.lang);
+const { t } = pageCopy(Astro.params.lang);
+const home = homePath(import.meta.env.BASE_URL, language);
+const list = home + 'blog/';
+const entries = posts.map(post => readPost(post, language.code));
+const entry = slug ? entries.find(item => item.slug === slug) : undefined;
+if (slug && !entry) throw new Error('Unknown blog post: ' + slug);
+const Content = entry?.Content;
+const heading = entry?.title ?? t('博客');
+const description = entry?.summary ?? t('团队使用 AI 的实战经验与产品比较。');
+---
+<BaseLayout title={entry?.seoTitle ?? (heading + ' | ' + t('百智办公'))} description={description} pathname={slug ? '/blog/' + slug + '/' : '/blog/'} type={entry ? 'article' : 'website'}>
+  <main id="main-content" class="blog-page">
+    {entry && Content ? <>
+      <a class="blog-back" href={list}>{t('返回博客列表')}</a>
+      <article class="blog-article" lang={entry.lang} dir={entry.lang === 'ar' ? 'rtl' : 'ltr'}>
+        <header class="blog-heading">
+          <h1>{entry.title}</h1>
+          <p>{entry.summary}</p>
+        </header>
+        {entry.lang !== language.code && <p class="blog-language" lang={language.code}>{t('正文为简体中文')}</p>}
+        <div class="blog-prose"><Content /></div>
+      </article>
+    </> : <>
+      <header class="blog-heading"><h1>{heading}</h1><p>{description}</p></header>
+      <ul class="blog-list">{entries.map(item => <li>
+        <h2 lang={item.lang}><a href={list + item.slug + '/'}>{item.title}</a></h2>
+        <p lang={item.lang}>{item.summary}</p>
+        {item.lang !== language.code && <span class="blog-language">{t('正文为简体中文')}</span>}
+      </li>)}</ul>
+    </>}
+  </main>
+</BaseLayout>
