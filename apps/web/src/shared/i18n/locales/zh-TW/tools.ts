@@ -87,6 +87,7 @@ export default {
       beforeStart: "檔案、命令列等內建工具遵循目前許可權模式。開始對話後，可以在這裡逐項調整。",
       builtin: "內建工具",
       builtinConnections: {
+        skills: "技能與專家管理",
         browser: "內建瀏覽器",
         canvas: "內建畫布",
         media: "內建媒體",

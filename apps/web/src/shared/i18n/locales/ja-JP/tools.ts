@@ -87,6 +87,7 @@ export default {
       beforeStart: "ファイルおよびコマンドツールは現在の許可モードに基づきます。会話開始後に個々のツールの設定を調整できます。",
       builtin: "組み込みツール",
       builtinConnections: {
+        skills: "スキルとエキスパートの管理",
         browser: "組み込みブラウザ",
         canvas: "組み込みキャンバス",
         media: "組み込みメディア",

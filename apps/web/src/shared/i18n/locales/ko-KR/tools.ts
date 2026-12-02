@@ -87,6 +87,7 @@ export default {
       beforeStart: "파일 및 명령 도구는 현재 권한 모드를 따릅니다. 대화를 시작한 후 개별 도구의 권한을 여기에서 조정할 수 있습니다.",
       builtin: "내장 도구",
       builtinConnections: {
+        skills: "스킬 및 전문가 관리",
         browser: "내장 브라우저",
         canvas: "내장 캔버스",
         media: "내장 미디어",

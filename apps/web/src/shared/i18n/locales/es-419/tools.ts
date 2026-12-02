@@ -89,6 +89,7 @@ export default {
       beforeStart: "Herramientas de archivo y comando siguen el modo de permisos actual. Puedes ajustar herramientas individuales aquí después de iniciar la conversación.",
       builtin: "Herramientas integradas",
       builtinConnections: {
+        skills: "Gestión de habilidades y expertos",
         browser: "Navegador integrado",
         canvas: "Canvas integrado",
         media: "Medios integrados",

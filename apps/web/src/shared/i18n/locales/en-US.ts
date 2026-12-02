@@ -708,7 +708,7 @@ export default {
     tools: {
       label: 'Connectors', title: 'Choose connectors for this conversation', hint: 'Choose connectors, then expand one to adjust its operations. Built-in tools handle files, commands, and other tasks.', search: 'Search connectors or tools',
       builtin: 'Built-in tools', connections: 'Connectors', connectionCount: '{{count}} connections', empty: 'No connectors yet. Add one in settings.', manage: 'Manage connectors',
-      builtinConnections: { browser: 'Built-in browser', canvas: 'Built-in canvas', media: 'Built-in media' },
+      builtinConnections: { browser: 'Built-in browser', canvas: 'Built-in canvas', media: 'Built-in media', skills: 'Skill and expert management' },
       back: 'Back to connectors', availableTools: 'Available tools', searchOperations: 'Search tools', noAvailableTools: 'No tools available',
       toolCount_one: '{{count}} tool', toolCount_other: '{{count}} tools',
       needsAuthorization: 'Add a credential or reauthorize an existing one to use this connector.', chooseCredential: 'Choose a credential', chooseCredentialHint_one: 'This connector has {{count, number}} available credential. Select it to use it in this conversation.', chooseCredentialHint_other: 'This connector has {{count, number}} available credentials. Choose one for this conversation.', openSettings: 'Open connector settings',

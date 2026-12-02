@@ -88,6 +88,7 @@ export default {
       beforeStart: "Datei- und Befehls-Tools folgen dem aktuellen Berechtigungsmodus. Sie können die Tools individuell hier nach dem Start des Gesprächs anpassen.",
       builtin: "Integrierte Tools",
       builtinConnections: {
+        skills: "Skill- und Expertenverwaltung",
         browser: "Integrierter Browser",
         canvas: "Integrierter Canvas",
         media: "Integrierter Medien-Handler",

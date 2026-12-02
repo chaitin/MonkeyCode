@@ -32,7 +32,7 @@ export interface ToolConnection extends CapabilityChoice {
   /** 目录只有元数据时，由菜单按需读取。同一份工具响应按最新偏好与专家范围投影。 */
   lookup?: { key: string; connectorId: string; credentialId?: string; project(tools: MCPTool[]): CapabilityChoice[] }
   /** 宿主能力或会话快照中的设备定时服务，仅用于菜单展示。 */
-  builtin?: 'browser' | 'canvas' | 'media' | 'schedules'
+  builtin?: 'browser' | 'canvas' | 'media' | 'schedules' | 'skills'
   /** 服务端连接器有图标时：目录 id 与图标路径 */
   icon?: { id: string; path: string }
   credential?: { connectorId: string; selectedId: string; name?: string; choices: { id: string; name: string }[] }
@@ -195,8 +195,10 @@ export function toolChoices(config: ConfigView, prefs: ResourcePreferences, stat
       connectorId: catalog.id, credentialId: credential?.id, project,
     } : undefined
     const hostCapability = capabilityOf.get(key)
+    const deviceMcp = !hostCapability && (item?.source ?? children[0]?.source) === 'mcp'
     const builtin: ToolConnection['builtin'] = catalog || resolved || local ? undefined
-      : !hostCapability && key === 'desktop_schedules' && (item?.source ?? children[0]?.source) === 'mcp' ? 'schedules'
+      : deviceMcp && key === 'desktop_schedules' ? 'schedules'
+      : deviceMcp && key === 'desktop_skills' ? 'skills'
       : hostCapability === 'browser' ? 'browser'
       : hostCapability === 'design' && key === DESIGN_CANVAS_MCP_NAME ? 'canvas'
       : hostCapability === 'design' && key === DESIGN_MEDIA_MCP_NAME ? 'media' : undefined

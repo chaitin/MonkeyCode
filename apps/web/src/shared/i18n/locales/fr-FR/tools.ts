@@ -89,6 +89,7 @@ export default {
       beforeStart: "Les outils fichier et commande suivent le mode de permission actuel. Vous pouvez ajuster individuellement les outils ici après avoir commencé la conversation.",
       builtin: "Outils intégrés",
       builtinConnections: {
+        skills: "Gestion des compétences et des experts",
         browser: "Navigateur intégré",
         canvas: "Canvas intégré",
         media: "Média intégré",
