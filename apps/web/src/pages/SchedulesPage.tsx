@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖 React Router 的位置与查询参数、定时任务数据及运行时通知。
- * [OUTPUT]: 导出 SchedulesPage、ScheduleRunMenu 和 ScheduleNotifications。
+ * [OUTPUT]: 导出 SchedulesPage、按运行记录定位消息的 ScheduleRunMenu 和 ScheduleNotifications。
  * [POS]: 本机与远程工作台共用任务页。记录按所选计划或操作端时区显示，人工核查沿用所选轮次。编辑和删除显示执行设备，入职模板读取该设备提供的文件名。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -218,6 +218,19 @@ export function ScheduleRunMenu({ plan, selected }: { plan: string; selected: st
   const back = '/schedules' + listSearchFromState(location.state)
   const openRun = useOpenRun(back)
   const { data, error, refresh } = useScheduleData({kind:'detail', plan, exact:selected})
+  const { id = '' } = useParams()
+  const ready = useSessions(s => s.ready && !!s.views[id] && !s.views[id]?.initializing && !s.views[id]?.loading)
+  const reveal = useSessions(s => s.revealMessage)
+  const explicitRun = new URLSearchParams(location.search).get('run')
+  const run = data?.runs.find(r => r.id === explicitRun && r.session === id)
+  const handled = useRef<string | null>(null)
+  const {t} = useTranslation()
+  useEffect(() => {
+    if (!ready || !run || handled.current === location.key) return
+    handled.current = location.key
+    if (run.anchor) reveal(id, run.anchor, null, {byId:true})
+    else toast(t('schedule.noRunMessage'), run.detail ? {description:t(['schedule.' + run.detail, 'errors.codes.' + run.detail, 'schedule.engine_reported_failure'])} : undefined)
+  }, [ready, run, location.key, id, reveal, t])
   const current = data?.plans.find(p => p.id === plan)
   return <ScheduleRunPicker runs={data?.runs} selected={selected} zone={current?.zone} error={error} onRetry={refresh}
       onSelect={openRun}
