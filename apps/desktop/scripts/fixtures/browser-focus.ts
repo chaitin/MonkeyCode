@@ -9,6 +9,8 @@ import { createServer } from 'node:http'
 import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { app, BrowserWindow } from 'electron'
+import { installDesktopPlatform } from '../../src/platform'
+import { modernPlatform } from '../../src/platform/modern'
 import { BrowserHost } from '../../src/main/browser-host'
 import { EmbeddedBrowser } from '../../src/main/browser/embedded'
 import { bindEmbeddedBrowser } from '../../src/main/browser/research'
@@ -21,6 +23,7 @@ async function until(read: () => boolean, message: string): Promise<void> {
 }
 app.setPath('userData', process.argv[2])
 app.whenReady().then(async () => {
+  installDesktopPlatform(modernPlatform)
   const site = createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
     res.end(`<!doctype html><title>Focus test</title><input aria-label="Web input" autofocus>
