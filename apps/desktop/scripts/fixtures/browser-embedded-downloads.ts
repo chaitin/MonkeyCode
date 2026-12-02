@@ -56,7 +56,7 @@ app.whenReady().then(async () => {
     const complete = async (id: string) => {
       const deadline = Date.now() + 10_000
       while (Date.now() < deadline) {
-        const result = (await call('browser_downloads') as BrowserDownload[]).find(item => item.id === id)
+        const result = (await call('browser_list_downloads') as BrowserDownload[]).find(item => item.id === id)
         if (result?.state === 'complete') return result
         assert.notEqual(result?.state, 'interrupted')
         await new Promise(resolve => setTimeout(resolve, 20))
@@ -85,7 +85,7 @@ app.whenReady().then(async () => {
       }
       const deadline = Date.now() + 5000
       while (Date.now() < deadline) {
-        result = (await call('browser_downloads') as BrowserDownload[]).find(item => item.id === result.id)!
+        result = (await call('browser_list_downloads') as BrowserDownload[]).find(item => item.id === result.id)!
         assert.notEqual(result.state, 'complete', 'a failed HTTP request must never be delivered as a complete file')
         assert.equal(result.path, undefined)
         if (result.state === 'interrupted') return
@@ -106,7 +106,7 @@ app.whenReady().then(async () => {
     await browser.request(scope, { kind: 'revoke', grantId: grant.id })
     assert.equal((await done)[1], 'cancelled')
     assert.equal(existsSync(saved.path!), true)
-    await assert.rejects(browser.request(scope, { kind: 'execute', operationId: 'revoked-list', grantId: grant.id, revision: 1, tool: 'browser_downloads', args: {}, deadline: Date.now() + 1000 }), /tab_not_granted/)
+    await assert.rejects(browser.request(scope, { kind: 'execute', operationId: 'revoked-list', grantId: grant.id, revision: 1, tool: 'browser_list_downloads', args: {}, deadline: Date.now() + 1000 }), /tab_not_granted/)
     console.log('内置下载真实内核验收通过：Electron ' + process.versions.electron + '，登录态、重定向、完整文件、重名避让、进度、HTTP/网络失败、失败后重试、取消与撤权')
   } finally {
     host.release()

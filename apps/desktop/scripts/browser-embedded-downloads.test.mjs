@@ -186,7 +186,7 @@ const { EmbeddedBrowser, EMBEDDED_TOOLS } = load('embedded', {
 })
 
 test('the embedded adapter advertises and dispatches all three download tools with scope guards', async () => {
-  for (const name of ['browser_download', 'browser_downloads', 'browser_cancel_download']) assert.ok(EMBEDDED_TOOLS.includes(name))
+  for (const name of ['browser_download', 'browser_list_downloads', 'browser_cancel_download']) assert.ok(EMBEDDED_TOOLS.includes(name))
   const f = fixture()
   let attached = false
   Object.assign(f.contents, {
@@ -206,8 +206,8 @@ test('the embedded adapter advertises and dispatches all three download tools wi
   assert.equal(f.accept(item), true)
   const result = await pending
   assert.equal(result.data.name, 'tool.pdf')
-  assert.equal((await call('browser_downloads')).data[0].id, result.data.id)
-  await assert.rejects(call('browser_downloads', {}, { ...scope, sessionId: 'other' }), /tab_not_granted/)
+  assert.equal((await call('browser_list_downloads')).data[0].id, result.data.id)
+  await assert.rejects(call('browser_list_downloads', {}, { ...scope, sessionId: 'other' }), /tab_not_granted/)
   await assert.rejects(call('browser_cancel_download', { downloadId: result.data.id }, { ...scope, accountId: 'other' }), /tab_not_granted/)
   assert.equal((await call('browser_cancel_download', { downloadId: result.data.id })).data.state, 'interrupted')
   let resume

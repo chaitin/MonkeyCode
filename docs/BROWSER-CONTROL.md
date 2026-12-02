@@ -65,7 +65,7 @@ pnpm dev
 | `browser_frames` | frame 关系和文档句柄，包含 OOPIF |
 | `browser_dialogs` / `browser_handle_dialog` | 观察并接受 / 拒绝指定 JS dialog |
 | `browser_upload_files` / `browser_file_inputs` / `browser_upload` | 查询暂存文件、观察文件控件，并上传绝对路径或文件句柄指定的文件 |
-| `browser_download` / `browser_downloads` / `browser_cancel_download` | 内置或外部浏览器均可发起、跟踪和取消本对话为该页发起的下载；按下载编号可单查当前状态，不传编号则列出记录；查询不等待，完成后才返回本地路径，内置下载不依赖扩展 |
+| `browser_download` / `browser_list_downloads` / `browser_cancel_download` | 内置或外部浏览器均可发起、跟踪和取消本对话为该页发起的下载；按下载编号可单查当前状态，不传编号则列出记录；查询不等待，完成后才返回本地路径，内置下载不依赖扩展 |
 | `browser_read` | 不导航，按偏移连续读取当前页面或 frame 正文 |
 | `browser_evaluate` | 在页面隔离上下文执行脚本；正常返回 JSON 值，遇到 JS dialog 返回待处理状态 |
 | `browser_recover` | 观察未知结果后恢复后续操作，不重放原动作 |

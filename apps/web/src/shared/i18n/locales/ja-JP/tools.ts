@@ -86,7 +86,6 @@ export default {
       back: "コネクタに戻る",
       beforeStart: "ファイルおよびコマンドツールは現在の許可モードに基づきます。会話開始後に個々のツールの設定を調整できます。",
       builtin: "組み込みツール",
-      browserOperations: { browser_download: 'ダウンロードを開始', browser_downloads: 'ダウンロード履歴を表示' },
       builtinConnections: {
         skills: "スキルとエキスパートの管理",
         browser: "組み込みブラウザ",

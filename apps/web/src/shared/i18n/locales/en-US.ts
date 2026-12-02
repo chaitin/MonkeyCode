@@ -708,7 +708,6 @@ export default {
     tools: {
       label: 'Connectors', title: 'Choose connectors for this conversation', hint: 'Choose connectors, then expand one to adjust its operations. Built-in tools handle files, commands, and other tasks.', search: 'Search connectors or tools',
       builtin: 'Built-in tools', connections: 'Connectors', connectionCount: '{{count}} connections', empty: 'No connectors yet. Add one in settings.', manage: 'Manage connectors',
-      browserOperations: { browser_download: 'Start download', browser_downloads: 'View download records' },
       builtinConnections: { browser: 'Built-in browser', canvas: 'Built-in canvas', media: 'Built-in media', skills: 'Skill and expert management' },
       back: 'Back to connectors', availableTools: 'Available tools', searchOperations: 'Search tools', noAvailableTools: 'No tools available',
       toolCount_one: '{{count}} tool', toolCount_other: '{{count}} tools',

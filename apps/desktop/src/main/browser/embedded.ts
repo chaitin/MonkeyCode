@@ -12,7 +12,7 @@ import { BrowserPageController, type Cdp } from '../../../../browser-extension/s
 import { embeddedBrowserPages, closeEmbeddedBrowserPage, restoreEmbeddedBrowserPages, openEmbeddedBrowserPage } from './research.ts'
 
 export const EMBEDDED_CONNECTION = BROWSER_BUILTIN_CONNECTION_ID
-export const EMBEDDED_TOOLS: BrowserToolName[] = ['browser_tabs', 'browser_close_tab', 'browser_snapshot', 'browser_screenshot', 'browser_navigate', 'browser_click', 'browser_hover', 'browser_drag', 'browser_select', 'browser_read', 'browser_evaluate', 'browser_fill', 'browser_press_key', 'browser_scroll', 'browser_wait', 'browser_frames', 'browser_dialogs', 'browser_handle_dialog', 'browser_file_inputs', 'browser_upload', 'browser_upload_files', 'browser_download', 'browser_downloads', 'browser_cancel_download']
+export const EMBEDDED_TOOLS: BrowserToolName[] = ['browser_tabs', 'browser_close_tab', 'browser_snapshot', 'browser_screenshot', 'browser_navigate', 'browser_click', 'browser_hover', 'browser_drag', 'browser_select', 'browser_read', 'browser_evaluate', 'browser_fill', 'browser_press_key', 'browser_scroll', 'browser_wait', 'browser_frames', 'browser_dialogs', 'browser_handle_dialog', 'browser_file_inputs', 'browser_upload', 'browser_upload_files', 'browser_download', 'browser_list_downloads', 'browser_cancel_download']
 export interface EmbeddedBrowserControl {
   readonly connectionId: string
   readonly tools: BrowserToolName[]
@@ -143,7 +143,7 @@ export class EmbeddedBrowser extends EventEmitter implements EmbeddedBrowserCont
     }
     if (request.expiresAt !== undefined) entry.controller.renew(request.expiresAt, request.revision)
     const signal = AbortSignal.any([options.signal ?? new AbortController().signal, AbortSignal.timeout(Math.max(1, Math.min(options.timeoutMs ?? 30_000, request.deadline - Date.now())))])
-    if (['browser_download', 'browser_downloads', 'browser_cancel_download'].includes(request.tool)) {
+    if (['browser_download', 'browser_list_downloads', 'browser_cancel_download'].includes(request.tool)) {
       const page = await entry.controller.prepareCommand(request.tool, request.revision, request.deadline, signal)
       if (this.entries.get(id) !== entry) throw new BrowserControlError('tab_not_granted')
       let data
@@ -151,7 +151,7 @@ export class EmbeddedBrowser extends EventEmitter implements EmbeddedBrowserCont
         const target = this.pagesFor(scope).find(page => page.contents.id === entry!.controller.tabId)
         if (!target) throw new BrowserControlError('tab_not_granted')
         data = await entry.downloads.start(id, target.contents, String(request.args.url), typeof request.args.filename === 'string' ? request.args.filename : undefined, signal, download => this.emit('event', scope, { kind: 'download', grantId: id, download }))
-      } else if (request.tool === 'browser_downloads') data = entry.downloads.list(id)
+      } else if (request.tool === 'browser_list_downloads') data = entry.downloads.list(id)
       else data = entry.downloads.cancel(id, String(request.args.downloadId))
       return { page, data }
     }

@@ -91,7 +91,6 @@ export default {
       back: "العودة إلى الموصلات",
       beforeStart: "أداة الملفات والتعليمات تُستخدم وفقًا للوضع الحالي للإذن. يمكنك تعديل أدوات فردية هنا بعد بدء المحادثة.",
       builtin: "أدوات مدمجة",
-      browserOperations: { browser_download: 'بدء التنزيل', browser_downloads: 'عرض سجل التنزيلات' },
       builtinConnections: {
         skills: "إدارة المهارات والخبراء",
         browser: "متصفح مدمج",

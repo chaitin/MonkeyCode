@@ -233,7 +233,7 @@ app.whenReady().then(async () => {
     const waitDownload = async (id: string, state: BrowserDownload['state']) => {
       const deadline = Date.now() + 10_000
       while (Date.now() < deadline) {
-        const result = ((await call('browser_downloads')).data as BrowserDownload[]).find(item => item.id === id)
+        const result = ((await call('browser_list_downloads')).data as BrowserDownload[]).find(item => item.id === id)
         if (result?.state === state) return result
         await new Promise(resolve => setTimeout(resolve, 20))
       }

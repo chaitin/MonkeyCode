@@ -299,14 +299,14 @@ try {
   assert.equal(operations.uploads.list('test-session', tab.id).length, 1, 'path uploads leave no reusable staged handle')
   const download = (await tool('browser_download', { tabId: tab.id, url: url + 'download', filename: 'monkeyai-fixture.csv' })).structuredContent.data
   const completed = await until(async () => {
-    const downloads = (await tool('browser_downloads', { tabId: tab.id })).structuredContent.data
+    const downloads = (await tool('browser_list_downloads', { tabId: tab.id })).structuredContent.data
     return downloads.find(item => item.id === download.id && item.state === 'complete' && item.path)
   }, 'authenticated download')
   assert.ok(completed.path.startsWith(join(directory, 'downloads')))
   assert.equal(readFileSync(completed.path, 'utf8'), 'SIGNED-IN,DOWNLOAD-FIXTURE')
   const slow = (await tool('browser_download', { tabId: tab.id, url: url + 'slow-download', filename: 'slow-fixture.bin' })).structuredContent.data
   await tool('browser_cancel_download', { tabId: tab.id, downloadId: slow.id })
-  await until(async () => (await tool('browser_downloads', { tabId: tab.id })).structuredContent.data.some(item => item.id === slow.id && item.state === 'interrupted'), 'download cancellation')
+  await until(async () => (await tool('browser_list_downloads', { tabId: tab.id })).structuredContent.data.some(item => item.id === slow.id && item.state === 'interrupted'), 'download cancellation')
   const screenshot = await tool('browser_screenshot', { tabId: tab.id })
   assert.ok(screenshot.content.some(block => block.type === 'image'))
   const destination = join(artifacts, 'browser.jpg')

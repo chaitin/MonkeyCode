@@ -732,7 +732,7 @@ export class BrowserService extends EventEmitter {
           this.changed(scope.sessionId)
           dispatched = true
           // Filter on the host so existing extensions still receive their original list request.
-          const wireArgs = name === 'browser_downloads' ? { tabId: args.tabId } : args
+          const wireArgs = name === 'browser_list_downloads' ? { tabId: args.tabId } : args
           const result = await this.request(target, { kind: 'execute', operationId, grantId: target.tab.id, revision: target.tab.revision, tool: name, args: wireArgs, deadline, expiresAt: target.tab.expiresAt, ...(files ? { files } : {}) }, { signal: combined, timeoutMs: Math.max(1, deadline - Date.now()) })
           upload?.retain()
           if (!result.page) throw new BrowserControlError('invalid_bridge_message', '', browserToolAccess(name) === 'interact')
@@ -746,7 +746,7 @@ export class BrowserService extends EventEmitter {
           if (!explicitTab) this.rememberConnection(scope, target.tab.connectionId)
           if (name === 'browser_close_tab') this.revokeTarget(target, 'tab_closed')
           if (name === 'browser_handle_dialog') delete target.recoverySnapshot
-          if (name === 'browser_downloads' && Array.isArray(result.data)) {
+          if (name === 'browser_list_downloads' && Array.isArray(result.data)) {
             target.tab.downloads = result.data
             if (args.downloadId !== undefined) result.data = result.data.filter(item => item?.id === args.downloadId)
           }

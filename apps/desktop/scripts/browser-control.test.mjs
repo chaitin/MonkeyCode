@@ -180,11 +180,11 @@ for (const closeTab of [true, false]) test('外部浏览器续读中断：' + (c
 
 test('built-in download tools pass MCP capability checks and keep receipts, progress and cancellation scoped', async t => {
   const embedded = new Embedded()
-  embedded.tools.push('browser_download', 'browser_downloads', 'browser_cancel_download')
+  embedded.tools.push('browser_download', 'browser_list_downloads', 'browser_cancel_download')
   const download = { id: 'download1', name: 'report.pdf', state: 'in_progress', receivedBytes: 0, totalBytes: 100 }
   embedded.action = async request => {
     if (request.tool === 'browser_download') return { page, data: { ...download } }
-    if (request.tool === 'browser_downloads') return { page, data: [{ ...download }, { ...download, id: 'download2' }] }
+    if (request.tool === 'browser_list_downloads') return { page, data: [{ ...download }, { ...download, id: 'download2' }] }
     if (request.tool === 'browser_cancel_download') { download.state = 'interrupted'; download.error = 'cancelled'; return { page, data: { ...download } } }
     return { page, data: {} }
   }
@@ -196,8 +196,8 @@ test('built-in download tools pass MCP capability checks and keep receipts, prog
   assert.equal((await f.call('browser_download', args, 'download')).outcome, 'succeeded')
   await f.call('browser_download', args, 'download')
   assert.equal(embedded.calls.filter(call => call.request.tool === 'browser_download').length, 1)
-  assert.equal((await f.call('browser_downloads', { tabId: tab.id }, 'progress')).data[0].state, 'in_progress')
-  const status = id => f.call('browser_downloads', { tabId: tab.id, downloadId: id }, 'status-' + id)
+  assert.equal((await f.call('browser_list_downloads', { tabId: tab.id }, 'progress')).data[0].state, 'in_progress')
+  const status = id => f.call('browser_list_downloads', { tabId: tab.id, downloadId: id }, 'status-' + id)
   assert.deepEqual((await status('download2')).data.map(item => item.id), ['download2'])
   assert.deepEqual((await status('missing')).data, [])
   assert.equal(f.live()[0].downloads.length, 2)

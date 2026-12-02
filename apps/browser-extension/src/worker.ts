@@ -214,11 +214,11 @@ async function handle(request: BrowserBridgeRequest): Promise<BrowserWireResult>
     try {
       await saveJournal() // An acknowledged intent must exist before sending page input.
       let result: BrowserWireResult
-      if (['browser_close_tab', 'browser_focus_tab', 'browser_download', 'browser_downloads', 'browser_cancel_download'].includes(name)) {
+      if (['browser_close_tab', 'browser_focus_tab', 'browser_download', 'browser_list_downloads', 'browser_cancel_download'].includes(name)) {
         const page = await controller.prepareCommand(name, revision, deadline, abort.signal)
         if (name === 'browser_download') {
           result = { page, data: await downloads.start(grantId, String(args.url), typeof args.filename === 'string' ? args.filename : undefined, abort.signal) }
-        } else if (name === 'browser_downloads') {
+        } else if (name === 'browser_list_downloads') {
           result = { page, data: await downloads.list(grantId) }
         } else if (name === 'browser_cancel_download') {
           result = { page, data: await downloads.cancel(grantId, String(args.downloadId)) }
