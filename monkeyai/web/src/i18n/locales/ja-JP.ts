@@ -2233,6 +2233,7 @@ export const jaJP = {
       batchExit: "一括操作を終了",
       batchSelected: "{{count}} 件を選択中",
       batchSelectAll: "すべて選択",
+      batchSelectAllFiles: "すべてのファイルを選択",
       batchClear: "クリア",
       batchMove: "移動",
       batchMoveTitle: "フォルダへ移動",

@@ -2204,6 +2204,7 @@ export const zhCN = {
       batchExit: "退出批量",
       batchSelected: "已选择 {{count}} 项",
       batchSelectAll: "全选",
+      batchSelectAllFiles: "全选文件",
       batchClear: "清空",
       batchMove: "移动到",
       batchMoveTitle: "移动到文件夹",

@@ -2251,6 +2251,7 @@ export const deDE = {
       batchExit: "Stapelmodus beenden",
       batchSelected: "{{count}} ausgewählt",
       batchSelectAll: "Alle auswählen",
+      batchSelectAllFiles: "Alle Dateien auswählen",
       batchClear: "Abwählen",
       batchMove: "Verschieben",
       batchMoveTitle: "In Ordner verschieben",

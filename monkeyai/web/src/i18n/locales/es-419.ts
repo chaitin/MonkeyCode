@@ -2244,6 +2244,7 @@ export const es419 = {
       batchExit: "Salir de selección",
       batchSelected: "{{count}} seleccionados",
       batchSelectAll: "Seleccionar todo",
+      batchSelectAllFiles: "Seleccionar todos los archivos",
       batchClear: "Desmarcar",
       batchMove: "Mover",
       batchMoveTitle: "Mover a carpeta",

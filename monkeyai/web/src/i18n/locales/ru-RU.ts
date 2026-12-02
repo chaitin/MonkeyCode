@@ -2249,6 +2249,7 @@ export const ruRU = {
       batchExit: "Выйти из выбора",
       batchSelected: "Выбрано: {{count}}",
       batchSelectAll: "Выбрать всё",
+      batchSelectAllFiles: "Выбрать все файлы",
       batchClear: "Снять выбор",
       batchMove: "Переместить",
       batchMoveTitle: "Переместить в папку",

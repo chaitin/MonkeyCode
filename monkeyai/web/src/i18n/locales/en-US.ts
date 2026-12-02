@@ -2303,6 +2303,7 @@ export const enUS = {
       batchExit: "Exit batch",
       batchSelected: "{{count}} selected",
       batchSelectAll: "Select all",
+      batchSelectAllFiles: "Select all files",
       batchClear: "Clear",
       batchMove: "Move to",
       batchMoveTitle: "Move to folder",

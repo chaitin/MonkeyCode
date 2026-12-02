@@ -2222,6 +2222,7 @@ export const koKR = {
       batchExit: "일괄 작업 종료",
       batchSelected: "{{count}}개 선택됨",
       batchSelectAll: "모두 선택",
+      batchSelectAllFiles: "모든 파일 선택",
       batchClear: "선택 해제",
       batchMove: "이동",
       batchMoveTitle: "폴더로 이동",

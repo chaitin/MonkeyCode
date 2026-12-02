@@ -2254,6 +2254,7 @@ export const frFR = {
       batchExit: "Quitter la sélection",
       batchSelected: "{{count}} sélectionnés",
       batchSelectAll: "Tout sélectionner",
+      batchSelectAllFiles: "Sélectionner tous les fichiers",
       batchClear: "Désélectionner",
       batchMove: "Déplacer",
       batchMoveTitle: "Déplacer vers un dossier",

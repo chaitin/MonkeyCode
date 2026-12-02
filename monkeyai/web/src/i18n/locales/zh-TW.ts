@@ -2200,6 +2200,7 @@ export const zhTW = {
       batchExit: "結束批次",
       batchSelected: "已選擇 {{count}} 項",
       batchSelectAll: "全選",
+      batchSelectAllFiles: "全選檔案",
       batchClear: "清除",
       batchMove: "移動到",
       batchMoveTitle: "移動到資料夾",

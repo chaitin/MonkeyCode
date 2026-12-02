@@ -322,16 +322,18 @@ export default function KbDetailPage() {
     setBatchDeleteOpen(false)
     setBatchMoveOpen(false)
   }
-  const visibleDocumentIds = useMemo(() => {
+  const { visibleDocumentIds, visibleFileIds } = useMemo(() => {
     const ids: string[] = []
+    const fileIds: string[] = []
     const visit = (items: KbDocument[]) => {
       items.forEach((item) => {
         ids.push(item.id)
+        if (item.node_type !== "folder") fileIds.push(item.id)
         if (item.children?.length) visit(item.children)
       })
     }
     visit(visibleDocuments)
-    return ids
+    return { visibleDocumentIds: ids, visibleFileIds: fileIds }
   }, [visibleDocuments])
   const toggleBatchDocument = (id: string) => {
     setBatchSelectedIds((current) => toggleKbSelection(documents, current, id))
@@ -600,6 +602,7 @@ export default function KbDetailPage() {
             <span className="text-sm text-muted-foreground">{t("pages.knowledgeBases.batchSelected", { count: batchSelectedIds.length })}</span>
             <div className="flex gap-2">
               <Button type="button" variant="outline" size="sm" disabled={!visibleDocumentIds.length || batchPending} onClick={() => setBatchSelectedIds(visibleDocumentIds)}>{t("pages.knowledgeBases.batchSelectAll")}</Button>
+              <Button type="button" variant="outline" size="sm" disabled={!visibleFileIds.length || batchPending} onClick={() => setBatchSelectedIds(visibleFileIds)}>{t("pages.knowledgeBases.batchSelectAllFiles")}</Button>
               <Button type="button" variant="outline" size="sm" disabled={!batchSelectedIds.length || batchPending} onClick={() => setBatchSelectedIds([])}>{t("pages.knowledgeBases.batchClear")}</Button>
               <Button type="button" variant="outline" size="sm" disabled={!batchSelectedIds.length || batchPending} onClick={() => { setBatchMoveParentId(""); setBatchMoveOpen(true) }}>{t("pages.knowledgeBases.batchMove")}</Button>
               <Button type="button" variant="outline" size="sm" disabled={!batchSelectedIds.length || batchPending} onClick={() => void submitBatch("restudy")}>{t("pages.knowledgeBases.retryLearning")}</Button>

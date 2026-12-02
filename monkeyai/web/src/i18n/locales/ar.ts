@@ -2221,6 +2221,7 @@ export const ar = {
       batchExit: "إنهاء التحديد",
       batchSelected: "المحدد: {{count}}",
       batchSelectAll: "تحديد الكل",
+      batchSelectAllFiles: "تحديد جميع الملفات",
       batchClear: "إلغاء التحديد",
       batchMove: "نقل",
       batchMoveTitle: "نقل إلى مجلد",
