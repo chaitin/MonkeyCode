@@ -101,7 +101,8 @@ export class ToolSearchIndex {
       expanded = false
       for (const call of available) if (call.parentToolCallId && ids.has(call.parentToolCallId) && !ids.has(call.id)) { ids.add(call.id); expanded = true }
     }
-    const calls = available.filter(call => ids.has(call.id))
+    const calls = available.filter(call => ids.has(call.id)).map(call =>
+      call.deferredDetail ? previous?.calls.find(saved => saved.id === call.id && !saved.deferredDetail) ?? call : call)
     // 部分历史投影尚无对应卡片时，不用空投影抹掉已读到的记录。
     if (ids.size && !calls.length) return
     if (previous && previous.calls.length === calls.length && calls.every((call, index) => call === previous.calls[index])) {

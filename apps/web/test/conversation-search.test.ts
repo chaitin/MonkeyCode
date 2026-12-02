@@ -103,6 +103,19 @@ async function fixture(t: TestContext) {
   }
 }
 
+test('折叠预览不能覆盖可搜索的完整步骤和工具输出', async t => {
+  const f = await fixture(t)
+  const history = new f.search.ConversationSearchHistory()
+  const reply = message('reply', '完成', 1, 'assistant')
+  const full = { ...reply, parts: [{ type: 'text' as const, text: '过程关键词' }, { type: 'tool_call' as const, toolCallId: 'call' }, ...reply.parts] }
+  const tool = { id: 'call', name: 'Bash', title: '命令', kind: 'execute' as const, status: 'completed' as const, startedAt: 1, output: '输出关键词' }
+  history.add({ ...page([full]), toolCalls: { call: tool } }, null)
+  const folded = { ...reply, deferredSteps: 2 }
+  assert.equal(history.hits('过程关键词', [folded]).length, 1)
+  assert.equal(history.hits('输出关键词', [folded]).length, 1)
+  assert.equal(history.hits('输出关键词', [full], true, 1, undefined, { call: { ...tool, output: undefined, deferredDetail: true } }).length, 1)
+})
+
 test('literal Unicode matching counts repeated occurrences and overlays current text', async t => {
   const f = await fixture(t)
   const history = new f.search.ConversationSearchHistory()

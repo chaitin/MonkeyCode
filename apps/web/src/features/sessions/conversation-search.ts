@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享 Unicode 匹配位置。 依赖历史分页、共享可见文字解析、工具语义索引与消息版本。
- * [OUTPUT]: 逐条产出命中，支持暂停和继续匹配；切换语言复用已验证的路径及历史分页。
+ * [OUTPUT]: 逐条产出命中，支持暂停和继续匹配；折叠预览不覆盖完整历史，切换语言复用已验证的路径及历史分页。
  * [POS]: 对话内查找的计算与历史缓存；不修改会话显示区间，也不渲染历史消息。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -128,7 +128,7 @@ export class ConversationSearchHistory {
       liveIds.add(message.id)
       const saved = records.get(message.id)
       const eventSeq = message.lastUpdate?.eventSeq ?? liveRevision
-      if (saved && saved.eventSeq > eventSeq) continue
+      if (saved && (message.deferredSteps || saved.eventSeq > eventSeq)) continue
       this.tools.upsert(message, liveTools, eventSeq, saved ? { cursor: saved.cursor, direction: saved.direction } : { cursor: null, direction: 'older' })
       const source = searchSource(message)
       if (sameSource(saved?.source, source)) { this.prepareFiles(saved!, message, message.id !== streamingId); continue }
