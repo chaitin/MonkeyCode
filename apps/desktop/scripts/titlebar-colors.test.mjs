@@ -25,7 +25,7 @@ const { titleBarOverlayColors, TITLE_BAR_COLOR_SOURCES } = module.exports
 const legacyModule = { exports: {} }
 const legacySource = readFileSync(new URL('../../desktop-win7/src/adapters/platform.ts', import.meta.url), 'utf8')
 new Function('require', 'exports', 'module', compile(legacySource))(name => {
-  const mocks = { electron: {}, ws: { default: class {} }, '../features': { features: {} }, './fetch': {}, './protocol': {}, './frames': {} }
+  const mocks = { electron: {}, ws: class {}, '../features': { features: {} }, './fetch': {}, './protocol': {}, './frames': {} }
   if (!(name in mocks)) throw new Error('Unexpected platform dependency: ' + name)
   return mocks[name]
 }, legacyModule.exports, legacyModule)

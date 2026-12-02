@@ -131,7 +131,7 @@ for (const backend of ['modern', 'legacy']) test(`${backend} 工作台按逻辑�
     const source = readFileSync(new URL('../../desktop-win7/src/adapters/platform.ts', import.meta.url), 'utf8')
     const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
     const exports = {}
-    new Function('require', 'exports', code)(id => id === 'electron' ? electron : id === '../features' ? { features: {} } : {}, exports)
+    new Function('require', 'exports', code)(id => id === 'electron' ? electron : id === 'ws' ? class {} : id === '../features' ? { features: {} } : {}, exports)
     platform = exports.platform
   }
   const main = window(1), popup = window(2)

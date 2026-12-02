@@ -72,6 +72,8 @@ function fixture(remote = false, attach = true) {
     './browser/annotations': { BrowserAnnotationFiles: class {} },
     './browser/workspace-state': loadModule(join(desktop, 'browser/workspace-state.ts'), { '@monkeyai/host-bridge': bridge }),
     './html-preview-host': { HtmlPreviewHost },
+    './html-preview': loadModule(join(desktop, 'html-preview.ts')),
+    './browser/import-dialog': { browserFileAction: () => assert.fail('工作区生命周期测试不应导入浏览器数据') },
     './office-preview-host': { OfficePreviewHost },
     './office-preview-cache': { startCacheSweep() {} },
     './files': { remoteHtmlResources: () => async () => new Response('asset'), remoteOfficeSource: async () => ({ size: 10, fingerprint: 'test', download: async () => {}, assertCurrent() {} }) },
