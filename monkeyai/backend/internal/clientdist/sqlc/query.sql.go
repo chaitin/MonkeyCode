@@ -10,7 +10,7 @@ import (
 )
 
 const activate = `-- name: Activate :execrows
-UPDATE client_dist_state SET previous=active,active=$1::uuid,revision=revision+1 WHERE singleton AND revision=$2
+UPDATE client_distribution SET previous=active,active=$1::uuid,revision=revision+1 WHERE singleton AND revision=$2
 `
 
 type ActivateParams struct {
@@ -27,7 +27,7 @@ func (q *Queries) Activate(ctx context.Context, arg ActivateParams) (int64, erro
 }
 
 const downloads = `-- name: Downloads :one
-SELECT (CASE WHEN mode='online' THEN $1::jsonb ELSE coalesce(r.downloads,'{}'::jsonb) END)::jsonb FROM client_dist_state s LEFT JOIN client_releases r ON r.id=s.active WHERE singleton
+SELECT (CASE WHEN mode='online' THEN $1::jsonb ELSE coalesce(r.downloads,'{}'::jsonb) END)::jsonb FROM client_distribution s LEFT JOIN client_releases r ON r.id=s.active WHERE singleton
 `
 
 func (q *Queries) Downloads(ctx context.Context, dollar_1 []byte) ([]byte, error) {
@@ -69,7 +69,7 @@ func (q *Queries) InsertRelease(ctx context.Context, arg InsertReleaseParams) er
 }
 
 const readState = `-- name: ReadState :one
-SELECT s.mode,s.destination,s.revision,coalesce(s.active::text,'')::text AS active_id,coalesce(s.previous::text,'')::text AS previous_id,coalesce(r.version,'')::text AS version,s.secret FROM client_dist_state s LEFT JOIN client_releases r ON r.id=s.active WHERE singleton
+SELECT s.mode,s.destination,s.revision,coalesce(s.active::text,'')::text AS active_id,coalesce(s.previous::text,'')::text AS previous_id,coalesce(r.version,'')::text AS version,s.secret FROM client_distribution s LEFT JOIN client_releases r ON r.id=s.active WHERE singleton
 `
 
 type ReadStateRow struct {
@@ -115,7 +115,7 @@ func (q *Queries) ReleaseConflict(ctx context.Context, arg ReleaseConflictParams
 }
 
 const rollbackRelease = `-- name: RollbackRelease :execrows
-UPDATE client_dist_state SET active=previous,previous=active,revision=revision+1 WHERE singleton AND revision=$1 AND previous IS NOT NULL
+UPDATE client_distribution SET active=previous,previous=active,revision=revision+1 WHERE singleton AND revision=$1 AND previous IS NOT NULL
 `
 
 func (q *Queries) RollbackRelease(ctx context.Context, revision int64) (int64, error) {
@@ -127,7 +127,7 @@ func (q *Queries) RollbackRelease(ctx context.Context, revision int64) (int64, e
 }
 
 const saveState = `-- name: SaveState :execrows
-UPDATE client_dist_state SET mode=$1,destination=$2,secret=$3,revision=revision+1 WHERE singleton AND revision=$4
+UPDATE client_distribution SET mode=$1,destination=$2,secret=$3,revision=revision+1 WHERE singleton AND revision=$4
 `
 
 type SaveStateParams struct {
@@ -151,7 +151,7 @@ func (q *Queries) SaveState(ctx context.Context, arg SaveStateParams) (int64, er
 }
 
 const source = `-- name: Source :one
-SELECT mode,coalesce(r.root_url,'')::text AS root FROM client_dist_state s LEFT JOIN client_releases r ON r.id=s.active WHERE singleton
+SELECT mode,coalesce(r.root_url,'')::text AS root FROM client_distribution s LEFT JOIN client_releases r ON r.id=s.active WHERE singleton
 `
 
 type SourceRow struct {

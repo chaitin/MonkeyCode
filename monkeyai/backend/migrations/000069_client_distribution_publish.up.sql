@@ -8,9 +8,9 @@ CREATE TABLE client_releases (
     actor uuid REFERENCES users(id) ON DELETE SET NULL, created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX client_releases_identity ON client_releases(publisher, release_id);
-CREATE TABLE client_dist_state (
+CREATE TABLE client_distribution (
     singleton boolean PRIMARY KEY CHECK (singleton), mode text NOT NULL DEFAULT 'online' CHECK (mode IN ('online','offline')),
     destination jsonb NOT NULL DEFAULT '{"kind":"instance"}', secret bytea,
     active uuid REFERENCES client_releases(id), previous uuid REFERENCES client_releases(id), revision bigint NOT NULL DEFAULT 1
 );
-INSERT INTO client_dist_state(singleton) VALUES(true);
+INSERT INTO client_distribution(singleton) VALUES(true);
