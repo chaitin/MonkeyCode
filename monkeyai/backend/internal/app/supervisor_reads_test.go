@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -92,6 +93,27 @@ func TestSupervisorSharedReads(t *testing.T) {
 		get("HEAD", p, "lead", 403)
 	}
 	get("GET", "/users/"+outsider, "lead", 404)
+	t.Run("后台 OpenAPI 下载", func(t *testing.T) {
+		const path = "/openapi/admin.yaml"
+		want, err := os.ReadFile("../../api/admin.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for who, status := range map[string]int{"admin": 200, "lead": 200, "ordinary": 403, "": 401, "invalid-session": 401} {
+			req := httptest.NewRequest(http.MethodGet, "/api/admin/v1"+path, nil)
+			if who != "" {
+				req.AddCookie(&http.Cookie{Name: "monkeyai_session", Value: who})
+			}
+			res := httptest.NewRecorder()
+			h.ServeHTTP(res, req)
+			if res.Code != status {
+				t.Fatalf("%q: 状态码 %d，期望 %d", who, res.Code, status)
+			}
+			if status == 200 && (!bytes.Equal(res.Body.Bytes(), want) || res.Header().Get("Content-Type") != "application/yaml" || res.Header().Get("Content-Disposition") != `attachment; filename="admin.yaml"` || res.Header().Get("Cache-Control") != "private, no-store") {
+				t.Fatalf("%q: 下载的文件内容或响应头不符合约定", who)
+			}
+		}
+	})
 	for _, test := range [][2]string{{"GET", "/groups/"}, {"GET", "/me"}, {"PATCH", "/users/" + outsider}, {"DELETE", "/groups/test"}, {"PUT", "/groups/test/supervisors"}, {"POST", "/license/import"}, {"POST", "/license/downgrade"}} {
 		get(test[0], test[1], "lead", 403)
 	}
