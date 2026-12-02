@@ -2181,7 +2181,7 @@ export const es419 = {
       imageModelUnavailable: "The knowledge base vision model is not configured or is disabled. Other file types can still be imported.",
       imageModelRequired: "The knowledge base vision model is not configured. Contact an administrator.",
       importDescription: "Supports TXT, Markdown, HTML, SVG, CSV, Office, PDF and JPEG/JPG/PNG/WebP, up to 100 MiB (PDF/Office), 100 MiB (JPEG/PNG/WebP), 16 MiB (TXT/Markdown/HTML/SVG/CSV) per file. Images use a vision LLM for descriptions and visible text. Image and Office/PDF derived content is read-only. Leaving the page discards unfinished imports.",
-      importUnsupported: "DOC y PPT no son compatibles.",
+      importUnsupported: "Formato no compatible. Convierte los archivos antiguos de Office a .xlsx, .pptx o .docx antes de subirlos.",
       importSize: "Selecciona un archivo no vacío de hasta 100 MiB (PDF/Office), 100 MiB (JPEG/PNG/WebP), 16 MiB (TXT/Markdown/HTML/SVG/CSV).",
       importInvalidResult: "Resultado de conversión inválido.",
       importTimeout: "Se agotó el tiempo. Vuelve a importar el archivo.",

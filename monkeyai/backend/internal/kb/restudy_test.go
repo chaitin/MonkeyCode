@@ -35,6 +35,12 @@ func testBatchRestudyRoute(t *testing.T, ownership string) {
 		return doc.String("id")
 	}
 	docID := create(kbID, "document")
+	if _, err := pool.Exec(ctx, `INSERT INTO knowledge_base_chunks(kb_id,document_id,chunk_index,content) VALUES($1,$2,0,'old chunk')`, kbID, docID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE knowledge_base_documents SET chunk_count=1,status='learned' WHERE id=$1`, docID); err != nil {
+		t.Fatal(err)
+	}
 	folderID := create(kbID, "folder")
 	foreignID := create(createKB(), "document")
 	missingID := resource.ID()
@@ -70,6 +76,18 @@ func testBatchRestudyRoute(t *testing.T, ownership string) {
 	var jobs int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM knowledge_base_learning_jobs WHERE document_id=$1 AND status IN ('pending','running')`, docID).Scan(&jobs); err != nil || jobs != 1 {
 		t.Fatalf("expected one active job: %d %v", jobs, err)
+	}
+	var operation string
+	if err := pool.QueryRow(ctx, `SELECT operation FROM knowledge_base_learning_jobs WHERE document_id=$1 AND status='pending'`, docID).Scan(&operation); err != nil || operation != OperationRelearn {
+		t.Fatalf("operation=%s err=%v", operation, err)
+	}
+	document, err := s.GetDocument(ctx, docID)
+	if err != nil || document.String("status") != "pending" || objectInt64(document["chunk_count"]) != 0 {
+		t.Fatalf("document=%v err=%v", document, err)
+	}
+	chunks, err := s.ListChunks(ctx, docID)
+	if err != nil || len(chunks) != 0 {
+		t.Fatalf("stale chunks=%v err=%v", chunks, err)
 	}
 	foreign, err := s.GetDocument(ctx, foreignID)
 	if err != nil || fmt.Sprint(foreign["revision"]) != "1" {

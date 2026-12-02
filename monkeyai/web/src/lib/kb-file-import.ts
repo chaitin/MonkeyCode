@@ -1,4 +1,4 @@
-export const knowledgeFileAccept = ".txt,.md,.markdown,.html,.htm,.svg,.csv,.docx,.xls,.xlsx,.pptx,.pdf,.jpg,.jpeg,.png,.webp"
+export const knowledgeFileAccept = ".txt,.md,.markdown,.html,.htm,.svg,.csv,.docx,.xlsx,.pptx,.pdf,.jpg,.jpeg,.png,.webp"
 export type ImportStage = "uploading" | "converting" | "saving" | "completed" | "failed" | "canceled"
 type ImportReply = {
   status: "pending" | "completed" | "failed"

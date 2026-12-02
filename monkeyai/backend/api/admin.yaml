@@ -125,7 +125,7 @@ paths:
                         api_key_configured: {type: boolean}
                         enabled: {type: boolean}
                         embedding_config: {type: object, properties: {dimension: {type: integer}}}
-                        advanced_config: {type: object, properties: {max_output_tokens: {type: integer}}}
+                        advanced_config: {type: object, properties: {max_output_tokens: {type: integer}, concurrency: {type: integer, minimum: 1, maximum: 10, default: 1}}}
   /api/admin/v1/kb-models/{kind}:
     put:
       summary: 保存知识库模型配置
@@ -146,6 +146,7 @@ paths:
                 protocol: {type: string, enum: [openai_chat_completions, openai_responses, anthropic, openai_embeddings]}
                 proxy_id: {type: string}
                 max_output_tokens: {type: integer, minimum: 1, maximum: 65536, description: 视觉模型必填}
+                concurrency: {type: integer, minimum: 1, maximum: 10, description: 视觉模型图片识别并发数，首次配置省略默认1，更新省略保留原值；每个服务进程共用上限}
                 enabled: {type: boolean}
       responses:
         '200': {description: 保存后的脱敏配置}
@@ -11062,7 +11063,7 @@ components:
       properties:
         pending: {type: integer}
         running: {type: integer}
-        failed: {type: integer}
+        failed: {type: integer, description: 当前学习失败且没有待执行或执行中重试任务的文档数；按文档去重，不包含历史失败任务。}
         by_operation:
           type: object
           additionalProperties:

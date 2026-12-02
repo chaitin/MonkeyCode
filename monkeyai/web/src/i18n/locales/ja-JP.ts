@@ -2169,7 +2169,7 @@ export const jaJP = {
       imageModelUnavailable: "The knowledge base vision model is not configured or is disabled. Other file types can still be imported.",
       imageModelRequired: "The knowledge base vision model is not configured. Contact an administrator.",
       importDescription: "Supports TXT, Markdown, HTML, SVG, CSV, Office, PDF and JPEG/JPG/PNG/WebP, up to 100 MiB (PDF/Office), 100 MiB (JPEG/PNG/WebP), 16 MiB (TXT/Markdown/HTML/SVG/CSV) per file. Images use a vision LLM for descriptions and visible text. Image and Office/PDF derived content is read-only. Leaving the page discards unfinished imports.",
-      importUnsupported: "DOC、PPTは対応していません。",
+      importUnsupported: "未対応の形式です。旧 Office ファイルは .xlsx、.pptx、.docx に変換してからアップロードしてください。",
       importSize: "空でない100 MiB (PDF/Office), 100 MiB (JPEG/PNG/WebP), 16 MiB (TXT/Markdown/HTML/SVG/CSV)以下のファイルを選択してください。",
       importInvalidResult: "変換結果が無効です。",
       importTimeout: "変換がタイムアウトしました。再度インポートしてください。",

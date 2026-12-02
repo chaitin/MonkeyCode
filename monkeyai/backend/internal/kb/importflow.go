@@ -17,7 +17,7 @@ import (
 var fileUploads = make(chan struct{}, 1)
 
 var anydocSubmissions = make(chan struct{}, 2)
-var imageSubmissions = make(chan struct{}, 2)
+var imageSubmissions = make(chan struct{}, 10)
 
 func acquireImportSlot(ctx context.Context, slots chan struct{}) (func(), error) {
 	if err := ctx.Err(); err != nil {

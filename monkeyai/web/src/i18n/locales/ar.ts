@@ -2158,7 +2158,7 @@ export const ar = {
       imageModelUnavailable: "The knowledge base vision model is not configured or is disabled. Other file types can still be imported.",
       imageModelRequired: "The knowledge base vision model is not configured. Contact an administrator.",
       importDescription: "Supports TXT, Markdown, HTML, SVG, CSV, Office, PDF and JPEG/JPG/PNG/WebP, up to 100 MiB (PDF/Office), 100 MiB (JPEG/PNG/WebP), 16 MiB (TXT/Markdown/HTML/SVG/CSV) per file. Images use a vision LLM for descriptions and visible text. Image and Office/PDF derived content is read-only. Leaving the page discards unfinished imports.",
-      importUnsupported: "ملفات DOC وPPT غير مدعومة.",
+      importUnsupported: "تنسيق غير مدعوم. حوّل ملفات Office القديمة إلى .xlsx أو .pptx أو .docx قبل رفعها.",
       importSize: "اختر ملفًا غير فارغ لا يتجاوز 100 MiB (PDF/Office), 100 MiB (JPEG/PNG/WebP), 16 MiB (TXT/Markdown/HTML/SVG/CSV).",
       importInvalidResult: "نتيجة التحويل غير صالحة.",
       importTimeout: "انتهت مهلة التحويل. أعد استيراد الملف.",

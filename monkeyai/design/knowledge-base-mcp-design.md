@@ -2,7 +2,7 @@
 
 Agent 当前多格式接入契约及示例见 [Agent 接入说明](knowledge-base-agent-integration.md)。
 
-新增源码能力：JPEG/JPG/PNG 通过视觉 LLM 生成画面描述（含图中文字），支持按描述检索并返回知识库原图。图片格式过滤、检索结果原图引用及新增 `kb_get_document_image` 的方案见 [文件解析方案第 10 节](knowledge-base-file-parsing.md#10-jpegjpgpng-独立文档导入)。下文既有接口清单保留原有能力说明，新增工具与当前 schema 以代码和文件解析方案为准，真实客户端附图验收范围见该方案。
+本文维护 MCP 协议、工具边界与传输限制。文件格式和解析流程统一见 [文件解析方案](knowledge-base-file-parsing.md)，模型来源见 [模型配置](knowledge-base-models.md)。
 
 ## 1. 入口与调用链
 
@@ -47,10 +47,10 @@ Agent 当前多格式接入契约及示例见 [Agent 接入说明](knowledge-bas
 | `kb_delete_document` | doc：文档或文件夹 | 删除节点并取消活跃学习任务；支持 ids（最多 200 项），协作删除提供 expected_revisions；兼容 document_id/expected_revision，批量结果须逐项检查 succeeded/failed |
 | `kb_move_document` | doc：文档或文件夹 | 在同库移动及排序，禁止移入自身或子目录；parent_id 省略或 null 表示根目录，prev_id/next_id 仅用于单项排序；支持 ids 和协作 expected_revisions，兼容 document_id/expected_revision，批量结果须逐项检查 |
 | `kb_restudy_document` | doc：文档 | 要求启用知识库的正文读写权限，取消旧活跃任务后按现有索引状态重新学习；支持 ids，兼容 document_id，文件夹不支持，批量结果须逐项检查 |
-| `kb_upload_file` | doc：文件导入 | 同 Key 二进制上传后携带 import_context；图片需 model_id，LLM 生成画面描述及图中文字并保存；Office/PDF 走 anydoc，文本直接保存 |
+| `kb_upload_file` | doc：文件导入 | 只传 kb_id 获取 upload_url/upload_token，由客户端直传文件；可用 import_context 继续处理；图片使用知识库唯一视觉模型，不传 model_id |
 | `kb_get_file_import_status` | doc：文件导入 | 查询 anydoc 转换并由服务端保存；图片为同步 LLM 解析，不调用此工具 |
 | `kb_get_document_image` | doc：独立图片原件 | 按 kb_id/document_id 校验阅读权限并返回 MCP image 内容块，原图内联最多8 MiB；客户端须支持展示，超限通过已登录网页获取 |
-| `kb_search` | doc：文档分片 | 在可访问知识库中检索，kb_ids 限定范围；自动选择全文或混合检索，top_k 默认 8、最多 20；file_types 可限定 jpg/png，在召回前过滤；图片命中返回 image 元数据并按文档去重。泛化 filters 仍不执行过滤并返回 filters_not_applied，不应依赖它约束结果 |
+| `kb_search` | doc：文档分片 | 在可访问知识库中检索，kb_ids 限定范围；自动选择全文或混合检索，top_k 默认 8、最多 20；file_types 可限定 jpg/png/webp，在召回前过滤；图片命中返回 image 元数据并按文档去重。泛化 filters 仍不执行过滤并返回 filters_not_applied，不应依赖它约束结果 |
 
 所有工具保留原始 schema，并提供 `readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`。annotations 仅为客户端提示，不代替授权。写操作保守标为非幂等；超时或连接中断后先核实实际结果，不盲目重试。批量操作返回 `succeeded/failed`，不能把 HTTP 200 当作全部成功。
 
@@ -60,7 +60,7 @@ Agent 当前多格式接入契约及示例见 [Agent 接入说明](knowledge-bas
 
 1. `kb_list_documents` 定位文档；`kb_get_document` 默认只读取元数据。
 2. `kb_read_document` 按 Unicode 字符读取正文，默认 4000、最多 16000 字符；文件夹没有正文，读取会被拒绝。返回 `document.revision`、`next_offset`、`has_more`、`total_characters`。续读必须传首页的 `expected_revision`，冲突则重读，不能拼接不同版本。
-3. `kb_edit_document` 传 `kb_id`、`document_id`、`expected_revision` 和 `edits: [{old_text,new_text}]`。最多 50 项，编辑文本合计最多 256 KiB；精确匹配不做空白归一化，不接受正则或模糊匹配。仅 `source_type=text` 的文档可编辑；文件、链接文档和文件夹直接拒绝，避免正文与原始附件元数据不一致。
+3. `kb_edit_document` 传 `kb_id`、`document_id`、`expected_revision` 和 `edits: [{old_text,new_text}]`。最多 50 项，编辑文本合计最多 256 KiB；精确匹配不做空白归一化，不接受正则或模糊匹配。按持久化 `file_type` 判断可编辑性，格式规则见文件解析方案；派生正文和文件夹拒绝编辑，避免正文与原始附件元数据不一致。
 4. 所有操作在文档行锁、当前写权限及版本检查后顺序执行，后续操作匹配前一步结果。每个 old_text 必须非空且唯一，new_text 必须显式提供，允许空字符串删除。任一步失败整批回滚，索引和学习任务同样不发生部分更新。
 5. 返回文档元数据和新 revision，不复制全文。`text_not_found`、`ambiguous_match` 指示匹配失败；`document_revision_conflict` 表示旧版本不可写；`precondition_required` 表示必须读取版本。失败位置使用 edits 的零基索引，匹配次数按包含重叠在内的实际位置计数；空 old_text 与合计超限分别报错。参数结构错误（缺少 new_text、多余字段等）返回具体原因，而不是笼统的“工具参数无效”。
 
@@ -84,17 +84,16 @@ REST 文档创建和更新接口（用户端 `/api/v1/kb/{id}/documents[/{docume
 | 请求 | HTTP JSON body 上限 |
 | --- | --- |
 | 默认（包括普通工具、初始化和工具目录） | 1 MiB |
-| `tools/call` → `kb_upload_image` | 139,875,672 字节：100 MiB 原图的 Base64 长度 + 64 KiB JSON 开销 |
+| `tools/call` → `kb_upload_image` / `kb_upload_file` | 139,875,672 字节：100 MiB 原图的 Base64 长度 + 64 KiB JSON 开销 |
 | `tools/call` → `kb_update` | 2,446,680 字节：1 MiB 图标的 Base64 长度 + 1 MiB 元数据开销 |
 
 知识库独立 MCP handler 先按图片上传上限限制读取，再按 method 和工具名检查实际请求大小。超过限制返回 HTTP 400 和 JSON-RPC error；图片格式、解码后大小和像素限制由知识库服务检查。
 
-现有 `POST /api/v1/kb/{id}/images/upload` 接受 multipart/form-data 的 `file` 字段，由客户端读取和上传图片字节，最大 100 MiB。它需要 Agent 登录凭证；只有 MCP Key 的客户端不能直接调用，且纯模型客户端未必具有本地文件读取/上传能力。该通道不等于已实现 MCP 文件引用上传。
+`kb_upload_image` 仅接受 `kb_id` 和不带 data URL 前缀的标准 `data_base64`；成功返回 `name/url/mime_type/size_bytes/markdown`，上传不创建文档或触发学习。由客户端将 Markdown 写入正文，具体权限、格式、存储和清理见 [正文插图上传](knowledge-base-file-parsing.md#正文插图上传)。
 
-Base64 原图 100 MiB 编码后约 133.3 MiB，模型输出、客户端和代理可能远早于服务端限制失败。图标更新的 avatar_base64 同样仅适用于程序化注入。此次未新增任意 URL 下载或本地路径读取，以免暴露 SSRF 或服务端文件读取能力。统一的受限上传会话/文件引用需要结合实际 Agent 的文件访问与凭证通道另行实现。
+文件导入使用 `kb_upload_file` 的完整 `upload_url` 和短期凭证，由客户端直接传输 multipart 字节；凭证用途、失效、重试和回滚规则只在 [文件导入传输契约](knowledge-base-file-parsing.md#mcp-与文件传输) 维护。该凭证不能代替 REST 身份下载原件，也不适用于正文插图上传。
 
-
-程序化客户端上传后可将返回的 Markdown 写入正文；详情见 [知识库图片上传](knowledge-base-image-upload.md)。客户端和反向代理仍需允许对应请求大小及执行时间。
+100 MiB 原图 Base64 编码后约 133.3 MiB，客户端、代理和供应商可能先于服务端限制失败。`avatar_base64` 同样只适用于程序化注入。工具不接受服务端本地路径或任意源站 URL；缺少文件读取/上传能力的纯模型客户端不能仅凭路径完成导入。真实客户端传输与最终展示须单独验收。
 
 ## 4. 返回结果、错误和重试
 
@@ -102,12 +101,14 @@ Base64 原图 100 MiB 编码后约 133.3 MiB，模型输出、客户端和代理
 
 认证、协议及请求大小错误使用 JSON-RPC error。工具业务错误（包括未知工具）返回 `isError=true` 结果，包含 code、message 和 references；内部错误隐藏底层细节并记录诊断日志。
 
-知识库 MCP 不提供持久化 Idempotency-Key 去重保障。写入失败或连接中断后，客户端应根据读取结果、revision 或批量结果确认实际状态，不能把 HTTP 超时等同于没有副作用。协作写入继续遵守 expected_revision / expected_revisions 约束。
+普通 MCP 写操作不提供通用持久化 Idempotency-Key 去重保障；文件导入另按 `upload_key`、文档 ID 和签名上下文去重，见文件解析方案。写入失败或连接中断后，客户端应根据读取结果、revision 或批量结果确认实际状态，不能把 HTTP 超时等同于没有副作用。协作写入继续遵守 expected_revision / expected_revisions 约束。
 
 ## 5. 验证与兼容性
 
-旧工具名称、默认全文响应和个人库所有者可省略版本的旧调用保持兼容；新局部编辑对所有调用者强制版本。旧创建/全文更新仍受 JSON 请求大小限制。分段正文读取限制的是输出量，底层仍读取完整文档；
+工具名称继续保留；正文返回遵循 [Agent 原件读取契约](knowledge-base-file-parsing.md#agent-原件读取契约)，不承诺旧默认全文响应兼容。局部编辑对所有调用者强制版本。旧创建/全文更新仍受 JSON 请求大小限制。分段正文读取限制的是输出量，底层仍读取完整文档。本次整理未重新运行这些测试。
 
-业务测试覆盖 Unicode 分段、越界、匹配歧义（含重叠）、编辑参数/大小、事务回滚、旧版本重放、清空正文、只读权限、元数据省略名称、以及带 Bearer 的 HTTP JSON-RPC 读取。HTTP 使用测试认证器，尚未执行真实模型 Agent 的端到端编辑或二进制上传验证。
+已有测试记录覆盖 Unicode 分段、越界、匹配歧义（含重叠）、编辑参数/大小、事务回滚、旧版本重放、清空正文、只读权限、元数据省略名称、以及带 Bearer 的 HTTP JSON-RPC 读取。HTTP 使用测试认证器，尚未执行真实模型 Agent 的端到端编辑或二进制上传验证。
 
 数据库测试与 HTTP 测试用于证明服务端调用链；不能代替真实 Desktop/Agent 从资源目录获取配置到调用的端到端验证，也不能证明线上代理的 body/timeout 设置正确。线上验证需另外确认 `/mcp/kb` 调用和图片传输。
+
+待同步的描述差异：`mcpfiles.go` 的 `kb_upload_file.description` 仍列出 XLS 并重复 WebP，而同文件返回的 `supported_formats` 已排除 XLS。本文按实际格式校验记录；本次仅整理文档，工具描述尚需随实现修正。

@@ -25,6 +25,7 @@ type knowledgeModelInput struct {
 	Protocol        string `json:"protocol"`
 	ProxyID         string `json:"proxy_id"`
 	MaxOutputTokens int64  `json:"max_output_tokens"`
+	Concurrency     *int   `json:"concurrency,omitempty"`
 	Enabled         *bool  `json:"enabled"`
 }
 
@@ -49,6 +50,16 @@ func knowledgeModel(raw []byte) (model.Model, resource.Object, error) {
 }
 
 func publicKnowledgeModel(object resource.Object) resource.Object {
+	if object.String("kind") == "vision" {
+		config, _ := object["advanced_config"].(map[string]any)
+		if config == nil {
+			config = map[string]any{}
+			object["advanced_config"] = config
+		}
+		if _, ok := config["concurrency"]; !ok {
+			config["concurrency"] = 1
+		}
+	}
 	object["api_key_configured"] = object.String("api_key") != ""
 	delete(object, "api_key")
 	return object
@@ -142,6 +153,9 @@ func validateKnowledgeModel(in *knowledgeModelInput) error {
 		default:
 			return resource.Invalid("视觉模型协议无效")
 		}
+		if in.Concurrency != nil && (*in.Concurrency < 1 || *in.Concurrency > 10) {
+			return resource.Invalid("视觉模型并发数必须为1至10的整数")
+		}
 		if in.MaxOutputTokens < 1 || in.MaxOutputTokens > 65536 {
 			return resource.Invalid("视觉模型输出上限必须为1至65536")
 		}
@@ -169,8 +183,11 @@ func (s *Service) saveKnowledgeModel(ctx context.Context, in knowledgeModelInput
 		return nil, err
 	}
 	var previous model.Model
+	concurrency := 1
 	if exists {
-		previous, _, err = knowledgeModel(raw)
+		var previousObject resource.Object
+		previous, previousObject, err = knowledgeModel(raw)
+		concurrency = knowledgeVisionConcurrency(previousObject)
 		if err != nil {
 			return nil, err
 		}
@@ -216,7 +233,10 @@ func (s *Service) saveKnowledgeModel(ctx context.Context, in knowledgeModelInput
 		object["owner_user_id"] = in.ActorID
 		object["embedding_config"] = resource.Object{"dimension": dimension}
 	} else {
-		object["advanced_config"] = resource.Object{"supports_vision": true, "max_output_tokens": in.MaxOutputTokens}
+		if in.Concurrency != nil {
+			concurrency = *in.Concurrency
+		}
+		object["advanced_config"] = resource.Object{"supports_vision": true, "max_output_tokens": in.MaxOutputTokens, "concurrency": concurrency}
 	}
 	payload, err := json.Marshal(object)
 	if err != nil {

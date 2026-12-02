@@ -1,6 +1,6 @@
 # 百智办公知识库技术设计（按当前实现整理）
 
-> 更新日期：2026-11-11。本文描述当前工作区代码，包含尚未提交的管理端 Markdown 独立文档页。实现事实以路由、业务代码和 SQL 为准；未落地能力及契约差异单列，不作为已交付功能。
+> 整理日期：2026-12-02。本文维护总体架构、学习与检索机制；专题契约见 [知识库文档导航](knowledge-base-README.md)。按当前工作区整理不代表已发布或端到端验收通过。
 
 MCP 相关设计、接口、权限与调用边界统一见 [知识库 MCP 设计](knowledge-base-mcp-design.md)。
 
@@ -13,14 +13,25 @@ MCP 相关设计、接口、权限与调用边界统一见 [知识库 MCP 设计
 | 能力 | 当前实现 |
 | --- | --- |
 | 知识库管理 | 系统/个人知识库、授权、标签、启停、详情、文档统计和索引任务汇总 |
-| 文档输入 | JSON 正文，支持 `text` / `file` 来源及文件元数据；管理端在浏览器读取 TXT、MD、Markdown 文件后提交正文 |
+| 文档输入 | 直接创建文本或统一文件导入；文件保留原件，按格式生成正文，详见文件解析方案 |
 | 文档学习 | PostgreSQL 持久化队列；切分、分词、全文索引、可选向量化；更新和重试重新入队 |
-| 向量模型 | 模型模块支持 embedding 配置、维度探测与在线测试；知识库由后端自动选择可用系统向量模型 |
+| 向量模型 | 知识库配置入口管理向量与视觉模型；绑定及索引维护见下文和模型配置方案 |
 | 检索 | lexical / hybrid 自动选择、weighted RRF、向量失败降级、多知识库召回和文档去重限制 |
 | 管理端查看文档 | 独立路由，Markdown 源码/预览/分屏，保存后重新学习；个人知识库只读 |
-| 第一期未接入 | AnyDoc、原始文件存储、独立 rerank 和向量 ANN 索引 |
+| 尚未提供 | 独立 rerank 和向量 ANN 索引 |
 
 全文检索是基础能力：没有可用向量模型时，文档仍可学习并检索。`embedding_model_id` 和 `embedding_dimension` 是后端维护的索引元数据，当前管理端创建/编辑知识库不提供模型选择器。
+
+```mermaid
+flowchart LR
+    A[选择有权限的知识库] --> B[创建文本或导入文件]
+    B --> C[保存文档与学习任务]
+    C --> D[查看学习状态]
+    D --> E[检索与引用]
+    E --> F[读取正文或原件]
+    D --> G[按权限编辑或重新学习]
+    G --> C
+```
 
 ## 2. 模块与依赖
 
@@ -36,6 +47,13 @@ flowchart LR
     KB --> Worker[Learning Worker]
     Worker --> PG[(PostgreSQL + pgvector)]
     KB --> PG
+    Client --> MCP[MCP]
+    MCP --> KB
+    KB --> Import[文件导入]
+    Import --> AnyDoc[AnyDoc slim]
+    Import --> Storage[私有对象存储]
+    Import --> Vision[知识库视觉模型]
+    Worker --> Vision
     KB --> Model[internal/model EmbedText]
     Worker --> Model
     Model --> Upstream[Embedding 上游]
@@ -60,17 +78,9 @@ flowchart LR
 
 ## 3. 所有权与权限
 
-| 调用端 | 系统知识库 | 本人个人知识库 | 他人分享的个人知识库 |
-| --- | --- | --- | --- |
-| 管理端 | 可管理资源、文档、授权、启停和索引 | 可读取和重新学习文档；不能修改、移动或删除内容 | 可读取和重新学习文档；不能修改、移动或删除内容 |
-| Agent REST | 有访问权限时读取、检索；不可写 | 可创建、更新、删除资源及文档 | 按授权读取、检索；不可写 |
-| MCP | 按有效授权读取、检索及读写文档；不能管理库信息 | 可创建、更新库信息、查看授权、读写文档 | 按有效授权读取、检索及读写文档；不能管理库信息或查看完整授权 |
+授权规则、有效权限合并、撤权及协作冲突统一见 [权限方案](knowledge-base-permissions-design.md)；REST/MCP 调用示例见 [Agent 接入](knowledge-base-agent-integration.md)。内容读写权限不授予库设置、授权或整库删除权限。格式可编辑性与当前用户写权限须同时成立。
 
-- 复用 `resource_access_grants`、`resource_tags` 及已有用户/分组授权判定。权限在服务端校验，UI 隐藏按钮仅用于表达可用操作。
-- 管理端文档、重试、模型切换和索引写路由拒绝个人知识库；资源 CRUD 复用资源层约束。
-- 文档详情校验文档属于路径中的知识库，不能用其他知识库 ID 读取或修改文档。
-- 客户端知识库目录、知识库详情及检索要求知识库已启用且可访问；文档列表/详情使用 `accessibleKB` 检查授权，其代码未额外要求知识库已启用。因此不能将所有文档读取描述为“只返回已启用知识库”。
-- 知识库资源更新、删除及手动模型切换使用 revision / `If-Match`。文档更新不要求 `If-Match`，内部 revision 用于防止旧学习任务覆盖新正文，不能等同于防止多个编辑者互相覆盖。
+管理端通常只写系统知识库；重新学习是明确例外，管理员可对系统和个人知识库文档执行。服务端逐次检查知识库权限、文档归属及版本；学习任务的 revision/租约检查用于阻止旧任务写回，不代替客户端协作写入的版本条件。
 
 ## 4. 数据结构与迁移
 
@@ -79,7 +89,7 @@ flowchart LR
 | 表 | 主要字段与约束 |
 | --- | --- |
 | `knowledge_bases` | UUID 主键；名称、描述、所有权、owner/creator、启停、revision；可空模型 ID/维度；JSONB `fusion_config`；时间戳 |
-| `knowledge_base_documents` | UUID 主键、`kb_id`、标题、正文、`source_type`、文件名/MIME/大小；状态、错误、chunk 数、revision、学习时间；预留 `storage_key`、`content_sha256` |
+| `knowledge_base_documents` | UUID 主键、`kb_id`、标题、正文、`source_type`、文件名/MIME/大小；状态、错误、chunk 数、revision、学习时间；`file_type`、原件 `storage_key`、`content_sha256` |
 | `knowledge_base_chunks` | UUID 主键、知识库/文档 ID、从 0 开始的 `chunk_index`、正文、近似 token 数；`search_tokens`、`search_tsv`；可空 `embedding` / 模型 ID；JSONB metadata 和引用字段 |
 | `knowledge_base_learning_jobs` | UUID 主键、知识库 ID、可空文档 ID、operation、status、attempts/max_attempts、可执行时间、锁时间/worker、错误与完成时间；可空文档 revision、目标模型 ID 和维度快照 |
 
@@ -87,7 +97,9 @@ flowchart LR
 
 表间没有声明外键级联。服务层显式删除关联任务、分片、文档、授权和标签。SQL 中名为 `SoftDeleteKbDocument` / `SoftDeleteKbDocumentsByKb` 的查询实际执行 `DELETE`，属于硬删除。
 
-`storage_key`、`content_sha256`、`heading_path`、`page_no`、`source_url` 的存在不表示文件存储或结构化文档解析已接入。当前学习流程不填充页码、标题路径和来源 URL。
+`storage_key` 与 `content_sha256` 用于原件保存与校验；格式字段及约束迁移见文件解析方案。页码等引用元数据不能仅凭字段存在推断已填充，不从普通 Markdown 猜测原件坐标。
+
+视觉配置独立表及字段用途见 [模型配置](knowledge-base-models.md#数据库变更)；协作权限元数据见 [权限迁移](knowledge-base-permissions-design.md#8-表结构调整记录)。这些专题是各自数据库变更、升级与回滚的维护位置。
 
 ### 4.2 迁移与部署
 
@@ -111,9 +123,7 @@ migrate -path migrations -database "$MONKEYAI_DATABASE_URL" version
 
 ### 5.1 模型能力
 
-模型类型为 `embedding`，协议为 `openai_embeddings`，Provider 为 `passthrough`。创建/更新时探测上游维度，保存至 `models.embedding_config.dimension`；允许范围为 1—16000。
-
-`EmbedText(ctx, modelID, input)` 校验模型启用、模型类型和非空输入，通过上游返回向量及 token 用量。维度探测超时 15 秒，在线测试和普通 embedding 调用超时 30 秒。在线测试返回实际维度、配置维度、是否一致、前 8 个向量值及 token 用量。
+配置入口、上游协议、保存探测、模型变更影响及回滚统一见 [模型配置](knowledge-base-models.md)。本节仅维护知识库自动绑定及索引维护机制。
 
 ### 5.2 自动绑定
 
@@ -130,19 +140,13 @@ migrate -path migrations -database "$MONKEYAI_DATABASE_URL" version
 
 任务入队、文档状态和模型绑定在同一事务中完成。逐文档任务避免单篇失败阻塞整库，服务重启后继续消费持久化队列。
 
-### 5.3 兼容维护接口
-
-后端仍保留 `embedding-model/switch`：支持模型 UUID 或 `null`，也兼容旧 `model_id` 字段；首选 `embedding_model_id`。切换要求 `If-Match`，相同模型返回 `409 embedding_model_unchanged`。
-
-切换事务锁定并复核 revision，取消旧任务、更新绑定、清空向量，并逐文档排队：已有分片的文档只补向量，未完成全文学习的文档重新学习。返回知识库详情及 `notice`。
-
-显式解绑会清空模型和维度、取消旧任务并清空向量；后台同步会把它视为未绑定知识库，在下一次同步时重新选择可用模型。因此解绑不是长期关闭向量检索的产品开关。当前管理端不提供这个兼容接口的操作入口。
-
 ## 6. 文档与异步学习
 
 ### 6.0 统一学习状态与向量模型生命周期
 
-本节描述 2026-11-11 确定并已实现的统一行为。“学习”指文档切分和检索索引生成，不会训练或修改向量模型。
+“学习”指文档切分和检索索引生成，不会训练或修改向量模型。
+
+顶部“已学习”数量仅统计文档节点中 `status = learned` 的记录，总数排除文件夹；待学习、学习中和失败不计入完成数。检索资格仍按已有分块判断，向量补建或失败时保留全文检索能力。
 
 界面继续使用待学习、学习中、已学习、失败，不增加独立向量化状态；排队中的向量任务也显示“学习中”。没有绑定向量模型时，全文索引完成即为已学习；绑定了向量模型时，全文索引与当前模型对应的向量全部完成才为已学习。
 
@@ -155,7 +159,7 @@ migrate -path migrations -database "$MONKEYAI_DATABASE_URL" version
 | 删除或禁用当前向量模型 | 取消相关向量任务，停用旧向量，退回全文检索；不静默切换到其他模型 | 全文索引已完成的文档显示已学习；全文学习未完成或失败的文档保留对应状态 |
 | 显式解绑且存在可用模型 | 清空绑定和旧向量，下一次同步自动选择可用模型并逐文档补建向量 | 短暂仅全文检索 → 学习中 → 已学习 |
 | 删除或禁用后重新启用同一模型、显式重新配置模型 | 为受影响知识库恢复绑定，全部文档排队生成新向量 | 学习中 → 已学习 |
-| 学习或向量化失败 | 记录错误并显示失败，允许按既有权限重试；重试只补齐未完成的处理 | 失败 → 学习中 → 已学习 |
+| 学习或向量化失败 | 记录错误并显示失败，允许按既有权限重试；显式重新学习会从原始正文重新切片并生成全部向量 | 失败 → 待学习 → 学习中 → 已学习 |
 
 执行与一致性要求：
 
@@ -167,15 +171,11 @@ migrate -path migrations -database "$MONKEYAI_DATABASE_URL" version
 - 学习任务记录 `document_revision`、目标 `embedding_model_id` 和 `embedding_dimension`，写回前复核任务租约、文档版本和当前模型绑定。文档修改、模型切换、删除或解绑后，旧任务结果不得覆盖当前内容、恢复旧向量或重新绑定已移除的模型。
 - 模型绑定、文档状态变化和任务入队应保持事务一致性；服务重启后继续处理持久化队列。
 
-验证覆盖无模型完成学习后新增模型、已有禁用模型重新启用、切换模型、删除/禁用模型、显式解绑后自动重绑、重新配置、部分向量失败与重试、学习期间全文检索、模型变更期间旧任务写回，以及重复通知和服务重启后的任务恢复。
-
 ### 6.1 文档输入与更新
 
-管理端添加文本，或使用 `File.text()` 读取 `.txt`、`.md`、`.markdown` 后提交 JSON。空内容被拒绝；多个文件逐个提交，不是批量事务，后续文件失败时已经创建的文档保留。
+直接创建正文仅接受 `source_type=text`（省略默认）；文件使用统一导入入口，格式与大小限制见 [文件解析方案](knowledge-base-file-parsing.md)。直接创建要求标题及非空正文，文档与初始学习任务在同一事务提交。REST 完整 JSON 请求预算及 MCP 传输预算见 [请求体与文件传输](knowledge-base-mcp-design.md#3-请求体与文件传输)。
 
-新增要求知识库 ID、标题及非空正文；`source_type` 默认 `text`，只接受 `text` / `file`。未提供正数 `size_bytes` 时，服务端按正文 UTF-8 字节数计算。新建文档和 `learn` 任务在同一事务提交，接口返回 `202`、`pending` 文档。REST 通用 JSON 解码上限为 1 MiB，因此正文输入仍受请求大小限制。
-
-正文实际变化时，更新文档会在同一事务取消旧活跃任务、删除该文档的全部分片并创建 `relearn`，正文保存在 `content`；学习完成前全文和向量都不可检索，旧内容不会被召回。仅更新标题、文件名等元数据时直接保存，不使现有索引失效。空标题/正文会沿用旧值，不能通过传空串清空正文。文件来源不能改为文本来源，原文件名和 MIME 可以保留。重试同样取消旧任务并重新排队。
+正文实际变化时，更新文档会在同一事务取消旧活跃任务、删除该文档的全部分片并创建 `relearn`，正文保存在 `content`；学习完成前全文和向量都不可检索，旧内容不会被召回。仅更新标题、文件名等元数据时直接保存，不使现有索引失效。空标题/正文会沿用旧值，不能通过传空串清空正文。文件来源不能改为文本来源，原文件名和 MIME 可以保留。显式“重新学习”（单篇、批量、REST/MCP）在同一事务取消旧任务、删除旧分片、递增 revision 并创建 `relearn`，无论此前是否已有分片、是否绑定向量模型，都从原始 `content` 重新进行内容提取、切片和索引构建（文档内图片重新识别，独立图片复用描述）；期间不召回旧分片，失败后可再次重新学习。模型配置变化触发的 `rebuild_vector` 仍复用分片。
 
 ### 6.2 学习步骤
 
@@ -192,7 +192,16 @@ sequenceDiagram
     W->>DB: 领取任务，递增 attempts 并记录 worker
     W->>DB: 同步知识库模型绑定
     W->>DB: 锁定文档，检查任务，将文档置 learning
-    W->>W: 从 content 切分与分词
+    opt 文档含 Base64 图片或 Office/PDF 存储图片
+        W->>W: 校验并转存 Base64 图片，或读取当前库图片资产
+        W->>M: 视觉模型生成图片描述
+        M-->>W: 描述文本
+        W->>W: 在原图片位置替换为转义后的描述
+    end
+    opt HTML 文档
+        W->>W: 学习副本提取正文，去除标签、CSS 和脚本
+    end
+    W->>W: 从学习副本切分与分词
     opt 具备向量能力
         W->>M: 逐片 EmbedText
         M-->>W: 向量或错误
@@ -202,8 +211,14 @@ sequenceDiagram
     W->>DB: 任务置 succeeded
 ```
 
+- 新上传 PDF、DOCX、PPTX、XLSX 由 AnyDoc 转换为 Markdown 并将图片保存到知识库存储；学习和重新学习时，从转换正文中的 Markdown 行内/引用式图片与 HTML img 提取当前库资产，在原位置替换视觉描述后再切片、分词和向量化。历史 XLS 继续支持此学习路径。原始文件和已保存的 `content` 不变。只读取 `/api/kb/{当前库}/assets/{合法哈希文件名}`，复用访问权限、对象哈希、大小、真实格式和像素校验，不发起外链下载。跨库、非法引用保留失败占位；失败处理遵循模型配置规则，保留失败占位后继续学习。普通链接和代码示例不触发识图。历史文档重新学习即可应用，无需重新导入。
+- 图片去重、并发、超时、重试及失败占位统一见 [模型调用规则](knowledge-base-models.md#保存和调用)。存储图片按 worker 逐张读取，不一次加载整篇所有图片字节。
+- HTML、SVG、Markdown 学习的第一步是提取并校验 Base64 图片，转存后调用全局知识库视觉模型，在原图片位置替换为描述，再切片、分词和向量化。替换仅发生在内存中的学习副本；文档 `content` 始终保留原始内容，分片和向量使用描述文本，写回仍复核任务、revision 和模型绑定。
+- 支持 HTML `img src`、SVG `image href/xlink:href`、Markdown 行内/引用式图片及内嵌 HTML 图片。 Markdown 与内嵌 HTML 图片统一基于原文定位后替换，生成的描述不参与后续图片扫描，避免描述中的代码围栏导致漏识别；代码示例仍不触发识图。引用定义中的图片数据也从学习副本移除。外链不下载；CSS/srcset 等不支持的内嵌位置明确失败，避免 Base64 进入索引。
+- 复用正文图片校验及内容哈希存储；显式重学含内嵌图片的文档会重新识别，可能产生供应商费用。独立图片文档复用导入时保存的描述。原始正文不变，回滚学习代码后可重新学习重建索引；此学习调整无需数据库或 Docker 变更。验证摘要见 [模型配置验证](knowledge-base-models.md#验证)。
 - 按 Unicode rune 切分，每片最多 1200 字符，重叠 200；切片前后去空白。
 - `token_count` 是 `max(1, rune_count / 4)` 估算值，不是实际模型 tokenizer 结果。
+- HTML 在图片描述替换后进行正文提取，再切片：移除标签和属性、注释、head/style/script/template/noscript/iframe/object/embed 内容，以及 hidden、aria-hidden=true 子树；保留正文和图片描述，解码实体，段落、换行和表格单元格保留文本边界。CSS 源码不进入分片、词索引或向量输入。此过程不运行浏览器、不下载资源、不计算 CSS 可见性；原始 `content` 不变。历史索引需要显式重新学习才生效，无数据库或部署配置变更。
 - 每片始终生成词索引；未绑定可用模型时不调用向量服务。已绑定模型但 Embedder 不可用按向量失败处理。
 - 普通学习中，单片 embedding 调用失败、维度不匹配或非有限数值时，该片保留正文和全文索引，向量为空，错误写入 `metadata.vector_error`（最多 500 字符）；其余成功分片保留向量，文档置 `failed` 并记录错误。
 - 学习时跳过无法生成检索词的分片，不调用向量模型；有效分片连续编号。整篇为空或全部分片无检索词时仍学习成功，状态为 `learned`、分片数为 0，并清除旧分片和错误信息。词索引重建对历史无检索词分片写入空索引，不因此失败。正文更新会先删除旧分片，学习成功后在同一事务原子写入新分片；重新学习完成前不会召回旧分片。
@@ -222,7 +237,9 @@ sequenceDiagram
 | 文档状态 | `pending`、`learning`、`learned`、`failed` |
 | 任务状态 | `pending`、`running`、`succeeded`、`failed`、`canceled` |
 
-目前没有租约续期心跳。超过 5 分钟的任务可能被其他实例重新领取；写回隔离防止旧尝试覆盖新尝试，但不能消除重复 embedding 调用。文档失败与任务待重试是不同维度：任务重新入队时，文档可能先保持 `failed`，下次开始执行才再次变为 `learning`。
+任务每 30 秒续租，续期失败或租约失效时取消执行；完成写回前停止并等待心跳退出。过期任务仍可被其他实例领取，写回检查隔离旧尝试；取消不能保证上游已停止或未计费。文档失败与任务待重试是不同维度：任务重新入队时，文档可能先保持 `failed`，下次开始执行才再次变为 `learning`。
+
+列表与详情的 `index_job_summary.failed` 统计当前 `status=failed` 且无待执行或执行中重试任务的文档，每篇只计一次；学习成功、删除或进入重试后不再计入，向量失败但任务成功结束的文档仍计入。历史失败任务保留用于排查，不参与此计数。`by_operation` 的失败数采用同一口径，归入最近关联任务的操作（无记录时为 `learn`）；`pending` / `running` 仍统计任务数。无需数据库迁移。
 
 ### 6.4 索引重建
 
@@ -235,7 +252,7 @@ sequenceDiagram
 
 维护接口按知识库调度，没有按 `document_ids` 选择重建的实现。词索引/向量重建与手动切模会恢复未完成全文学习的文档；已有分片的文档不会重复切分。
 
-向量补建逐文档执行。任一分片失败时保留已成功分片和全文索引，文档显示 `failed`，任务本身成功结束；用户重试只补建缺失或模型不匹配的分片，成功后恢复 `learned`。
+向量补建逐文档执行。任一分片失败时保留已成功分片和全文索引，文档显示 `failed`，任务本身成功结束；向量补建任务只补缺失或模型不匹配分片；用户显式“重新学习”则按 6.1 节重新切片，成功后恢复 `learned`。
 
 ## 7. 检索设计
 
@@ -259,12 +276,13 @@ flowchart TD
 
 ### 7.1 输入和可见性
 
-输入为 `{query, kb_ids?, top_k?, filters?}`：
+输入为 `{query, kb_ids?, top_k?, file_types?, filters?}`：
 
 - `query` 去首尾空白，必填，最多 4000 个 Unicode 字符。
 - `top_k <= 0` 使用默认 8，大于 20 拒绝；最终每个文档最多返回 2 个分片。
 - 未指定 `kb_ids` 时搜索入口确定的可访问集合，最多 50 个 ID；显式包含无权限 ID 返回未找到。
 - Agent REST 使用 `SearchLearnedWithResponse`，先限制到至少有一篇存在分片文档的知识库；管理端检索使用 `SearchWithResponse`，不做这个集合预筛选。两处 SQL 都直接按分片检索，不依赖文档展示状态。
+- 图片 `file_types` 在召回前过滤，图片按文档去重，具体规则见 [独立图片检索](knowledge-base-file-parsing.md#5-独立图片解析与检索)。
 - `filters` 尚未应用，存在候选通道的正常返回路径会附带 `filters_not_applied`。不要把它作为已生效的业务过滤器。
 - 不定义 `search_mode`、`channels`、`disable_vector` 控制项；未实现严格拒绝这些未知 JSON 字段，不能宣称传入后必然报错。
 
@@ -300,50 +318,11 @@ query embedding 或向量 SQL 失败时，相关知识库保留 lexical，响应
 
 ## 8. REST 契约
 
-现有接口沿用资源式路径。此处列出实际注册路由，不将新增接口命名规范追溯改写成不存在的 `/list`、`/detail` 等接口。
+完整接口、字段及状态码维护在 [管理端 OpenAPI](../backend/api/admin.yaml) 和 [Agent OpenAPI](../backend/api/agent.yaml)；客户端工作流见 [Agent 接入说明](knowledge-base-agent-integration.md)。沿用既有资源式路由，不为文档命名规则重写接口。
 
-### 8.1 管理端
+管理端前缀 `/api/admin/v1`，客户端前缀 `/api/v1`。资源 CRUD、文档读写、文件导入、正文插图、授权及索引维护按对应入口校验权限；客户端 DTO 不暴露私有存储键，完整授权仅向相应所有者提供。正文投影和原件 URL 见 [原件读取契约](knowledge-base-file-parsing.md#agent-原件读取契约)。
 
-前缀为 `/api/admin/v1`，资源 CRUD 由 `resource.CRUD.Register` 注册，文档与索引接口由 `kb.RegisterAdmin` 注册。
-
-| 方法 | 相对路径 | 实际行为 |
-| --- | --- | --- |
-| GET / POST | `/kb` | 资源列表 / 创建系统知识库；模型由后端选择 |
-| GET / PUT / DELETE | `/kb/{id}` | 详情 / 更新 / 硬删除；写入遵循资源版本与所有权约束 |
-| PATCH | `/kb/{id}/enabled` | 启停 |
-| POST | `/kb/search` | 按当前管理员的可访问知识库集合检索 |
-| GET / POST | `/kb/{id}/documents` | 完整文档列表（含正文，无分页）/ 创建并入队（202） |
-| GET / PUT | `/kb/{id}/documents/{documentId}` | 详情 / 更新并重新学习（202） |
-| POST | `/kb/{id}/documents/delete` | body ids，单条或批量删除，返回 succeeded/failed（200） |
-| POST | `/kb/{id}/documents/move` | body ids、parent_id，单条或批量移动，返回 succeeded/failed（200） |
-| POST | `/kb/{id}/documents/restudy` | 重新入队（202） |
-| GET | `/kb/{id}/documents/{documentId}/chunks` | 分片正文、序号、token 估算、`has_vector` 等 |
-| POST | `/kb/{id}/embedding-model/switch` | 兼容手动切模/解绑，返回详情和提示（200） |
-| POST | `/kb/{id}/index/rebuild` | 接收 `operation`、`model_id`，调度全库任务（202） |
-
-当前没有注册 `/kb/{id}/documents/upload`；请求结构、状态码和字段细节另见 `backend/api/admin.yaml`，与实现的差异见第 10 节。
-
-### 8.2 Agent REST
-
-前缀为 `/api/v1`。
-
-| 方法 | 相对路径 | 实际行为 |
-| --- | --- | --- |
-| GET / POST | `/kb` | 可访问且启用的知识库目录 / 创建本人的个人知识库 |
-| GET | `/kb/tags` | 可访问知识库标签目录 |
-| GET / PUT / DELETE | `/kb/{id}` | 可访问且启用的详情 / 更新本人个人知识库 / 删除本人个人知识库 |
-| GET / POST | `/kb/{id}/documents` | 分页文档摘要 / 为本人个人知识库创建文档（202） |
-| GET / PUT / DELETE | `/kb/{id}/documents/{documentId}` | 可访问文档详情 / 更新本人文档（202）/ 删除本人文档（204） |
-| POST | `/kb/search` | 可访问且有已学习文档的知识库检索 |
-
-知识库目录支持 `owner=all|team|mine|shared`、`q`、`tag_id/tag_ids`、`page/page_size`，返回 `knowledge_bases`、总数和页信息。文档列表支持标题/文件名搜索、状态、来源类型，默认 20 条、最多 100 条，返回 `items`、`total_count`、`page`、`page_size`。目录与相关详情使用已有 ETag 机制。
-
-客户端 DTO 通过白名单投影：
-
-- 知识库基础字段包括检索能力、模型绑定、融合参数、文档统计、任务汇总、标签等；REST 目录/详情另附所有者 `user`。
-- `shared_users`、`shared_groups` 及详情 `grants` 仅本人个人知识库所有者可见；不向被分享者暴露内部授权关系。
-- 文档列表摘要排除 `content`；文档详情可返回正文，排除 `created_by_user_id`、`storage_key`、`content_sha256`。
-- 管理端返回治理所需字段，不套用完全相同的客户端投影。
+删除、移动、重新学习使用原生操作接口 body `ids`，单条也用数组，去重后最多 200 项，逐项检查 `succeeded/failed`。删除和移动使用 `/kb/{id}/documents/delete`、`/kb/{id}/documents/move`；管理端重学使用 `/kb/{id}/documents/restudy`，用户端使用 `/kb/documents/restudy` 并传 `kb_id`。协作删除/移动提供 `expected_revisions`；`prev_id/next_id` 仅用于单条排序。不存在 `/documents/batch` 或带文档 ID 路径的 REST 删除/重学入口。
 
 ## 9. 管理端文档页面
 
@@ -355,7 +334,7 @@ query embedding 或向量 SQL 失败时，相关知识库保留 lexical，响应
 
 - 页面并行加载文档详情和知识库详情，刷新或直接访问 URL 均可重新加载，加载失败显示错误，不挂载空编辑器。
 - 复用 ragcloud 使用的 `@ctzhian/tiptap@3.0.4`，提供 Markdown 编辑、预览及分屏、工具栏和行号；页面通过 React lazy 按路由加载，编辑器主题随管理端明暗切换。
-- 系统知识库可修改标题和正文；个人知识库只读，默认预览并隐藏编辑工具栏及保存按钮。服务端仍执行独立权限检查。
+- 系统知识库按格式决定正文可编辑性，派生正文只读；个人知识库只读，默认预览并隐藏编辑工具栏及保存按钮。服务端仍执行独立权限检查。
 - 保存调用既有文档 PUT，保留来源类型、文件名和 MIME，以 UTF-8 字节数填写大小；成功提示已保存并开始重新学习。
 - 通过标题/正文与已加载文档比较显示未保存状态；保存期间禁用编辑，失败保留草稿。页面返回按钮遇到未保存修改时要求确认，刷新/关闭通过 `beforeunload` 提示；没有通用 SPA 导航拦截或草稿持久化。
 - 返回 `/admin/resources/kb?kb=<id>`，列表页重新加载目标知识库与文档，恢复原知识库弹窗，包括个人知识库和不在当前列表页中的知识库。
@@ -363,25 +342,13 @@ query embedding 或向量 SQL 失败时，相关知识库保留 lexical，响应
 
 当前没有搜索测试 UI、融合参数编辑器、模型切换/解绑 UI、索引任务汇总面板和向量降级提示面板。后端返回字段不等于管理端已经展示对应功能。
 
-## 10. 已知差异与后续边界
+## 10. 已知边界与验证
 
-| 项目 | 当前事实与后续要求 |
-| --- | --- |
-| AnyDoc / 多格式解析 | 未接入；当前只接受 JSON 正文 |
-| 原始文件存储 | 数据表预留字段，当前 JSON 输入没有上传/下载原文件链路 |
-| 模型绑定 | 自动选择与兼容手动切换并存；手动解绑会在后续同步中自动重新绑定，不能作为长期关闭向量的产品开关 |
-| 重建范围 | 实现只接收 `operation/model_id`，不支持原文中的 `document_ids` |
-| 重建接口契约 | OpenAPI 对重建统一声明 `If-Match` 和 202；代码仅 `rebuild_model` 分支校验版本，该分支经重建路由返回 202，经专用切模路由返回 200；其他重建分支不校验该请求头 |
-| API 校验 | 搜索无通道控制字段，但未严格拒绝未知字段；融合参数先归一化，部分非法值回退默认 |
-| 迁移幂等 | 有名称登记但无 DDL 前名称检查；迁移 CLI 的版本保护与 SQL 自身幂等应分别描述 |
-| 检索能力状态 | 绑定字段不实时检查上游健康；模型变动到同步发生前，能力目录可能暂时滞后 |
-| 队列租约 | 无续租，长任务可能重复执行；任务尝试隔离只保证旧尝试不能错误写回 |
-| 文档并发编辑 | 无文档 `If-Match`，任务 revision 校验不能替代编辑冲突检测 |
-| 搜索过滤 | `filters` 未落地；没有 rerank、query rewrite、Graph/Wiki 索引和 ANN 索引 |
-| 前端加载体积 | 编辑器按独立页面懒加载，但编辑器及图形依赖较大；后续优化应以构建产物为依据 |
+- 全文检索不依赖向量；模型绑定同步和上游健康检查不是实时一致，向量请求失败时按检索规则降级。
+- 显式解绑仍会被自动绑定机制重新选择模型，不是长期关闭向量检索的开关。全库维护没有按 `document_ids` 筛选重建的能力。
+- 历史记录指出索引重建 OpenAPI 的 `If-Match` 声明与非 `rebuild_model` 分支校验存在差异；本次未重新验证该接口，发布前需复核契约和实现。
+- `filters` 不执行通用过滤；没有独立 rerank、query rewrite、Graph/Wiki 或 ANN 索引。
+- 导入解析由在线客户端查询推进，学习由持久化队列执行，两者生命周期不同；恢复边界见文件解析方案。
+- 当前不提供回收站和正文历史版本，删除后不能通过知识库恢复。
 
-后续修改应同时核对 `api/admin.yaml`、`api/agent.yaml`、DTO 和管理端行为，避免只更新契约或设计文案。本文不将上述差异隐含为本次已经修复。
-
-文档删除、移动、重新学习统一使用原生操作接口的 body `ids`（单条也传数组，去重后最多 200 项），返回 `succeeded/failed`。删除使用 `POST /kb/{id}/documents/delete`；移动使用 `POST /kb/{id}/documents/move`；管理端在文档行的操作菜单点击“重新学习”，系统和用户知识库均可使用（文件夹不支持），使用 `POST /kb/{id}/documents/restudy`，用户端使用 `POST /kb/documents/restudy` 并附带 `kb_id`。协作删除和移动逐项提供 `expected_revisions`；`prev_id/next_id` 仅用于单条排序。
-
-文档移动、删除、重新学习的 REST 请求统一使用 body `ids`，不再提供 `/documents/batch` 或带文档 ID 路径的删除/重新学习接口。单条操作也传数组（去重后最多 200 项），结果为 `succeeded/failed`。协作移动和删除使用 `expected_revisions`；移动指定 `prev_id/next_id` 时仅接受单条。
+本次仅整理文档并核对相关源码，未重跑业务测试。文件导入及真实客户端验收见 [解析验收](knowledge-base-file-parsing.md#9-实现状态与验收)，模型与图片学习验证见 [模型配置](knowledge-base-models.md#验证)，MCP 验证见 [MCP 设计](knowledge-base-mcp-design.md#5-验证与兼容性)。历史局部通过记录不代表当前工作区全量或线上链路通过。

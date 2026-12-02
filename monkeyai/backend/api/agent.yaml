@@ -9117,7 +9117,7 @@ components:
       properties:
         pending: {type: integer}
         running: {type: integer}
-        failed: {type: integer}
+        failed: {type: integer, description: 当前学习失败且没有待执行或执行中重试任务的文档数；按文档去重，不包含历史失败任务。}
         by_operation:
           type: object
           additionalProperties:

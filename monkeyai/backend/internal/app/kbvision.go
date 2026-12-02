@@ -85,6 +85,9 @@ func (v knowledgeVision) DescribeImage(ctx context.Context, actor, kind string, 
 	if err = gateway.Wait(settle); err != nil {
 		return "", err
 	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if response.status != http.StatusOK || response.overflow {
 		return "", resource.Invalid("知识库视觉模型调用失败或响应过大，请检查视觉模型配置及图片大小限制")
 	}

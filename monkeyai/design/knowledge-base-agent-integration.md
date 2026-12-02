@@ -10,20 +10,13 @@
 | MCP | 从资源目录获取 `mcp_gateway.url`，知识库入口为 `POST /mcp/kb` | 平台 API Key，需 `mcp:invoke`，放在 Bearer 请求头 |
 | 原件资源 | 文档返回的完整 `url` | REST 客户端 Access Token；网页会话也可读取 |
 
-每次请求校验身份与知识库读取权限；写入还需内容写权限。**MCP Key 不能替代 REST Access Token 下载 `url`**。只有 MCP 凭证时，可检索正文分片；独立 JPG/PNG 原图可用 `kb_get_document_image`，PDF/Office 原件下载需客户端另外具备 REST 身份。
+每次请求校验身份与知识库读取权限；写入还需内容写权限。**MCP Key 不能替代 REST Access Token 下载 `url`**。只有 MCP 凭证时，可检索正文分片；独立图片原图可用 `kb_get_document_image`，PDF/Office 原件下载需客户端另外具备 REST 身份。
 
 MCP 使用标准初始化与 `tools/list` 发现工具，再通过 JSON-RPC `tools/call` 调用。普通工具结果优先读取 `result.structuredContent`，兼容客户端可解析 `result.content` 中的 text JSON；检查 `isError`。MCP 外层 `content` 是协议内容块，不是文档对象里的正文 `content`。
 
 ## 2. 格式与字段契约
 
-| 格式分类 | 原始格式 | REST 详情中的 `content` | 原件 `url` |
-| --- | --- | --- | --- |
-| 可编辑 | TXT、MD、HTML、SVG、CSV | 已保存的完整正文/源码 | 上传并保留原件时有值；直接创建且无原件时为空 |
-| 已知不可编辑 | DOCX、XLS、XLSX、PPTX、PDF、JPG/JPEG、PNG | 固定 `""` | 有原件时为完整资源地址 |
-
-历史文档的 `file_type` 为空或未知时，详情返回已保存正文，支持分页读取，但不允许编辑。
-
-DOC、PPT 等不支持的格式在导入时拒绝。服务端归一化 `jpeg → jpg`、`markdown → md`、`htm → html`。按原始 `file_type` 判定，不按转换后的 Markdown 或 MIME 判定。
+支持格式、可编辑性、历史 XLS 兼容及格式归一化统一见 [格式范围](knowledge-base-file-parsing.md#1-目标与格式范围)。原件 URL、正文响应投影及兼容升级统一见 [Agent 原件读取契约](knowledge-base-file-parsing.md#agent-原件读取契约)。调用方按返回的 `content_editable` 和当前写权限决定编辑入口，不维护另一套扩展名白名单。
 
 关键字段：
 
@@ -103,9 +96,9 @@ Content-Type: application/json
 {"kb_ids":["<kb_id>"],"query":"报销需要哪些材料","top_k":8}
 ```
 
-从响应 `items` 读取 `content`、`kb_id`、`document_id`、`chunk_id`、`citation` 和 `url`。图片检索可传 `file_types: ["jpg", "png"]`；这个过滤字段当前不支持任意文档格式。不要从 Markdown 猜测 PDF 页码、单元格或图片坐标。
+从响应 `items` 读取 `content`、`kb_id`、`document_id`、`chunk_id`、`citation` 和 `url`。图片检索可传 `file_types: ["jpg", "png", "webp"]`；这个过滤字段当前不支持任意文档格式。不要从 Markdown 猜测 PDF 页码、单元格或图片坐标。
 
-直接 GET 文档 `url` 获取二进制，不再自行拼接 `/file/detail`。客户端将字节保存为文件或交给支持对应格式的阅读器。PDF/JPG/PNG 原件内联返回；HTML/SVG 等强制附件。旧 `/api/v1/kb/{kb_id}/documents/{document_id}/file/detail` 下载接口仍兼容可用。
+直接 GET 文档 `url` 获取二进制，不再自行拼接 `/file/detail`。客户端将字节保存为文件或交给支持对应格式的阅读器。PDF/JPG/PNG/WebP 原件内联返回；HTML/SVG 等强制附件。
 
 ## 5. MCP 调用示例
 
@@ -134,9 +127,9 @@ Content-Type: application/json
 只读 Agent 可不实现此节。需要写入时使用已有权限体系：
 
 1. REST 使用 `POST /api/v1/kb/{kb_id}/imports/upload`，multipart 上传 `file`，可带 `title`、`parent_id`；同一次上传重试复用客户端生成的 32 位十六进制 `upload_key`。原件最大100 MiB（图片100 MiB，文本正文16 MiB）。
-2. TXT/MD/HTML/SVG/CSV 直接保存；JPG/PNG 同步调用视觉模型，必须提供 `model_id`；PDF/Office 可能返回 `pending`。
+2. 文本直接保存；独立图片同步调用知识库唯一视觉模型，不传 `model_id`；PDF/Office 可能返回 `pending`。
 3. 遇到 `pending`，按 `poll_after_seconds` 调用 `POST /api/v1/kb/{kb_id}/imports/query`，传 `task_context`，直到 `completed/document_id` 或失败。`completed` 表示文档已保存，不表示索引已学习完成。
-4. MCP 使用 `kb_upload_file` 和 `kb_get_file_import_status`。先仅传 `kb_id` 获取上传入口，再由客户端在模型上下文之外读取本地字节并上传；遵循工具返回的上下文及轮询指引。
+4. MCP 使用 `kb_upload_file` 和 `kb_get_file_import_status`。先仅传 `kb_id` 获取完整 `upload_url` 和短期 `upload_token`，由客户端在模型上下文之外读取字节并以 Bearer 临时凭证上传；同次重试复用 `upload_key`。凭证边界见 [MCP 与文件传输](knowledge-base-file-parsing.md#mcp-与文件传输)。
 
 转换上下文有效期、失败重试及结果确认遵循 [文件解析方案](knowledge-base-file-parsing.md)。页面或客户端退出后不依赖后台轮询继续入库；`retryable` 时复用原上下文有界重试，图片付费请求结果不确定时不要盲目重发。
 
@@ -153,8 +146,6 @@ Content-Type: application/json
 | 学习失败或无检索命中 | 检查 status/error_message；不据此认定原件丢失 |
 | 文档数量较多 | 减小 page_size，逐页处理，仅将任务相关内容送入模型 |
 
-**Breaking Changes**：旧客户端若依赖文档详情中的 PDF/Office Markdown 或图片描述，需迁移为原件读取或检索分片；文档列表只返回元数据，需按文档 ID 读取正文。原件 url 为完整地址，不能重复拼接域名。此契约不新增数据库表字段，不清空数据库正文，也不改变学习存储。
+升级与回滚遵循 [Agent 正文响应变更](knowledge-base-file-parsing.md#agent-原件读取契约) 和 [模型配置变更](knowledge-base-models.md#breaking-changes升级与回滚)。确认 PublicURL 是客户端实际可访问的外部地址，不能重复拼接域名。
 
-升级先发布兼容空正文、完整资源 URL 和列表正文的客户端，再发布后端；确认 PublicURL 是客户端实际可访问的外部地址。回滚时恢复对应响应契约及客户端版本，保留原件、正文和索引，无需数据库回滚。
-
-接入验收至少覆盖：MD（直接创建/上传）、PDF、PNG；REST 与 MCP 列表/详情字段；PDF/PNG 检索分片；下载字节与上传原件一致；未授权、跨库、撤权和删除后的拒绝；MCP Key 单独不能下载 REST 原件。当前代码的单元/接口契约检查不替代这些真实客户端验收；数据库用例未运行，全量测试仍有已记录的身份权限范围和错误码翻译失败。
+接入验收至少覆盖：MD（直接创建/上传）、PDF、PNG、WebP；REST 与 MCP 列表/详情字段；PDF/PNG 检索分片；下载字节与上传原件一致；未授权、跨库、撤权和删除后的拒绝；MCP Key 单独不能下载 REST 原件。单元/接口契约检查不替代这些真实客户端验收；已有验证记录及缺口见 [文件解析验收](knowledge-base-file-parsing.md#9-实现状态与验收)。

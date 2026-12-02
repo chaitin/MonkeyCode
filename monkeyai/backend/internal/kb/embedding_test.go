@@ -239,7 +239,7 @@ func TestVectorFailureKeepsLexicalAndRetryOnlyFillsMissingChunks(t *testing.T) {
 		return model.EmbeddingResult{Vector: []float64{1, 2, 3}}, nil
 	})
 	document, err = s.RestudyDocument(ctx, document.String("id"))
-	if err != nil || document.String("status") != "learning" {
+	if err != nil || document.String("status") != "pending" {
 		t.Fatalf("重试未进入学习中: %v, %v", document, err)
 	}
 	if _, err := s.runLearningJob(ctx); err != nil {
@@ -247,10 +247,10 @@ func TestVectorFailureKeepsLexicalAndRetryOnlyFillsMissingChunks(t *testing.T) {
 	}
 	document, err = s.GetDocument(ctx, document.String("id"))
 	if err != nil || document.String("status") != "learned" {
-		t.Fatalf("补齐向量后未恢复已学习: %v, %v", document, err)
+		t.Fatalf("重新切片和向量化后未恢复已学习: %v, %v", document, err)
 	}
-	if retryCalls != 1 {
-		t.Fatalf("重试应只补齐缺失分片，实际调用 %d 次", retryCalls)
+	if retryCalls != 2 {
+		t.Fatalf("重新学习应重建全部分片向量，实际调用 %d 次", retryCalls)
 	}
 }
 
