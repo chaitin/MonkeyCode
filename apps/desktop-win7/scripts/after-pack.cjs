@@ -10,5 +10,7 @@ exports.default = async context => {
   const { join } = require('node:path')
   rmSync(join(context.appOutDir, 'resources/default_app.asar'), { force: true })
   const { verifyWin7Package } = await import('../../../scripts/verify-win7-package.mjs')
-  await verifyWin7Package(context.appOutDir, { afterPack: true })
+  const config = context.packager.config
+  const unsigned = config.forceCodeSigning === false && config.win?.signExecutable === false
+  await verifyWin7Package(context.appOutDir, { afterPack: true, unsigned })
 }

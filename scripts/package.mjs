@@ -573,7 +573,7 @@ async function main() {
   verifyMacSigning(root, target)
   verifyMacNotarization(root, target)
   verifyWindowsSignatures(root, target, signing)
-  if (target.flavor === 'win7') await verifyWin7Package(join(desktopDirectory(root, target), 'dist/win-unpacked'), { directoryOnly: target.dir, ...(signing.sign ? { publishers: [signing.publisherName] } : {}) })
+  if (target.flavor === 'win7') await verifyWin7Package(join(desktopDirectory(root, target), 'dist/win-unpacked'), { directoryOnly: target.dir, unsigned: target.unsigned, ...(signing.sign ? { publishers: [signing.publisherName] } : {}) })
   writePackageChecksums(root, target)
   stageUpdateFeed(root, target)
   console.log(`[package] 完成：${join(desktopDirectory(root, target), 'dist')}`)

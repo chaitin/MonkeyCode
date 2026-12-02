@@ -56,7 +56,7 @@ function win7Pe(data, label) {
 }
 
 /** 校验实际组装文件，涵盖 ASAR 和原生解包目录。 */
-export async function verifyWin7Package(appOutDir, { afterPack = false, directoryOnly = false, publishers } = {}) {
+export async function verifyWin7Package(appOutDir, { afterPack = false, directoryOnly = false, unsigned = false, publishers } = {}) {
   const resources = join(appOutDir, 'resources')
   const archive = join(resources, 'app.asar')
   asar.uncache(archive)
@@ -130,7 +130,7 @@ export async function verifyWin7Package(appOutDir, { afterPack = false, director
     if (!config.updaterCacheDirName?.includes('desktop-win7')) throw new Error('Win7 updater cache is not isolated')
     const configured = url.hostname !== 'updates.monkeyai.example.com'
     const publishers = typeof config.publisherName === 'string' ? [config.publisherName] : config.publisherName
-    if (configured) {
+    if (configured && !unsigned) {
       const { validatePublishers } = await import('../apps/desktop-win7/src/adapters/publisher-dn.mts')
       validatePublishers(publishers)
     }
@@ -169,7 +169,7 @@ export async function verifyWin7Package(appOutDir, { afterPack = false, director
   if (issues.length) throw new Error(issues.join('\n'))
   equal(files(join(resources, 'build')), [...WIN7_BUILD_FILES].sort(), 'build record inventory')
   for (const file of WIN7_BUILD_FILES) equal(digest(regular(join(resources, 'build', file))), digest(regular(join(desktop, 'resources/build', file))), `build record ${file}`)
-  if (publishers) {
+  if (!unsigned && publishers) {
     const { publisherMatches } = await import('../apps/desktop-win7/src/adapters/publisher-dn.mts')
     const signedFiles = [executable, ...['ohmyagent.exe', 'monkeyai-runtime.exe', 'office-preview-server.exe', 'winpty/winpty-agent.exe'].map(file => join(resources, 'bin', file)), ...(directoryOnly ? [] : [join(dirname(appOutDir), `MonkeyAI-${pkg.version}-win7-x64.exe`)])]
     for (const file of signedFiles) {
@@ -191,5 +191,5 @@ export async function verifyWin7Package(appOutDir, { afterPack = false, director
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  await verifyWin7Package(resolve(process.argv.slice(2).find(arg => arg !== '--dir') ?? join(desktop, 'dist/win-unpacked')), { directoryOnly: process.argv.includes('--dir') })
+  await verifyWin7Package(resolve(process.argv.slice(2).find(arg => !['--dir', '--unsigned'].includes(arg)) ?? join(desktop, 'dist/win-unpacked')), { directoryOnly: process.argv.includes('--dir'), unsigned: process.argv.includes('--unsigned') })
 }
