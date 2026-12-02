@@ -7,24 +7,6 @@ servers:
 security:
   - AdminSession: []
 paths:
-  /api/admin/v1/openapi/admin.yaml:
-    get:
-      summary: 下载当前服务版本的后台 OpenAPI 文档
-      description: 全局管理员和分组主管可使用后台登录会话下载，响应体为 admin.yaml 原文。
-      responses:
-        '200':
-          description: 随当前服务版本发布的 YAML 文件
-          headers:
-            Content-Disposition:
-              schema: {type: string, const: 'attachment; filename="admin.yaml"'}
-            Cache-Control:
-              schema: {type: string, const: 'private, no-store'}
-          content:
-            application/yaml:
-              schema: {type: string}
-        '401': {$ref: '#/components/responses/ResourceError401'}
-        '403': {$ref: '#/components/responses/ResourceError403'}
-        '500': {$ref: '#/components/responses/ResourceError500'}
   /api/admin/v1/settings/client_access_policy:
     get:
       summary: 查询客户端登录与令牌续期策略（仅超级管理员）
