@@ -152,7 +152,8 @@ func (q *Queries) CountKbDocumentChildren(ctx context.Context, parentID *string)
 
 const countKbDocuments = `-- name: CountKbDocuments :one
 SELECT count(*) FILTER (WHERE node_type = 'document')::bigint AS total,
-       count(*) FILTER (WHERE node_type = 'document' AND chunk_count > 0)::bigint AS learned
+       count(*) FILTER (WHERE node_type = 'document' AND status = 'learned')::bigint AS learned,
+       count(*) FILTER (WHERE node_type = 'document' AND chunk_count > 0)::bigint AS indexed
 FROM knowledge_base_documents
 WHERE kb_id = $1
 `
@@ -160,19 +161,43 @@ WHERE kb_id = $1
 type CountKbDocumentsRow struct {
 	Total   int64
 	Learned int64
+	Indexed int64
 }
 
 func (q *Queries) CountKbDocuments(ctx context.Context, kbID string) (CountKbDocumentsRow, error) {
 	row := q.db.QueryRow(ctx, countKbDocuments, kbID)
 	var i CountKbDocumentsRow
-	err := row.Scan(&i.Total, &i.Learned)
+	err := row.Scan(&i.Total, &i.Learned, &i.Indexed)
 	return i, err
 }
 
 const countKbLearningJobs = `-- name: CountKbLearningJobs :many
+WITH current_summary AS (
+    SELECT history.operation, history.status
+    FROM knowledge_base_learning_jobs history
+    WHERE history.kb_id = $1 AND history.status <> 'failed'
+    UNION ALL
+    -- Failed documents are counted once, even when vector failure completed
+    -- the job successfully. Historical failures never contribute to this count.
+    SELECT COALESCE(latest.operation, 'learn') AS operation, 'failed'::text AS status
+    FROM knowledge_base_documents d
+    LEFT JOIN LATERAL (
+        SELECT j.operation
+        FROM knowledge_base_learning_jobs j
+        WHERE j.kb_id = d.kb_id AND (j.document_id = d.id OR j.document_id IS NULL)
+        ORDER BY j.created_at DESC, j.id DESC
+        LIMIT 1
+    ) latest ON true
+    WHERE d.kb_id = $1 AND d.node_type = 'document' AND d.status = 'failed'
+      AND NOT EXISTS (
+          SELECT 1 FROM knowledge_base_learning_jobs active
+          WHERE active.kb_id = d.kb_id
+            AND (active.document_id = d.id OR active.document_id IS NULL)
+            AND active.status IN ('pending', 'running')
+      )
+)
 SELECT operation, status, count(*)::bigint AS total
-FROM knowledge_base_learning_jobs
-WHERE kb_id = $1
+FROM current_summary
 GROUP BY operation, status
 `
 
@@ -1168,6 +1193,27 @@ func (q *Queries) PageKbResources(ctx context.Context, dollar_1 []byte) ([][]byt
 		return nil, err
 	}
 	return items, nil
+}
+
+const renewKbLearningJob = `-- name: RenewKbLearningJob :execrows
+UPDATE knowledge_base_learning_jobs
+SET locked_at = now(), updated_at = now()
+WHERE id = $1 AND status = 'running'
+  AND attempts = $2 AND locked_by = $3
+`
+
+type RenewKbLearningJobParams struct {
+	ID       string
+	Attempts int32
+	WorkerID *string
+}
+
+func (q *Queries) RenewKbLearningJob(ctx context.Context, arg RenewKbLearningJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, renewKbLearningJob, arg.ID, arg.Attempts, arg.WorkerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const resolveKbImportTag = `-- name: ResolveKbImportTag :one

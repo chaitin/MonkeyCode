@@ -698,28 +698,17 @@ func (s *Service) restudyDocument(ctx context.Context, id, actor string) (resour
 		return nil, err
 	}
 	modelID, dimension := embeddingBindingTarget(binding.EmbeddingModelID, binding.EmbeddingDimension)
-	if documentHasChunks(document) {
-		if modelID == "" || dimension <= 0 {
-			if err = queries.SetKbDocumentLexicallyLearned(ctx, id); err != nil {
-				return nil, err
-			}
-		} else {
-			revision, err := queries.SetKbDocumentVectorLearning(ctx, id)
-			if err != nil {
-				return nil, err
-			}
-			if err = createKbDocumentJob(ctx, queries, document.String("kb_id"), id, OperationRebuildVector, revision, modelID, dimension); err != nil {
-				return nil, err
-			}
-		}
-	} else {
-		revision, err := queries.SetKbDocumentPending(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		if err = createKbDocumentJob(ctx, queries, document.String("kb_id"), id, OperationRelearn, revision, modelID, dimension); err != nil {
-			return nil, err
-		}
+	// Explicit restudy rebuilds from source, including image descriptions and
+	// chunk boundaries. Model lifecycle jobs still reuse existing chunks.
+	if err = queries.DeleteKbChunksByDocument(ctx, id); err != nil {
+		return nil, err
+	}
+	revision, err := queries.SetKbDocumentPending(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err = createKbDocumentJob(ctx, queries, document.String("kb_id"), id, OperationRelearn, revision, modelID, dimension); err != nil {
+		return nil, err
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return nil, err
@@ -803,7 +792,7 @@ func learnedKBIDs(items []resource.Object) []string {
 	ids := make([]string, 0, len(items))
 	for _, item := range items {
 		id := item.String("id")
-		if id == "" || objectInt64(item["learned_count"]) <= 0 {
+		if id == "" || objectInt64(item["indexed_count"]) <= 0 {
 			continue
 		}
 		ids = append(ids, id)

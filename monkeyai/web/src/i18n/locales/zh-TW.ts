@@ -2135,7 +2135,7 @@ export const zhTW = {
       imageModelUnavailable: "知识库视觉模型未配置或已停用，仍可导入其他格式。",
       imageModelRequired: "知识库视觉模型未配置，请联系管理员。",
       importDescription: "支持 TXT、Markdown、HTML、SVG、CSV、Office、PDF、JPEG/JPG/PNG/WebP，每个文件最大 100 MiB (PDF/Office), 100 MiB (JPEG/PNG/WebP), 16 MiB (TXT/Markdown/HTML/SVG/CSV)。图片由 LLM 生成画面描述并提取文字，图片及 Office/PDF 派生正文只读。离开页面将丢失未完成的导入。",
-      importUnsupported: "不支援此格式，DOC 和 PPT 暫不支援。",
+      importUnsupported: "不支援此格式。舊版 Office 檔案請在用戶端轉換為 .xlsx、.pptx 或 .docx 後上傳。",
       importSize: "請選擇非空且不超過 100 MiB (PDF/Office), 100 MiB (JPEG/PNG/WebP), 16 MiB (TXT/Markdown/HTML/SVG/CSV) 的檔案。",
       importInvalidResult: "轉換服務傳回無效結果。",
       importTimeout: "轉換等待逾時，請重新匯入此檔案。",

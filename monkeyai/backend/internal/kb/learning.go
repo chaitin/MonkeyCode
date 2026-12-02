@@ -164,9 +164,28 @@ func (s *Service) learnDocument(ctx context.Context, id string, job sqlc.ClaimKb
 	if len(document.String("content")) > importContentLimit {
 		return resource.Invalid("正文超过 16 MiB")
 	}
-	chunks := splitContent(document.String("content"))
+	content := document.String("content")
+	if kind := document.String("file_type"); kind == "html" || kind == "svg" || kind == "md" {
+		content, err = s.describeLearningImages(ctx, document, knowledgeBase)
+		if err != nil {
+			return err
+		}
+	}
+	if convertedFileType(document.String("file_type")) {
+		content, err = s.describeConvertedImages(ctx, document, knowledgeBase)
+		if err != nil {
+			return err
+		}
+	}
+	if document.String("file_type") == "html" {
+		content, err = htmlLearningText(content)
+		if err != nil {
+			return err
+		}
+	}
+	chunks := splitContent(content)
 	if document.String("file_type") == "md" || !textFileType(document.String("file_type")) {
-		chunks = splitMarkdown(document.String("content"))
+		chunks = splitMarkdown(content)
 	}
 	vectorEnabled := modelID != "" && dimension > 0
 

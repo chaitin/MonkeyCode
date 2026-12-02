@@ -124,7 +124,7 @@ func (s *Service) processImageImport(ctx context.Context, c importContext, save 
 	if typ != c.Type || kind != c.MIME {
 		return nil, resource.Invalid("图片原件与导入凭证不匹配")
 	}
-	content, err := s.vision.DescribeImage(ctx, c.Actor, kind, data)
+	content, err := s.describeVisionImage(ctx, c.Actor, kind, data)
 	if err != nil {
 		return nil, err
 	}

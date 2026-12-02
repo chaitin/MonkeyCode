@@ -89,14 +89,38 @@ WHERE knowledge_bases.id = sqlc.arg(id);
 
 -- name: CountKbDocuments :one
 SELECT count(*) FILTER (WHERE node_type = 'document')::bigint AS total,
-       count(*) FILTER (WHERE node_type = 'document' AND chunk_count > 0)::bigint AS learned
+       count(*) FILTER (WHERE node_type = 'document' AND status = 'learned')::bigint AS learned,
+       count(*) FILTER (WHERE node_type = 'document' AND chunk_count > 0)::bigint AS indexed
 FROM knowledge_base_documents
 WHERE kb_id = $1;
 
 -- name: CountKbLearningJobs :many
+WITH current_summary AS (
+    SELECT history.operation, history.status
+    FROM knowledge_base_learning_jobs history
+    WHERE history.kb_id = $1 AND history.status <> 'failed'
+    UNION ALL
+    -- Failed documents are counted once, even when vector failure completed
+    -- the job successfully. Historical failures never contribute to this count.
+    SELECT COALESCE(latest.operation, 'learn') AS operation, 'failed'::text AS status
+    FROM knowledge_base_documents d
+    LEFT JOIN LATERAL (
+        SELECT j.operation
+        FROM knowledge_base_learning_jobs j
+        WHERE j.kb_id = d.kb_id AND (j.document_id = d.id OR j.document_id IS NULL)
+        ORDER BY j.created_at DESC, j.id DESC
+        LIMIT 1
+    ) latest ON true
+    WHERE d.kb_id = $1 AND d.node_type = 'document' AND d.status = 'failed'
+      AND NOT EXISTS (
+          SELECT 1 FROM knowledge_base_learning_jobs active
+          WHERE active.kb_id = d.kb_id
+            AND (active.document_id = d.id OR active.document_id IS NULL)
+            AND active.status IN ('pending', 'running')
+      )
+)
 SELECT operation, status, count(*)::bigint AS total
-FROM knowledge_base_learning_jobs
-WHERE kb_id = $1
+FROM current_summary
 GROUP BY operation, status;
 
 -- name: ClaimKbLearningJob :one
@@ -665,3 +689,9 @@ ON CONFLICT(id) DO UPDATE SET model_id=EXCLUDED.model_id,display_name=EXCLUDED.d
  base_url=EXCLUDED.base_url,api_key=EXCLUDED.api_key,proxy_id=EXCLUDED.proxy_id,
  embedding_config=EXCLUDED.embedding_config,enabled=EXCLUDED.enabled,updated_at=now()
 RETURNING to_jsonb(models.*);
+
+-- name: RenewKbLearningJob :execrows
+UPDATE knowledge_base_learning_jobs
+SET locked_at = now(), updated_at = now()
+WHERE id = sqlc.arg(id) AND status = 'running'
+  AND attempts = sqlc.arg(attempts) AND locked_by = sqlc.arg(worker_id);

@@ -10,13 +10,14 @@ import (
 
 func TestLearnedKBIDs(t *testing.T) {
 	items := []resource.Object{
-		{"id": "learned-int64", "learned_count": int64(2)},
-		{"id": "learned-float64", "learned_count": float64(1)},
-		{"id": "empty", "learned_count": int64(0)},
+		{"id": "learned-int64", "indexed_count": int64(2)},
+		{"id": "learned-float64", "indexed_count": float64(1)},
+		{"id": "empty", "indexed_count": int64(0), "learned_count": int64(1)},
+		{"id": "relearning", "indexed_count": int64(1), "learned_count": int64(0)},
 		{"id": "missing"},
-		{"learned_count": int64(1)},
+		{"indexed_count": int64(1)},
 	}
-	if got, want := learnedKBIDs(items), []string{"learned-int64", "learned-float64"}; !reflect.DeepEqual(got, want) {
+	if got, want := learnedKBIDs(items), []string{"learned-int64", "learned-float64", "relearning"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("learnedKBIDs() = %v, want %v", got, want)
 	}
 }

@@ -63,7 +63,18 @@ func (s *Service) runLearningJob(ctx context.Context) (bool, error) {
 		return false, err
 	}
 
-	err = s.executeLearningJob(ctx, job)
+	err = withLearningLease(ctx, 30*time.Second, func(run context.Context) error {
+		return s.executeLearningJob(run, job)
+	}, func(renew context.Context) error {
+		count, err := queries.RenewKbLearningJob(renew, sqlc.RenewKbLearningJobParams{ID: job.ID, Attempts: job.Attempts, WorkerID: &worker})
+		if err != nil {
+			return err
+		}
+		if count != 1 {
+			return errLearningJobCanceled
+		}
+		return nil
+	})
 	if errors.Is(err, errLearningJobCanceled) {
 		return true, nil
 	}

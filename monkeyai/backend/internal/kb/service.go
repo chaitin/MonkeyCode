@@ -110,6 +110,8 @@ func (s *Service) decorate(ctx context.Context, q resource.Queryer, item resourc
 	}
 	item["document_count"] = count.Total
 	item["learned_count"] = count.Learned
+	// Existing chunks remain searchable during vector learning or after vector failure.
+	item["indexed_count"] = count.Indexed
 	decorateRetrievalCapabilities(item)
 	summary := resource.Object{
 		"pending":      int64(0),

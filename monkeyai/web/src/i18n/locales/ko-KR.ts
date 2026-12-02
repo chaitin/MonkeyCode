@@ -2158,7 +2158,7 @@ export const koKR = {
       imageModelUnavailable: "The knowledge base vision model is not configured or is disabled. Other file types can still be imported.",
       imageModelRequired: "The knowledge base vision model is not configured. Contact an administrator.",
       importDescription: "Supports TXT, Markdown, HTML, SVG, CSV, Office, PDF and JPEG/JPG/PNG/WebP, up to 100 MiB (PDF/Office), 100 MiB (JPEG/PNG/WebP), 16 MiB (TXT/Markdown/HTML/SVG/CSV) per file. Images use a vision LLM for descriptions and visible text. Image and Office/PDF derived content is read-only. Leaving the page discards unfinished imports.",
-      importUnsupported: "DOC, PPT는 지원하지 않습니다.",
+      importUnsupported: "지원하지 않는 형식입니다. 이전 Office 파일을 .xlsx, .pptx 또는 .docx로 변환한 후 업로드하세요.",
       importSize: "비어 있지 않은 100 MiB (PDF/Office), 100 MiB (JPEG/PNG/WebP), 16 MiB (TXT/Markdown/HTML/SVG/CSV) 이하 파일을 선택하세요.",
       importInvalidResult: "변환 결과가 올바르지 않습니다.",
       importTimeout: "변환 시간이 초과되었습니다. 다시 가져오세요.",

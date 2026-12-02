@@ -17,7 +17,7 @@ type Kind = "vision" | "embedding"
 type Config = {
   id: string; kind: Kind; model_id: string; base_url: string; protocol: string
   proxy_id: string; enabled: boolean; updated_at: string; api_key_configured: boolean
-  embedding_config?: { dimension?: number }; advanced_config?: { max_output_tokens?: number }
+  embedding_config?: { dimension?: number }; advanced_config?: { max_output_tokens?: number; concurrency?: number }
 }
 const protocols = ["openai_chat_completions", "openai_responses", "anthropic"]
 
@@ -51,6 +51,7 @@ export function KbModelSettings() {
         protocol: kind === "embedding" ? "openai_embeddings" : form.get("protocol"),
         proxy_id: String(form.get("proxyId") ?? "").replace("__direct__", ""),
         max_output_tokens: kind === "vision" ? Number(form.get("max_output_tokens")) : 0,
+        concurrency: kind === "vision" ? Number(form.get("concurrency")) : undefined,
         enabled: form.get("enabled") === "on",
       })})
       setItems(current => [...current.filter(item => item.kind !== kind), saved])
@@ -88,6 +89,7 @@ export function KbModelSettings() {
             <details><summary>{label("高级选项", "Advanced options")}</summary><FieldGroup className="pt-4">
               {kind === "vision" && <>
                 <Field><FieldLabel>{label("协议", "Protocol")}</FieldLabel><Select name="protocol" defaultValue={selected?.protocol ?? protocols[0]} disabled={busy}><SelectTrigger className="w-full"><SelectValue/></SelectTrigger><SelectContent><SelectGroup>{protocols.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectGroup></SelectContent></Select></Field>
+                <Field><FieldLabel htmlFor="kb-model-concurrency">{label("图片识别并发数", "Image recognition concurrency")}</FieldLabel><Input id="kb-model-concurrency" name="concurrency" type="number" min={1} max={10} step={1} defaultValue={selected?.advanced_config?.concurrency ?? 1} required disabled={busy}/><FieldDescription>{label("默认 1，最多 10。调高可加快多图识别，请按模型服务的限流额度设置。", "Default 1, maximum 10. Increase to process images faster, within your model provider’s rate limits.")}</FieldDescription></Field>
                 <Field><FieldLabel htmlFor="kb-model-output">{label("最大输出 Token", "Maximum output tokens")}</FieldLabel><Input id="kb-model-output" name="max_output_tokens" type="number" min={1} max={65536} defaultValue={selected?.advanced_config?.max_output_tokens ?? 8192} required disabled={busy}/></Field>
               </>}
               <Field><FieldLabel htmlFor="kb-model-proxy">{label("网络代理", "Network proxy")}</FieldLabel><SystemProxySelect id="kb-model-proxy" selected={selected?.proxy_id ?? ""} proxies={proxies}/></Field>

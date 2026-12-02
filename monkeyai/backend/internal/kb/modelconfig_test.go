@@ -152,7 +152,7 @@ func TestKnowledgeModelMigrationPreservesEmbedding(t *testing.T) {
 	if _, err = pool.Exec(ctx, "DROP TABLE knowledge_base_models"); err != nil {
 		t.Fatal(err)
 	}
-	migration, err := os.ReadFile("../../migrations/000065_kb_models.up.sql")
+	migration, err := os.ReadFile("../../migrations/000066_kb_models.up.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

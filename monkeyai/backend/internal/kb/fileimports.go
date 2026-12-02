@@ -50,8 +50,11 @@ func importType(name string, data []byte) (string, string, error) {
 	if t == "jpeg" {
 		t = "jpg"
 	}
+	if t == "xls" || t == "ppt" || t == "doc" {
+		return "", "", resource.Invalid("不支持旧版 Office 格式，请在客户端转换为 .xlsx、.pptx 或 .docx 后上传")
+	}
 	if !knownFileType(t) {
-		return "", "", resource.Invalid("不支持此文件格式（不支持 DOC、PPT）")
+		return "", "", resource.Invalid("不支持此文件格式")
 	}
 	if imageFileType(t) {
 		name, kind, err := readContentImage(data)
@@ -63,12 +66,12 @@ func importType(name string, data []byte) (string, string, error) {
 		}
 		return t, kind, nil
 	}
-	m := map[string]string{"csv": "text/csv", "txt": "text/plain", "md": "text/markdown", "html": "text/html", "svg": "image/svg+xml", "pdf": "application/pdf", "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation", "xls": "application/vnd.ms-excel"}[t]
+	m := map[string]string{"csv": "text/csv", "txt": "text/plain", "md": "text/markdown", "html": "text/html", "svg": "image/svg+xml", "pdf": "application/pdf", "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation"}[t]
 	if textFileType(t) {
 		_, e := validateImportText(data)
 		return t, m, e
 	}
-	if (t == "pdf" && !bytes.HasPrefix(data, []byte("%PDF-"))) || (t == "xls" && !bytes.HasPrefix(data, []byte{0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1})) || ((t == "docx" || t == "xlsx" || t == "pptx") && !bytes.HasPrefix(data, []byte("PK\x03\x04"))) {
+	if (t == "pdf" && !bytes.HasPrefix(data, []byte("%PDF-"))) || ((t == "docx" || t == "xlsx" || t == "pptx") && !bytes.HasPrefix(data, []byte("PK\x03\x04"))) {
 		return "", "", resource.Invalid("文件内容与格式不匹配")
 	}
 	return t, m, nil
