@@ -306,7 +306,7 @@ function SkillDetails({ skill, command, showTags, onClose }: { skill: ServerSkil
           </Button>
         </div>
       ) : content ? (
-        <Markdown text={content} />
+        <Markdown text={content} snippetCodeBlocks />
       ) : (
         <SectionHint>{t('settings.skills.noContent')}</SectionHint>
       )}

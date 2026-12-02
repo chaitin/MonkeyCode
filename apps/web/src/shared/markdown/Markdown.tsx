@@ -83,6 +83,7 @@ interface MarkdownProps {
   text: string
   /** 文档保留阅读间距；会话正文和思考过程显式使用紧凑排版。 */
   variant?: 'document' | 'chat' | 'thought' | 'chat-preview'
+  snippetCodeBlocks?: boolean
   /** 正在流式输出：解析器把未闭合的语法当作进行中，代码块暂不高亮 */
   streaming?: boolean
   className?: string
@@ -94,7 +95,7 @@ interface MarkdownProps {
 export type { MarkdownImages } from './MarkdownImage'
 export type { MarkdownFiles } from './MarkdownFile'
 
-export const Markdown = memo(function Markdown({ text, variant = 'document', streaming = false, className, images, files }: MarkdownProps) {
+export const Markdown = memo(function Markdown({ text, variant = 'document', snippetCodeBlocks = false, streaming = false, className, images, files }: MarkdownProps) {
   const isDark = useIsDark()
   const indexKey = useId()
 
@@ -114,7 +115,7 @@ export const Markdown = memo(function Markdown({ text, variant = 'document', str
       <MarkdownFileContext.Provider value={files ?? null}>
         <CompactCodeBlocksContext.Provider value={variant === 'thought'}>
           <MarkdownRender
-            customId={variant === 'chat-preview' ? PREVIEW_ID : variant === 'chat' ? CHAT_ID : CUSTOM_ID}
+            customId={variant === 'chat-preview' ? PREVIEW_ID : variant === 'chat' || snippetCodeBlocks ? CHAT_ID : CUSTOM_ID}
             indexKey={indexKey}
             customMarkdownIt={configureParser}
             content={text}

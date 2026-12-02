@@ -6,7 +6,7 @@ import { MarkdownFileContext } from './MarkdownFile'
 import { MarkdownFileBlock } from './MarkdownFileBlock'
 import { fileBlockCandidates } from './file-reference'
 
-/** 仅聊天正文使用这个围栏，文件、思考过程和历史摘要沿用原有渲染。 */
+/** 聊天正文与技能详情共用；文件、思考过程和历史摘要沿用原有渲染。 */
 export function ChatCodeBlock(props: CodeBlockNodeProps) {
   const files = useContext(MarkdownFileContext)
   const { node, loading } = props
