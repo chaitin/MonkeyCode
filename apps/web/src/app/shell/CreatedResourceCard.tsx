@@ -1,12 +1,19 @@
-import { useContext, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { BookOpen01Icon } from '@hugeicons/core-free-icons'
+import { Button } from '@monkeyai/ui/components/button'
+import { Badge } from '@monkeyai/ui/components/badge'
+import { ResourceRow } from '@/pages/settings/ResourceList'
+import { SkillDetails } from '@/pages/settings/SkillDetails'
+import { SkillName, skillLabel } from '@/shared/ui/SkillName'
+import { resourceBaseName } from '@/features/settings/localized'
+import '@/pages/settings/resource-layout.css'
 import type { ToolCallView } from '@/entities/tool-call/types'
 import { fetchToolOutput } from '@/entities/tool-call/output'
 import { useSettingsDialog } from '@/features/settings/useSettingsDialog'
 import { useSettings } from '@/features/settings/store'
 import { ResourceAvatar } from '@/features/settings/ResourceAvatar'
 import { ExpertAvatarFallback } from '@/features/settings/ExpertAvatarFallback'
-import { FileReference, MarkdownFileContext } from '@/shared/markdown/MarkdownFile'
 import { CreatedExpertActions } from './CreatedExpertActions'
 import { isCreationCall, scheduleCreate } from '@/features/sessions/CreatedResourceCard'
 import { SchedulesPage } from '@/pages/SchedulesPage'
@@ -27,7 +34,7 @@ function receipt(call: ToolCallView, output?: string) {
   if (!r || typeof r.id !== 'string' || !r.id.trim() || typeof r.name !== 'string' || !r.name.trim()) return
   if (call.name === expert && r.status !== 'created') return
   if (call.name === update && r.status !== 'updated' || isSearch(call.name) && r.read_only !== true && typeof r.revision !== 'string') return
-  if (call.name === skill && (!slug.test(r.name) || r.id !== 'draft:' + r.name)) return
+  if (call.name === skill && (r.status !== 'installed' || !slug.test(r.name) || !/^account:[0-9a-f-]{36}$/i.test(r.id))) return
   return { id:r.id,builtin:isSearch(call.name) && r.builtin === true,revision:typeof r.revision==='string'?r.revision:undefined, name: r.name, description: typeof r.description === 'string' ? r.description.slice(0, 240) : '', isSkill: call.name === skill }
 }
 
@@ -76,10 +83,26 @@ function ExpertLibraryLink() {
   return <button className="mt-1 rounded-sm text-xs text-muted-foreground hover:text-foreground hover:underline focus-visible:underline" type="button" onClick={() => settings.show('experts')}>{t('session.openExpertList')}</button>
 }
 
-// 这是一条创建时的回执，不代表历史草稿依然存在；打开草稿须经过工作区文件校验。
+// 卡片记录创建时的结果，不代表技能现在仍然存在。
+function InstalledSkillCard({id, name, description}: {id:string; name:string; description:string}) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const listed = useSettings(s => s.config?.server.skills.find(item => item.id === id))
+  const skill = listed ?? {id, name, description, tags:[]}
+  const command = listed ? resourceBaseName(listed) : name
+  return <>
+    <ul className="my-2 w-full max-w-md list-none p-0" aria-label={t('session.installedSkill')}>
+      <ResourceRow data-creation-receipt="skill" icon={BookOpen01Icon} name={skillLabel(command, skill.name)}
+        nameContent={<SkillName command={command} name={skill.name} primary="name" />} description={skill.description}
+        user={listed?.user} badges={skill.tags.map(tag => <Badge key={tag.id} variant="secondary">{tag.name}</Badge>)}
+        toggle={<Button type="button" size="xs" variant="outline" aria-haspopup="dialog" onClick={() => setOpen(true)}>{t('session.viewSkill')}</Button>} />
+    </ul>
+    {open && <SkillDetails skill={skill} command={command} showTags onClose={() => setOpen(false)} />}
+  </>
+}
+
 export function CreatedResourceCard({call, sessionId}: {call: ToolCallView; sessionId: string}) {
   const { t } = useTranslation()
-  const files = useContext(MarkdownFileContext)
   const [detail, setDetail] = useState<{ session: string; id: string; output: string }>()
   useEffect(() => {
     if (!call.outputTruncated) return
@@ -92,16 +115,15 @@ export function CreatedResourceCard({call, sessionId}: {call: ToolCallView; sess
   const listed = useSettings(s => call.name === expert ? s.config?.server.experts.find(item => item.id === result?.id) : undefined)
   if (call.name === scheduleCreate && isCreationCall(call)) return <ScheduleReceipt output={output} />
   if (!result) return null
+  if (result.isSkill) return <InstalledSkillCard key={result.id} id={result.id.slice('account:'.length)} name={result.name} description={result.description} />
   const inputDescription = call.name === expert && call.input && typeof call.input === 'object' && 'description' in call.input ? call.input.description : undefined
   const name = listed?.name ?? result.name
   const description = listed?.description ?? (result.description || (typeof inputDescription === 'string' ? inputDescription : ''))
-  const label = isSearch(call.name)?'专家详情':call.name===update?'已更新专家工作流':t(result.isSkill ? 'session.createdSkillDraft' : 'session.createdPersonalExpert')
-  return <section aria-label={label} data-creation-receipt={result.isSkill ? 'skill' : 'expert'} className="my-2 flex max-w-md flex-col items-start gap-1 rounded-xl border border-border bg-card px-4 py-3 text-card-foreground data-[creation-receipt=expert]:gap-2 data-[creation-receipt=expert]:py-4">
-    {result.isSkill ? <><span className="text-xs text-muted-foreground">{label}</span><strong className="break-words text-sm">{result.name}</strong></> : <>
+  const label = isSearch(call.name)?'专家详情':call.name===update?'已更新专家工作流':t('session.createdPersonalExpert')
+  return <section aria-label={label} data-creation-receipt="expert" className="my-2 flex max-w-md flex-col items-start gap-2 rounded-xl border border-border bg-card px-4 py-4 text-card-foreground">
       <ExpertIdentity id={result.id} name={name} />
       {!isSearch(call.name) && <span className="text-xs text-muted-foreground">{label}</span>}
-    </>}
     {(description || call.name === expert) && <p className="line-clamp-2 text-sm text-muted-foreground">{description || t('session.noExpertDescription')}</p>}
-    {result.isSkill ? files && <FileReference candidate={{path:'skill-drafts/' + result.name + '/SKILL.md'}} inferred>{ref => ref?.status === 'resolved' ? t('session.openSkillDraft') : null}</FileReference> : call.name === expert || isSearch(call.name) ? <CreatedExpertActions key={result.id} id={result.id} name={name} description={description} builtin={result.builtin} /> : <ExpertLibraryLink />}
+    {call.name === expert || isSearch(call.name) ? <CreatedExpertActions key={result.id} id={result.id} name={name} description={description} builtin={result.builtin} /> : <ExpertLibraryLink />}
   </section>
 }

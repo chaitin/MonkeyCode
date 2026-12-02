@@ -124,3 +124,17 @@
 @media (prefers-reduced-motion: reduce) {
   .resource-page *, .knowledge-page .resource-header *, .knowledge-page .resource-toolbar * { transition-duration: 0s; animation-duration: 0s; }
 }
+.resource-card[data-creation-receipt="skill"] .resource-card-default button,
+.skill-details-dialog [data-slot="dialog-footer"] button {
+  border: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
+  background-color: transparent;
+  box-shadow: none;
+}
+.resource-card[data-creation-receipt="skill"] .resource-card-default button:hover,
+.skill-details-dialog [data-slot="dialog-footer"] button:hover {
+  background-color: var(--muted);
+}
+.skill-details-dialog [data-slot="dialog-footer"] button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}

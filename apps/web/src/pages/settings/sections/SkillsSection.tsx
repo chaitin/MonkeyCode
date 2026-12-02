@@ -29,16 +29,16 @@ import { resourceSharingSummary, RESOURCE_CATEGORIES } from '@/features/settings
 import { emptySkillQuery, indexSkills, querySkills, SKILL_BATCH_SIZE, type SkillQuery } from '@/features/settings/skill-library'
 import { useResourceDefaultOrder } from '@/features/settings/useResourceDefaultOrder'
 import { host, windowTarget } from '@/services/host'
-import { Markdown } from '@/shared/markdown/Markdown'
+import { SkillDetails } from '../SkillDetails'
 import { useResourcePolicy } from '../ResourcePolicy'
-import { ResourceActions, ResourceDeleteDialog, ResourceDetailsDialog, ResourceDialog, useResourceDetail } from '../ResourceEditor'
+import { ResourceActions, ResourceDeleteDialog, ResourceDialog, useResourceDetail } from '../ResourceEditor'
 import { ResourceTextField, ResourceTextareaField } from '../ResourceForm'
 import { ResourceCatalogStatus, ResourceCreateButton, ResourceEmpty, ResourceList, ResourceRow, ResourcePage } from '../ResourceList'
 import { ResourceCreateWizard } from '../ResourceCreateWizard'
 import { TagBadges } from '../TagFilter'
 import { ResourceToolbar } from '../ResourceToolbar'
 import { SkillName, skillLabel } from '@/shared/ui/SkillName'
-import { ManageInMain, RefreshResources, SectionHint, SectionLoading, useSettingsData } from '../shared'
+import { ManageInMain, RefreshResources, SectionLoading, useSettingsData } from '../shared'
 import { ResourceSharingDialog } from './ResourceSharingDialog'
 import { SkillImportDialog } from './SkillImportDialog'
 import { ReplaceSkillDialog } from './SkillReplaceDialog'
@@ -252,67 +252,6 @@ export function SkillsSection() {
   )
 }
 
-function SkillDetails({ skill, command, showTags, onClose }: { skill: ServerSkill; command: string; showTags: boolean; onClose: () => void }) {
-  const { t } = useTranslation()
-  const getContent = useSettings((s) => s.getSkillContent)
-  const [content, setContent] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [retry, setRetry] = useState(0)
-  useEffect(() => {
-    let active = true
-    setLoading(true)
-    setError(null)
-    void (async () => {
-      if (!active) return null
-      return getContent(skill.id)
-    })()
-      .then((value) => {
-        if (active && value) setContent(value.content)
-      })
-      .catch((err) => {
-        if (active) setError(errorMessage(err))
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [skill.id, getContent, retry])
-  const errorText = error?.includes('skill_not_found')
-    ? t('settings.resources.notFound')
-    : error?.includes('skill_content_too_large')
-      ? t('settings.skills.contentTooLarge')
-      : error ? t('settings.skills.contentUnavailable') : null
-  return (
-    <ResourceDetailsDialog title={<SkillName command={command} name={skill.name} primary="name" />} description={skill.description} onClose={onClose}>
-      {showTags && skill.tags.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {skill.tags.map((tag) => (
-            <Badge key={tag.id} variant="secondary">
-              {tag.name}
-            </Badge>
-          ))}
-        </div>
-      )}
-      {loading ? (
-        <SectionLoading />
-      ) : errorText ? (
-        <div role="alert" className="space-y-3 text-sm">
-          <p className="text-destructive">{errorText}</p>
-          <Button type="button" size="sm" variant="outline" onClick={() => setRetry((value) => value + 1)}>
-            {t('settings.resources.reload')}
-          </Button>
-        </div>
-      ) : content ? (
-        <Markdown text={content} snippetCodeBlocks />
-      ) : (
-        <SectionHint>{t('settings.skills.noContent')}</SectionHint>
-      )}
-    </ResourceDetailsDialog>
-  )
-}
 
 function SkillDialog({ id, onCreated, onClose }: { id: string | null; onCreated?: () => void; onClose: () => void }) {
   const { t } = useTranslation()
