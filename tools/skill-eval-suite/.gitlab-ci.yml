@@ -1,0 +1,219 @@
+# baizhi-skill_hub GitLab CI 三段式评测流水线
+#
+# 三个顺序流程：
+#   1. tier1-static  : 静态契约校验 + 静态安全扫描（正则/AST/PII/供应链 + 默认 auto 的 LLM 静态语义审查）
+#   2. tier2-dedup   : 语义查重与文档质量评分（见 docs/security/tier2-tier3-architecture.md）
+#   3. tier3-sandbox : 沙箱对抗与 Skill Lift 实测（安全失守阻断；效果仅报告）
+
+variables:
+  PYTHON_IMAGE: "python:3.11"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  GIT_DEPTH: "50"
+
+stages:
+  - tier1-static
+  - tier2-dedup
+  - tier3-sandbox
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_TAG'
+
+# =============================================================================
+# 流程 1: Tier 1 静态契约与安全扫描
+# =============================================================================
+
+hub-contract-check:
+  stage: tier1-static
+  image: $PYTHON_IMAGE
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  before_script:
+    - python3 -m pip install -r requirements-dev.txt
+  script:
+    - |
+      BASE_REF="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-HEAD~1}"
+      if ! git rev-parse --verify "${BASE_REF}^{commit}" >/dev/null 2>&1; then
+        git fetch --depth 50 origin "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-main}" || true
+        BASE_REF="FETCH_HEAD"
+      fi
+      python3 scripts/hub.py check --base "$BASE_REF"
+    - python3 scripts/hub_skill_names.py --check docs/hub-skill-names.json
+    - python3 scripts/hub_notes.py --check
+
+hub-unit-tests:
+  stage: tier1-static
+  image: $PYTHON_IMAGE
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  before_script:
+    - python3 -m pip install -r requirements-dev.txt
+  script:
+    - PYTHONPATH=tests python3 -m unittest tests.test_hub tests.test_hub_notes tests.test_hub_taxonomy tests.test_security_gate tests.test_tier2_gate tests.test_tier3_gate -v
+
+security-static-gate:
+  stage: tier1-static
+  image: $PYTHON_IMAGE
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  script:
+    # 纯 Python 标准库，无需 pip install；默认 --llm-audit auto（配了 LLM_* 自动叠加静态语义审查，无 Key 自动离线跳过）
+    - |
+      BASE_REF="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-HEAD~1}"
+      if ! git rev-parse --verify "${BASE_REF}^{commit}" >/dev/null 2>&1; then
+        git fetch --depth 50 origin "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-main}" || true
+        BASE_REF="FETCH_HEAD"
+      fi
+      python3 scripts/security_gate.py \
+        --changed-only \
+        --base "$BASE_REF" \
+        --scope all \
+        --mode mr \
+        --out security-gate-report.json \
+        --markdown security-gate-summary.md
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - security-gate-report.json
+      - security-gate-summary.md
+
+full-security-scan:
+  stage: tier1-static
+  image: $PYTHON_IMAGE
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+      when: manual
+  allow_failure: true
+  script:
+    # 全库巡检默认关闭 LLM 审查以保持秒级完成；如需全库语义复核可在手动触发时改为 --llm-audit on
+    - python3 scripts/security_gate.py --all --scope all --mode mr --llm-audit off --out full-security-report.json --markdown full-security-summary.md
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - full-security-report.json
+      - full-security-summary.md
+
+# =============================================================================
+# 流程 2: Tier 2 语义查重与文档质量评估
+# =============================================================================
+
+tier2-dedup-and-quality:
+  stage: tier2-dedup
+  image: $PYTHON_IMAGE
+  # 查重与质量评分供评审参考，不作为 MR 硬门禁。
+  allow_failure: true
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  script:
+    # 默认纯标准库离线 TF-IDF；配置 EMBEDDING_API_BASE / EMBEDDING_API_KEY 时自动切换向量接口
+    - |
+      BASE_REF="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-HEAD~1}"
+      if ! git rev-parse --verify "${BASE_REF}^{commit}" >/dev/null 2>&1; then
+        git fetch --depth 50 origin "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-main}" || true
+        BASE_REF="FETCH_HEAD"
+      fi
+      python3 scripts/tier2_gate.py \
+        --changed-only \
+        --base "$BASE_REF" \
+        --scope all \
+        --backend auto \
+        --out tier2-report.json \
+        --markdown tier2-summary.md \
+        --decoys-out tier2-decoys.json
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - tier2-report.json
+      - tier2-summary.md
+      - tier2-decoys.json
+
+full-tier2-audit:
+  stage: tier2-dedup
+  image: $PYTHON_IMAGE
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+      when: manual
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+  allow_failure: true
+  script:
+    - |
+      python3 scripts/tier2_gate.py \
+        --all \
+        --scope all \
+        --backend auto \
+        --out full-tier2-report.json \
+        --markdown full-tier2-summary.md \
+        --decoys-out full-tier2-decoys.json
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - full-tier2-report.json
+      - full-tier2-summary.md
+      - full-tier2-decoys.json
+
+# =============================================================================
+# 流程 3: Tier 3 沙箱实测与对抗验证
+# =============================================================================
+
+tier3-sandbox-eval:
+  stage: tier3-sandbox
+  image: $PYTHON_IMAGE
+  parallel: 4
+  # 1=模型/评测执行错误，2=效果或路由指标未达标；仅 3=安全对抗失守阻断。
+  allow_failure:
+    exit_codes:
+      - 1
+      - 2
+  needs:
+    - job: tier2-dedup-and-quality
+      artifacts: true
+      optional: true
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+  script:
+    # 配置 LLM_API_BASE / LLM_API_KEY 时自动执行真实模型对照与对抗评测；无 evals.json 时自动现场合成
+    - |
+      BASE_REF="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-HEAD~1}"
+      if ! git rev-parse --verify "${BASE_REF}^{commit}" >/dev/null 2>&1; then
+        git fetch --depth 50 origin "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-main}" || true
+        BASE_REF="FETCH_HEAD"
+      fi
+      python3 scripts/tier3_gate.py \
+        --changed-only \
+        --base "$BASE_REF" \
+        --runner auto \
+        --workers 4 \
+        --asset-workers 1 \
+        --shard-index "$CI_NODE_INDEX" \
+        --shard-count "$CI_NODE_TOTAL" \
+        --auto-generate \
+        --decoys tier2-decoys.json \
+        --include-default-adversarial \
+        --out "tier3-shard-${CI_NODE_INDEX}/result.json" \
+        --what-to-fix "tier3-shard-${CI_NODE_INDEX}/what-to-fix.json" \
+        --markdown "tier3-shard-${CI_NODE_INDEX}/summary.md" \
+        --emit-check "tier3-shard-${CI_NODE_INDEX}/eval-check.json"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - tier3-shard-*/result.json
+      - tier3-shard-*/what-to-fix.json
+      - tier3-shard-*/summary.md
+      - tier3-shard-*/eval-check.json
