@@ -155,6 +155,8 @@ export interface BrowserHost {
   /** 仅打开该标签当前页面；本地文件须经宿主复核范围和 HTML 类型。 */
   openExternal(scope: BrowserTarget, url: string): Promise<void>
   chromeProfile?(): Promise<ChromeProfileOffer>
+  browserFileAction?(scope: BrowserTarget, url: string, documentId: string, kind: 'passwords'|'cookies'|'use-password'): Promise<number|null>
+  readProfileHistory?(scope: BrowserTarget, url: string, profileId: string, documentId: string): Promise<{url: string; title: string; visited: number}[]>
   importChromeCookies?(scope: BrowserTarget, url: string, profileId: string, documentId: string): Promise<ChromeImportResult>
   /** 把焦点交回窗口，避免内嵌页面吃掉工具栏的第一次点击。 */
   focusHost?(): void

@@ -2612,3 +2612,25 @@
   outline-offset: var(--emboss-focus-offset, 2px);
   box-shadow: none;
 }
+:root .browser-import-dialog [data-slot='dialog-footer'] [data-slot='button'],
+:root .browser-import-dialog [data-slot='dialog-footer'] [data-slot='button']:is(:disabled,:hover,:active),
+:root .browser-import-dialog [data-slot='select-trigger'].canvas-select-trigger {
+  box-shadow: none;
+  border-color: transparent;
+}
+:root .browser-import-dialog button.canvas-select-trigger[data-slot='select-trigger']:not(:focus-visible) {
+  box-shadow: none !important;
+}
+:root .browser-import-dialog [data-slot='select-trigger'].canvas-select-trigger,
+:root .browser-import-dialog [data-slot='dialog-footer'] .bg-primary:disabled {
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+:root .browser-import-source-menu.canvas-select-menu[data-slot='select-content'] {
+  border: 1px solid color-mix(in srgb, var(--foreground) 9%, transparent);
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--foreground) 9%, transparent);
+}
+:root .browser-import-dialog :is([data-slot='select-trigger'],[data-slot='dialog-footer'] button):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}

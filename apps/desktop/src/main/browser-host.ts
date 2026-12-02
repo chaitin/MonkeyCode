@@ -17,7 +17,7 @@ import { ErrorCode, type BrowserAnnotation } from '@monkeyai/protocol'
 import type { BrowserAnnotationCapture, BrowserAnnotationCommand } from '@monkeyai/host-bridge'
 import type { BrowserAnnotationSession } from './browser/annotation-session'
 import { forwardHotkey } from './hotkeys'
-import { chromeProfileSummary, readChromeCookies } from './chrome-login'
+import { chromeProfileSummary, readChromeCookies, readProfileHistory } from './chrome-login'
 import { decryptDpapi } from './dpapi'
 import { consumePreviewPageTurn } from './preview-page-turn'
 import { resolveLocale, type Locale } from './locale'
@@ -634,6 +634,17 @@ export class BrowserHost {
 
   chromeProfile() {
     return chromeProfileSummary()
+  }
+
+  confirmedBrowserSession(owner: WorkspaceOwner, scope: BrowserTarget, url: string, documentId: string) {
+    const page = this.confirmedPage(owner,scope,url,documentId)
+    if (!page) throw new Error(ErrorCode.invalidBrowserUrl)
+    return page.view.webContents.session
+  }
+
+  profileHistory(owner: WorkspaceOwner, scope: BrowserTarget, url: string, profileId: string, documentId: string) {
+    if (!this.confirmedPage(owner, scope, url, documentId)) throw new Error(ErrorCode.invalidBrowserUrl)
+    return readProfileHistory(profileId)
   }
 
   async importChromeCookies(owner: WorkspaceOwner, scope: BrowserTarget, pageUrl: string, profileId: string, documentId: string): Promise<import('@monkeyai/host-bridge').ChromeImportResult> {

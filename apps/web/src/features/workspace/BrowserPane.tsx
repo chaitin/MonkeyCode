@@ -15,6 +15,7 @@ import { browserUrl, type ChromeImportProfile, type BrowserState, type BrowserTa
 import { host } from '@/services/host'
 import { inspirationLogo, inspirationLogoBackground, inspirationRegion, inspirationSiteMark, inspirationSites, inspirationWindow, INSPIRATION_CATEGORY_ORDER, INSPIRATION_VISIBLE_COUNT, type InspirationCategoryId, type InspirationRegion, type InspirationSite } from './browser-inspiration'
 import { BrowserLoginOffer, BrowserChrome } from './BrowserChrome'
+import { BrowserImportDialog } from './BrowserImportDialog'
 import { renderBrowserAnnotation, annotationError } from '@/entities/image-preview/browser-annotation'
 import type { FileAttachment } from '@monkeyai/host-bridge'
 import { NativeViewport } from './NativeViewport'
@@ -379,7 +380,7 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
     try {
       const { profiles } = await host.browser.chromeProfile()
       if (importRequest.current !== request) return
-      if (!profiles.length) { setImportNotice('noProfiles'); return }
+      if (!profiles.length && !host.browser.browserFileAction) { setImportNotice('noProfiles'); return }
       setChooser({ profiles, selected: profiles.length === 1 ? profiles[0].id : '' })
       setImportNotice('')
     } catch {
@@ -641,15 +642,10 @@ export function BrowserPane({ scope, active, navigation, navigationTarget = 'act
         onImport={chooseProfile}
         onDismiss={closeLoginOffer}
       />}
-      {active && chooser && state?.url && <form className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-2 text-sm" onSubmit={event => { event.preventDefault(); importChrome() }}>
-        <p className="w-full break-all">{t('workspace.browser.cookieImport.scope', { site: new URL(state.url).host })}</p>
-        <label>{t('workspace.browser.cookieImport.source')} <select value={chooser.selected} onChange={event => setChooser({ ...chooser, selected: event.target.value })}>
-          <option value="" disabled>{t('workspace.browser.cookieImport.select')}</option>
-          {chooser.profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
-        </select></label>
-        <Button size="sm" type="submit" disabled={!chooser.selected}>{t('workspace.browser.cookieImport.confirm')}</Button>
-        <Button size="sm" variant="ghost" type="button" onClick={() => setChooser(null)}>{t('common.cancel')}</Button>
-      </form>}
+      {active && chooser && state?.url && <BrowserImportDialog {...chooser} site={new URL(state.url).host}
+        fileAction={host.browser.browserFileAction && state.documentId ? kind=>host.browser.browserFileAction!(viewScope,state.url,state.documentId!,kind) : undefined}
+        historySource={host.browser.readProfileHistory && state.documentId ? {account: scope.accountId, read: () => host.browser.readProfileHistory!(viewScope,state.url,chooser.selected,state.documentId!), visit: url => void navigate(url)} : undefined}
+        onSelect={selected => setChooser({ ...chooser, selected })} onClose={() => setChooser(null)} onImport={importChrome} />}
       {active && shownNotice && <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-1 text-xs text-muted-foreground">
         <p role="status">{t('workspace.browser.cookieImport.' + shownNotice)}</p>
         {showReceipt && refreshFailure === receipt && <span role="status">{t('workspace.browser.cookieImport.refreshUnavailable')}</span>}

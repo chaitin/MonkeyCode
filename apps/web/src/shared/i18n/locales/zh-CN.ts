@@ -582,6 +582,9 @@ export default {
       tabs: '浏览器标签页', emptyTab: '新标签页', closeTab: '关闭标签页：{{title}}', copyLink: '复制链接', copiedLink: '已复制链接', capture: '截图', copiedCapture: '截图已保存到剪贴板', download: '下载',
       open: '打开浏览器', close: '收起浏览器', address: '网址或本地文件路径', back: '后退', forward: '前进', reload: '刷新', stop: '停止加载', external: '在系统浏览器中打开', newTab: '新建标签页', more: '更多', importCookies: '从 Chrome 导入此网站的登录状态', viewSource: '查看源码',
       cookieImport: {
+        passwordFile:'手动选择 Chrome 导出的密码 CSV，仅在本机加密保存 HTTPS 网站的密码。', cookieFile:'改从 Cookie JSON 文件导入多个网站', allFileSites:'范围为文件中的网站，可能替换其他对话的登录状态。', fileFailed:'导入未完成。请检查文件格式和系统安全存储是否可用。', usePassword:'使用当前网站的已保存密码', passwordCopied:'已复制密码，请手动粘贴。', passwordMissing:'当前 HTTPS 网站没有匹配的密码。',
+        historyScope: '所选配置下各网站最近的 1,000 个网页，仅保存在本机当前账号。', viewHistory: '查看已导入的记录', historyEmpty: '尚无导入记录', historyDone: '已处理 {{count}} 个网页，相同网址只保留最近一次访问。', historyFailed: '无法读取或保存浏览记录。请关闭 Chrome 后重试。',
+        title: '从浏览器导入', description: '选择要导入到内置浏览器的数据。', from: '来源', passwords: '已保存的密码', history: '浏览记录', unsupported: '暂不支持', siteOnly: '仅限 {{site}}', sharedNotice: '同一账号的其他对话访问此网站时，登录身份也可能改变。',
         offer: '选择 Chrome 配置后再导入，也可以直接在网页上登录。', scope: '仅导入适用于 {{site}} 的 Cookie，不导入密码或浏览历史。同一账号下，其他对话访问这个网站时也可能切换登录身份。', source: 'Chrome 配置', select: '请选择配置', confirm: '确认导入', refresh: '刷新此页', refreshUnavailable: '未能确认原页面已刷新。请先查看页面，导入结果仍保留。',
         loading: '正在查找 Chrome 配置…', importing: '正在导入此网站的 Cookie…', noProfiles: '没有找到可用的 Chrome 配置。你可以直接在此页登录。', profilesFailed: '无法读取 Chrome 配置。你可以重试或直接在此页登录。', profileGone: '所选配置已不可用。请重新选择。',
         busy: '本次未导入：确认时已有其他导入在处理此网站。本次没有写入数据，也不会自动重试。', interrupted: '导入未正常完成，但已有 Cookie 写入。请先核对网站当前登录的账号，再决定是否重新导入。',

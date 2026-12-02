@@ -30,6 +30,8 @@ import { exportSlideDeck, exportSlideDeckToWorkspace } from './pptx-export'
 import { saveSlideDeck } from './file-save'
 import { consumePreviewPageTurn } from './preview-page-turn'
 import { clearDeviceSessions } from './device-session'
+import { browserFileAction } from './browser/import-dialog'
+import { trustedWindow } from './ipc'
 
 function browserTarget(value: unknown): BrowserTarget {
   const scope = activeScope(value)
@@ -314,6 +316,23 @@ export function setupWorkspaceHost(features?: import('@monkeyai/host-bridge').Ho
   })
   handle('workspace:browser:reload-document', (args): [unknown, string, string] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192), text(args[2], ErrorCode.invalidBrowserUrl, 64)], (event, value, url, documentId) => browser.reloadDocument(ownerOf(event), browserTarget(value), url, documentId))
   handle('workspace:browser:chrome-profile', (): [] => [], () => features?.chromeImport === false ? { profiles: [] } : browser.chromeProfile())
+  handle('workspace:browser:import-file',(args): [unknown,string,string,'passwords'|'cookies'|'use-password'] => {
+    const kind=args[3]; if (kind!=='passwords' && kind!=='cookies' && kind!=='use-password') throw Error(ErrorCode.chromeImportUnavailable)
+    return [scope(args[0]),text(args[1],ErrorCode.invalidBrowserUrl,8192),text(args[2],ErrorCode.invalidBrowserUrl,64),kind]
+  },(event,value,url,documentId,kind)=>{
+    if (features?.chromeImport===false) throw Error(ErrorCode.chromeImportUnavailable)
+    const target=browserTarget(value), owner=ownerOf(event), frame=captureMainFrame(event.sender)
+    return browserFileAction(kind,trustedWindow(event),profileDir(target.accountId),new URL(url).origin,()=>{
+      if (!mainFrameAlive(event.sender,frame)) throw Error(ErrorCode.invalidSender)
+      activeScope(target); return browser.confirmedBrowserSession(owner,target,url,documentId)
+    })
+  })
+  handle('workspace:browser:profile-history', (args): [unknown, string, string, string] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192), text(args[2], ErrorCode.chromeImportUnavailable, 64), text(args[3], ErrorCode.invalidBrowserUrl, 64)], (event, value, url, profileId, documentId) => {
+    if (features?.chromeImport === false) throw new Error(ErrorCode.chromeImportUnavailable)
+    const target = browserTarget(value)
+    activeScope(target)
+    return browser.profileHistory(ownerOf(event), target, url, profileId, documentId)
+  })
   handle('workspace:browser:import-chrome-cookies', (args): [unknown, string, string, string] => [scope(args[0]), text(args[1], ErrorCode.invalidBrowserUrl, 8192), text(args[2], ErrorCode.chromeImportUnavailable, 64), text(args[3], ErrorCode.invalidBrowserUrl, 64)], (event, value, url, profileId, documentId) => {
     if (features?.chromeImport === false) throw new Error(ErrorCode.chromeImportUnavailable)
     return browser.importChromeCookies(ownerOf(event), browserTarget(value), url, profileId, documentId)

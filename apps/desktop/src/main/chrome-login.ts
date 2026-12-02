@@ -72,6 +72,26 @@ export function chromeProfileSummary(root = chromeUserDataDir()): ChromeProfileO
   return { profiles: profiles.map(({ id, name, directory }) => ({ id, name: profiles.some(p => p.id !== id && p.name === name) ? name + ' (' + directory + ')' : name })) }
 }
 
+/** 只读取网页访问索引；不打开登录数据库，也不请求系统密钥。 */
+export function readProfileHistory(profileId: string, root = chromeUserDataDir()) {
+  const profile = root && listedProfiles(root).find(profile => profile.id === profileId)
+  if (!profile) throw new Error(ErrorCode.chromeImportUnavailable)
+  const file = join(profile.path, 'History')
+  if (!existsSync(file)) return []
+  if (realpathSync(file) !== file) throw new Error(ErrorCode.chromeImportUnavailable)
+  const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite')
+  const db = new DatabaseSync(file, { readOnly: true })
+  try {
+    return db.prepare("SELECT url, substr(title,1,256) AS title, last_visit_time / 1000 AS visited FROM urls WHERE hidden=0 AND length(url)<=4096 AND (url LIKE 'https://%' OR url LIKE 'http://%') ORDER BY last_visit_time DESC LIMIT 1000").all().flatMap(row => {
+      try {
+        const url = new URL(String(row.url))
+        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return []
+        return [{url: url.href, title: String(row.title || url.hostname), visited: Number(row.visited) - CHROME_EPOCH_OFFSET * 1000}]
+      } catch { return [] }
+    })
+  } finally { db.close() }
+}
+
 export function hostKeys(hostname: string): string[] {
   const labels = hostname.split('.').filter(Boolean)
   const keys = new Set<string>([hostname, `.${hostname}`])
