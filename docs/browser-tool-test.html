@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>内置浏览器工具验收页</title>
+<style>
+  body { font: 15px/1.6 system-ui, sans-serif; margin: 24px; max-width: 760px; }
+  section { border-top: 1px solid #ddd; padding: 16px 0; }
+  h2 { font-size: 16px; margin: 0 0 12px; }
+  h3 { font-size: 14px; margin: 16px 0 6px; }
+  label { display: block; margin: 8px 0; }
+  input[type=text], input[type=tel], input[type=email], textarea, select { padding: 4px 6px; min-width: 220px; }
+  textarea { height: 60px; }
+  button, .drag { padding: 6px 12px; }
+  .drag { display: inline-block; border: 1px dashed #888; cursor: grab; }
+  #drop { display: inline-block; width: 160px; height: 48px; border: 2px dashed #bbb; vertical-align: middle; margin-left: 12px; line-height: 48px; text-align: center; }
+  #drop.over { border-color: #2a7; background: #eefaf3; }
+  .tip { display: inline-block; width: 20px; height: 20px; line-height: 20px; text-align: center; border-radius: 50%; background: #eee; cursor: help; }
+  .tip-text { display: none; margin-left: 8px; color: #2a7; }
+  .tip:hover + .tip-text { display: inline; }
+</style>
+</head>
+<body>
+<h1>内置浏览器工具验收页</h1>
+<p>这个页面不联网，可以反复使用。所有结果都直接显示在页面上。</p>
+
+<section>
+  <h2>1. 表单</h2>
+  <form id="form">
+    <label>客户名 <input name="name" aria-label="客户名"></label>
+    <label>电话 <input name="tel" type="tel" aria-label="电话"></label>
+    <label>邮箱 <input name="email" type="email" aria-label="邮箱"></label>
+    <label>尺寸
+      <select name="size" aria-label="尺寸">
+        <option value="small">Small</option>
+        <option value="medium">Medium</option>
+        <option value="large">Large</option>
+      </select>
+    </label>
+    <label><input type="checkbox" name="cheese" aria-label="加奶酪"> 加奶酪</label>
+    <label>备注 <textarea name="comments" aria-label="备注"></textarea></label>
+    <button type="submit">提交订单</button>
+  </form>
+  <p id="form-result" aria-live="polite">尚未提交</p>
+</section>
+
+<section>
+  <h2>2. 弹窗</h2>
+  <button type="button" id="alert">弹出警告框</button>
+  <button type="button" id="confirm">弹出确认框</button>
+  <button type="button" id="prompt">弹出输入框</button>
+  <p id="dialog-result" aria-live="polite">尚未操作弹窗</p>
+</section>
+
+<section>
+  <h2>3. 上传</h2>
+  <label>选择验收文件 <input type="file" id="file" aria-label="选择验收文件"></label>
+  <p id="file-result" aria-live="polite">尚未选择文件</p>
+</section>
+
+<section>
+  <h2>4. 拖拽</h2>
+  <div class="drag" id="drag" draggable="true">拖我</div>
+  <div id="drop" aria-label="放置区">放到这里</div>
+  <p id="drag-result" aria-live="polite">尚未放置</p>
+</section>
+
+<section>
+  <h2>5. 悬停</h2>
+  <span class="tip" aria-label="悬停查看提示">?</span><span class="tip-text">悬停提示：验收通过</span>
+</section>
+
+<section>
+  <h2>6. 延迟出现</h2>
+  <button type="button" id="later">两秒后出现</button>
+  <p id="later-result" aria-live="polite"></p>
+</section>
+
+<section>
+  <h2>7. 长文</h2>
+  <p>下面是自动生成的长文，共 60 节，用来测试连续阅读和中途换页。</p>
+  <div id="longform"></div>
+</section>
+
+<section>
+  <h2>8. 页面底部</h2>
+  <p id="bottom">如果你读到这段文字，说明页面已经滚动到底部。</p>
+</section>
+
+<script>
+  const $ = id => document.getElementById(id)
+  const longform = []
+  for (let n = 1; n <= 60; n++) {
+    longform.push('<h3>第 ' + n + ' 节</h3><p>' + ('这是第 ' + n + ' 节的正文。').repeat(90) + '</p>')
+  }
+  $('longform').innerHTML = longform.join('')
+
+  $('form').addEventListener('submit', event => {
+    event.preventDefault()
+    const data = Object.fromEntries(new FormData(event.currentTarget))
+    $('form-result').textContent = '提交内容：' + JSON.stringify({ ...data, cheese: event.currentTarget.cheese.checked })
+  })
+  $('alert').addEventListener('click', () => { alert('这是警告框'); $('dialog-result').textContent = '警告框已关闭' })
+  $('confirm').addEventListener('click', () => { $('dialog-result').textContent = confirm('确定要继续吗？') ? '确认框：已确认' : '确认框：已取消' })
+  $('prompt').addEventListener('click', () => { const value = prompt('请输入验收口令', ''); $('dialog-result').textContent = value === null ? '输入框：已取消' : '输入框：' + value })
+  $('file').addEventListener('change', () => {
+    const file = $('file').files[0]
+    $('file-result').textContent = file ? '已选择：' + file.name + '（' + file.size + ' 字节）' : '尚未选择文件'
+  })
+  const drop = $('drop')
+  $('drag').addEventListener('dragstart', event => event.dataTransfer.setData('text/plain', '验收'))
+  drop.addEventListener('dragover', event => { event.preventDefault(); drop.classList.add('over') })
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'))
+  drop.addEventListener('drop', event => {
+    event.preventDefault(); drop.classList.remove('over')
+    $('drag-result').textContent = '拖拽结果：' + event.dataTransfer.getData('text/plain')
+  })
+  $('later').addEventListener('click', () => { $('later-result').textContent = '正在准备…'; setTimeout(() => { $('later-result').textContent = '延迟内容：验收通过' }, 2000) })
+</script>
+</body>
+</html>
+
