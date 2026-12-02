@@ -175,6 +175,9 @@ export default {
     enable: "允許此對話使用瀏覽器",
     enableHint: "此對話的瀏覽器訪問已關閉。開啟後，AI 才能檢視和操作網頁。",
     errors: {
+      browser_extension_update_required: "請更新瀏覽器擴充功能，再從原網址重新讀取長文。",
+      page_text_changed: "原頁面已變更或無法存取。請捨棄已讀片段，從原網址重新讀取，不要改選其他分頁。",
+      text_version_required: "缺少正文版本。請從頭讀取原文，再繼續翻頁。",
       browser_disconnected: "瀏覽器連線已斷開，請開啟瀏覽器，並確認百智办公瀏覽器助手（英文介面裡叫 MonkeyAI Browser）已開啟。",
       browser_disconnectedOhos: "瀏覽器連線已斷開，請開啟海泰瀏覽器或華為瀏覽器，並確認百智办公瀏覽器助手已開啟。",
       browser_extension_missing: "沒有找到瀏覽器擴充套件，請更新或重新安裝百智办公。",

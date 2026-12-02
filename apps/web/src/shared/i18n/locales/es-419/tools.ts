@@ -88,6 +88,7 @@ export default {
       back: "Volver a los conectores",
       beforeStart: "Herramientas de archivo y comando siguen el modo de permisos actual. Puedes ajustar herramientas individuales aquí después de iniciar la conversación.",
       builtin: "Herramientas integradas",
+      browserOperations: { browser_download: 'Iniciar descarga', browser_downloads: 'Ver historial de descargas' },
       builtinConnections: {
         skills: "Gestión de habilidades y expertos",
         browser: "Navegador integrado",

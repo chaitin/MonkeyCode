@@ -177,6 +177,9 @@ export default {
     enable: "Browser-Zugriff in diesem Chat erlauben",
     enableHint: "Der Browser-Zugriff ist für diesen Chat deaktiviert. Aktivieren Sie ihn, damit der KI die Seiten lesen und interagieren kann.",
     errors: {
+      browser_extension_update_required: "Aktualisieren Sie die Browsererweiterung und lesen Sie das Dokument erneut über die ursprüngliche URL.",
+      page_text_changed: "Die ursprüngliche Seite hat sich geändert oder ist nicht verfügbar. Verwerfen Sie den gelesenen Teil und beginnen Sie erneut bei der ursprünglichen URL, nicht in einem anderen Tab.",
+      text_version_required: "Die Textversion fehlt. Lesen Sie das Originaldokument erneut von Anfang an.",
       browser_disconnected: "Der Browser ist getrennt. Öffnen Sie ihn und stellen Sie sicher, dass die MonkeyAI-Browser-Erweiterung aktiviert ist.",
       browser_disconnectedOhos: "Der Browser ist getrennt. Öffnen Sie den Haitai- oder Huawei-Browser und stellen Sie sicher, dass die MonkeyAI-Browser-Erweiterung aktiviert ist.",
       browser_extension_missing: "Die Browser-Erweiterung ist fehlerhaft. Aktualisieren oder neu installieren Sie MonkeyAI.",

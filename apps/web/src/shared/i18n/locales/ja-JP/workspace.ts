@@ -175,6 +175,9 @@ export default {
     enable: "このチャットでブラウザアクセスを許可",
     enableHint: "ブラウザアクセスはこのチャットでは無効です。有効にするとAIがページを読み取り、操作できます。",
     errors: {
+      browser_extension_update_required: "ブラウザー拡張機能を更新してから、元の URL で文書を読み直してください。",
+      page_text_changed: "元のページが変更されたか、利用できません。読み取った部分を破棄し、別のタブを選ばずに元の URL から読み直してください。",
+      text_version_required: "本文のバージョンがありません。元の文書を最初から読み直してから続けてください。",
       browser_disconnected: "ブラウザが切断されました。ブラウザを開き、MonkeyAI ブラウザ拡張機能が有効になっていることを確認してください。",
       browser_disconnectedOhos: "ブラウザが切断されました。Haitai ブラウザまたはHuawei ブラウザを開き、MonkeyAI ブラウザ拡張機能が有効になっていることを確認してください。",
       browser_extension_missing: "ブラウザ拡張機能バンドルが見つかりません。MonkeyAIを更新または再インストールしてください。",

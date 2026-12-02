@@ -175,6 +175,9 @@ export default {
     enable: "이 채팅에서 브라우저 접근 허용",
     enableHint: "브라우저 접근 기능이 꺼져 있습니다. 채팅에서 브라우저 접근을 켜 주세요. AI는 페이지를 읽고 상호 작용할 수 있습니다.",
     errors: {
+      browser_extension_update_required: "브라우저 확장 프로그램을 업데이트한 후 원래 주소에서 문서를 다시 읽으세요.",
+      page_text_changed: "원래 페이지가 변경되었거나 열 수 없습니다. 읽은 부분을 버리고 다른 탭을 선택하지 말고 원래 주소에서 다시 읽으세요.",
+      text_version_required: "본문 버전이 없습니다. 계속하기 전에 원문을 처음부터 다시 읽으세요.",
       browser_disconnected: "브라우저가 연결이 끊겼습니다. 브라우저를 다시 열고 MonkeyAI 브라우저 확장 프로그램이 활성화되어 있는지 확인하세요.",
       browser_disconnectedOhos: "브라우저가 연결이 끊겼습니다. Haitai 브라우저 또는 Huawei 브라우저를 열고 MonkeyAI 브라우저 확장 프로그램이 활성화되어 있는지 확인하세요.",
       browser_extension_missing: "브라우저 확장 프로그램 패키지가 누락되었습니다. MonkeyAI를 업데이트하거나 재설치해 주세요.",

@@ -19,7 +19,7 @@ export interface BrowserResearchHit {
   snippet: string
 }
 
-export type BrowserResearchPage = BrowserText & { favicon?: string }
+export type BrowserResearchPage = BrowserText & { favicon?: string; rawTabId?: number }
 
 export interface BrowserResearchResult {
   query: string
@@ -208,7 +208,7 @@ export class BrowserResearch {
       if (!foreground) embedded!.hide(owner, target)
       await waitForLoad(contents, url.href, current, () => { embedded!.navigate(owner, target, url.href) })
       if (current.aborted) throw new Error('cancelled')
-      return readArticle(contents)
+      return { ...await readArticle(contents), rawTabId: contents.id }
     })
   }
 

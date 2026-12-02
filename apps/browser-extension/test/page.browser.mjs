@@ -10,7 +10,7 @@ import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { chromium } from 'playwright'
-import { readSearchContent } from '../src/content.ts'
+import { readPageText, readSearchContent } from '../src/content.ts'
 
 const html = `<!doctype html><html><head><meta charset="utf-8"><style>
 body { margin: 20px; font: 16px sans-serif; }
@@ -272,6 +272,11 @@ test('结构化表单值、组合键和长正文可以完整读取与填写', as
     offset = result.nextOffset
   } while (offset !== undefined)
   assert.equal(combined, all)
+  const first = await f.page.evaluate('(' + readPageText.toString() + ')(0, 20)')
+  const next = async () => (await f.execute('browser_read', { offset: first.nextOffset, limit: 20, textVersion: first.textVersion })).data
+  assert.equal((await next()).textVersion, first.textVersion)
+  await f.page.evaluate(() => { document.body.innerText = 'B'.repeat(100) })
+  assert.notEqual((await next()).textVersion, first.textVersion)
 })
 
 test('悬停、右键和双击派发对应的真实浏览器事件', async t => {

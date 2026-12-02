@@ -87,6 +87,7 @@ export default {
       back: "Zurück zu den Konnektoren",
       beforeStart: "Datei- und Befehls-Tools folgen dem aktuellen Berechtigungsmodus. Sie können die Tools individuell hier nach dem Start des Gesprächs anpassen.",
       builtin: "Integrierte Tools",
+      browserOperations: { browser_download: 'Download starten', browser_downloads: 'Downloadverlauf anzeigen' },
       builtinConnections: {
         skills: "Skill- und Expertenverwaltung",
         browser: "Integrierter Browser",

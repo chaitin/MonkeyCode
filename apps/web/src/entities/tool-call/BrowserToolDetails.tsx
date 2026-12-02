@@ -10,6 +10,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowRight01Icon, Globe02Icon, LinkSquare01Icon, Search01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { Button } from '@monkeyai/ui/components/button'
 import { MotionBody, revealDetails } from './disclosure-motion'
+import { browserRecoveryKey } from '@monkeyai/protocol/browser'
 import type { BrowserArtifactContent, BrowserOperation, BrowserTab } from '@monkeyai/protocol/browser'
 import { browserArtifact, browserOperation } from '@/services/browser'
 import type { ToolCallView } from './types'
@@ -182,7 +183,7 @@ export function BrowserOperationDetails({ call, operation, artifact = null, load
       {research && <BrowserResearchDetails results={research} />}
       {openedPage && <BrowserReadDetails page={openedPage} />}
       {data && <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs select-text">{data}</pre>}
-      {operation.error && <p className="text-sm text-destructive select-text" role="status">{t('browserControl.errors.' + operation.error.code, { defaultValue: operation.error.recovery || t('browserControl.failure') })}</p>}
+      {operation.error && <p className="text-sm text-destructive select-text" role="status">{t('browserControl.errors.' + browserRecoveryKey(operation.error.code, operation), { defaultValue: operation.error.recovery || t('browserControl.failure') })}</p>}
       <div className="flex flex-wrap gap-2">{operation.artifacts?.map(item => <Button key={item.id} variant="outline" size="sm" disabled={loading} onClick={() => onLoad?.(item.id)}>{t(item.kind === 'screenshot' ? 'browserControl.screenshot' : 'browserControl.snapshot')}</Button>)}</div>
       {artifact?.kind === 'screenshot' && <img className="max-h-[32rem] w-full rounded-md border object-contain" src={'data:image/jpeg;base64,' + artifact.data} alt={operation.page?.title ?? t('browserControl.screenshot')} />}
       {snapshot && <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs select-text">{snapshot}</pre>}

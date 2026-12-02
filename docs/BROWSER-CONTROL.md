@@ -65,7 +65,7 @@ pnpm dev
 | `browser_frames` | frame 关系和文档句柄，包含 OOPIF |
 | `browser_dialogs` / `browser_handle_dialog` | 观察并接受 / 拒绝指定 JS dialog |
 | `browser_upload_files` / `browser_file_inputs` / `browser_upload` | 查询暂存文件、观察文件控件，并上传绝对路径或文件句柄指定的文件 |
-| `browser_download` / `browser_downloads` / `browser_cancel_download` | 内置或外部浏览器均可发起、跟踪和取消本对话为该页发起的下载；完成后返回本地路径，内置下载不依赖扩展 |
+| `browser_download` / `browser_downloads` / `browser_cancel_download` | 内置或外部浏览器均可发起、跟踪和取消本对话为该页发起的下载；按下载编号可单查当前状态，不传编号则列出记录；查询不等待，完成后才返回本地路径，内置下载不依赖扩展 |
 | `browser_read` | 不导航，按偏移连续读取当前页面或 frame 正文 |
 | `browser_evaluate` | 在页面隔离上下文执行脚本；正常返回 JSON 值，遇到 JS dialog 返回待处理状态 |
 | `browser_recover` | 观察未知结果后恢复后续操作，不重放原动作 |
@@ -76,7 +76,7 @@ pnpm dev
 
 内置浏览器与扩展复用页面执行器。网页弹出的新页出现在 `browser_tabs` 中；内置弹窗保留 `window.opener` 和原分区，不把父页面改成弹窗地址。后台父页产生的弹窗保持隐藏。网站申请摄像头、麦克风、定位等权限时，宿主首次询问并按账号和网站记住选择；可在设置中点击「重置网站权限」，刷新网页后重新申请。重置仅作用于当前登录账号，旧弹窗的迟到选择不会重新写回；全屏、指针锁定和已净化的剪贴板写入直接允许。系统授权和网站自身要求仍生效。
 
-检索支持一至八条查询，每条最多 4,096 字符，默认百度，可选择 Bing 或 Google；不再要求至少三条或固定查询策略。URL 在参数、宿主和扩展共用 65,536 字符上限，覆盖中文查询编码后的地址。打开正文默认返回 32,768 字符，并提供 `total`、`truncated` 和 `nextOffset`，可用 `browser_read` 连续读取。后台页面不挂载到工作台；只有用户显示面板才挂载。Safari / Firefox 与屏幕坐标工具仍未提供。
+检索支持一至八条查询，每条最多 4,096 字符，默认百度，可选择 Bing 或 Google；不再要求至少三条或固定查询策略。URL 在参数、宿主和扩展共用 65,536 字符上限，覆盖中文查询编码后的地址。打开正文默认返回 32,768 字符，并提供 `total`、`truncated` 和 `nextOffset`，截断时使用返回的 `tabId`、`textVersion` 和 `nextOffset` 调用 `browser_read` 续读（`offset` 取 `nextOffset`），正文未变时无需重新打开网页。原页消失或版本不一致时，丢弃已读片段，从原网址重新读取，不从同名标签中猜选。后台页面不挂载到工作台；只有用户显示面板才挂载。Safari / Firefox 与屏幕坐标工具仍未提供。
 
 自定义 `div/span` 菜单缺少 ARIA 角色时，快照会根据 DOM 点击监听器或 `cursor: pointer` 补充 `clickable` 引用。补充目标限定在当前 frame，每次最多检查 200 个，超过上限会报告截断。手形光标是候选线索，不保证业务操作成功；点击仍需 `snapshotId + ref`，并复核同一节点的文字、可见性、禁用状态和遮挡。普通正文不会仅因含有目标文字就获得引用。
 

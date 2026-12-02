@@ -10,6 +10,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { BROWSER_URL_LIMIT, BROWSER_ID, BROWSER_PROTOCOL_VERSION, BROWSER_TOOL_NAMES, BROWSER_UI_CHANGED, BROWSER_UI_TOOLS, BrowserControlError, browserCapabilities, browserOrigin, browserToolAccess, negotiateBrowserProtocol, parseBrowserTool, type BrowserBridgeRequest, type BrowserConnection, type BrowserExtensionEvent, type BrowserExtensionGrant, type BrowserHostDescriptor, type BrowserListedTab, type BrowserMention, type BrowserOperation, type BrowserPage, type BrowserResult, type BrowserSearchEngine, type BrowserScope, type BrowserSessionRegistration, type BrowserSessionState, type BrowserTab, type BrowserToolArguments, type BrowserToolName, type BrowserWireResult } from '@monkeyai/protocol/browser'
 import type { BrowserBridge } from './native-bridge.ts'
 import type { BrowserResearchPage, BrowserResearchResult } from './research.ts'
+import { browserRecoveryKey } from '@monkeyai/protocol/browser'
 import { BrowserOperationStore, type BrowserOperationRecord } from './operations.ts'
 import { BrowserMcpServer, sameBrowserToken } from './mcp-server.ts'
 import { UiMcpEndpoint, structuredResult } from '@monkeyai/capability-kit'
@@ -19,6 +20,7 @@ import type { EmbeddedBrowserControl } from './embedded.ts'
 type Target = { explicitOnly?: boolean; scope: BrowserScope; tab: BrowserTab; rawTabId: number; controlVersion: number; userPaused?: boolean; active?: AbortController; activeTool?: BrowserToolName; recoverySnapshot?: { id: string; operationId: string; revision: number }; tail: Promise<void>; queued: number }
 type BuiltinPageQueue = { scope: BrowserScope; rawTabId: number; tail: Promise<void>; queued: number; active?: AbortController }
 const RECOVERY: Record<string, string> = {
+  page_text_changed: 'Discard partial text and restart from the original URL; do not substitute another tab.',
   browser_mention_unavailable: 'The explicitly mentioned browser or page is no longer available or has changed. Ask the user to select it again; never substitute another tab or browser.',
   invalid_browser_identity: 'The engine did not attach its tool call identity, so this action cannot be made safe to retry. Report this; do not work around it.',
   tab_not_granted: 'Call browser_tabs for the current list; a tab another conversation is driving is not in it.',
@@ -33,6 +35,7 @@ const RECOVERY: Record<string, string> = {
   browser_builtin_unavailable: 'The design built-in browser is unavailable. Keep the resolved URL and ask the user to reopen it after the desktop host reconnects.',
   unsupported_capability: 'This browser connection does not support that tool. Check the tools returned for this tab by browser_tabs, or update the browser extension.',
 }
+const CLOSED_DURING_READ = Symbol('closed-during-read')
 function id(value: unknown): string { if (typeof value !== 'string' || !BROWSER_ID.test(value)) throw new BrowserControlError('invalid_browser_identity'); return value }
 function pageTools(tools: BrowserToolName[]): BrowserToolName[] { return [...new Set<BrowserToolName>([...tools, 'browser_recover'])] }
 function publicPage(page: BrowserPage, allowLocalFiles = false): BrowserPage {
@@ -561,7 +564,7 @@ export class BrowserService extends EventEmitter {
       }
     } else if (event.kind === 'tab') {
       if (event.page) { try { this.applyPage(target, event.page) } catch { /* Keep the authorization boundary paused. */ } }
-      else { target.controlVersion++; target.tab.state = 'needs_rebind'; target.tab.reason = String(event.reason).slice(0, 80); target.active?.abort(); if (target.tab.connectionId === this.embedded?.connectionId) this.builtinPage(target.scope, target.rawTabId).active?.abort(); this.storeFor(target.scope.accountId).uploads.forget(target.scope.sessionId, target.tab.id); target.tab.uploads = [] }
+      else { target.controlVersion++; target.tab.state = 'needs_rebind'; target.tab.reason = String(event.reason).slice(0, 80); target.active?.abort(event.reason === 'tab_closed' ? CLOSED_DURING_READ : undefined); if (target.tab.connectionId === this.embedded?.connectionId) this.builtinPage(target.scope, target.rawTabId).active?.abort(); this.storeFor(target.scope.accountId).uploads.forget(target.scope.sessionId, target.tab.id); target.tab.uploads = [] }
     }
     this.changed(target.scope.sessionId)
   }
@@ -671,7 +674,14 @@ export class BrowserService extends EventEmitter {
           if (openingBuiltin) {
             dispatched = true
             if (!this.builtinOpen) throw new BrowserControlError('browser_builtin_unavailable')
-            operation.data = await this.builtinOpen(scope, String(args.url), combined)
+            const { rawTabId, ...page } = await this.builtinOpen(scope, String(args.url), combined)
+            operation.data = page
+            if (page.truncated && rawTabId !== undefined && this.embedded) {
+              const tabs = await this.visibleTabs(scope, true, this.embedded.connectionId)
+              const tab = tabs.find(item => item.url === page.url && (this.targets.get(item.id)?.rawTabId ?? this.discovered.get(item.id)?.rawTabId) === rawTabId)
+              if (tab) operation.data = { ...page, tabId: tab.id }
+              else throw new BrowserControlError('page_text_changed', 'The original page is unavailable. Restart from the original URL; do not substitute another tab.')
+            }
             if (this.embedded) this.rememberConnection(scope, this.embedded.connectionId)
             operation.outcome = 'succeeded'; operation.endedAt = Date.now()
             store.save(record)
@@ -721,14 +731,25 @@ export class BrowserService extends EventEmitter {
           if (target.tab.state !== 'outcome_unknown') target.tab.state = 'running'
           this.changed(scope.sessionId)
           dispatched = true
-          const result = await this.request(target, { kind: 'execute', operationId, grantId: target.tab.id, revision: target.tab.revision, tool: name, args, deadline, expiresAt: target.tab.expiresAt, ...(files ? { files } : {}) }, { signal: combined, timeoutMs: Math.max(1, deadline - Date.now()) })
+          // Filter on the host so existing extensions still receive their original list request.
+          const wireArgs = name === 'browser_downloads' ? { tabId: args.tabId } : args
+          const result = await this.request(target, { kind: 'execute', operationId, grantId: target.tab.id, revision: target.tab.revision, tool: name, args: wireArgs, deadline, expiresAt: target.tab.expiresAt, ...(files ? { files } : {}) }, { signal: combined, timeoutMs: Math.max(1, deadline - Date.now()) })
           upload?.retain()
           if (!result.page) throw new BrowserControlError('invalid_bridge_message', '', browserToolAccess(name) === 'interact')
           this.applyPage(target, result.page)
+          if (name === 'browser_read' && target.tab.connectionId !== this.embedded?.connectionId && result.data && typeof result.data === 'object' && 'truncated' in result.data && result.data.truncated === true && (!('textVersion' in result.data) || !result.data.textVersion)) {
+            throw new BrowserControlError('browser_extension_update_required', '请更新浏览器扩展后，从原网址重新读取长文。当前扩展不支持安全续读，重复读取第一页不会解决问题。')
+          }
+          if (name === 'browser_read' && args.textVersion && (!result.data || typeof result.data !== 'object' || !('textVersion' in result.data) || result.data.textVersion !== args.textVersion)) {
+            throw new BrowserControlError('page_text_changed', 'The original page changed or is unavailable. Discard partial text and restart from the original URL; do not substitute another tab.')
+          }
           if (!explicitTab) this.rememberConnection(scope, target.tab.connectionId)
           if (name === 'browser_close_tab') this.revokeTarget(target, 'tab_closed')
           if (name === 'browser_handle_dialog') delete target.recoverySnapshot
-          if (name === 'browser_downloads' && Array.isArray(result.data)) target.tab.downloads = result.data
+          if (name === 'browser_downloads' && Array.isArray(result.data)) {
+            target.tab.downloads = result.data
+            if (args.downloadId !== undefined) result.data = result.data.filter(item => item?.id === args.downloadId)
+          }
           if (name === 'browser_download' && result.data && typeof result.data === 'object' && 'id' in result.data) {
             const download = result.data as NonNullable<BrowserTab['downloads']>[number]
             target.tab.downloads = [...(target.tab.downloads ?? []).filter(item => item.id !== download.id), download]
@@ -751,9 +772,11 @@ export class BrowserService extends EventEmitter {
           const failure = error instanceof BrowserControlError ? error : new BrowserControlError('browser_operation_failed', error instanceof Error ? error.message : 'browser_operation_failed', dispatched)
           const uncertain = dispatched && browserToolAccess(name) === 'interact' && failure.uncertain
           if (uncertain) upload?.retain()
-          const code = uncertain ? 'outcome_unknown' : failure.code
+          const lostContinuation = name === 'browser_read' && args.textVersion && failure.code === 'cancelled' && combined.reason === CLOSED_DURING_READ
+          const code = lostContinuation ? 'page_text_changed' : uncertain ? 'outcome_unknown' : failure.code
           operation.outcome = uncertain ? 'unknown' : code === 'cancelled' ? 'cancelled' : 'failed'
-          operation.error = { code, message: failure.message || code, recovery: failure.recovery || RECOVERY[code] || failure.message || code }
+          const key = browserRecoveryKey(code, operation)
+          operation.error = { code, message: lostContinuation ? code : failure.message || code, recovery: ((lostContinuation || key !== code) && RECOVERY[key]) || failure.recovery || RECOVERY[code] || failure.message || code }
           operation.endedAt = Date.now()
           if (uncertain && target && target.tab.state !== 'revoked') { delete target.recoverySnapshot; target.tab.state = 'outcome_unknown'; target.tab.unknownOperationId = operationId; target.tab.reason = failure.code }
           if (code === 'outcome_unknown' && target) operation.unknownOperationId = target.tab.unknownOperationId
@@ -770,6 +793,9 @@ export class BrowserService extends EventEmitter {
     } catch (error) {
       const code = error instanceof BrowserControlError ? error.code : 'browser_operation_failed'
       const result: BrowserResult = { operationId, outcome: 'failed', ...(code === 'outcome_unknown' && failedTarget ? { tabId: failedTarget.tab.id, unknownOperationId: failedTarget.tab.unknownOperationId } : {}), error: { code, message: code, recovery: RECOVERY[code] ?? 'Check browser control permissions and connection status.' } }
+      if (code === 'text_version_required' && error instanceof BrowserControlError) result.error!.recovery = error.recovery
+      const key = browserRecoveryKey(code, rejected?.record.operation)
+      if (key !== code) result.error!.recovery = RECOVERY[key]
       if (rejected) {
         Object.assign(rejected.record.operation, result, { endedAt: Date.now() })
         try { rejected.store.save(rejected.record) } catch { /* A retired/deleted session cannot be recreated by a late denial. */ }

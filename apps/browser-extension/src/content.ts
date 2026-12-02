@@ -11,7 +11,14 @@ export function readPageText(offset: number, limit: number): BrowserText {
   const text = body.slice(offset, offset + limit)
   const nextOffset = offset + text.length
   const truncated = nextOffset < body.length
-  return { title: document.title, url: location.href, text, offset, total: body.length, truncated, ...(truncated ? { nextOffset } : {}) }
+  // 同一标签可重新导航，单页应用也可在不导航时替换正文。版本和切片取自同一次读取。
+  let textVersion: string | undefined
+  if (truncated || offset > 0) {
+    let hash = 2166136261
+    for (const value of [location.href, body]) for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619)
+    textVersion = [performance.timeOrigin, body.length, hash >>> 0].join(':')
+  }
+  return { title: document.title, url: location.href, text, offset, total: body.length, truncated, ...(textVersion ? { textVersion } : {}), ...(truncated ? { nextOffset } : {}) }
 }
 
 // -- 搜索页面只提取候选内容；URL 与长度在宿主再次校验。 --

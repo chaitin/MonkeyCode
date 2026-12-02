@@ -179,6 +179,9 @@ export default {
     enable: "Permitir acceso al navegador en este chat",
     enableHint: "El acceso al navegador está desactivado para este chat. Actívalo para que el AI pueda leer e interactuar con las páginas.",
     errors: {
+      browser_extension_update_required: "Actualiza la extensión del navegador y vuelve a leer el documento desde la URL original.",
+      page_text_changed: "La página original cambió o no está disponible. Descarta el texto parcial y vuelve a empezar desde la URL original, sin elegir otra pestaña.",
+      text_version_required: "Falta la versión del texto. Lee el documento original desde el principio antes de continuar.",
       browser_disconnected: "El navegador se desconectó. Abrelo y asegúrate de que la extensión del navegador MonkeyAI esté habilitada.",
       browser_disconnectedOhos: "El navegador se desconectó. Abre Haitai Browser o Huawei Browser y asegúrate de que la extensión del navegador MonkeyAI esté habilitada.",
       browser_extension_missing: "El paquete de la extensión del navegador está faltante. Actualice o reinstale MonkeyAI.",

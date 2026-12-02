@@ -85,7 +85,7 @@ test('标签页说明将返回的 id 映射到必填 tabId，下载不猜默认�
   assert.deepEqual(download.inputSchema.required, ['tabId', 'url'])
   assert.match(download.description, /Requires tabId and url/)
   assert.match(download.description, /file name, not a destination path/)
-  assert.match(download.description, /use browser_downloads to wait for completion and obtain the local path/)
+  assert.match(download.description, /check status, not to wait/)
   assert.throws(() => parseBrowserTool(download.name, { url: 'https://example.com/logo.png' }), /invalid_browser_arguments/)
   assert.throws(() => parseBrowserTool(download.name, { tabId: 't1', url: 'https://example.com/logo.png', filename: '/tmp/logo.png' }), /invalid_browser_arguments/)
 })

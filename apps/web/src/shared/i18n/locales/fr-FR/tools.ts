@@ -88,6 +88,7 @@ export default {
       back: "Revenir aux connecteurs",
       beforeStart: "Les outils fichier et commande suivent le mode de permission actuel. Vous pouvez ajuster individuellement les outils ici après avoir commencé la conversation.",
       builtin: "Outils intégrés",
+      browserOperations: { browser_download: 'Lancer un téléchargement', browser_downloads: 'Voir les téléchargements' },
       builtinConnections: {
         skills: "Gestion des compétences et des experts",
         browser: "Navigateur intégré",

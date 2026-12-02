@@ -117,13 +117,74 @@ test('built-in pages use the existing MCP lifecycle without an extension or fore
   assert.equal(f.bridge.executions.length, 0, 'built-in calls never dispatch to the native extension')
 })
 
+test('旧扩展的长文在第一页提示更新，短文仍可读取', async t => {
+  const f = await fixture(t)
+  const tab = await f.grant()
+  let truncated = true
+  f.bridge.action = async () => ({ page, data: { title: page.title, url: page.url, text: 'abc', offset: 0, total: truncated ? 6 : 3, truncated, ...(truncated ? { nextOffset: 3 } : {}) } })
+  const long = await f.call('browser_read', { tabId: tab.id }, 'legacy-long')
+  assert.equal(long.error.code, 'browser_extension_update_required')
+  assert.match(long.error.recovery, /更新浏览器扩展/)
+  assert.equal(long.data, undefined)
+  truncated = false
+  const short = await f.call('browser_read', { tabId: tab.id }, 'legacy-short')
+  assert.equal(short.data.text, 'abc')
+})
+
+test('truncated page continues on the exact built-in tab without reopening or listing first', async t => {
+  const embedded = new Embedded()
+  embedded.tools.push('browser_read')
+  embedded.list = () => [76, 77].map(tabId => ({ tabId, ...page, active: tabId === 76, windowId: 1 }))
+  let textVersion = 'article-A'
+  embedded.action = async request => ({ page, data: { offset: request.args.offset, textVersion, text: 'continued' } })
+  const f = await fixture(t, {}, { control: embedded, open: async () => ({ ...page, rawTabId: 77, textVersion, text: 'first', truncated: true, nextOffset: 5 }) })
+  const { data } = await f.call('browser_builtin_open', { url: page.url }, 'open-long')
+  assert.ok(data.tabId)
+  assert.equal(data.rawTabId, undefined)
+  f.register('other-session')
+  const args = { tabId: data.tabId, offset: data.nextOffset, textVersion: data.textVersion }
+  const denied = await f.call('browser_read', args, 'foreign', 'other-session')
+  assert.equal(denied.error.code, 'tab_not_granted')
+  assert.match(denied.error.recovery, /restart from the original URL/)
+  assert.equal((await f.call('browser_read', args, 'continue')).data.offset, 5)
+  assert.equal(embedded.calls.find(call => call.request.kind === 'grant').request.grant.tabId, 77)
+  textVersion = 'article-B'
+  const stale = await f.call('browser_read', args, 'changed')
+  assert.equal(stale.error.code, 'page_text_changed')
+  assert.equal(stale.data, undefined)
+  embedded.action = async () => { throw new BrowserControlError('tab_not_granted') }
+  const closedDuringRead = await f.call('browser_read', args, 'closed-during-read')
+  assert.equal(closedDuringRead.error.code, 'tab_not_granted')
+  assert.equal(closedDuringRead.error.recovery, denied.error.recovery)
+  assert.equal((await f.call('browser_read', { tabId: args.tabId, offset: 5 }, 'missing-version')).error.code, 'text_version_required')
+  embedded.list = () => []
+  assert.equal((await f.call('browser_builtin_open', { url: page.url }, 'missing-tab')).error.code, 'page_text_changed')
+})
+
+for (const closeTab of [true, false]) test('外部浏览器续读中断：' + (closeTab ? '关闭标签页提示重新读取' : '主动停止不建议重试'), async t => {
+  const f = await fixture(t), tab = await f.grant(), started = deferred()
+  f.bridge.action = (_request, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new BrowserControlError('cancelled')), { once: true })
+    started.resolve()
+  })
+  const reading = f.call('browser_read', { tabId: tab.id, offset: 5, textVersion: 'article-A' }, 'reading')
+  await started.promise
+  if (closeTab) f.bridge.emit('event', 'connection1', { kind: 'tab', grantId: tab.id, reason: 'tab_closed' })
+  else f.register('session1', { stopped: true })
+  const result = await reading
+  assert.equal(result.outcome, closeTab ? 'failed' : 'cancelled')
+  assert.equal(result.error.code, closeTab ? 'page_text_changed' : 'cancelled')
+  assert.equal(result.error.recovery.includes('restart from the original URL'), closeTab)
+  assert.equal(result.data, undefined)
+})
+
 test('built-in download tools pass MCP capability checks and keep receipts, progress and cancellation scoped', async t => {
   const embedded = new Embedded()
   embedded.tools.push('browser_download', 'browser_downloads', 'browser_cancel_download')
   const download = { id: 'download1', name: 'report.pdf', state: 'in_progress', receivedBytes: 0, totalBytes: 100 }
   embedded.action = async request => {
     if (request.tool === 'browser_download') return { page, data: { ...download } }
-    if (request.tool === 'browser_downloads') return { page, data: [{ ...download }] }
+    if (request.tool === 'browser_downloads') return { page, data: [{ ...download }, { ...download, id: 'download2' }] }
     if (request.tool === 'browser_cancel_download') { download.state = 'interrupted'; download.error = 'cancelled'; return { page, data: { ...download } } }
     return { page, data: {} }
   }
@@ -136,6 +197,10 @@ test('built-in download tools pass MCP capability checks and keep receipts, prog
   await f.call('browser_download', args, 'download')
   assert.equal(embedded.calls.filter(call => call.request.tool === 'browser_download').length, 1)
   assert.equal((await f.call('browser_downloads', { tabId: tab.id }, 'progress')).data[0].state, 'in_progress')
+  const status = id => f.call('browser_downloads', { tabId: tab.id, downloadId: id }, 'status-' + id)
+  assert.deepEqual((await status('download2')).data.map(item => item.id), ['download2'])
+  assert.deepEqual((await status('missing')).data, [])
+  assert.equal(f.live()[0].downloads.length, 2)
   embedded.emit('event', f.scope, { kind: 'download', grantId: tab.id, download: { ...download, receivedBytes: 50 } })
   assert.equal(f.live()[0].downloads[0].receivedBytes, 50)
   f.register('other-session')
