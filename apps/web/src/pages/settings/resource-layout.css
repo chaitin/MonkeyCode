@@ -138,3 +138,11 @@
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
+:root[data-theme='century-blue']:not([data-custom-background]) .resource-card[data-creation-receipt='skill'] {
+  border-color: #d7dfe7;
+}
+:root[data-theme='century-blue']:not([data-custom-background]) .resource-card[data-creation-receipt='skill'] .resource-card-default button,
+:root[data-theme='century-blue']:not([data-custom-background]) .skill-details-dialog [data-slot='dialog-footer'] button {
+  border: 0.5px solid #dfe5ea;
+  box-shadow: none;
+}
