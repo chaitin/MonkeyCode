@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chaitin/MonkeyCode/monkeyai/backend/api"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/extension"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/agentconfig"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/apikey"
@@ -306,6 +307,7 @@ func newApplicationHandlerWithMembers(ctx context.Context, logger *slog.Logger, 
 	console := chi.NewRouter()
 	identities.RegisterAdminTokens(console.With(identities.RequireAdmin, rootGroup, audits.MetadataMiddleware(adminActor)))
 	shared := console.With(identities.RequireAdminOrGroupSupervisor, rootGroup, auditAdmin)
+	shared.Get("/openapi/admin.yaml", api.ServeAdminSpec)
 	scopedGet := identities.MemberReads(shared.Get)
 	audits.RegisterMemberReads(scopedGet)
 	identities.RegisterMemberReads(scopedGet)

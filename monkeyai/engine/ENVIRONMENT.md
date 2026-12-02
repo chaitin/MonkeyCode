@@ -15,6 +15,27 @@ sudo /opt/monkeyai-engine/current/bin/monkeyai-engine environment inspect --id e
 
 `apply` 同步返回本地检查点；失败同时输出当前状态和错误。`inspect` 分别返回保存的状态和 Docker 实际状态，`workload_verified` 保持 false。`running` 只代表观察到容器进程运行，不代表 runtime 已登录、后台已连接或隔离验收通过。
 
+## 宿主排障
+
+Firecracker 环境在虚拟机内以 root:root 安装和运行 runtime，HOME 为 `/root`，工作目录为 `/workspace`。宿主上的 VMM 仍以每个实例的独立非 root UID 运行。设备登录失败时，宿主日志显示 guest 操作名、runtime 提供的已知原因及可用的退出码，不记录设备码、令牌或原始 stderr。
+
+Firecracker 自检和正式 VM 都为 jail 内的 `/dev` 创建独立于宿主的临时挂载。磁盘和模板保留在所选数据目录，支持其挂载点带 `nodev`；不要修改整块磁盘的挂载选项。该能力不等于支持 `noexec`：jailer 仍需执行 jail 内的 VMM。
+
+新建环境先验证中心仓库的固定平台清单，命中本地模板时仍校验模板完整性，但不再下载配置和镜像层。相同模板由一个任务下载和转换，其余任务可取消地等待；不同模板在宿主容量允许时可并行。模板被使用到环境盘登记完成前不允许回收。Engine 日志的 `environment_id`、`cache_hit` 和 `elapsed` 可用于区分缓存等待、下载、转换及实例建盘，guest 响应等待在 debug 日志中记录。
+
+在安装 Engine 的 Linux 宿主以 root 执行（以下假定二进制已在 PATH）：
+
+```bash
+monkeyai-engine environment snapshot
+monkeyai-engine environment inspect --id env-demo
+monkeyai-engine environment logs --id env-demo -n 100
+systemd-cgls --unit monkeyai-vm.slice
+```
+
+`snapshot` 返回 JSON 快照，包含已停止和已删除环境。每行的 `phase` 是生命周期检查点；`observation`、`guest` 和 `runtime` 来自同实例同代次的最近一次 worker 检查，Firecracker 的观测时间见 `observed_at`。没有证据时显示 `unknown`，不适用时为 `n/a`。列表不会启动 VM、探测 guest 或触发登录。宿主离线或 Engine 已停时，历史观测不代表当前状态；实时实例阶段用 `inspect` 查询。
+
+`logs` 按环境查 Firecracker 的宿主 unit，即使临时服务已经退出，也可查询 journal 尚保留的记录。普通 VM 只将标准错误写入 journal；不包含 guest 业务日志。新启动的 VM 各有独立服务并归入 `monkeyai-vm.slice`；升级前正在运行的服务不迁移，下次正常启动后进入新分组。
+
 ## 生命周期与恢复
 
 | 操作 | 规格变化 | 行为 |

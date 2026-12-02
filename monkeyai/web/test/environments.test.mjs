@@ -5,9 +5,32 @@ import {
   canStop,
   environmentState,
   hostSyncFresh,
+  hostDriver,
+  diskSize,
   units,
   GiB,
 } from "../src/lib/environments.ts"
+
+test("驱动展示仅兼容确认的历史gVisor协议，不猜测未知宿主", () => {
+  assert.equal(
+    hostDriver({ driver: "firecracker", environment_protocol: 5 }),
+    "Firecracker"
+  )
+  assert.equal(hostDriver({ driver: "gvisor" }), "gVisor")
+  assert.equal(hostDriver({ environment_protocol: 3 }), "gVisor")
+  assert.equal(hostDriver({ environment_protocol: 2 }), "gVisor")
+  assert.equal(hostDriver({}), null)
+  assert.equal(hostDriver({ driver: "unknown", environment_protocol: 3 }), null)
+  assert.equal(hostDriver({ environment_protocol: 4 }), null)
+})
+
+test("磁盘总容量精确换算字节，拒绝越界和未对齐输入", () => {
+  assert.equal(diskSize("120"), 120 * GiB)
+  assert.equal(diskSize("0.0625"), GiB / 16)
+  assert.equal(diskSize("16384"), 16384 * GiB)
+  for (const value of ["", "0", "-1", "0.01", "0.1", "16385", "Infinity"])
+    assert.throws(() => diskSize(value))
+})
 
 test("旧观察代次不能显示新目标已完成", () => {
   const env = {
