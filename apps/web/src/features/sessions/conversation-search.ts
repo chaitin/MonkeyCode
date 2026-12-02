@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 依赖共享 Unicode 匹配位置。 依赖历史分页、共享可见文字解析、工具语义索引与消息版本。
- * [OUTPUT]: 切换语言复用已验证的路径及历史分页。 缓存正文、已验证文件显示名及工具字段及当前卡片本地化名称的准确位置与摘要；异步验证不覆盖新正文，增量合并不会覆盖更新记录。
+ * [OUTPUT]: 逐条产出命中，支持暂停和继续匹配；切换语言复用已验证的路径及历史分页。
  * [POS]: 对话内查找的计算与历史缓存；不修改会话显示区间，也不渲染历史消息。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
@@ -115,11 +115,16 @@ export class ConversationSearchHistory {
   }
 
   hits(query: string, live: ViewMessage[] = [], userMarkdown = true, liveRevision = Infinity, streamingId?: string, liveTools: Record<string, ViewToolCall> = {}): SearchHit[] {
+    return Array.from(this.scan(query, live, userMarkdown, liveRevision, streamingId, liveTools)).filter((hit): hit is SearchHit => !!hit)
+  }
+
+  *scan(query: string, live: ViewMessage[] = [], userMarkdown = true, liveRevision = Infinity, streamingId?: string, liveTools: Record<string, ViewToolCall> = {}): Generator<SearchHit | undefined> {
     query = normalizeSearchText(query)
-    if (!query) return []
+    if (!query) return
     const records = new Map(this.records)
     const liveIds = new Set<string>()
     for (const message of live) {
+      yield undefined
       liveIds.add(message.id)
       const saved = records.get(message.id)
       const eventSeq = message.lastUpdate?.eventSeq ?? liveRevision
@@ -141,8 +146,8 @@ export class ConversationSearchHistory {
     for (const record of this.tools.records) records.set(JSON.stringify([record.messageId, record.tool]), record)
     for (const id of this.liveRecords.keys()) if (!liveIds.has(id)) this.liveRecords.delete(id)
     const workspace = typeof this.workspace === 'string' ? this.workspace : this.workspace()
-    const hits: SearchHit[] = []
     for (const record of [...records.values()].sort((a, b) => b.at - a.at)) {
+      yield undefined
       const fileText = this.fileText.get(record.source)
       if (fileText?.pending) continue
       if (fileText?.parts && fileText.workspace !== workspace) {
@@ -151,7 +156,7 @@ export class ConversationSearchHistory {
       }
       const text = record.role === 'user' && !userMarkdown ? normalizeSearchText(record.source.join('\n\n')) : fileText?.text ?? record.text
       const cached = this.matches.get(record)
-      if (cached?.query === query && cached.text === text) { for (const hit of cached.hits) hits.push(hit); continue }
+      if (cached?.query === query && cached.text === text) { yield* cached.hits; continue }
       const found: SearchHit[] = []
       let occurrence = 0
       for (const { start, end } of textMatches(text, query)) {
@@ -161,10 +166,9 @@ export class ConversationSearchHistory {
           match: text.slice(start, end),
           after: text.slice(end, end + 60) + (end + 60 < text.length ? '…' : ''),
         })
+        yield found[found.length - 1]
       }
       this.matches.set(record, { query, text, hits: found })
-      for (const hit of found) hits.push(hit)
     }
-    return hits
   }
 }

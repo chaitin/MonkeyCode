@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 依赖独立历史及工具全文读取、正文、工具与小结内容变更订阅、显示中的消息、排版偏好、贴底上下文与搜索缓存。
  * [OUTPUT]: 搜索中的语言变更保留分页读取与用户选择。 提供工具菜单与 Ctrl+F/⌘F 共用的当前对话搜索、进度、固定大小结果窗口、摘要、输入框回车选择和按需跳转；换词清除旧高亮，按钮保留原生键盘激活；工具字段及截断输出在后台索引，选中才展开定位；文件显示名在后台验证，补读恢复只清理对应错误。
- * [POS]: 消息流上方的非模态搜索面板；后台读取不修改显示消息或滚动位置。
+ * [POS]: 消息流上方的非模态搜索面板；分时匹配并发布可跳转结果，后台读取不修改显示消息或滚动位置。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -52,7 +52,7 @@ export function ConversationSearch({ sessionId, files, streamingId }: { sessionI
   const previousFocus = useRef<HTMLElement | null>(null)
   const [open, setOpen] = useState(false)
   const [value, setValue] = useState('')
-  const [query, setQuery] = useState('')
+  const query = value.trim()
   const [revision, setRevision] = useState(0)
   const [retry, setRetry] = useState(0)
   const [loading, setLoading] = useState(false)
@@ -109,11 +109,6 @@ export function ConversationSearch({ sessionId, files, streamingId }: { sessionI
     input.current?.focus({ preventScroll: true })
     input.current?.select()
   }, [open])
-
-  useEffect(() => {
-    const timer = setTimeout(() => setQuery(value.trim()), 300)
-    return () => clearTimeout(timer)
-  }, [value])
 
   useEffect(() => {
     if (!ready) {
@@ -205,10 +200,36 @@ export function ConversationSearch({ sessionId, files, streamingId }: { sessionI
     return () => { active = false; history.dispose(); clearTimeout(timer); unwatch() }
   }, [enabled, ready, readPage, watchSearch, sessionId, retry, fileContext, fileRoot, filePaths])
 
-  const hits = useMemo(() => open ? cache.current.hits(query, messages, userMarkdown, historyRevision, streamingId, toolCalls) : [], [open, query, messages, userMarkdown, historyRevision, revision, streamingId, toolCalls, tasks, t])
-  const current = hits.findIndex(hit => hit.key === selected)
-  const pendingQuery = value.trim() !== query
-  const results = pendingQuery ? [] : hits
+  const request = useMemo(() => ({ sessionId, query, enabled, messages, userMarkdown, historyRevision, streamingId, toolCalls }), [sessionId, query, enabled, messages, userMarkdown, historyRevision, streamingId, toolCalls, revision, tasks, t, ready, retry, fileContext, fileRoot, filePaths])
+  const [batch, setBatch] = useState<{ request: typeof request; hits: SearchHit[]; done: boolean }>()
+  useEffect(() => {
+    if (!request.enabled) { setBatch(undefined); return }
+    const scan = cache.current.scan(request.query, request.messages, request.userMarkdown, request.historyRevision, request.streamingId, request.toolCalls)
+    const found: SearchHit[] = []
+    let published = 0
+    let timer: ReturnType<typeof setTimeout>
+    const advance = () => {
+      const until = performance.now() + 8
+      let done = false
+      do {
+        const item = scan.next()
+        if (item.done) { done = true; break }
+        if (item.value) found.push(item.value)
+      } while (performance.now() < until && found.length - published < (published ? 256 : RESULT_BATCH))
+      if (done || found.length > published) {
+        published = found.length
+        const hits = found.slice()
+        // 刷新同一关键词期间保留已可操作的列表，不让慢批次把用户选中的结果暂时移走。
+        setBatch(previous => !done && previous?.request.query === request.query && previous.request.sessionId === request.sessionId && previous.hits.length > hits.length ? previous : { request, hits, done })
+      }
+      if (!done) timer = setTimeout(advance, 0)
+    }
+    advance()
+    return () => { clearTimeout(timer); scan.return(undefined) }
+  }, [request])
+  const results = batch?.request.query === query && batch.request.sessionId === sessionId ? batch.hits : []
+  const current = results.findIndex(hit => hit.key === selected)
+  const pendingQuery = enabled && (batch?.request !== request || !batch.done)
   const lastPage = Math.max(0, Math.ceil(results.length / RESULT_BATCH) - 1)
   const windowStart = Math.min(resultPage, lastPage) * RESULT_BATCH
   const choose = (hit: SearchHit) => {
@@ -254,7 +275,7 @@ export function ConversationSearch({ sessionId, files, streamingId }: { sessionI
       {searching && <Spinner className="size-3" />}
       {!value.trim() ? t('session.search.hint')
         : !ready ? t('session.search.offline')
-        : current >= 0 && !pendingQuery ? t('session.search.position', { index: current + 1, count: results.length })
+        : current >= 0 ? t('session.search.position', { index: current + 1, count: results.length })
         : t(searching || !cache.current.complete || searchError ? 'session.search.partial' : 'session.search.count', { count: results.length })}
       {searching && value.trim() && <span>{t('session.search.searching')}</span>}
     </div>

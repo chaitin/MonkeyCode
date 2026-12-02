@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 真实会话页、搜索面板、贴底库与隔离预览运行时。
  * [OUTPUT]: 验证等价 Unicode 输入命中原文并准确高亮、不展示快捷键的菜单唤起、重复打开的焦点与关键词全选、快捷键说明，以及切换界面语言时复用在途历史扫描和已验证路径、后台文件显示名索引、隐藏前缀排除、工作区别名、跨正文/代码多段高亮，工具命中展开、截断输出补读及可见高亮，以及原有键盘和有界结果交互。
- * [POS]: node apps/web/test/conversation-search.browser.mjs；只使用假历史，不调用模型或真实工作区。
+ * [POS]: 在宽窄窗口验证首批命中可跳转且追加结果保留选择；只使用假历史，不调用模型或真实工作区。
  * [PROTOCOL]: 变更时更新此头部，然后检查 guidelines.md
  */
 import assert from 'node:assert/strict'
@@ -318,8 +318,22 @@ try {
     await page.keyboard.press('Control+f')
     await input.waitFor()
     await page.evaluate(() => window.conversationSearch.append('大量关键词 '.repeat(5000), 4))
+    await page.evaluate(() => {
+      const panel = document.querySelector('.conversation-search')
+      const observer = new MutationObserver(() => {
+        const first = panel.querySelector('.conversation-search-result')
+        if (first?.querySelector('mark')?.textContent !== '大量关键词') return
+        window.firstBatchSize = Number(first.closest('li').getAttribute('aria-setsize'))
+        observer.disconnect()
+        first.click()
+      })
+      observer.observe(panel, { childList: true, subtree: true, characterData: true })
+    })
     await input.fill('大量关键词')
-    await page.waitForFunction(() => document.querySelectorAll('.conversation-search-result').length === 20)
+    await page.waitForFunction(() => window.conversationSearch.store.getState().views['preview-session'].searchMatch?.occurrence === 0)
+    assert.ok(await page.evaluate(() => window.firstBatchSize > 0 && window.firstBatchSize < 5000), '不等五千处算完即可跳到首项')
+    await page.waitForFunction(() => document.querySelector('.conversation-search-results li')?.getAttribute('aria-setsize') === '5000')
+    assert.equal(await page.locator('.conversation-search-results li:first-child button').getAttribute('aria-current'), 'true', '追加不能改变首项选择')
     await input.press('Shift+Enter')
     await page.waitForFunction(() => window.conversationSearch.store.getState().views['preview-session'].searchMatch?.occurrence === 4999)
     await page.waitForFunction(() => !document.querySelector('.conversation-search-status')?.textContent.includes('仍在搜索'))

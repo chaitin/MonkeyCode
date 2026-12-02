@@ -480,6 +480,8 @@ test('refresh fills a burst larger than one history page without loading it into
     t.mock.timers.tick(150)
   })
   assert.deepEqual(f.requests.slice(1).map(request => request.cursor ?? null), [null, 'gap-1', 'gap-2'])
+  // 历史页读取完毕后，匹配仍会分批完成。
+  await React.act(async () => { t.mock.timers.runAll() })
   assert.ok(f.container.querySelector('[role="status"]')!.textContent!.includes('46'))
   assert.equal(f.container.querySelectorAll('.conversation-search-result').length, 20)
   assert.strictEqual(f.store.getState().views.s, original)
