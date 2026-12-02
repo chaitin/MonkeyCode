@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -22,7 +23,12 @@ func (s *Service) EmbedText(ctx context.Context, modelID, input string) (Embeddi
 }
 
 // EmbedConfiguredText reuses the configured network policy without resolving a general model.
-func (s *Service) EmbedConfiguredText(ctx context.Context, item Model, input string) (EmbeddingResult, error) {
+func (s *Service) EmbedConfiguredText(ctx context.Context, item Model, input string) (result EmbeddingResult, resultErr error) {
+	defer func() {
+		if resultErr != nil {
+			resultErr = fmt.Errorf("向量模型（%s）调用失败：%w", item.ModelID, resultErr)
+		}
+	}()
 	if !item.Enabled {
 		return EmbeddingResult{}, errors.New("向量模型已禁用")
 	}
@@ -35,18 +41,6 @@ func (s *Service) EmbedConfiguredText(ctx context.Context, item Model, input str
 	}
 	payload, err := s.requestEmbedding(ctx, item, input, 30*time.Second)
 	if err != nil {
-		return EmbeddingResult{}, err
-	}
-	if len(payload.Data) == 0 || len(payload.Data[0].Embedding) == 0 {
-		return EmbeddingResult{}, errors.New("上游响应缺少有效的 embedding 向量")
-	}
-	dimension := len(payload.Data[0].Embedding)
-	for _, item := range payload.Data {
-		if len(item.Embedding) != dimension {
-			return EmbeddingResult{}, errors.New("上游返回了维度不一致的 embedding 向量")
-		}
-	}
-	if err := validateEmbeddingDimension(dimension); err != nil {
 		return EmbeddingResult{}, err
 	}
 	return EmbeddingResult{

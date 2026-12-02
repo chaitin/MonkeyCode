@@ -1,5 +1,5 @@
 BEGIN;
-CREATE TABLE knowledge_base_models (
+CREATE TABLE IF NOT EXISTS knowledge_base_models (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  kind text NOT NULL UNIQUE CHECK (kind = 'vision'),
  model_id text NOT NULL,

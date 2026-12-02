@@ -1,5 +1,7 @@
 # 数据库迁移
 
+迁移 66 为 admin_api_tokens，67 为 kb_concurrency_settings，68 为 kb_models。68 仅负责知识库视觉模型表和 WebP 文件类型约束。升级和回退见 `../../design/knowledge-base-models.md`。
+
 版本 `64` 为已启用推理且未显式配置思考深度的文本模型补齐六档，默认中等。未开启推理、其他类型、已有配置均不修改。回退保留 JSON 属性，旧版本可忽略它。
 
 版本 `63` 新增资源审核申请、草稿与分享明细，不回填已有资源或授权。先迁移再切换后端，旧实例退出后再启用严格策略。有审核记录或已保存策略时拒绝降级。
@@ -20,7 +22,7 @@ migrate -path migrations -database "$MONKEYAI_DATABASE_URL" up
 migrate -path migrations -database "$MONKEYAI_DATABASE_URL" version
 ```
 
-成功后 `schema_migrations` 应为 `version=64, dirty=false`，再次 `up` 返回 `no change`。可丢弃测试库执行 `down -all` 后再 `up`，应能完整重建。
+成功后 `schema_migrations` 应为 `version=68, dirty=false`，再次 `up` 返回 `no change`。可丢弃测试库执行 `down -all` 后再 `up`，应能完整重建。
 
 版本 61 新增专家与知识库的绑定。先迁移再启动新后端。回退会删除绑定并取消由专家继承的只读访问，不删除知识库、内容或已有直接授权。
 

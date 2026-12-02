@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -35,12 +36,32 @@ func (v knowledgeVision) ImageModels(ctx context.Context, actor string) ([]resou
 	return []resource.Object{{"id": m.ID, "display_name": m.ModelID, "protocol": m.Protocol}}, nil
 }
 
-func (v knowledgeVision) DescribeImage(ctx context.Context, actor, kind string, data []byte) (string, error) {
+func (v knowledgeVision) DescribeImage(ctx context.Context, actor, kind string, data []byte) (result string, resultErr error) {
+	var configured model.Model
+	var response *visionResponse
+	defer func() {
+		if resultErr == nil {
+			return
+		}
+		var status int
+		var body []byte
+		if response != nil {
+			status = response.status
+			body = response.body.Bytes()
+		}
+		model.LogModelRequestError(ctx, v.logger, "vision", configured, status, body, resultErr)
+		if configured.ModelID == "" {
+			resultErr = fmt.Errorf("视觉模型调用失败：%w", resultErr)
+		} else {
+			resultErr = fmt.Errorf("视觉模型（%s）调用失败：%w", configured.ModelID, resultErr)
+		}
+	}()
 	// Knowledge-base access was checked by the importer; model configuration is global.
 	m, err := v.services.knowledgeBases.ConfiguredModel(ctx, "vision")
 	if err != nil {
 		return "", err
 	}
+	configured = m
 	id := m.ID
 	if m.Kind != model.KindText || !m.AdvancedConfig.SupportsVision {
 		return "", resource.Invalid("知识库视觉模型不支持图片解析，请检查视觉模型配置")
@@ -78,7 +99,7 @@ func (v knowledgeVision) DescribeImage(ctx context.Context, actor, kind string, 
 	request.Header.Set("Authorization", "Bearer internal-kb-image")
 	request.Header.Set("User-Agent", "ohmyagent-kb-image")
 	request.Header.Set("Content-Type", "application/json")
-	response := &visionResponse{header: make(http.Header)}
+	response = &visionResponse{header: make(http.Header)}
 	gateway.ServeKnowledgeImage(response, request)
 	settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
@@ -88,8 +109,11 @@ func (v knowledgeVision) DescribeImage(ctx context.Context, actor, kind string, 
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if response.status != http.StatusOK || response.overflow {
-		return "", resource.Invalid("知识库视觉模型调用失败或响应过大，请检查视觉模型配置及图片大小限制")
+	if response.overflow {
+		return "", resource.Invalid("响应过大，请检查视觉模型配置及图片大小限制")
+	}
+	if response.status != http.StatusOK {
+		return "", resource.Invalid(fmt.Sprintf("上游返回 HTTP %d，请检查视觉模型配置", response.status))
 	}
 	return visionDescription(m.Protocol, response.body.Bytes())
 }

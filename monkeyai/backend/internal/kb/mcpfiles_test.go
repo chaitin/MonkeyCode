@@ -2,6 +2,7 @@ package kb
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -407,7 +408,19 @@ func TestMCPFileArgumentsAndRequestLimits(t *testing.T) {
 func TestMCPUploadKeyReplaysSavedTextAndImage(t *testing.T) {
 	pool, owner := kbTestPool(t)
 	storage := &originalTestStorage{&avatarStorage{files: map[string][]byte{}}}
-	vision := &visionStub{content: "image description"}
+	calls := 0
+	vision := &poolCheckingVision{check: func(ctx context.Context) error {
+		// A second multipart request must be admitted while recognition is in flight.
+		probe, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		release, err := acquireImportSlot(probe, fileUploads)
+		if err != nil {
+			return err
+		}
+		release()
+		calls++
+		return nil
+	}}
 	s := NewService(resource.NewStore(pool), nil).WithStorage(storage).WithAnyDoc(AnyDocConfig{SigningKey: strings.Repeat("k", 32)}).WithImageDescriber(vision)
 	book, err := s.CreateUserKB(t.Context(), owner, resource.Object{"name": "idempotent uploads"})
 	if err != nil {
@@ -450,13 +463,13 @@ func TestMCPUploadKeyReplaysSavedTextAndImage(t *testing.T) {
 			}
 		}
 		// The programmatic Base64 path shares the same identity with multipart.
-		result, failed := mcpFileCall(t, server.Client(), server.URL, "key", "kb_upload_file", resource.Object{"kb_id": book.String("id"), "file_name": "source." + format, "data_base64": base64.StdEncoding.EncodeToString(data), "upload_key": strings.Repeat("a", 32)})
+		result, failed := mcpFileCall(t, server.Client(), server.URL, "key", "kb_upload_file", resource.Object{"kb_id": book.String("id"), "model_id": "legacy-vision", "file_name": "source." + format, "data_base64": base64.StdEncoding.EncodeToString(data), "upload_key": strings.Repeat("a", 32)})
 		if failed || result.String("document_id") != id {
 			t.Fatal("Base64 replay", result)
 		}
 	}
-	if vision.calls != 1 {
-		t.Fatalf("paid parser invoked %d times", vision.calls)
+	if calls != 2 {
+		t.Fatalf("paid parser invoked %d times", calls)
 	}
 	var documents, jobs int
 	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM knowledge_base_documents WHERE kb_id=$1", book.String("id")).Scan(&documents); err != nil {
@@ -465,7 +478,7 @@ func TestMCPUploadKeyReplaysSavedTextAndImage(t *testing.T) {
 	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM knowledge_base_learning_jobs WHERE kb_id=$1", book.String("id")).Scan(&jobs); err != nil {
 		t.Fatal(err)
 	}
-	if documents != 2 || jobs != 2 {
+	if documents != 3 || jobs != 3 {
 		t.Fatalf("documents=%d jobs=%d", documents, jobs)
 	}
 }

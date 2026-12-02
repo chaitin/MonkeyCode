@@ -111,7 +111,18 @@ func embeddingDimension(payload embeddingProbeResponse) (int, error) {
 	return dimension, nil
 }
 
-func (s *Service) requestEmbedding(ctx context.Context, item Model, input string, timeout time.Duration) (embeddingProbeResponse, error) {
+func (s *Service) requestEmbedding(ctx context.Context, item Model, input string, timeout time.Duration) (result embeddingProbeResponse, resultErr error) {
+	var status int
+	var diagnostic []byte
+	var rawErr error
+	defer func() {
+		if resultErr != nil {
+			if rawErr == nil {
+				rawErr = resultErr
+			}
+			LogModelRequestError(ctx, nil, "embedding", item, status, diagnostic, rawErr)
+		}
+	}()
 	if item.APIKey == "" || strings.ContainsAny(item.APIKey, "\r\n") {
 		return embeddingProbeResponse{}, errors.New("模型密钥无效")
 	}
@@ -170,6 +181,7 @@ func (s *Service) requestEmbedding(ctx context.Context, item Model, input string
 		},
 	}).Do(req)
 	if err != nil {
+		rawErr = err
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return embeddingProbeResponse{}, errEmbeddingProbeTimeout
 		}
@@ -182,11 +194,15 @@ func (s *Service) requestEmbedding(ctx context.Context, item Model, input string
 		return embeddingProbeResponse{}, errors.New("连接上游失败，请检查地址、密钥和网络代理")
 	}
 	defer response.Body.Close()
+	status = response.StatusCode
 	if response.StatusCode != http.StatusOK {
+		diagnostic, rawErr = io.ReadAll(io.LimitReader(response.Body, int64(ModelErrorLogLimit+len(item.APIKey)+1)))
 		return embeddingProbeResponse{}, fmt.Errorf("上游返回 HTTP %d，请检查模型、地址和密钥", response.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, embeddingProbeResponseLimit+1))
+	diagnostic = data
 	if err != nil {
+		rawErr = err
 		return embeddingProbeResponse{}, errors.New("读取上游响应失败")
 	}
 	if len(data) > embeddingProbeResponseLimit {
@@ -194,7 +210,11 @@ func (s *Service) requestEmbedding(ctx context.Context, item Model, input string
 	}
 	var payload embeddingProbeResponse
 	if err := json.Unmarshal(data, &payload); err != nil {
+		rawErr = err
 		return embeddingProbeResponse{}, errors.New("上游响应缺少有效的 embedding 向量")
+	}
+	if _, err := embeddingDimension(payload); err != nil {
+		return embeddingProbeResponse{}, err
 	}
 	return payload, nil
 }

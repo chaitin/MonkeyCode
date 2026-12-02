@@ -34,33 +34,12 @@ func (s *Service) registerMCPFileUpload(router chi.Router, keys MCPKeyAuthentica
 			resource.Fail(r.Context(), w, err)
 			return
 		}
-		release, err := acquireImportSlot(r.Context(), fileUploads)
+		c, err = s.storeMultipartOriginal(w, r, c)
 		if err != nil {
 			resource.Fail(r.Context(), w, err)
 			return
 		}
-		defer release()
-		name, data, err := readImportMultipart(w, r)
-		if err != nil {
-			resource.Fail(r.Context(), w, err)
-			return
-		}
-		c.DocumentID, err = multipartDocumentID(c, r.PostFormValue("upload_key"), name, data)
-		if err != nil {
-			resource.Fail(r.Context(), w, err)
-			return
-		}
-		out, err := s.uploadFileImport(r.Context(), c, name, data, false)
-		if err != nil {
-			resource.Fail(r.Context(), w, err)
-			return
-		}
-		c, err = s.verifyImport(out.String("import_context"), "import")
-		if err != nil {
-			resource.Fail(r.Context(), w, err)
-			return
-		}
-		out, err = s.startFileImport(r.Context(), c, multipartImportInput(r.FormValue))
+		out, err := s.startFileImport(r.Context(), c, multipartImportInput(r.FormValue))
 		if err != nil {
 			resource.Fail(r.Context(), w, err)
 			return
@@ -81,7 +60,7 @@ type mcpFileInput struct {
 }
 
 func (s *Service) callMCPFileImport(ctx context.Context, actor, tool string, args map[string]any) (resource.Object, error) {
-	allowed := map[string]bool{"upload_key": true, "kb_id": true, "file_name": true, "data_base64": true, "import_context": true, "title": true, "parent_id": true}
+	allowed := map[string]bool{"upload_key": true, "kb_id": true, "file_name": true, "data_base64": true, "import_context": true, "title": true, "parent_id": true, "model_id": true}
 	if tool == "kb_get_file_import_status" {
 		allowed = map[string]bool{"kb_id": true, "task_context": true}
 	}
@@ -181,6 +160,7 @@ func mcpFileTools() []resource.Object {
 		{"name": "kb_upload_file", "description": "导入 TXT/Markdown/HTML/SVG/CSV/DOCX/XLS/XLSX/PPTX/PDF/JPEG/JPG/PNG/WebP/WebP，不支持 DOC/PPT。只传 kb_id 获取完整 multipart 上传地址 upload_url 和5分钟有效的 upload_token；上传请求设置 Authorization: Bearer <upload_token>，无需读取长期 MCP Key。临时凭证仅用于目标库上传，可在有效期内重试，同次上传复用 upload_key；客户端在模型上下文之外上传文件及 title/parent_id，multipart 原件最多100 MiB，图片最多100 MiB、文本正文最多16 MiB，图片自动读取 knowledge_base_models 中唯一的视觉模型，无需传模型 ID。上传即开始处理，文本及图片成功返回 completed/document_id，Office/PDF 返回 pending/task_context，按 poll_after_seconds 调 kb_get_file_import_status。也可由客户端程序化提供 file_name/data_base64，最多100 MiB；禁止模型生成、复制或搬运 Base64。不接受本地路径或任意URL。import_context 可复用原件继续提交，与文件字节互斥。图片同步调用知识库视觉模型解析，失败不静默自动重试。页面或客户端退出后不后台查询或入库；同一 document_id 直接作为 anydoc task_id 并去重保存。", "inputSchema": mcpObjectSchema(resource.Object{
 			"upload_key": resource.Object{"type": "string", "pattern": "^[0-9a-fA-F]{32}$", "description": "客户端生成的上传幂等键，同一次上传重试必须复用；与 file_name/data_base64 一起提供"},
 			"kb_id":      mcpIDSchema(),
+			"model_id":   resource.Object{"type": "string", "deprecated": true, "description": "仅兼容旧客户端；此字段被忽略，不会覆盖知识库视觉模型"},
 
 			"file_name":      resource.Object{"type": "string", "minLength": 1, "maxLength": 1024},
 			"data_base64":    resource.Object{"type": "string", "minLength": 1, "maxLength": mcpImageBase64Limit, "description": "仅由客户端在模型上下文之外程序化读取、编码、注入。优先使用 multipart 上传后传 import_context；禁止模型复制或生成 Base64"},

@@ -9,6 +9,32 @@ import (
 	"context"
 )
 
+const advanceKbLearningJobRevision = `-- name: AdvanceKbLearningJobRevision :exec
+UPDATE knowledge_base_learning_jobs j
+SET document_revision = d.revision,
+    updated_at = now()
+FROM knowledge_base_documents d
+WHERE j.id = $1
+    AND j.document_id = d.id
+    AND j.document_revision IS NOT NULL
+    AND j.status = 'running'
+    AND j.attempts = $2
+    AND j.locked_by = $3
+`
+
+type AdvanceKbLearningJobRevisionParams struct {
+	ID       string
+	Attempts int32
+	WorkerID *string
+}
+
+// Preserve the revision guard across this attempt's own vector-failure write.
+// External edits still invalidate/cancel the job through the normal write path.
+func (q *Queries) AdvanceKbLearningJobRevision(ctx context.Context, arg AdvanceKbLearningJobRevisionParams) error {
+	_, err := q.db.Exec(ctx, advanceKbLearningJobRevision, arg.ID, arg.Attempts, arg.WorkerID)
+	return err
+}
+
 const avatarReferenced = `-- name: AvatarReferenced :one
 SELECT EXISTS (SELECT 1 FROM knowledge_bases WHERE avatar_s3_key = $1)
 `
@@ -177,8 +203,8 @@ WITH current_summary AS (
     FROM knowledge_base_learning_jobs history
     WHERE history.kb_id = $1 AND history.status <> 'failed'
     UNION ALL
-    -- Failed documents are counted once, even when vector failure completed
-    -- the job successfully. Historical failures never contribute to this count.
+    -- Failed documents are counted once. Historical job failures never
+    -- contribute to this count.
     SELECT COALESCE(latest.operation, 'learn') AS operation, 'failed'::text AS status
     FROM knowledge_base_documents d
     LEFT JOIN LATERAL (

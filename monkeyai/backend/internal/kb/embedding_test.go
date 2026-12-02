@@ -214,12 +214,16 @@ func TestVectorFailureKeepsLexicalAndRetryOnlyFillsMissingChunks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.runLearningJob(ctx); err != nil {
+	if _, err := s.runLearningJob(ctx); !errors.Is(err, errVectorLearningFailed) {
 		t.Fatal(err)
 	}
 	document, err = s.GetDocument(ctx, document.String("id"))
 	if err != nil || document.String("status") != "failed" || objectInt64(document["chunk_count"]) != 2 || document.String("error_message") == "" {
 		t.Fatalf("向量失败后状态异常: %v, %v", document, err)
+	}
+	var jobStatus, jobError string
+	if err := pool.QueryRow(ctx, `SELECT status,error_message FROM knowledge_base_learning_jobs WHERE document_id=$1 ORDER BY created_at DESC LIMIT 1`, document.String("id")).Scan(&jobStatus, &jobError); err != nil || jobStatus != "pending" || !strings.Contains(jobError, "upstream vector failure") {
+		t.Fatalf("job status=%q error=%q query error=%v", jobStatus, jobError, err)
 	}
 	chunks, err := s.ListChunks(ctx, document.String("id"))
 	if err != nil || len(chunks) != 2 || !chunks[0].Bool("has_vector") || chunks[1].Bool("has_vector") {
@@ -273,7 +277,7 @@ func TestDisablingEmbeddingPreservesVectorFailedDocumentState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.runLearningJob(ctx); err != nil {
+	if _, err := s.runLearningJob(ctx); !errors.Is(err, errVectorLearningFailed) {
 		t.Fatal(err)
 	}
 

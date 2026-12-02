@@ -127,8 +127,17 @@ func TestKnowledgeVisionGatewayIntegration(t *testing.T) {
 	for _, protocol := range []model.Protocol{model.ProtocolOpenAIChat, model.ProtocolOpenAIResponses, model.ProtocolAnthropic} {
 		t.Run(string(protocol), func(t *testing.T) {
 			var calls atomic.Int32
+			var reject atomic.Bool
+			var logs bytes.Buffer
+			vision := v
+			vision.logger = slog.New(slog.NewJSONHandler(&logs, nil))
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)
+				if reject.Load() {
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = w.Write([]byte(`{"error":{"message":"unsupported image provider-secret"}}`))
+					return
+				}
 				data, err := io.ReadAll(r.Body)
 				if err != nil {
 					t.Error(err)
@@ -173,13 +182,20 @@ func TestKnowledgeVisionGatewayIntegration(t *testing.T) {
 			if err = pool.QueryRow(ctx, `SELECT count(*) FROM model_calls WHERE user_id=$1 AND model_id=$2`, actor, id).Scan(&recorded); err != nil || recorded != 0 {
 				t.Fatalf("usage %d %v", recorded, err)
 			}
+			reject.Store(true)
+			if _, err = vision.DescribeImage(ctx, actor, "image/png", []byte("image-bytes")); err == nil || !strings.Contains(err.Error(), "视觉模型（upstream-vision）") || !strings.Contains(err.Error(), "HTTP 400") {
+				t.Fatalf("vision error=%v", err)
+			}
+			if !strings.Contains(logs.String(), `"model_kind":"vision"`) || !strings.Contains(logs.String(), "unsupported image") || strings.Contains(logs.String(), "provider-secret") || strings.Contains(logs.String(), "aW1hZ2UtYnl0ZXM=") {
+				t.Fatalf("vision log=%s", logs.String())
+			}
 			if _, err = pool.Exec(ctx, `UPDATE knowledge_base_models SET enabled=false WHERE id=$1`, id); err != nil {
 				t.Fatal(err)
 			}
 			if _, err = v.DescribeImage(ctx, actor, "image/png", []byte("image-bytes")); err == nil {
 				t.Fatal("disabled vision model accepted")
 			}
-			if calls.Load() != 1 {
+			if calls.Load() != 2 {
 				t.Fatal("rejected request reached provider")
 			}
 		})

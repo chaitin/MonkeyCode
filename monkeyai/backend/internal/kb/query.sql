@@ -100,8 +100,8 @@ WITH current_summary AS (
     FROM knowledge_base_learning_jobs history
     WHERE history.kb_id = $1 AND history.status <> 'failed'
     UNION ALL
-    -- Failed documents are counted once, even when vector failure completed
-    -- the job successfully. Historical failures never contribute to this count.
+    -- Failed documents are counted once. Historical job failures never
+    -- contribute to this count.
     SELECT COALESCE(latest.operation, 'learn') AS operation, 'failed'::text AS status
     FROM knowledge_base_documents d
     LEFT JOIN LATERAL (
@@ -164,6 +164,20 @@ WHERE id = sqlc.arg(id)
     AND status = 'running'
     AND attempts = sqlc.arg(attempts)
     AND locked_by = sqlc.arg(worker_id);
+
+-- name: AdvanceKbLearningJobRevision :exec
+-- Preserve the revision guard across this attempt's own vector-failure write.
+-- External edits still invalidate/cancel the job through the normal write path.
+UPDATE knowledge_base_learning_jobs j
+SET document_revision = d.revision,
+    updated_at = now()
+FROM knowledge_base_documents d
+WHERE j.id = sqlc.arg(id)
+    AND j.document_id = d.id
+    AND j.document_revision IS NOT NULL
+    AND j.status = 'running'
+    AND j.attempts = sqlc.arg(attempts)
+    AND j.locked_by = sqlc.arg(worker_id);
 
 -- name: FailKbLearningJob :exec
 UPDATE knowledge_base_learning_jobs

@@ -74,6 +74,8 @@ type learnedChunk struct {
 
 var errLearningJobCanceled = errors.New("学习任务已取消")
 
+var errVectorLearningFailed = errors.New("向量生成失败")
+
 var errDocumentChanged = errors.New("文档已更新或删除")
 
 func (s *Service) checkLearningJob(ctx context.Context, queries *sqlc.Queries, job sqlc.ClaimKbLearningJobRow) error {
@@ -153,7 +155,7 @@ func (s *Service) learnDocument(ctx context.Context, id string, job sqlc.ClaimKb
 		return err
 	}
 	defer func() {
-		if resultErr != nil && !errors.Is(resultErr, errDocumentChanged) && !errors.Is(resultErr, errLearningJobCanceled) {
+		if resultErr != nil && !errors.Is(resultErr, errVectorLearningFailed) && !errors.Is(resultErr, errDocumentChanged) && !errors.Is(resultErr, errLearningJobCanceled) {
 			resultErr = errors.Join(resultErr, s.failLearningDocument(ctx, document, job, resultErr))
 		}
 	}()
@@ -295,7 +297,15 @@ func (s *Service) learnDocument(ctx context.Context, id string, job sqlc.ClaimKb
 		}); err != nil {
 			return err
 		}
-		return tx.Commit(ctx)
+		if err = queries.AdvanceKbLearningJobRevision(ctx, sqlc.AdvanceKbLearningJobRevisionParams{
+			ID: job.ID, Attempts: job.Attempts, WorkerID: optionalString(s.workerID()),
+		}); err != nil {
+			return err
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return err
+		}
+		return fmt.Errorf("%w: %s", errVectorLearningFailed, message)
 	}
 	if err = queries.FinishKbDocumentLearning(ctx, sqlc.FinishKbDocumentLearningParams{
 		ID:         id,
@@ -420,7 +430,15 @@ func (s *Service) rebuildDocumentVector(ctx context.Context, id string, job sqlc
 		}); err != nil {
 			return err
 		}
-		return tx.Commit(ctx)
+		if err = queries.AdvanceKbLearningJobRevision(ctx, sqlc.AdvanceKbLearningJobRevisionParams{
+			ID: job.ID, Attempts: job.Attempts, WorkerID: optionalString(s.workerID()),
+		}); err != nil {
+			return err
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return err
+		}
+		return fmt.Errorf("%w: %s", errVectorLearningFailed, message)
 	}
 	if err = queries.FinishKbDocumentVectorLearning(ctx, id); err != nil {
 		return err

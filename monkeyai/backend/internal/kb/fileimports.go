@@ -179,28 +179,7 @@ func (s *Service) handleFileImport(w http.ResponseWriter, r *http.Request, admin
 		return
 	}
 	if op == "upload" && !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-		release, err := acquireImportSlot(ctx, fileUploads)
-		if err != nil {
-			e = err
-			return
-		}
-		defer release()
-		var name string
-		var data []byte
-		name, data, e = readImportMultipart(w, r)
-		if e != nil {
-			return
-		}
-		var uploaded resource.Object
-		c.DocumentID, e = multipartDocumentID(c, r.PostFormValue("upload_key"), name, data)
-		if e != nil {
-			return
-		}
-		uploaded, e = s.uploadFileImport(ctx, c, name, data, false)
-		if e != nil {
-			return
-		}
-		c, e = s.verifyImport(uploaded.String("import_context"), "import")
+		c, e = s.storeMultipartOriginal(w, r, c)
 		if e != nil {
 			return
 		}
@@ -234,6 +213,29 @@ func (s *Service) handleFileImport(w http.ResponseWriter, r *http.Request, admin
 	default:
 		out, status, e = s.fileImportOperation(ctx, c, op, in)
 	}
+}
+
+// Release the shared byte-buffer slot before any synchronous conversion or model call.
+func (s *Service) storeMultipartOriginal(w http.ResponseWriter, r *http.Request, c importContext) (importContext, error) {
+	ctx := r.Context()
+	release, err := acquireImportSlot(ctx, fileUploads)
+	if err != nil {
+		return c, err
+	}
+	defer release()
+	name, data, err := readImportMultipart(w, r)
+	if err != nil {
+		return c, err
+	}
+	c.DocumentID, err = multipartDocumentID(c, r.PostFormValue("upload_key"), name, data)
+	if err != nil {
+		return c, err
+	}
+	uploaded, err := s.uploadFileImport(ctx, c, name, data, false)
+	if err != nil {
+		return c, err
+	}
+	return s.verifyImport(uploaded.String("import_context"), "import")
 }
 
 // Bind browser retries to the same original without allowing callers to choose a document ID.
