@@ -191,7 +191,20 @@ export async function verifyStartup({ appDirectory, reportFile, timeoutMs = 25_0
       assert.equal(result.ui.info.version, snapshot.pkg.version)
       assert.ok(result.modules > 0, 'Packaged module boundary was not installed')
     }
-    await evaluate(`setTimeout(()=>(typeof require==='function'?require:process.mainModule.require.bind(process.mainModule))('electron').app.quit(),100); true`)
+    // 记录真实退出事件；不要用 app.exit() 绕过窗口关闭和 runtime 清理。
+    await evaluate(`(()=>{
+      const {app,BrowserWindow}=(typeof require==='function'?require:process.mainModule.require.bind(process.mainModule))('electron');
+      const started=Date.now();
+      const trace=(stage,extra={})=>console.error('[startup-quit] '+JSON.stringify({stage,ms:Date.now()-started,...extra}));
+      for(const stage of ['before-quit','will-quit','quit']) app.on(stage,event=>trace(stage,{prevented:event.defaultPrevented}));
+      for(const win of BrowserWindow.getAllWindows()) {
+        const id=win.id;
+        win.on('close',event=>trace('window-close',{id,prevented:event.defaultPrevented}));
+        win.once('closed',()=>trace('window-closed',{id}));
+      }
+      setTimeout(()=>{trace('quit-request');app.quit()},100);
+      return true;
+    })()`)
     socket.close()
     const shutdown = await waitForCleanQuit(child, exited, quitTimeoutMs)
     const report = {
