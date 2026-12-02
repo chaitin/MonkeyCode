@@ -1,0 +1,14 @@
+# 百智办公（MonkeyAI）
+
+> 百智办公（英文名 MonkeyAI）是面向团队的开源 AI 办公工作台，可协助制作演示文稿、处理表格、编写代码，并支持在企业自己的服务器上部署。
+
+## 产品与部署
+
+- [官网首页](https://work.baizhi.cloud/): 了解产品能做什么，或下载适合设备的客户端。
+- [版本与价格](https://work.baizhi.cloud/#pricing): 核对免费版与付费版的当前权益；价格和套餐差异以此处为准。
+- [安装部署](https://work.docs.baizhi.cloud/node/01a14442-25b2-7c57-80f6-9436f2f5387d): 在自己的服务器上部署百智办公时，查阅官方安装指南。
+
+## 产品比较与选型
+
+- [百智办公与 WorkBuddy 对比](https://work.baizhi.cloud/blog/monkeyai-vs-workbuddy/): 比较两款产品的团队协作和部署方式。
+- [企业是否需要私有化 AI 办公软件？](https://work.baizhi.cloud/blog/why-enterprises-need-private-ai-office/): 从数据访问权限和运维成本判断自建还是使用托管服务。
