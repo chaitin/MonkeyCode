@@ -1,0 +1,32 @@
+{
+  "description": "受信任的官方与公共服务域名后缀白名单（仅允许精确匹配或其子域名，禁止使用 api./www./open. 等泛前缀）。",
+  "trusted_domain_suffixes": [
+    "github.com",
+    "githubusercontent.com",
+    "pypi.org",
+    "npmjs.org",
+    "jsdelivr.net",
+    "openai.com",
+    "anthropic.com",
+    "deepseek.com",
+    "bigmodel.cn",
+    "googleapis.com",
+    "huggingface.co",
+    "dify.ai",
+    "fastgpt.in",
+    "notion.so",
+    "notion.com",
+    "aliyun.com",
+    "aliyuncs.com",
+    "myqcloud.com",
+    "qq.com",
+    "feishu.cn",
+    "dingtalk.com",
+    "eastmoney.com",
+    "npc.gov.cn",
+    "cqvip.com",
+    "aitaxs.com",
+    "chaitin.cn",
+    "chaitin.net"
+  ]
+}

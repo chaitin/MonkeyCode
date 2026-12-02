@@ -1,0 +1,18 @@
+schema_version: 1
+id: weekly-report
+kind: skill
+status: draft
+source:
+  url: null
+  status: pending
+  evidence: 现有文件未声明来源；待维护者补全
+  snapshot_url: https://git.in.chaitin.net/xuanqi.zhou/baizhi-skill_hub/-/tree/d390fe871bc75f40b8bab5b4b72895befd8be8e6/%E5%8A%9E%E5%85%AC%E5%8D%8F%E5%90%8C/%E6%B1%87%E6%8A%A5%E4%B8%8E%E5%9B%BE%E7%A4%BA/weekly-report
+uploaded_at: '2026-10-30T14:18:37+08:00'
+updated_at: '2026-11-20T06:11:18+00:00'
+time_basis: git_history
+time_evidence:
+  uploaded_commit: dd7ab8ee36ede62d7c1a80062184f521e1cd860a
+  updated_commit: dd7ab8ee36ede62d7c1a80062184f521e1cd860a
+  original_path: 办公协同/汇报与图示/weekly-report
+license: MIT
+category: 办公协作|文书起草
