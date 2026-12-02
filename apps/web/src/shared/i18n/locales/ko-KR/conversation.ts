@@ -6,14 +6,14 @@
  */
 export default {
   skillDraft: {
-    authorBrief: "스킬 관리 도구로 같은 이름을 검색하고 초안과 계정 스킬을 구분하세요. SkillCreate로 작업 공간에 초안을 저장하되 업로드하거나 설치하지 마세요. 여러 단계에는 완전한 OMA v2 workflow를 포함하고 분기는 기존 단계나 종료점에 연결하세요. 수정 전 SkillFind로 대상과 리비전을 읽고 SkillUpdate를 사용하세요. 조회 시 실행하지 마세요. 전체 삭제는 파일 도구 대신 SkillDelete만 사용해 사용자 확인을 받으세요.",
+    authorBrief: "스킬 관리 도구로 같은 이름을 검색하고 초안과 계정 스킬을 구분하세요. SkillCreate로 개인 계정에 바로 설치하세요. 여러 단계에는 완전한 OMA v2 workflow를 포함하고 분기는 기존 단계나 종료점에 연결하세요. 수정 전 SkillFind로 대상과 리비전을 읽고 SkillUpdate를 사용하세요. 조회 시 실행하지 마세요. 전체 삭제는 파일 도구 대신 SkillDelete만 사용해 사용자 확인을 받으세요.",
     title: "작업 공간 스킬 초안",
     edit: "스킬 설명 편집",
     import: "개인 계정으로 가져오기…",
     editPrompt: "먼저 {{path}}의 작업 공간 스킬 초안을 읽고 SKILL.md의 스킬 설명만 편집하세요. 다른 스킬은 변경하지 마세요. 요청 사항:",
-    fromChat: "이 대화에서 재사용할 수 있는 절차를 스킬로 정리하세요. 스킬 관리 도구로 작업 공간에 초안을 만들고 업로드하지 마세요.",
+    fromChat: "이 대화에서 재사용할 수 있는 절차를 스킬로 정리하세요. SkillCreate로 개인 계정에 바로 설치하세요.",
     expense: "경비 검토 스킬을 만드세요. 자료를 모아 청구서를 확인하고, 모두 갖춰졌으면 목록을 만들고 아니면 보완을 요청하세요. 중점 사항: {{scope}}.",
-    draftOnly: "스킬 관리 도구로 작업 공간에 초안을 만들고 업로드하지 마세요.",
+    draftOnly: "SkillCreate로 개인 계정에 바로 설치하세요.",
     requirements: "요청 사항:",
     exit: "스킬 작성 종료",
     returnToChat: "작업 공간 초안 · 대화로 돌아가기",

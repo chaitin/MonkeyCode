@@ -34,8 +34,6 @@ import { useSessions, type ViewMessage } from '@/features/sessions/store'
 import { sendPptxRepairBatch } from '@/features/sessions/pptx-layout-repair'
 import { useSettings, type ModelListing } from '@/features/settings/store'
 import { SessionControls } from '@/widgets/session-controls/SessionControls'
-import { SessionSkillDrafts } from '@/features/sessions/SessionSkillDrafts'
-import { SkillImportDialog } from '@/pages/settings/sections/SkillImportDialog'
 import { SessionHeader } from '@/features/sessions/SessionHeader'
 import { WorkbenchToolButtons } from '@/features/workspace/WorkbenchPanels'
 import { ConversationCapabilities } from '@/widgets/capabilities/ConversationCapabilities'
@@ -178,7 +176,6 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
     void navigate({pathname:location.pathname,search:q.toString()},{replace:true})
     composerRef.current.focus()
   }, [skillMode, ready, view, location, navigate, t])
-  const [skillImport,setSkillImport]=useState<{scope:symbol;path:string}|null>(null)
   const quoteRecovery = useRef<QuoteRecoveryHandle>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [style, setStyle] = useState<DesignCatalogItem | null>(null)
@@ -510,8 +507,6 @@ export function SessionPage({scheduledConversation = false, runHistory}: {schedu
         </div></div>}
 
           <div className="chat-column shrink-0 pb-4 pt-2">
-            <SessionSkillDrafts key={generationScope} session={view.id} account={accountId??''} cwd={view.cwd} files={view.files} onPrompt={text=>{composerRef.current?.insertMessage(text,[]);composerRef.current?.focus()}} onImport={path=>setSkillImport({scope:visit,path})}/>
-            {skillImport?.scope===visit && <SkillImportDialog paths={[skillImport.path]} onCreated={()=>setSkillImport(null)} onClose={()=>setSkillImport(null)}/>}
             {isPrototype && !running && (canvasDocument?.nodes.some(node => node.type === 'html') ?? false) && <DesignNextStep
               disabled={!ready}
               onSelect={prompt => { composerRef.current?.setText(prompt); composerRef.current?.focus() }}

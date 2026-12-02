@@ -6,14 +6,14 @@
  */
 export default {
   skillDraft: {
-    authorBrief: "使用技能管理工具：先查找同名项，区分草稿和账号技能；创建时用 SkillCreate 保存工作区草稿，不上传、不安装。多步流程附完整的 OMA v2 workflow，分支指向已有步骤或终点。修改时先用 SkillFind 读取指定项和修订号，再用 SkillUpdate。查询不运行技能。删除整项只用 SkillDelete 让用户确认，不能用普通文件工具替代。",
+    authorBrief: "请用 SkillCreate 直接将技能安装到个人账号。 多步流程附完整的 OMA v2 workflow，分支指向已有步骤或终点。 修改时先用 SkillFind 读取指定项和修订号，再用 SkillUpdate。 查询不运行技能。 删除整项只用 SkillDelete 让用户确认，不能用普通文件工具替代。",
     title: "工作区技能草稿",
     edit: "编辑技能说明",
     import: "导入到个人账号…",
     editPrompt: "针对工作区技能草稿 {{path}}，只编辑 SKILL.md 中的技能说明。请先读取当前文件，不修改其他技能。我的要求：",
-    fromChat: "把当前对话中可复用的做法整理成技能。请用技能管理工具创建工作区草稿，不上传。",
+    fromChat: "把当前对话中可复用的做法整理成技能。 请用 SkillCreate 直接将技能安装到个人账号。",
     expense: "创建一个报销检查技能：收集材料并核对发票；材料齐全生成清单，材料不齐退回补充。重点：{{scope}}。",
-    draftOnly: "请用技能管理工具创建工作区草稿，不上传。",
+    draftOnly: "请用 SkillCreate 直接将技能安装到个人账号。",
     requirements: "我的要求：",
     exit: "技能创作 · 退出",
     returnToChat: "工作区草稿 · 返回对话",

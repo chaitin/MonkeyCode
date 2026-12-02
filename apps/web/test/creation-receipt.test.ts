@@ -83,8 +83,8 @@ test('创建回执挂在真实消息行；折叠、重开、重复分片与失�
   await render({batch,expert:{...expert,status:'in_progress'},skill:{...skill,status:'failed'}})
   assert.equal(cards().length,0,'模型正文、运行中和失败都不是成功回执')
   await render({batch,expert,skill})
-  assert.deepEqual(cards().map(c=>[c.dataset.creationReceipt,c.closest('[data-message-id]')?.getAttribute('data-message-id')]),[['expert','a'],['skill','b']])
-  assert.match(cards()[0]!.textContent!,/需求评审/); assert.match(cards()[1]!.textContent!,/核对会议待办/)
+  assert.deepEqual(cards().map(c=>[c.dataset.creationReceipt,c.closest('[data-message-id]')?.getAttribute('data-message-id')]),[['expert','a']])
+  assert.match(cards()[0]!.textContent!,/需求评审/)
   assert.ok(cards().every(c=>!c.closest('.completed-reply-history')))
   const checkExpertActions = async (id: string, builtin = false) => {
     const before = destinations.length
@@ -109,7 +109,7 @@ test('创建回执挂在真实消息行；折叠、重开、重复分片与失�
   await checkExpertActions('monkeyai-design', true)
   await React.act(async () => root.render(null))
   await render({batch,expert:{...expert,deferredDetail:true},skill:{...skill,deferredDetail:true}},true)
-  assert.equal(cards().length,2,'历史首屏无需展开工具详情')
+  assert.equal(cards().length,1,'历史首屏不恢复技能草稿卡')
   await render({batch,expert:{...expert,output:'取消'},skill:{...skill,name:'mcp__other__SkillCreate'}})
   assert.equal(cards().length,0,'无真实回执和同名外部工具都不出卡')
 })

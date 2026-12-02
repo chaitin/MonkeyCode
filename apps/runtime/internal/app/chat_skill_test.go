@@ -42,12 +42,12 @@ func TestChatSkillDraftLifecycle(t *testing.T) {
 		t.Fatal("查询不应创建目录")
 	}
 	p := skillArgs{Slug: "meeting-check", Markdown: strPtrForSkill(meetingMD), Workflow: strPtrForSkill(meetingFlowV2)}
-	v, err := call("SkillCreate", p)
+	v, err := mutateDraft(cwd, "SkillCreate", p.Slug, "", p.Markdown, p.Workflow)
 	if err != nil {
 		t.Fatal(err)
 	}
 	item := v.(skillItem)
-	if _, err = call("SkillCreate", p); err == nil {
+	if _, err = mutateDraft(cwd, "SkillCreate", p.Slug, "", p.Markdown, p.Workflow); err == nil {
 		t.Fatal("不能覆盖同名草稿")
 	}
 	found, err := call("SkillFind", skillArgs{Query: "待办"})

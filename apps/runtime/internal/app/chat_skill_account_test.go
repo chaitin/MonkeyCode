@@ -71,7 +71,7 @@ func TestChatSkillAccountAndDraftSameName(t *testing.T) {
 			return nil
 		}, ok)
 	}
-	_, err := call("SkillCreate", skillArgs{Slug: "meeting-check", Markdown: strPtrForSkill(meetingMD)})
+	_, err := mutateDraft(cwd, "SkillCreate", "meeting-check", "", strPtrForSkill(meetingMD), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

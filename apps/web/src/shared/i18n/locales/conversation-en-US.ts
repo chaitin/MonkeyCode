@@ -6,14 +6,14 @@
  */
 export default {
   skillDraft: {
-    authorBrief: "Use the skill management tools. Check for matching names and distinguish drafts from account skills. Save a workspace draft with SkillCreate; do not upload or install it. For multiple steps, include a complete OMA v2 workflow with branches targeting existing steps or endpoints. Read the item and revision with SkillFind before using SkillUpdate. Do not run skills on lookup. Delete an entire item only through SkillDelete with user confirmation, never through file tools.",
+    authorBrief: "Use the skill management tools. Check for matching names and distinguish drafts from account skills. Use SkillCreate to install the skill directly into my account. For multiple steps, include a complete OMA v2 workflow with branches targeting existing steps or endpoints. Read the item and revision with SkillFind before using SkillUpdate. Do not run skills on lookup. Delete an entire item only through SkillDelete with user confirmation, never through file tools.",
     title: "Workspace skill draft",
     edit: "Edit skill instructions",
     import: "Import to personal account…",
     editPrompt: "Read the workspace skill draft at {{path}} first. Edit only the skill instructions in SKILL.md and leave other skills unchanged. My requirements:",
-    fromChat: "Turn the reusable steps in this conversation into a skill. Use the skill management tool to create a workspace draft without uploading it.",
+    fromChat: "Turn the reusable steps in this conversation into a skill. Use SkillCreate to install the skill directly into my account.",
     expense: "Create an expense review skill: collect documents and check invoices. Generate a checklist if everything is present; otherwise request the missing items. Focus: {{scope}}.",
-    draftOnly: "Use the skill management tool to create a workspace draft without uploading it.",
+    draftOnly: "Use SkillCreate to install the skill directly into my account.",
     requirements: "My requirements:",
     exit: "Exit skill authoring",
     returnToChat: "Workspace draft · Return to chat",

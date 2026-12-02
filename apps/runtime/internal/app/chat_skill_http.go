@@ -26,7 +26,7 @@ func skillTool(name, description string, required, optional []string) scheduleTo
 
 var skillTools = []scheduleTool{
 	skillTool("SkillFind", "只读查询当前工作区草稿和账号可见技能，按名称或用途匹配（不加载、不运行），同名项按来源让用户选定。指定 id 读取当前内容和修订号。列表最多 50 项；下一页传 after（上页最后一项的 id）。", []string{}, []string{"query", "id", "after"}),
-	skillTool("SkillCreate", "仅在当前工作区创建草稿，不上传或安装。slug 为英文短名，markdown 为包含 name、description 的完整 SKILL.md，可选 workflow 为完整 v2 流程 JSON 字符串。同名草稿不覆盖。", []string{"slug", "markdown"}, []string{"workflow"}),
+	skillTool("SkillCreate", "用户要求创建技能时，直接安装到当前个人账号，不创建工作区草稿，不另行导入或交付文件。slug 为英文短名，markdown 为包含同名 name、description 的完整 SKILL.md，可选 workflow 为完整 v2 流程 JSON 字符串。installed 时简短告知已安装，pending_approval 仅表示待审核。写入结果未知时不要自动重试。", []string{"slug", "markdown"}, []string{"workflow"}),
 	skillTool("SkillUpdate", "用 SkillFind 返回的 id 和 revision 更新原项。草稿一次传完整 markdown 或 workflow 其中之一；个人账号技能只传有变化的 content（正文）或 description，不改包的其他文件。团队和分享项只读。", []string{"id", "revision"}, []string{"markdown", "workflow", "content", "description"}),
 	skillTool("SkillDelete", "仅用于用户明确要求删除整项技能时。用 SkillFind 返回的 id 和 revision 发起确认；用户取消不删。不用于移除流程步骤。不要改用文件或命令行绕过确认。", []string{"id", "revision"}, nil),
 }
@@ -197,17 +197,12 @@ func (a *App) callManagementTool(parent context.Context, sid, name string, raw j
 		return nil, err
 	}
 	confirm := func(label string) error { return confirmManagement(ctx, owner, sid, "技能管理", label) }
-	if mode != "bypassPermissions" && (name == "SkillCreate" || name == "SkillUpdate" && strings.HasPrefix(p.ID, "draft:")) {
+	if mode != "bypassPermissions" && name == "SkillUpdate" && strings.HasPrefix(p.ID, "draft:") {
 		target := strings.TrimPrefix(p.ID, "draft:")
-		action := "修改"
-		if name == "SkillCreate" {
-			target = p.Slug
-			action = "创建"
-		}
 		if !validDraftSlug(target) {
 			return nil, errors.New("无效草稿编号")
 		}
-		if err := confirm(action + "工作区草稿「" + target + "」？不会上传到账号。"); err != nil {
+		if err := confirm("修改工作区草稿「" + target + "」？不会上传到账号。"); err != nil {
 			return nil, err
 		}
 	}

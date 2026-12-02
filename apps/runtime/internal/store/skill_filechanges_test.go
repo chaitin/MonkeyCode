@@ -14,7 +14,7 @@ func TestSkillManagementFileChanges(t *testing.T) {
 		failed    bool
 		n         int
 		operation string
-	}{{"SkillCreate", "", map[string]any{"slug": "meeting-check", "markdown": "...", "workflow": "..."}, false, 2, "created"}, {"SkillUpdate", "draft:meeting-check", map[string]any{"workflow": "..."}, false, 1, "updated"}, {"SkillDelete", "draft:meeting-check", map[string]any{}, true, 0, ""}, {"SkillDelete", "draft:meeting-check", map[string]any{}, false, 2, "deleted"}, {"SkillDelete", "account:x", map[string]any{}, false, 0, ""}, {"SkillFind", "draft:meeting-check", map[string]any{}, false, 0, ""}} {
+	}{{"SkillCreate", "", map[string]any{"slug": "meeting-check", "markdown": "...", "workflow": "..."}, false, 0, ""}, {"SkillUpdate", "draft:meeting-check", map[string]any{"workflow": "..."}, false, 1, "updated"}, {"SkillDelete", "draft:meeting-check", map[string]any{}, true, 0, ""}, {"SkillDelete", "draft:meeting-check", map[string]any{}, false, 2, "deleted"}, {"SkillDelete", "account:x", map[string]any{}, false, 0, ""}, {"SkillFind", "draft:meeting-check", map[string]any{}, false, 0, ""}} {
 		tc.args["id"] = tc.id
 		raw, _ := json.Marshal(tc.args)
 		files := SuccessfulFileChanges(&ToolCall{ID: "1", Name: "mcp__desktop_skills__" + tc.name, Status: "completed", Input: raw, IsError: &tc.failed}, cwd)

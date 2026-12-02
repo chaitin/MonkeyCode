@@ -6,14 +6,14 @@
  */
 export default {
   skillDraft: {
-    authorBrief: "Suche mit der Skill-Verwaltung nach gleichen Namen und unterscheide Entwürfe von Konto-Skills. Speichere mit SkillCreate einen Entwurf im Arbeitsbereich, ohne ihn hochzuladen oder zu installieren. Füge für mehrere Schritte einen vollständigen OMA v2 workflow mit Verzweigungen zu vorhandenen Schritten oder Endpunkten bei. Lies vor Änderungen den Eintrag und seine Revision mit SkillFind und verwende dann SkillUpdate. Führe Skills bei der Suche nicht aus. Lösche ganze Einträge nur mit SkillDelete und Benutzerbestätigung, niemals mit Dateiwerkzeugen.",
+    authorBrief: "Suche mit der Skill-Verwaltung nach gleichen Namen und unterscheide Entwürfe von Konto-Skills. Installiere den Skill mit SkillCreate direkt in meinem Konto. Füge für mehrere Schritte einen vollständigen OMA v2 workflow mit Verzweigungen zu vorhandenen Schritten oder Endpunkten bei. Lies vor Änderungen den Eintrag und seine Revision mit SkillFind und verwende dann SkillUpdate. Führe Skills bei der Suche nicht aus. Lösche ganze Einträge nur mit SkillDelete und Benutzerbestätigung, niemals mit Dateiwerkzeugen.",
     title: "Skill-Entwurf im Arbeitsbereich",
     edit: "Skill-Anleitung bearbeiten",
     import: "In persönliches Konto importieren…",
     editPrompt: "Lies zuerst den Skill-Entwurf unter {{path}}. Bearbeite nur die Anleitung in SKILL.md und ändere keine anderen Skills. Meine Anforderungen:",
-    fromChat: "Fasse die wiederverwendbaren Schritte dieses Chats als Skill zusammen. Erstelle mit der Skill-Verwaltung einen Entwurf im Arbeitsbereich, ohne ihn hochzuladen.",
+    fromChat: "Fasse die wiederverwendbaren Schritte dieses Chats als Skill zusammen. Installiere den Skill mit SkillCreate direkt in meinem Konto.",
     expense: "Erstelle einen Skill zur Spesenprüfung: Sammle die Belege und prüfe die Rechnungen. Erstelle bei vollständigen Unterlagen eine Liste, fordere sonst fehlende Belege an. Schwerpunkt: {{scope}}.",
-    draftOnly: "Erstelle mit der Skill-Verwaltung einen Entwurf im Arbeitsbereich, ohne ihn hochzuladen.",
+    draftOnly: "Installiere den Skill mit SkillCreate direkt in meinem Konto.",
     requirements: "Meine Anforderungen:",
     exit: "Skill-Erstellung verlassen",
     returnToChat: "Entwurf im Arbeitsbereich · Zurück zum Chat",

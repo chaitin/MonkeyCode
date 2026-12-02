@@ -6,14 +6,14 @@
  */
 export default {
   skillDraft: {
-    authorBrief: "先用技能管理工具搜尋同名項目，區分草稿與帳號技能。用 SkillCreate 儲存工作區草稿，不上傳、不安裝。多步驟須附完整 OMA v2 workflow，分支指向既有步驟或終點。修改前用 SkillFind 讀取項目和修訂號，再用 SkillUpdate。查詢不執行技能。刪除整項只能用 SkillDelete 請使用者確認，不可改用檔案工具。",
+    authorBrief: "先用技能管理工具搜尋同名項目，區分草稿與帳號技能。 請用 SkillCreate 直接將技能安裝到個人帳號。 多步驟須附完整 OMA v2 workflow，分支指向既有步驟或終點。 修改前用 SkillFind 讀取項目和修訂號，再用 SkillUpdate。 查詢不執行技能。 刪除整項只能用 SkillDelete 請使用者確認，不可改用檔案工具。",
     title: "工作區技能草稿",
     edit: "編輯技能說明",
     import: "匯入個人帳號…",
     editPrompt: "請先讀取工作區技能草稿 {{path}}，只編輯 SKILL.md 的技能說明，不要修改其他技能。我的需求：",
-    fromChat: "將這段對話中可重用的做法整理成技能。請使用技能管理工具建立工作區草稿，不要上傳。",
+    fromChat: "將這段對話中可重用的做法整理成技能。 請用 SkillCreate 直接將技能安裝到個人帳號。",
     expense: "建立報銷檢查技能：收集資料並核對發票；資料齊全就產生清單，不齊全就退回補件。重點：{{scope}}。",
-    draftOnly: "請使用技能管理工具建立工作區草稿，不要上傳。",
+    draftOnly: "請用 SkillCreate 直接將技能安裝到個人帳號。",
     requirements: "我的需求：",
     exit: "技能編寫 · 離開",
     returnToChat: "工作區草稿 · 返回對話",

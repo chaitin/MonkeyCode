@@ -51,17 +51,12 @@ func successfulFileChanges(tool *ToolCall, cwd string, previous []string, messag
 			}
 			changes = append(changes, &change{path: p, operation: operation})
 		}
-	case "mcp__desktop_skills__SkillCreate", "mcp__desktop_skills__SkillUpdate", "mcp__desktop_skills__SkillDelete":
-		slug := pick(input, "slug")
-		op := "created"
-		if tool.Name != "mcp__desktop_skills__SkillCreate" {
-			var ok bool
-			slug, ok = strings.CutPrefix(pick(input, "id"), "draft:")
-			if !ok {
-				return nil
-			}
-			op = "updated"
+	case "mcp__desktop_skills__SkillUpdate", "mcp__desktop_skills__SkillDelete":
+		slug, ok := strings.CutPrefix(pick(input, "id"), "draft:")
+		if !ok {
+			return nil
 		}
+		op := "updated"
 		if !skillDraftSlug.MatchString(slug) || !filepath.IsLocal(slug) {
 			return nil
 		}

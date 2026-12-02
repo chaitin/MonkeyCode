@@ -100,9 +100,11 @@ func TestChatSkillCreateThroughEngine(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	args, _ := json.Marshal(map[string]string{"slug": "meeting-check", "markdown": meetingMD})
-	model := managementTestModel(t, "mcp__desktop_skills__SkillCreate", args, "draft:meeting-check")
+	const id = "77777777-7777-4777-8777-777777777777"
+	model := managementTestModel(t, "mcp__desktop_skills__SkillCreate", args, "account:"+id)
 	a, _ := operationAppWithSessionDeps(t, cancelIntegrationCatalog{url: model.URL}, engine.Options{Bin: bin}, func(a *App, d *session.Deps) { a.scheduleKey = newScheduleKey(); d.SkillTools = a.sessionSkillTools }, access.SessionRead)
 	gateway := httptest.NewServer(http.HandlerFunc(a.SkillHTTP))
+	setupSkillInstallBackend(t, a, id)
 	defer gateway.Close()
 	a.AttachHTTP(gateway.URL, nil)
 	wire := newRemoteTestTransport()
@@ -115,18 +117,17 @@ func TestChatSkillCreateThroughEngine(t *testing.T) {
 		t.Fatal(err)
 	}
 	sid := created["sessionId"].(string)
-	if _, err = a.sessions.Prompt(ctx, sid, []map[string]any{{"type": "text", "text": "创建会议待办检查草稿"}}, conn); err != nil {
+	if _, err = a.sessions.Prompt(ctx, sid, []map[string]any{{"type": "text", "text": "创建会议待办检查技能"}}, conn); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(cwd, draftBase, "meeting-check", draftManifest))
-	if err != nil || string(data) != meetingMD {
-		t.Fatal("真实工具没有创建草稿", err)
+	if _, err := os.Stat(filepath.Join(cwd, draftBase)); !os.IsNotExist(err) {
+		t.Fatal("创建账号技能不应写入工作区", err)
 	}
 	stored, err := a.store.Get(sid)
-	if err != nil || len(stored.Files) != 1 || filepath.Base(stored.Files[0].Path) != draftManifest {
-		t.Fatalf("会话缺少草稿卡的文件来源：%v %v", stored.Files, err)
+	if err != nil || len(stored.Files) != 0 {
+		t.Fatalf("会话不应出现草稿文件：%v", err)
 	}
-	assertChatCreationReceipt(t, a, sid, "mcp__desktop_skills__SkillCreate", "draft:meeting-check", "meeting-check")
+	assertChatCreationReceipt(t, a, sid, "mcp__desktop_skills__SkillCreate", "account:"+id, "meeting-check")
 }
 
 // 验证真实引擎产出的结果经阅读投影后，仍挂在原助手消息上，且不预载角色设定或技能全文。

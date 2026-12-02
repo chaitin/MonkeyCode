@@ -6,14 +6,14 @@
  */
 export default {
   skillDraft: {
-    authorBrief: "Avec les outils de gestion des compétences, recherchez les noms identiques et distinguez les brouillons des compétences du compte. Enregistrez le brouillon dans l’espace de travail avec SkillCreate sans le téléverser ni l’installer. Pour plusieurs étapes, joignez un OMA v2 workflow complet dont les branches pointent vers des étapes existantes ou des points de fin. Lisez l’élément et sa révision avec SkillFind avant d’utiliser SkillUpdate. Une recherche ne doit rien exécuter. Pour supprimer un élément entier, demandez confirmation uniquement avec SkillDelete, jamais avec les outils de fichiers.",
+    authorBrief: "Avec les outils de gestion des compétences, recherchez les noms identiques et distinguez les brouillons des compétences du compte. Installe la compétence directement dans mon compte avec SkillCreate. Pour plusieurs étapes, joignez un OMA v2 workflow complet dont les branches pointent vers des étapes existantes ou des points de fin. Lisez l’élément et sa révision avec SkillFind avant d’utiliser SkillUpdate. Une recherche ne doit rien exécuter. Pour supprimer un élément entier, demandez confirmation uniquement avec SkillDelete, jamais avec les outils de fichiers.",
     title: "Brouillon de compétence de l’espace de travail",
     edit: "Modifier les instructions",
     import: "Importer dans le compte personnel…",
     editPrompt: "Lisez d’abord le brouillon dans {{path}}. Modifiez uniquement les instructions de SKILL.md, sans toucher aux autres compétences. Mes demandes :",
-    fromChat: "Transformez les étapes réutilisables de cette conversation en compétence. Utilisez l’outil de gestion des compétences pour créer un brouillon dans l’espace de travail sans le téléverser.",
+    fromChat: "Transformez les étapes réutilisables de cette conversation en compétence. Installe la compétence directement dans mon compte avec SkillCreate.",
     expense: "Créez une compétence de contrôle des notes de frais : rassemblez les pièces et vérifiez les factures. Si le dossier est complet, créez une liste ; sinon, demandez les pièces manquantes. Priorité : {{scope}}.",
-    draftOnly: "Utilisez l’outil de gestion des compétences pour créer un brouillon dans l’espace de travail sans le téléverser.",
+    draftOnly: "Installe la compétence directement dans mon compte avec SkillCreate.",
     requirements: "Mes demandes :",
     exit: "Quitter la rédaction de compétence",
     returnToChat: "Brouillon de l’espace de travail · Revenir à la conversation",

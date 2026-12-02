@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"github.com/chaitin/MonkeyAI/runtime/internal/jsonrpc"
 	configsync "github.com/chaitin/MonkeyAI/runtime/internal/sync"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -65,31 +67,50 @@ func (a *App) manageSkill(ctx context.Context, cwd, name string, p skillArgs, co
 	if name == "SkillFind" && p.ID == "" {
 		return a.findSkills(cwd, p)
 	}
-	if name == "SkillCreate" || strings.HasPrefix(p.ID, "draft:") {
-		slug := strings.TrimPrefix(p.ID, "draft:")
-		if name == "SkillCreate" {
-			slug = p.Slug
+	if name == "SkillCreate" {
+		if a.opts.UserID == "" || a.resourceClient == nil {
+			return nil, errors.New("请登录账号后创建个人技能")
 		}
+		// 隔离打包，只上传本次生成的内容，不读取同名工作区文件。
+		tmp, err := os.MkdirTemp("", "chat-skill-*")
+		if err != nil {
+			return nil, err
+		}
+		defer os.RemoveAll(tmp)
+		if _, err = mutateDraft(tmp, name, p.Slug, "", p.Markdown, p.Workflow); err != nil {
+			return nil, err
+		}
+		if err = current(); err != nil {
+			return nil, err
+		}
+		detail, err := a.resourceClient.ImportSkill(ctx, filepath.Join(tmp, draftBase, p.Slug), "", "")
+		if err != nil {
+			return nil, err
+		}
+		if detail.ApprovalReceipt != nil {
+			return map[string]string{"status": "pending_approval", "approval_id": detail.ApprovalID, "name": p.Slug}, nil
+		}
+		a.afterResourceWrite(ctx, "skill", "", detail, "")
+		a.broadcast("_monkeyai/config/changed", map[string]any{})
+		return map[string]string{"status": "installed", "id": "account:" + detail.Resource["id"].(string), "name": p.Slug}, nil
+	}
+	if strings.HasPrefix(p.ID, "draft:") {
+		slug := strings.TrimPrefix(p.ID, "draft:")
 		if !validDraftSlug(slug) || p.Content != nil || p.Description != nil {
 			return nil, errors.New("草稿目标或字段无效")
 		}
-		var d draftDetail
-		var deleteSnapshot string
-		if name != "SkillCreate" {
-			var err error
-			d, deleteSnapshot, err = inspectDraftAction(cwd, slug, name, p.Revision)
-			if err != nil {
-				return nil, err
-			}
-			if name == "SkillFind" {
-				return d, nil
-			}
+		d, deleteSnapshot, err := inspectDraftAction(cwd, slug, name, p.Revision)
+		if err != nil {
+			return nil, err
+		}
+		if name == "SkillFind" {
+			return d, nil
 		}
 		if name == "SkillDelete" {
 			if err := confirm("删除工作区草稿「" + slug + "」及其中的流程和附属文件？不会删除账号技能。"); err != nil {
 				return nil, err
 			}
-		} else if name != "SkillCreate" && name != "SkillUpdate" {
+		} else if name != "SkillUpdate" {
 			return nil, errors.New("未知技能操作")
 		}
 		a.skillDraftMu.Lock()
