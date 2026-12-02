@@ -56,7 +56,7 @@ func (b *imageLearningBatch) run(ctx context.Context, concurrency int) error {
 	}
 	close(jobs)
 	var wg sync.WaitGroup
-	for i := 0; i < min(max(concurrency, 1), 10, len(b.tasks)); i++ {
+	for i := 0; i < min(max(concurrency, 1), 20, len(b.tasks)); i++ {
 		wg.Go(func() {
 			for index := range jobs {
 				task := b.tasks[index]

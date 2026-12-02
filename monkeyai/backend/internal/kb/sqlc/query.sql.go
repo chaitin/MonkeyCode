@@ -227,6 +227,17 @@ func (q *Queries) CountKbLearningJobs(ctx context.Context, kbID string) ([]Count
 	return items, nil
 }
 
+const countRunningKnowledgeJobs = `-- name: CountRunningKnowledgeJobs :one
+SELECT count(*) FROM knowledge_base_learning_jobs WHERE status IN ('running', 'canceled') AND locked_at >= now() - interval '5 minutes'
+`
+
+func (q *Queries) CountRunningKnowledgeJobs(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countRunningKnowledgeJobs)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createKbDocument = `-- name: CreateKbDocument :exec
 INSERT INTO knowledge_base_documents (
     id, kb_id, title, source_type, content, file_name, mime_type, size_bytes,
@@ -608,6 +619,17 @@ func (q *Queries) GetKbResource(ctx context.Context, id string) ([]byte, error) 
 	var to_jsonb []byte
 	err := row.Scan(&to_jsonb)
 	return to_jsonb, err
+}
+
+const getKnowledgeConcurrency = `-- name: GetKnowledgeConcurrency :one
+SELECT value FROM settings WHERE key='kb_concurrency'
+`
+
+func (q *Queries) GetKnowledgeConcurrency(ctx context.Context) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getKnowledgeConcurrency)
+	var value []byte
+	err := row.Scan(&value)
+	return value, err
 }
 
 const getKnowledgeModel = `-- name: GetKnowledgeModel :one
@@ -1072,6 +1094,15 @@ func (q *Queries) LockKbResource(ctx context.Context, id string) ([]byte, error)
 	return to_jsonb, err
 }
 
+const lockKnowledgeLearningAdmission = `-- name: LockKnowledgeLearningAdmission :exec
+SELECT pg_advisory_xact_lock(731246801)
+`
+
+func (q *Queries) LockKnowledgeLearningAdmission(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockKnowledgeLearningAdmission)
+	return err
+}
+
 const lockKnowledgeModel = `-- name: LockKnowledgeModel :exec
 SELECT pg_advisory_xact_lock(hashtextextended('knowledge-model:' || $1::text, 0))
 `
@@ -1195,6 +1226,24 @@ func (q *Queries) PageKbResources(ctx context.Context, dollar_1 []byte) ([][]byt
 	return items, nil
 }
 
+const releaseCanceledKnowledgeJob = `-- name: ReleaseCanceledKnowledgeJob :exec
+UPDATE knowledge_base_learning_jobs
+SET locked_at=NULL, locked_by=NULL, updated_at=now()
+WHERE id=$1 AND attempts=$2
+  AND locked_by=$3 AND status='canceled'
+`
+
+type ReleaseCanceledKnowledgeJobParams struct {
+	ID       string
+	Attempts int32
+	WorkerID *string
+}
+
+func (q *Queries) ReleaseCanceledKnowledgeJob(ctx context.Context, arg ReleaseCanceledKnowledgeJobParams) error {
+	_, err := q.db.Exec(ctx, releaseCanceledKnowledgeJob, arg.ID, arg.Attempts, arg.WorkerID)
+	return err
+}
+
 const renewKbLearningJob = `-- name: RenewKbLearningJob :execrows
 UPDATE knowledge_base_learning_jobs
 SET locked_at = now(), updated_at = now()
@@ -1232,6 +1281,22 @@ func (q *Queries) ResolveKbImportTag(ctx context.Context, arg ResolveKbImportTag
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const saveKnowledgeConcurrency = `-- name: SaveKnowledgeConcurrency :exec
+INSERT INTO settings(key,value,schema_version,updated_by_user_id)
+VALUES('kb_concurrency',$1::jsonb,1,$2::uuid)
+ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value, updated_by_user_id=EXCLUDED.updated_by_user_id, updated_at=now()
+`
+
+type SaveKnowledgeConcurrencyParams struct {
+	Value []byte
+	Actor *string
+}
+
+func (q *Queries) SaveKnowledgeConcurrency(ctx context.Context, arg SaveKnowledgeConcurrencyParams) error {
+	_, err := q.db.Exec(ctx, saveKnowledgeConcurrency, arg.Value, arg.Actor)
+	return err
 }
 
 const saveKnowledgeEmbeddingModel = `-- name: SaveKnowledgeEmbeddingModel :one

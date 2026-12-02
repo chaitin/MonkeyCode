@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/kb/sqlc"
@@ -15,8 +16,7 @@ const learningWorkerPollInterval = time.Second
 const embeddingSyncInterval = 5 * time.Second
 
 // Run consumes durable learning jobs until the application context is canceled.
-// A single worker keeps embedding pressure bounded; the claim query still uses
-// SKIP LOCKED so additional workers can be added without changing job semantics.
+// Admission is serialized in PostgreSQL so the configured limit spans instances.
 func (s *Service) Run(ctx context.Context) {
 	// Reconcile independently so a long embedding task cannot delay discovering
 	// newly available models. Stop the reconciler before Run returns.
@@ -31,6 +31,15 @@ func (s *Service) Run(ctx context.Context) {
 	}()
 	defer func() { cancelSync(); <-syncDone }()
 
+	var workers sync.WaitGroup
+	for range 20 {
+		workers.Add(1)
+		go func() { defer workers.Done(); s.runLearningWorker(ctx) }()
+	}
+	workers.Wait()
+}
+
+func (s *Service) runLearningWorker(ctx context.Context) {
 	ticker := time.NewTicker(learningWorkerPollInterval)
 	defer ticker.Stop()
 	for {
@@ -52,16 +61,48 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-func (s *Service) runLearningJob(ctx context.Context) (bool, error) {
-	queries := sqlc.New(s.store.Pool)
+func (s *Service) runLearningJob(ctx context.Context) (worked bool, resultErr error) {
+	tx, err := s.store.Pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	admission := sqlc.New(tx)
+	if err = admission.LockKnowledgeLearningAdmission(ctx); err != nil {
+		return false, err
+	}
+	config, err := readConcurrency(ctx, admission)
+	if err != nil {
+		return false, err
+	}
+	active, err := admission.CountRunningKnowledgeJobs(ctx)
+	if err != nil {
+		return false, err
+	}
+	if active >= int64(config.Learning) {
+		return false, nil
+	}
 	worker := s.workerID()
-	job, err := queries.ClaimKbLearningJob(ctx, &worker)
+	job, err := admission.ClaimKbLearningJob(ctx, &worker)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
+	if err = tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	queries := sqlc.New(s.store.Pool)
+	// Cancellation changes business state before the execution goroutine exits.
+	// Retain its lease as a concurrency slot until all work and heartbeat stop.
+	defer func() {
+		release, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		resultErr = errors.Join(resultErr, queries.ReleaseCanceledKnowledgeJob(release, sqlc.ReleaseCanceledKnowledgeJobParams{
+			ID: job.ID, Attempts: job.Attempts, WorkerID: &worker,
+		}))
+	}()
 
 	err = withLearningLease(ctx, 30*time.Second, func(run context.Context) error {
 		return s.executeLearningJob(run, job)

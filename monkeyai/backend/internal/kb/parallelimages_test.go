@@ -19,7 +19,7 @@ import (
 )
 
 func TestParallelImageDescriptions(t *testing.T) {
-	for _, limit := range []int{1, 3, 10} {
+	for _, limit := range []int{1, 3, 10, 20} {
 		t.Run(fmt.Sprint(limit), func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
@@ -135,10 +135,10 @@ func TestVisionGateSharedLimitAndCancellation(t *testing.T) {
 }
 
 func TestVisionConcurrencyConfiguration(t *testing.T) {
-	for _, n := range []int{-1, 0, 1, 10, 11} {
+	for _, n := range []int{-1, 0, 1, 10, 20, 21} {
 		in := knowledgeModelInput{Kind: "vision", ModelID: "v", BaseURL: "https://example.test", Protocol: "openai_chat_completions", MaxOutputTokens: 8192, Enabled: new(true), Concurrency: &n}
 		err := validateKnowledgeModel(&in)
-		if (err == nil) != (n >= 1 && n <= 10) {
+		if (err == nil) != (n >= 1 && n <= 20) {
 			t.Fatalf("n=%d err=%v", n, err)
 		}
 	}

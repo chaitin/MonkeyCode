@@ -695,3 +695,23 @@ UPDATE knowledge_base_learning_jobs
 SET locked_at = now(), updated_at = now()
 WHERE id = sqlc.arg(id) AND status = 'running'
   AND attempts = sqlc.arg(attempts) AND locked_by = sqlc.arg(worker_id);
+
+-- name: GetKnowledgeConcurrency :one
+SELECT value FROM settings WHERE key='kb_concurrency';
+
+-- name: SaveKnowledgeConcurrency :exec
+INSERT INTO settings(key,value,schema_version,updated_by_user_id)
+VALUES('kb_concurrency',sqlc.arg(value)::jsonb,1,sqlc.narg(actor)::uuid)
+ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value, updated_by_user_id=EXCLUDED.updated_by_user_id, updated_at=now();
+
+-- name: LockKnowledgeLearningAdmission :exec
+SELECT pg_advisory_xact_lock(731246801);
+
+-- name: CountRunningKnowledgeJobs :one
+SELECT count(*) FROM knowledge_base_learning_jobs WHERE status IN ('running', 'canceled') AND locked_at >= now() - interval '5 minutes';
+
+-- name: ReleaseCanceledKnowledgeJob :exec
+UPDATE knowledge_base_learning_jobs
+SET locked_at=NULL, locked_by=NULL, updated_at=now()
+WHERE id=sqlc.arg(id) AND attempts=sqlc.arg(attempts)
+  AND locked_by=sqlc.arg(worker_id) AND status='canceled';

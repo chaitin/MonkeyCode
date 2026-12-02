@@ -98,6 +98,36 @@ paths:
       responses:
         '200': {description: 决定已保存，包含审核人及时间}
         '409': {description: 申请已经处理}
+  /api/admin/v1/kb-concurrency:
+    get:
+      summary: 获取知识库并发配置
+      description: 仅管理员；缺省学习并发为1，图片并发沿用已有视觉配置或默认为1。
+      responses:
+        '200':
+          description: 当前并发配置
+          content:
+            application/json:
+              schema: &kbConcurrency
+                type: object
+                required: [learning_concurrency, image_concurrency]
+                properties:
+                  learning_concurrency: {type: integer, minimum: 1, maximum: 20, default: 1, description: 跨服务实例的学习任务并发上限}
+                  image_concurrency: {type: integer, minimum: 1, maximum: 20, default: 1, description: 每个服务实例的图片识别并发上限}
+    put:
+      summary: 保存知识库并发配置
+      description: 仅管理员；两项必填，降低上限不中断在途任务，后续准入读取新值。无需配置模型即可保存。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *kbConcurrency
+      responses:
+        '200':
+          description: 已保存
+          content:
+            application/json:
+              schema: *kbConcurrency
+        '400': {description: 并发数缺失或不是1至20的整数}
   /api/admin/v1/kb-models:
     get:
       summary: 获取知识库专用模型配置
@@ -125,7 +155,7 @@ paths:
                         api_key_configured: {type: boolean}
                         enabled: {type: boolean}
                         embedding_config: {type: object, properties: {dimension: {type: integer}}}
-                        advanced_config: {type: object, properties: {max_output_tokens: {type: integer}, concurrency: {type: integer, minimum: 1, maximum: 10, default: 1}}}
+                        advanced_config: {type: object, properties: {max_output_tokens: {type: integer}, concurrency: {type: integer, minimum: 1, maximum: 20, default: 1}}}
   /api/admin/v1/kb-models/{kind}:
     put:
       summary: 保存知识库模型配置
@@ -146,7 +176,7 @@ paths:
                 protocol: {type: string, enum: [openai_chat_completions, openai_responses, anthropic, openai_embeddings]}
                 proxy_id: {type: string}
                 max_output_tokens: {type: integer, minimum: 1, maximum: 65536, description: 视觉模型必填}
-                concurrency: {type: integer, minimum: 1, maximum: 10, description: 视觉模型图片识别并发数，首次配置省略默认1，更新省略保留原值；每个服务进程共用上限}
+                concurrency: {type: integer, minimum: 1, maximum: 20, description: 视觉模型图片识别并发数，首次配置省略默认1，更新省略保留原值；每个服务进程共用上限}
                 enabled: {type: boolean}
       responses:
         '200': {description: 保存后的脱敏配置}

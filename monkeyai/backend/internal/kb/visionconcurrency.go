@@ -2,36 +2,24 @@ package kb
 
 import (
 	"context"
-	"errors"
 	"sync"
 
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/kb/sqlc"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/resource"
-	"github.com/jackc/pgx/v5"
 )
 
 func knowledgeVisionConcurrency(object resource.Object) int {
 	config, _ := object["advanced_config"].(map[string]any)
 	n := objectInt64(config["concurrency"])
-	if n < 1 || n > 10 {
+	if n < 1 || n > 20 {
 		return 1
 	}
 	return int(n)
 }
 
 func (s *Service) visionConcurrency(ctx context.Context) (int, error) {
-	raw, err := sqlc.New(s.store.Pool).GetKnowledgeModel(ctx, "vision")
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 1, nil
-	}
-	if err != nil {
-		return 0, err
-	}
-	_, object, err := knowledgeModel(raw)
-	if err != nil {
-		return 0, err
-	}
-	return knowledgeVisionConcurrency(object), nil
+	config, err := readConcurrency(ctx, sqlc.New(s.store.Pool))
+	return config.Image, err
 }
 
 // All knowledge vision callers in one process share this gate. A lower limit
