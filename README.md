@@ -167,7 +167,8 @@ Yes. You can inspect, modify, and build on the source code. Use, modification, a
 
 ## Community and support
 
-- [Join our Discord](https://discord.gg/2pPmuyr4pP)
+Join our [Discord community](https://discord.gg/2pPmuyr4pP) to ask questions, share tips, and learn how others use and deploy MonkeyAI.
+
 - [Contact sales](https://baizhi.cloud/consult?lang=en-US&product=monkeyai)
 - [Report an issue or suggest an improvement](https://github.com/chaitin/MonkeyAI/issues)
 
