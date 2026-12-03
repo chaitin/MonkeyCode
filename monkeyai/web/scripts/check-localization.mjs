@@ -123,6 +123,27 @@ async function switchLanguage(page, from, language) {
   assert.equal(await page.evaluate((key) => localStorage.getItem(key), LANGUAGE_STORAGE_KEY), language.value)
 }
 
+async function checkCommunity(page, language, label) {
+  const footer = page.locator('[data-slot="sidebar-footer"]')
+  const chinese = language === "zh-CN" || language === "zh-TW"
+  const { community, communityHint } = dictionaries[language].navigation
+  const trigger = footer.getByRole(chinese ? "button" : "link", { name: community, exact: true })
+  await unclipped(trigger, label + " / 社区入口")
+  if (chinese) {
+    assert.match(community, /微信/)
+    assert.equal(await footer.locator('a[href*="discord.gg"]').count(), 0)
+  } else {
+    assert.match(community, /Discord/)
+    assert.equal(await trigger.getAttribute("href"), "https://discord.gg/2pPmuyr4pP")
+  }
+  await trigger.hover()
+  const panel = page.locator(chinese ? '[data-slot="popover-content"]' : '[data-slot="tooltip-content"]')
+    .filter({ hasText: communityHint })
+  await panel.locator("img").evaluate((image) => image.decode())
+  await page.mouse.move(0, 0)
+  await panel.waitFor({ state: "hidden" })
+}
+
 async function checkEntryLanguage() {
   const entryDictionaries = { "en-US": enUS, "zh-CN": zhCN, "fr-FR": frFR }
   const option = (value) => LANGUAGE_OPTIONS.find((language) => language.value === value)
@@ -238,6 +259,7 @@ try {
         if (width < 768) await page.locator('[data-slot="sidebar-trigger"]').click()
         const sidebar = page.locator('[data-slot="sidebar-content"]')
         await sidebar.waitFor()
+        await checkCommunity(page, language.value, label)
         for (const section of ["statistics", "usageRecords", "aiResources", "billingManagement", "systemSettings"]) {
           const trigger = sidebar.getByRole("button", { name: dictionary.sections[section], exact: true })
           if (await trigger.getAttribute("aria-expanded") !== "true") await trigger.click()
