@@ -68,6 +68,24 @@ try {
         return json({})
       }
       const uploads = "/api/admin/v1/resource-import-uploads"
+      if (p === "/api/admin/v1/resource-imports")
+        return json({
+          items: published
+            ? [
+                {
+                  id: "fixture-release",
+                  publisher: "test",
+                  release_id: "v1",
+                  version: 0,
+                  status: "succeeded",
+                  result_counts: {},
+                  created_at: "2026-12-01T00:00:00Z",
+                  client_release: { version: "1.2.3", targets: ["linux"] },
+                },
+              ]
+            : [],
+          next_cursor: null,
+        })
       if (p === uploads) {
         if (req.method() === "GET")
           return json({ items: session ? [session] : [] })
@@ -242,6 +260,10 @@ try {
     assert.equal(chunks, 1)
     assert(await dialog.evaluate((e) => e.scrollWidth <= e.clientWidth + 1))
     assert.deepEqual(errors, [])
+    await page.keyboard.press("Escape")
+    const row = page.getByRole("row").filter({ hasText: "客户端资源包" })
+    await row.getByText("1.2.3", { exact: true }).waitFor()
+    assert.match(await row.innerText(), /test.*linux/)
     await page.close()
     console.log(
       width + "px：系统存储保存与连接测试、分发模式切换、弹窗无横向溢出均通过"

@@ -653,7 +653,7 @@ paths:
         - {name: cursor, in: query, schema: {type: string}, description: 上一页返回的 next_cursor}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 20}}
       responses:
-        '200': {description: 返回items与next_cursor，支持每页最多500条；新分区批次含section_results，status支持succeeded/partial/failed，设计源release不改写为Agent内部版本。}
+        '200': {description: 返回items与next_cursor，支持每页最多500条。资源分区批次含section_results；客户端包成功发布后出现在同一列表，client_release.version 为原始版本字符串，client_release.targets 为平台列表。回滚不增加导入记录。}
   /api/admin/v1/resource-imports/{id}:
     get:
       summary: 读取资源包导入批次详情

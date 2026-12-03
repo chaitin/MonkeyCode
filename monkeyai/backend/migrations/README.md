@@ -1,5 +1,7 @@
 # 数据库迁移
 
+迁移 71 将已成功发布的客户端版本纳入资源包导入历史视图，无需回填或重复写入。回退此迁移不删除历史发布，也不改变当前更新源。
+
 迁移 69 增加客户端包分发，70 将分发存储配置移到系统设置；升级与回退均保留现有知识库并发设置。
 
 若测试实例曾运行本 PR 变基前的分发迁移（旧编号 66、67），同一编号在主线上代表不同结构。先备份并核对实际表结构，再制定迁移方案；不要直接运行新版迁移或用 `migrate force` 跳过版本。
@@ -26,7 +28,7 @@ migrate -path migrations -database "$MONKEYAI_DATABASE_URL" up
 migrate -path migrations -database "$MONKEYAI_DATABASE_URL" version
 ```
 
-成功后 `schema_migrations` 应为 `version=70, dirty=false`，再次 `up` 返回 `no change`。可丢弃测试库执行 `down -all` 后再 `up`，应能完整重建。
+成功后 `schema_migrations` 应为 `version=71, dirty=false`，再次 `up` 返回 `no change`。可丢弃测试库执行 `down -all` 后再 `up`，应能完整重建。
 
 版本 61 新增专家与知识库的绑定。先迁移再启动新后端。回退会删除绑定并取消由专家继承的只读访问，不删除知识库、内容或已有直接授权。
 

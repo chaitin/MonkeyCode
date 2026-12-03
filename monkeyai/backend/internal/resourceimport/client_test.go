@@ -51,7 +51,7 @@ func TestClientDistributionRoundTrip(t *testing.T) {
 	router := chi.NewRouter()
 	s.RegisterPublic(router)
 	router.Mount("/auth", ident.AuthRouter())
-	router.Route("/admin", func(r chi.Router) { r.Use(ident.RequireAdmin); uploads.RegisterUploads(r); s.RegisterAdmin(r) })
+	router.Route("/admin", func(r chi.Router) { r.Use(ident.RequireAdmin); uploads.RegisterAdmin(r); s.RegisterAdmin(r) })
 	user := resource.ID()
 	token := resource.ID()
 	_, e = db.Exec(ctx, "INSERT INTO users(id,name,email,role) VALUES($1,'测试','dist@example.test','admin')", user)
@@ -117,7 +117,11 @@ func TestClientDistributionRoundTrip(t *testing.T) {
 		call("PUT", "/admin/resource-import-uploads/"+id+"/chunks/0", buf.Bytes(), 204)
 		prev := call("POST", base+"/preview", map[string]any{"upload_id": id}, 200)
 		in := map[string]any{"upload_id": id, "revision": prev["revision"], "package_sha256": "wrong"}
+		before := call("GET", "/admin/resource-imports", nil, 200)["items"].([]any)
 		call("POST", base+"/publish", in, 400)
+		if items := call("GET", "/admin/resource-imports", nil, 200)["items"].([]any); len(items) != len(before) {
+			t.Fatal("发布失败不能产生成功导入记录")
+		}
 		in["package_sha256"] = prev["package_sha256"]
 		call("POST", base+"/publish", in, 200)
 	}
@@ -156,6 +160,27 @@ func TestClientDistributionRoundTrip(t *testing.T) {
 	call("POST", base+"/rollback", map[string]any{"revision": second["revision"]}, 200)
 	if v := call("GET", base, nil, 200); v["active"] != first["active"] {
 		t.Fatal(v)
+	}
+	page := call("GET", "/admin/resource-imports?limit=1", nil, 200)
+	for i, v := range []string{"1.0.1", "1.0.0"} {
+		items := page["items"].([]any)
+		if len(items) != 1 {
+			t.Fatal(page)
+		}
+		row := items[0].(map[string]any)
+		release := row["client_release"].(map[string]any)
+		if row["publisher"] != "p" || row["release_id"] != v || row["status"] != "succeeded" || release["version"] != v || release["targets"].([]any)[0] != "mobile/ios" {
+			t.Fatal(row)
+		}
+		detail := call("GET", "/admin/resource-imports/"+row["id"].(string), nil, 200)
+		if detail["id"] != row["id"] || detail["client_release"].(map[string]any)["version"] != v {
+			t.Fatal(detail)
+		}
+		if i == 0 {
+			page = call("GET", "/admin/resource-imports?limit=1&cursor="+page["next_cursor"].(string), nil, 200)
+		} else if page["next_cursor"] != nil {
+			t.Fatal("回滚不应新增导入记录", page)
+		}
 	}
 	if v := call("GET", "/downloads.json", nil, 200); v["ios"] != "https://apps.apple.com/test" || len(v) != 1 {
 		t.Fatal(v)
