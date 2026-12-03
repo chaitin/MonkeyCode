@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,7 +14,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/resource"
+	"github.com/chaitin/MonkeyCode/monkeyai/backend/logging"
 	"io"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -127,32 +131,69 @@ func (s *store) remove(ctx context.Context, key string) error {
 	_, err := s.api.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &s.bucket, Key: &k})
 	return err
 }
+
+// 只记录已知阶段、错误分类和状态码，不回显可能携带凭据的上游错误或 URL。
+func storageFailure(ctx context.Context, phase, code string, cause error, status int) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	var mismatch x509.HostnameError
+	var untrusted x509.UnknownAuthorityError
+	var invalid x509.CertificateInvalidError
+	var dns *net.DNSError
+	var network net.Error
+	switch {
+	case errors.As(cause, &mismatch):
+		code = "client_storage_tls_name"
+	case errors.As(cause, &untrusted):
+		code = "client_storage_tls_authority"
+	case errors.As(cause, &invalid):
+		code = "client_storage_tls_invalid"
+	case errors.As(cause, &dns):
+		code = "client_storage_dns"
+	case errors.As(cause, &network) && network.Timeout():
+		code = "client_storage_timeout"
+	}
+	var upstream interface{ HTTPStatusCode() int }
+	if errors.As(cause, &upstream) {
+		status = upstream.HTTPStatusCode()
+	}
+	logging.Bind(ctx, slog.String("module", "clientdist"), slog.String("phase", phase))
+	if status != 0 {
+		logging.Bind(ctx, slog.Int("upstream_status", status))
+	}
+	return resource.InvalidCode(code, "")
+}
+
 func (s *store) probe(ctx context.Context) (result error) {
 	if err := s.prepare(ctx); err != nil {
-		return err
+		return storageFailure(ctx, "prepare_bucket", "client_storage_bucket", err, 0)
 	}
 	key := resource.ID() + "/probe"
 	sample := []byte("client-update")
 	if err := s.put(ctx, key, bytes.NewReader(sample), int64(len(sample)), "no-store"); err != nil {
-		return err
+		return storageFailure(ctx, "write_probe", "client_storage_write", err, 0)
 	}
 	defer func() {
 		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
-		result = errors.Join(result, s.remove(clean, key))
+		if err := s.remove(clean, key); err != nil && result == nil {
+			result = storageFailure(ctx, "cleanup_probe", "client_storage_cleanup", err, 0)
+		}
 	}()
 	return probe(ctx, s.root+key, sample)
 }
 func probe(ctx context.Context, address string, sample []byte) error {
 	c := http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for _, method := range []string{"HEAD", "GET", "range"} {
+		phase := "download_" + strings.ToLower(method)
 		verb := method
 		if verb == "range" {
 			verb = "GET"
 		}
 		r, err := http.NewRequestWithContext(ctx, verb, address, nil)
 		if err != nil {
-			return err
+			return storageFailure(ctx, phase, "client_storage_config", err, 0)
 		}
 		status := 200
 		n := int64(len(sample))
@@ -163,12 +204,16 @@ func probe(ctx context.Context, address string, sample []byte) error {
 		}
 		res, err := c.Do(r)
 		if err != nil {
-			return err
+			return storageFailure(ctx, phase, "client_storage_connect", err, 0)
 		}
 		b, err := io.ReadAll(io.LimitReader(res.Body, int64(len(sample))+1))
 		res.Body.Close()
 		if err != nil || res.StatusCode != status || res.ContentLength != n || method != "HEAD" && !bytes.Equal(b, sample[:n]) || method == "range" && res.Header.Get("Content-Range") != fmt.Sprintf("bytes 0-0/%d", len(sample)) {
-			return fmt.Errorf("下载地址的 %s 响应不符合匿名下载要求", method)
+			code := "client_storage_read"
+			if method == "range" {
+				code = "client_storage_range"
+			}
+			return storageFailure(ctx, phase, code, err, res.StatusCode)
 		}
 	}
 	return nil

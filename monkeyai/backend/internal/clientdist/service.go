@@ -8,6 +8,7 @@ import (
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/enginehost"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/identity"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/resource"
+	"github.com/chaitin/MonkeyCode/monkeyai/backend/logging"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -153,15 +154,18 @@ func (s *Service) RegisterAdmin(r chi.Router) {
 		})
 		r.Post("/test", func(w http.ResponseWriter, r *http.Request) {
 			v, e := s.state(r.Context())
-			if e == nil {
+			if e != nil {
+				logging.Bind(r.Context(), slog.String("module", "clientdist"), slog.String("phase", "load_storage_config"))
+				respond(w, r, nil, &resource.Error{Status: http.StatusInternalServerError, Code: "client_storage_load"})
+				return
+			} else {
 				var dest *store
 				dest, e = s.storage(v)
 				if e == nil {
 					e = dest.probe(r.Context())
+				} else {
+					e = storageFailure(r.Context(), "storage_config", "client_storage_config", e, 0)
 				}
-			}
-			if e != nil {
-				e = resource.Invalid("存储测试失败，请检查写权限、匿名下载根、TLS 与 Range：" + probeReason(e))
 			}
 			respond(w, r, struct{}{}, e)
 		})
@@ -208,12 +212,6 @@ func (s *Service) RegisterAdmin(r chi.Router) {
 			respond(w, r, struct{}{}, e)
 		})
 	})
-}
-func probeReason(e error) string {
-	if strings.HasPrefix(e.Error(), "下载地址的 ") {
-		return e.Error()
-	}
-	return "目标不可用"
 }
 func (s *Service) importer(publish bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -265,10 +263,10 @@ func (s *Service) importer(publish bool) http.HandlerFunc {
 			}
 			dst, e := s.storage(st)
 			if e != nil {
-				return resource.Invalid("分发存储配置无效，需配置 HTTPS 下载根和写入凭据")
+				return storageFailure(ctx, "storage_config", "client_storage_config", e, 0)
 			}
 			if e = dst.probe(ctx); e != nil {
-				return resource.Invalid("目标存储不支持匿名读取或写入，请先测试连接")
+				return e
 			}
 			id := resource.ID()
 			root := dst.root + id + "/"
