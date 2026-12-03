@@ -1,4 +1,4 @@
-import { WechatIcon } from "@hugeicons/core-free-icons"
+import { DiscordIcon, WechatIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react"
 import { useTranslation } from "react-i18next"
@@ -13,7 +13,34 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 
-export function WeChatCommunityButton() {
+const communityButtonClassName =
+  "inline-flex h-8 w-full cursor-pointer items-center justify-center gap-1 rounded-md border border-sidebar-border bg-transparent px-2.5 text-sm text-sidebar-foreground outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+
+export function SidebarCommunityButton() {
+  const { i18n } = useTranslation()
+  const language = i18n.resolvedLanguage ?? i18n.language
+
+  if (language.split("-")[0] === "zh") return <WeChatCommunityButton />
+
+  return (
+    <a
+      href="https://discord.gg/2pPmuyr4pP"
+      target="_blank"
+      rel="noopener noreferrer"
+      className={communityButtonClassName}
+    >
+      <HugeiconsIcon
+        icon={DiscordIcon}
+        className="size-4 shrink-0"
+        strokeWidth={2}
+        aria-hidden="true"
+      />
+      Discord
+    </a>
+  )
+}
+
+function WeChatCommunityButton() {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const triggerId = useId()
@@ -55,7 +82,7 @@ export function WeChatCommunityButton() {
         id={triggerId}
         onPointerEnter={handlePointerEnter}
         onPointerLeave={handlePointerLeave}
-        className="inline-flex h-8 w-full cursor-pointer items-center justify-center gap-1 rounded-md border border-sidebar-border bg-transparent px-2.5 text-sm text-sidebar-foreground outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+        className={communityButtonClassName}
       >
         <HugeiconsIcon
           icon={WechatIcon}
