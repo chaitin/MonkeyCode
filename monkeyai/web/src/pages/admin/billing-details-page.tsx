@@ -23,13 +23,7 @@ import { BillingUserSearch } from "@/components/billing/user-search"
 import { UserAvatar } from "@/components/user-avatar"
 import { DatePickerField } from "@/components/date-picker-field"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import { Card, CardContent } from "@/components/ui/card"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible"
 import {
   Dialog,
   DialogContent,
@@ -55,7 +49,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   Table,
   TableBody,
@@ -82,17 +75,6 @@ type Entries = {
   total?: number // Compatibility with servers that still return an exact total.
   page: number
   page_size: number
-}
-type Pending = {
-  items: Transaction[]
-  total: number
-  differences: {
-    account_id: string
-    balance: string
-    ledger_balance: string
-    frozen: string
-  }[]
-  migration_issues: { id: number; subject: string; reason: string }[]
 }
 type SearchField = "user" | "content" | "dateRange" | "category" | "entryType"
 
@@ -159,12 +141,12 @@ export function BillingDetailsPage() {
   const [rawParams, setParams] = useSearchParams()
   const rawQuery = rawParams.toString()
   const params = useMemo(() => billingPageParams(rawQuery), [rawQuery])
-  const initializingRange = params.toString() !== rawQuery
+  const normalizingParams = params.toString() !== rawQuery
   useEffect(() => {
-    if (initializingRange) setParams(params, { replace: true })
-  }, [initializingRange, params, setParams])
+    if (normalizingParams) setParams(params, { replace: true })
+  }, [normalizingParams, params, setParams])
   const filterParams = new URLSearchParams(params)
-  for (const key of ["page", "page_size", "view", "range"])
+  for (const key of ["page", "page_size", "range"])
     filterParams.delete(key)
   const filterQuery = filterParams.toString()
   const [draftQuery, setDraftQuery] = useState(filterQuery)
@@ -179,17 +161,14 @@ export function BillingDetailsPage() {
     return new Set(initial)
   })
   const [entriesData, setEntries] = useState<Entries | null>(null)
-  const [pendingData, setPending] = useState<Pending | null>(null)
   const [loading, setLoading] = useState(true)
   const [searching, setSearching] = useState(false)
   const [loadError, setLoadError] = useState("")
   const entries = loading || loadError ? null : entriesData
-  const pending = loading || loadError ? null : pendingData
   const [refresh, setRefresh] = useState(0)
   const searchRefreshRef = useRef<number | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [accountUserID, setAccountUserID] = useState<string | null>(null)
-  const view = canOpenDetails ? (params.get("view") ?? "entries") : "entries"
   const { page, pageSize } = tableQueryState(params.toString(), [])
   const setPage = (nextPage: number) =>
     setParams(tableQueryParams(params.toString(), [], {}, nextPage, pageSize))
@@ -211,7 +190,7 @@ export function BillingDetailsPage() {
     })
   }
   const query = billingRequestQuery(params, page, pageSize)
-  const listPath = `/api/admin/v1/billing/${view === "entries" ? "entries" : "reconciliation"}?${query}`
+  const listPath = `/api/admin/v1/billing/entries?${query}`
   const exportDate = useMemo(() => new Intl.DateTimeFormat(i18n.language, { ...TABLE_DATE_TIME_OPTIONS, timeZone: "Asia/Shanghai" }), [i18n.language])
   useEffect(() => {
     let cancelled = false
@@ -221,21 +200,11 @@ export function BillingDetailsPage() {
       setLoading(true)
       setLoadError("")
     }
-    const request =
-      view === "entries"
-        ? api<Entries>(listPath, {
-            signal: controller.signal,
-          }).then((list) => {
-            if (!cancelled) setEntries(list)
-          })
-        : api<Pending>(listPath, {
-            signal: controller.signal,
-          }).then((set) => {
-            if (!cancelled) setPending(set)
-          })
-    void request
-      .then(() => {
-        if (!cancelled && isSearch) {
+    void api<Entries>(listPath, { signal: controller.signal })
+      .then((list) => {
+        if (cancelled) return
+        setEntries(list)
+        if (isSearch) {
           showToast({
             status: "success",
             title: (
@@ -270,20 +239,7 @@ export function BillingDetailsPage() {
       cancelled = true
       controller.abort()
     }
-  }, [listPath, view, refresh, showToast])
-  const navigate = (change: Record<string, string>) => {
-    const next = new URLSearchParams(params)
-    Object.entries(change).forEach(([key, value]) =>
-      value ? next.set(key, value) : next.delete(key)
-    )
-    setLoadError("")
-    setLoading(true)
-    setSearching(false)
-    searchRefreshRef.current = null
-    next.delete("page")
-    if (next.toString() !== params.toString()) setParams(next)
-    else setRefresh((v) => v + 1)
-  }
+  }, [listPath, refresh, showToast])
   const reload = () => {
     setLoadError("")
     setLoading(true)
@@ -295,11 +251,11 @@ export function BillingDetailsPage() {
     e.preventDefault()
     if (searching) return
     setLoadError("")
-    const next = new URLSearchParams({ view: "entries" })
+    const next = new URLSearchParams()
     for (const [key, value] of Object.entries(draft)) {
       if (
         value &&
-        !["mode", "page", "page_size", "view", "range"].includes(key)
+        !["mode", "page", "page_size", "range"].includes(key)
       ) {
         next.set(key, value)
       }
@@ -312,12 +268,6 @@ export function BillingDetailsPage() {
     if (next.toString() !== params.toString()) setParams(next)
     if (!requestChanged) setRefresh((value) => value + 1)
   }
-  const total = view === "entries" ? undefined : (pending?.total ?? 0)
-  const pages = Math.max(1, Math.ceil((total ?? 0) / pageSize))
-  const visibleCount =
-    view === "entries"
-      ? (entries?.items.length ?? 0)
-      : (pending?.items.length ?? 0)
   const locale = i18n.resolvedLanguage ?? i18n.language
   const fromInput = filterDate(draft.from)
   const untilInput = filterDate(draft.until)
@@ -346,501 +296,318 @@ export function BillingDetailsPage() {
     <TablePagination
       page={page}
       pageSize={pageSize}
-      itemCount={visibleCount}
-      total={total}
-      hasNext={
-        view === "entries"
-          ? (entries?.has_next ?? page * pageSize < (entries?.total ?? 0))
-          : undefined
-      }
+      itemCount={entries?.items.length ?? 0}
+      hasNext={entries?.has_next ?? page * pageSize < (entries?.total ?? 0)}
       loading={loading || searching}
       error={Boolean(loadError)}
-      onPageSizeChange={(size) => {
-        setPageSize(size)
-      }}
+      onPageSizeChange={setPageSize}
       onPrevious={() => setPage(Math.max(1, page - 1))}
-      onNext={() =>
-        setPage(view === "entries" ? page + 1 : Math.min(pages, page + 1))
-      }
+      onNext={() => setPage(page + 1)}
     />
   )
   return (
     <section className="flex min-h-0 flex-1 flex-col p-4 pt-px md:h-[calc(100vh-5rem)] md:flex-none md:overflow-hidden">
-      <Tabs
-        value={view}
-        onValueChange={(value) => {
-          if (value !== "entries" && value !== "pending") return
-          navigate({ view: value })
-        }}
-        className="min-h-0 flex-1 gap-4"
-      >
-        <TabsList>
-          <TabsTrigger value="entries">{t("billingUi.entries")}</TabsTrigger>
-          <TabsTrigger value="pending" disabled={!canOpenDetails}>
-            {t("billingUi.pending")}
-          </TabsTrigger>
-        </TabsList>
-        <TabsContent value="entries" className="min-h-0 flex-1">
-          <Card className="h-full min-h-0">
-            <CardContent className="min-h-0 flex-1 gap-4 px-0">
-              <form
-                onSubmit={search}
-                className="flex flex-wrap items-center gap-2 px-[var(--card-spacing)]"
-              >
-                {visibleFields.has("user") && (
-                  <BillingUserSearch
-                    managed
-                    userID={draft.user_id ?? ""}
-                    query={draft.user ?? ""}
-                    onChange={({ userID, query }) =>
-                      setDraft((previous) => ({
-                        ...previous,
-                        user_id: userID,
-                        user: query,
-                      }))
-                    }
-                  />
+      <Card className="min-h-0 flex-1">
+        <CardContent className="min-h-0 flex-1 gap-4 px-0">
+          <form
+            onSubmit={search}
+            className="flex flex-wrap items-center gap-2 px-[var(--card-spacing)]"
+          >
+            {visibleFields.has("user") && (
+              <BillingUserSearch
+                managed
+                userID={draft.user_id ?? ""}
+                query={draft.user ?? ""}
+                onChange={({ userID, query }) =>
+                  setDraft((previous) => ({
+                    ...previous,
+                    user_id: userID,
+                    user: query,
+                  }))
+                }
+              />
+            )}
+            {visibleFields.has("content") && (
+              <Input
+                id="billing-content"
+                className="w-32"
+                placeholder={t(
+                  "pages.billingDetails.filters.itemPlaceholder"
                 )}
-                {visibleFields.has("content") && (
-                  <Input
-                    id="billing-content"
-                    className="w-32"
-                    placeholder={t(
-                      "pages.billingDetails.filters.itemPlaceholder"
-                    )}
-                    aria-label={t(
-                      "pages.billingDetails.filters.itemPlaceholder"
-                    )}
-                    value={draft.content ?? ""}
-                    onChange={(event) => field("content", event.target.value)}
-                  />
+                aria-label={t(
+                  "pages.billingDetails.filters.itemPlaceholder"
                 )}
-                {visibleFields.has("dateRange") && (
-                  <>
-                    <DatePickerField
-                      id="billing-from"
-                      className="w-32 sm:w-32"
-                      label={t("audit.since")}
-                      placeholder={t("audit.since")}
-                      locale={locale}
-                      value={fromInput}
-                      onChange={(value) =>
-                        field(
-                          "from",
-                          value ? startOfLocalDay(value).toISOString() : ""
-                        )
-                      }
-                      disabled={untilInput ? { after: untilInput } : undefined}
-                    />
-                    <DatePickerField
-                      id="billing-until"
-                      className="w-32 sm:w-32"
-                      label={t("audit.until")}
-                      placeholder={t("audit.until")}
-                      locale={locale}
-                      value={untilInput}
-                      onChange={(value) =>
-                        field(
-                          "until",
-                          value ? endOfLocalDay(value).toISOString() : ""
-                        )
-                      }
-                      disabled={fromInput ? { before: fromInput } : undefined}
-                    />
-                  </>
-                )}
-                {visibleFields.has("category") && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      render={
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className={
-                            draft.category ? undefined : "text-muted-foreground"
-                          }
-                        />
-                      }
-                    >
-                      {draft.category
-                        ? categoryLabel(draft.category)
-                        : t("pages.billingDetails.filters.category")}
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="start">
-                      <DropdownMenuGroup>
-                        <DropdownMenuLabel>
-                          {t("pages.billingDetails.filters.category")}
-                        </DropdownMenuLabel>
-                        {CATEGORY_FILTERS.map((value) => (
-                          <DropdownMenuCheckboxItem
-                            key={value}
-                            checked={draft.category === value}
-                            onCheckedChange={(checked) =>
-                              field("category", checked ? value : "")
-                            }
-                          >
-                            {categoryLabel(value)}
-                          </DropdownMenuCheckboxItem>
-                        ))}
-                      </DropdownMenuGroup>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
-                {visibleFields.has("entryType") && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      render={
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className={
-                            draft.entry_type
-                              ? undefined
-                              : "text-muted-foreground"
-                          }
-                        />
-                      }
-                    >
-                      {draft.entry_type
-                        ? entryLabel(draft.entry_type)
-                        : t("pages.billingDetails.filters.entryType")}
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="start">
-                      <DropdownMenuGroup>
-                        <DropdownMenuLabel>
-                          {t("pages.billingDetails.filters.entryType")}
-                        </DropdownMenuLabel>
-                        {ENTRY_FILTERS.map((value) => (
-                          <DropdownMenuCheckboxItem
-                            key={value}
-                            checked={draft.entry_type === value}
-                            onCheckedChange={(checked) =>
-                              field("entry_type", checked ? value : "")
-                            }
-                          >
-                            {entryLabel(value)}
-                          </DropdownMenuCheckboxItem>
-                        ))}
-                      </DropdownMenuGroup>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    render={<Button type="button" variant="outline" />}
-                  >
-                    <HugeiconsIcon
-                      icon={FilterHorizontalIcon}
-                      data-icon="inline-start"
-                    />
-                    {t("common.more")}
-                  </DropdownMenuTrigger>
-                  <DropdownMenuOptionsContent align="start">
-                    <DropdownMenuGroup>
-                      {fieldOptions.map(({ key, label }) => (
-                        <DropdownMenuCheckboxItem
-                          key={key}
-                          checked={visibleFields.has(key)}
-                          onCheckedChange={(checked) =>
-                            setVisibleFields((current) => {
-                              const next = new Set(current)
-                              if (checked) next.add(key)
-                              else next.delete(key)
-                              return next
-                            })
-                          }
-                        >
-                          {label}
-                        </DropdownMenuCheckboxItem>
-                      ))}
-                    </DropdownMenuGroup>
-                  </DropdownMenuOptionsContent>
-                </DropdownMenu>
-                <Button type="submit" disabled={loading || searching}>
-                  <HugeiconsIcon
-                    icon={searching ? Loading03Icon : Search02Icon}
-                    data-icon="inline-start"
-                    className={
-                      searching
-                        ? "animate-spin motion-reduce:animate-none"
-                        : undefined
-                    }
-                  />
-                  {t("pages.billingDetails.filters.search")}
-                </Button>
-                <TableExportButton<Entry>
-                  path={listPath}
-                  name={t("billingUi.entries")}
-                  columns={[
-                    [t("billingUi.entryTime"), e => exportDate.format(new Date(e.occurred_at))],
-                    [t("conversationUi.user"), e => e.user_name],
-                    [t("pages.billingDetails.columns.category"), e => `${entryLabel(e.entry_type)} - ${categoryLabel(e.category)}`],
-                    [t("pages.billingDetails.columns.content"), e => e.item_name],
-                    [t("billingUi.creditDelta"), e => e.credit_delta],
-                    [t("billingUi.balance"), e => e.balance_after],
-                  ]}
+                value={draft.content ?? ""}
+                onChange={(event) => field("content", event.target.value)}
+              />
+            )}
+            {visibleFields.has("dateRange") && (
+              <>
+                <DatePickerField
+                  id="billing-from"
+                  className="w-32 sm:w-32"
+                  label={t("audit.since")}
+                  placeholder={t("audit.since")}
+                  locale={locale}
+                  value={fromInput}
+                  onChange={(value) =>
+                    field(
+                      "from",
+                      value ? startOfLocalDay(value).toISOString() : ""
+                    )
+                  }
+                  disabled={untilInput ? { after: untilInput } : undefined}
                 />
-              </form>
-              <ScrollArea
-                horizontal
-                className="min-h-0 flex-1 [&_[data-slot=table-container]]:h-full [&_[data-slot=table-container]]:overflow-visible"
-              >
-                <Table
-                  aria-busy={loading}
-                  className={!entries?.items.length ? "h-full" : undefined}
+                <DatePickerField
+                  id="billing-until"
+                  className="w-32 sm:w-32"
+                  label={t("audit.until")}
+                  placeholder={t("audit.until")}
+                  locale={locale}
+                  value={untilInput}
+                  onChange={(value) =>
+                    field(
+                      "until",
+                      value ? endOfLocalDay(value).toISOString() : ""
+                    )
+                  }
+                  disabled={fromInput ? { before: fromInput } : undefined}
+                />
+              </>
+            )}
+            {visibleFields.has("category") && (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className={
+                        draft.category ? undefined : "text-muted-foreground"
+                      }
+                    />
+                  }
                 >
-                  <TableHeader className="sticky top-0 z-10">
-                    <TableRow>
-                      <TableHead className="ps-[var(--card-spacing)]">
-                        {t("billingUi.entryTime")}
-                      </TableHead>
-                      <TableHead>{t("conversationUi.user")}</TableHead>
-                      <TableHead>{t("pages.billingDetails.columns.category")}</TableHead>
-                      <TableHead>
-                        {t("pages.billingDetails.columns.content")}
-                      </TableHead>
-                      <TableHead className="text-start">{t("billingUi.creditDelta")}</TableHead>
-                      <TableHead className="text-start">{t("billingUi.balance")}</TableHead>
-                      <TableHead className="w-20 whitespace-nowrap pe-[var(--card-spacing)]">
-                        {t("pages.operationLogs.columns.operations")}
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody
-                    className={!entries?.items.length ? "h-full" : undefined}
-                  >
-                    {entries?.items.map((e) => (
-                      <TableRow key={e.id}>
-                        <TableCell className="whitespace-nowrap ps-[var(--card-spacing)] text-muted-foreground">
-                          {dateTime(e.occurred_at, TABLE_DATE_TIME_OPTIONS, i18n.language)}
-                        </TableCell>
-                        <TableCell>
-                          <button
-                            type="button"
-                            className="account-user-link flex cursor-pointer items-center gap-2 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                            title={e.user_email}
-                            onClick={() => setAccountUserID(e.user_id)}
-                          >
-                            <UserAvatar src={e.user_avatar_url} />
-                            <span className="truncate">{e.user_name}</span>
-                          </button>
-                        </TableCell>
-                        <TableCell>
-                          {entryLabel(e.entry_type)} -{" "}
-                          {categoryLabel(e.category)}
-                        </TableCell>
-                        <TableCell>{e.item_name}</TableCell>
-                        <TableCell
-                          className={`text-start font-medium tabular-nums ${e.credit_delta.startsWith("-") ? "text-red-600 dark:text-red-400" : "text-orange-600 dark:text-orange-400"}`}
-                        >
-                          {e.category === "environment"
-                            ? credits(e.credit_delta, i18n.language)
-                            : changedCredits(e.credit_delta, i18n.language)}
-                        </TableCell>
-                        <TableCell className="text-start tabular-nums text-yellow-600 dark:text-yellow-400">
-                          {balanceCredits(e.balance_after, i18n.language)}
-                        </TableCell>
-                        <TableCell className="w-20 whitespace-nowrap pe-[var(--card-spacing)]">
-                          {e.transaction_id ? (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="xs"
-                              disabled={!canOpenDetails}
-                              onClick={() => setSelected(e.transaction_id)}
-                            >
-                              {t("pages.operationLogs.details")}
-                            </Button>
-                          ) : (
-                            "—"
-                          )}
-                        </TableCell>
-                      </TableRow>
+                  {draft.category
+                    ? categoryLabel(draft.category)
+                    : t("pages.billingDetails.filters.category")}
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel>
+                      {t("pages.billingDetails.filters.category")}
+                    </DropdownMenuLabel>
+                    {CATEGORY_FILTERS.map((value) => (
+                      <DropdownMenuCheckboxItem
+                        key={value}
+                        checked={draft.category === value}
+                        onCheckedChange={(checked) =>
+                          field("category", checked ? value : "")
+                        }
+                      >
+                        {categoryLabel(value)}
+                      </DropdownMenuCheckboxItem>
                     ))}
-                    {!entries?.items.length && (
-                      <TableRow className="h-full">
-                        <TableCell
-                          colSpan={7}
-                          className="h-full text-center text-muted-foreground"
-                        >
-                          {loading ? (
-                            <TableLoading />
-                          ) : loadError ? (
-                            <TableLoadError
-                              error={loadError}
-                              onRetry={reload}
-                            />
-                          ) : (
-                            t("pages.billingDetails.empty")
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </ScrollArea>
-              {pagination}
-            </CardContent>
-          </Card>
-        </TabsContent>
-        <TabsContent
-          value="pending"
-          className="flex min-h-0 flex-1 flex-col gap-4"
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="text-sm text-muted-foreground">
-              {t("billingUi.reconcileHint")}
-            </p>
-            <TableExportButton<Transaction>
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+            {visibleFields.has("entryType") && (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className={
+                        draft.entry_type
+                          ? undefined
+                          : "text-muted-foreground"
+                      }
+                    />
+                  }
+                >
+                  {draft.entry_type
+                    ? entryLabel(draft.entry_type)
+                    : t("pages.billingDetails.filters.entryType")}
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel>
+                      {t("pages.billingDetails.filters.entryType")}
+                    </DropdownMenuLabel>
+                    {ENTRY_FILTERS.map((value) => (
+                      <DropdownMenuCheckboxItem
+                        key={value}
+                        checked={draft.entry_type === value}
+                        onCheckedChange={(checked) =>
+                          field("entry_type", checked ? value : "")
+                        }
+                      >
+                        {entryLabel(value)}
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<Button type="button" variant="outline" />}
+              >
+                <HugeiconsIcon
+                  icon={FilterHorizontalIcon}
+                  data-icon="inline-start"
+                />
+                {t("common.more")}
+              </DropdownMenuTrigger>
+              <DropdownMenuOptionsContent align="start">
+                <DropdownMenuGroup>
+                  {fieldOptions.map(({ key, label }) => (
+                    <DropdownMenuCheckboxItem
+                      key={key}
+                      checked={visibleFields.has(key)}
+                      onCheckedChange={(checked) =>
+                        setVisibleFields((current) => {
+                          const next = new Set(current)
+                          if (checked) next.add(key)
+                          else next.delete(key)
+                          return next
+                        })
+                      }
+                    >
+                      {label}
+                    </DropdownMenuCheckboxItem>
+                  ))}
+                </DropdownMenuGroup>
+              </DropdownMenuOptionsContent>
+            </DropdownMenu>
+            <Button type="submit" disabled={loading || searching}>
+              <HugeiconsIcon
+                icon={searching ? Loading03Icon : Search02Icon}
+                data-icon="inline-start"
+                className={
+                  searching
+                    ? "animate-spin motion-reduce:animate-none"
+                    : undefined
+                }
+              />
+              {t("pages.billingDetails.filters.search")}
+            </Button>
+            <TableExportButton<Entry>
               path={listPath}
-              name={t("billingUi.pending")}
+              name={t("billingUi.entries")}
               columns={[
-                [t("billingUi.callTime"), tx => exportDate.format(new Date(tx.started_at))],
-                [t("conversationUi.user"), tx => tx.user_name],
-                [t("pages.billingDetails.columns.content"), tx => tx.item_name],
-                [t("importUi.status"), tx => t(stateNames[tx.status] ?? tx.status)],
-                [t("billingUi.reason"), tx => tx.error_code],
-                [t("billingUi.reservedCredits"), tx => tx.reserve],
+                [t("billingUi.entryTime"), e => exportDate.format(new Date(e.occurred_at))],
+                [t("conversationUi.user"), e => e.user_name],
+                [t("pages.billingDetails.columns.category"), e => `${entryLabel(e.entry_type)} - ${categoryLabel(e.category)}`],
+                [t("pages.billingDetails.columns.content"), e => e.item_name],
+                [t("billingUi.creditDelta"), e => e.credit_delta],
+                [t("billingUi.balance"), e => e.balance_after],
               ]}
             />
-          </div>
-          {!!pending?.differences.length && (
-            <div
-              className="rounded-lg border border-destructive/30 p-4"
-              role="alert"
+          </form>
+          <ScrollArea
+            horizontal
+            className="min-h-0 flex-1 [&_[data-slot=table-container]]:h-full [&_[data-slot=table-container]]:overflow-visible"
+          >
+            <Table
+              aria-busy={loading}
+              className={!entries?.items.length ? "h-full" : undefined}
             >
-              <p className="font-medium">
-                {t("billingUi.differences", { count: pending.differences.length })}
-              </p>
-              {pending.differences.map((d) => (
-                <p key={d.account_id} className="mt-2 text-xs">
-                  {t("billingUi.accountDifference", { id: d.account_id, balance: billingCredits(d.balance, i18n.language), ledger: billingCredits(d.ledger_balance, i18n.language) })}
-                  {Number(d.frozen) !== 0 && (
-                    <>{t("billingUi.legacyFrozen", { credits: billingCredits(d.frozen, i18n.language) })}</>
-                  )}
-                </p>
-              ))}
-            </div>
-          )}
-          {!!pending?.migration_issues.length && (
-            <Collapsible className="rounded-lg border p-4">
-              <CollapsibleTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="h-auto justify-start p-0 text-sm font-normal hover:bg-transparent"
-                  />
-                }
+              <TableHeader className="sticky top-0 z-10">
+                <TableRow>
+                  <TableHead className="ps-[var(--card-spacing)]">
+                    {t("billingUi.entryTime")}
+                  </TableHead>
+                  <TableHead>{t("conversationUi.user")}</TableHead>
+                  <TableHead>{t("pages.billingDetails.columns.category")}</TableHead>
+                  <TableHead>
+                    {t("pages.billingDetails.columns.content")}
+                  </TableHead>
+                  <TableHead className="text-start">{t("billingUi.creditDelta")}</TableHead>
+                  <TableHead className="text-start">{t("billingUi.balance")}</TableHead>
+                  <TableHead className="w-20 whitespace-nowrap pe-[var(--card-spacing)]">
+                    {t("pages.operationLogs.columns.operations")}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody
+                className={!entries?.items.length ? "h-full" : undefined}
               >
-                {t("billingUi.migrationIssues", { count: pending.migration_issues.length })}
-              </CollapsibleTrigger>
-              <CollapsibleContent>
-                {pending.migration_issues.map((i) => (
-                  <p key={i.id} className="mt-2 text-sm text-muted-foreground">
-                    {i.subject}：{i.reason}
-                  </p>
-                ))}
-              </CollapsibleContent>
-            </Collapsible>
-          )}
-          <Card className="min-h-0 flex-1">
-            <CardContent className="min-h-0 flex-1 gap-4 px-0">
-              <ScrollArea
-                horizontal
-                className="min-h-0 flex-1 [&_[data-slot=table-container]]:h-full [&_[data-slot=table-container]]:overflow-visible"
-              >
-                <Table
-                  aria-busy={loading}
-                  className={!pending?.items.length ? "h-full" : undefined}
-                >
-                  <TableHeader className="sticky top-0 z-10">
-                    <TableRow>
-                      <TableHead className="ps-[var(--card-spacing)]">
-                        {t("billingUi.callTime")}
-                      </TableHead>
-                      <TableHead>{t("conversationUi.user")}</TableHead>
-                      <TableHead>
-                        {t("pages.billingDetails.columns.content")}
-                      </TableHead>
-                      <TableHead>{t("importUi.status")}</TableHead>
-                      <TableHead>{t("billingUi.reason")}</TableHead>
-                      <TableHead className="text-end">{t("billingUi.reservedCredits")}</TableHead>
-                      <TableHead className="w-20 whitespace-nowrap pe-[var(--card-spacing)]">
-                        {t("pages.operationLogs.columns.operations")}
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody
-                    className={!pending?.items.length ? "h-full" : undefined}
-                  >
-                    {pending?.items.map((tx) => (
-                      <TableRow key={tx.id}>
-                        <TableCell className="whitespace-nowrap ps-[var(--card-spacing)] text-muted-foreground">
-                          {dateTime(tx.started_at, TABLE_DATE_TIME_OPTIONS, i18n.language)}
-                        </TableCell>
-                        <TableCell>
-                          <button
-                            type="button"
-                            className="account-user-link flex cursor-pointer items-center gap-2 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                            title={tx.user_email}
-                            onClick={() => setAccountUserID(tx.user_id)}
-                          >
-                            <UserAvatar src={tx.user_avatar_url} />
-                            <span className="truncate">{tx.user_name}</span>
-                          </button>
-                        </TableCell>
-                        <TableCell>{tx.item_name}</TableCell>
-                        <TableCell>
-                          <Badge variant="secondary">
-                            {t(stateNames[tx.status] ?? tx.status)}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
-                          {tx.error_code || "—"}
-                        </TableCell>
-                        <TableCell className="text-end tabular-nums">
-                          {billingCredits(tx.reserve, i18n.language)}
-                        </TableCell>
-                        <TableCell className="w-20 whitespace-nowrap pe-[var(--card-spacing)]">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="xs"
-                            onClick={() => setSelected(tx.id)}
-                          >
-                            {t("pages.operationLogs.details")}
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                    {!pending?.items.length && (
-                      <TableRow className="h-full">
-                        <TableCell
-                          colSpan={7}
-                          className="h-full text-center text-muted-foreground"
+                {entries?.items.map((e) => (
+                  <TableRow key={e.id}>
+                    <TableCell className="whitespace-nowrap ps-[var(--card-spacing)] text-muted-foreground">
+                      {dateTime(e.occurred_at, TABLE_DATE_TIME_OPTIONS, i18n.language)}
+                    </TableCell>
+                    <TableCell>
+                      <button
+                        type="button"
+                        className="account-user-link flex cursor-pointer items-center gap-2 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        title={e.user_email}
+                        onClick={() => setAccountUserID(e.user_id)}
+                      >
+                        <UserAvatar src={e.user_avatar_url} />
+                        <span className="truncate">{e.user_name}</span>
+                      </button>
+                    </TableCell>
+                    <TableCell>
+                      {entryLabel(e.entry_type)} -{" "}
+                      {categoryLabel(e.category)}
+                    </TableCell>
+                    <TableCell>{e.item_name}</TableCell>
+                    <TableCell
+                      className={`text-start font-medium tabular-nums ${e.credit_delta.startsWith("-") ? "text-red-600 dark:text-red-400" : "text-orange-600 dark:text-orange-400"}`}
+                    >
+                      {e.category === "environment"
+                        ? credits(e.credit_delta, i18n.language)
+                        : changedCredits(e.credit_delta, i18n.language)}
+                    </TableCell>
+                    <TableCell className="text-start tabular-nums text-yellow-600 dark:text-yellow-400">
+                      {balanceCredits(e.balance_after, i18n.language)}
+                    </TableCell>
+                    <TableCell className="w-20 whitespace-nowrap pe-[var(--card-spacing)]">
+                      {e.transaction_id ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          disabled={!canOpenDetails}
+                          onClick={() => setSelected(e.transaction_id)}
                         >
-                          {loading ? (
-                            <TableLoading />
-                          ) : loadError ? (
-                            <TableLoadError
-                              error={loadError}
-                              onRetry={reload}
-                            />
-                          ) : (
-                            t("billingUi.noPending")
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </ScrollArea>
-              {pagination}
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
+                          {t("pages.operationLogs.details")}
+                        </Button>
+                      ) : (
+                        "—"
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {!entries?.items.length && (
+                  <TableRow className="h-full">
+                    <TableCell
+                      colSpan={7}
+                      className="h-full text-center text-muted-foreground"
+                    >
+                      {loading ? (
+                        <TableLoading />
+                      ) : loadError ? (
+                        <TableLoadError
+                          error={loadError}
+                          onRetry={reload}
+                        />
+                      ) : (
+                        t("pages.billingDetails.empty")
+                      )}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </ScrollArea>
+          {pagination}
+        </CardContent>
+      </Card>
       {canOpenDetails && selected && (
         <TransactionDialog
           id={selected}

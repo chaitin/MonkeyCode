@@ -84,11 +84,11 @@ CHROME_BIN=/path/to/current-chrome pnpm test:browser:billing-users
 
 ## 列表搜索与链接
 
-操作记录、用户反馈、扣费明细（含待处理与对账）、会话历史和消息历史支持 CSV 导出。导出复用当前列表接口与已生效的筛选，单次请求 `page=1&page_size=5000`，不会修改页面页码。超过 5000 条时只导出前 5000 条并提示；消息历史按当前可见列导出。CSV 使用 UTF-8 BOM。
+操作记录、用户反馈、扣费明细（积分流水）、会话历史和消息历史支持 CSV 导出。导出复用当前列表接口与已生效的筛选，单次请求 `page=1&page_size=5000`，不会修改页面页码。超过 5000 条时只导出前 5000 条并提示；消息历史按当前可见列导出。CSV 使用 UTF-8 BOM。
 
 操作记录、用户反馈、扣费明细、对话历史、任务历史均将筛选条件、页码和页容量同步到 URL query，支持刷新、分享链接与浏览器前进／后退恢复。搜索表单只同步点击“搜索”后的条件；反馈类型／状态选择后立即同步。有值的附加筛选自动展开，清空后提交移除对应参数。搜索与页容量变化回到第一页，分页保留未提交的输入草稿。
 
-操作记录使用 `actor_user_id/ip/category/result/since/until`（旧 `actor` 文字链接仍兼容），反馈使用 `category/state`，扣费明细沿用 `user_id/user/content/category/entry_type/from/until` 与 `view/range`，对话历史使用 `task/task_id/user_id/content/from/until`，任务历史使用 `task/user/user_id/from/until`；分页统一使用 `page/page_size`，默认第一页／50 条可省略。历史列表日期上界仍排除次日零点，操作记录保留当天结束的上界；恢复后再次提交不会改写原有精确时间。扣费明细仍默认近 28 天，主动清空日期使用 `range=all` 保留全部时间。
+操作记录使用 `actor_user_id/ip/category/result/since/until`（旧 `actor` 文字链接仍兼容），反馈使用 `category/state`，扣费明细沿用 `user_id/user/content/category/entry_type/from/until` 与 `range`，对话历史使用 `task/task_id/user_id/content/from/until`，任务历史使用 `task/user/user_id/from/until`；分页统一使用 `page/page_size`，默认第一页／50 条可省略。历史列表日期上界仍排除次日零点，操作记录保留当天结束的上界；恢复后再次提交不会改写原有精确时间。扣费明细仍默认近 28 天，主动清空日期使用 `range=all` 保留全部时间。
 
 ```sh
 CHROME_BIN=/path/to/chrome86 pnpm test:browser:table-query

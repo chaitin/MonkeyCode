@@ -328,7 +328,7 @@ function AccountDialogBody({
                   variant="secondary"
                   render={
                     <Link
-                      to={`${CONSOLE_ROUTES.billingDetails}?view=entries&user_id=${encodeURIComponent(userId)}`}
+                      to={`${CONSOLE_ROUTES.billingDetails}?user_id=${encodeURIComponent(userId)}`}
                     />
                   }
                 >

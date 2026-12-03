@@ -45,7 +45,6 @@ const configurations = [
     route: "/admin/billing/details",
     api: "/api/admin/v1/billing/entries",
     filters: {
-      view: "entries",
       user_id: id,
       content: "计费 + &",
       category: "model",
@@ -311,7 +310,6 @@ try {
       const assertFilters = () => {
         const q = requests.at(-1)
         for (const [key, value] of Object.entries(config.filters)) {
-          if (key === "view") continue
           const expected =
             config.name === "billing" && key === "from"
               ? "2026-09-30T16:00:00.000Z"

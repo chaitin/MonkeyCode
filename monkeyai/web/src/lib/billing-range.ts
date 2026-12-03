@@ -23,6 +23,7 @@ export function billingPageParams(
   now = new Date()
 ): URLSearchParams {
   const params = new URLSearchParams(search)
+  params.delete("view")
   Object.entries(billingDateDefaults(search, now)).forEach(([key, value]) =>
     params.set(key, value)
   )

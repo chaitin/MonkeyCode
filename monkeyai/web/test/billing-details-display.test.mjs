@@ -29,7 +29,7 @@ test("billing entries preserve existing rounding and exact environment credits",
   assert.equal(credits("256000000000.000256", "en-US"), "256,000,000,000.000256")
   assert.match(source, /changedCredits\(e\.credit_delta, i18n\.language\)/)
   assert.match(source, /balanceCredits\(e\.balance_after, i18n\.language\)/)
-  assert.match(source, /billingCredits\(tx\.reserve, i18n\.language\)/)
+  assert.match(source, /billingCredits\(data\.reserve, i18n\.language\)/)
   assert.match(source, /e\.credit_delta\.startsWith\("-"\)/)
   assert.match(source, /onClick=\{\(\) => setSelected\(e\.transaction_id\)\}/)
   assert.match(source, /requestParams\.delete\("mode"\)/)

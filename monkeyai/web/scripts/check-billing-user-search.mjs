@@ -217,9 +217,12 @@ try {
     }
     try {
       await page.goto(
-        "http://monkeyai.test/admin/billing/details?view=entries&page=3"
+        "http://monkeyai.test/admin/billing/details?view=pending&page=3"
       )
       await ready()
+      assert.equal(entries.at(-1).get("page"), "3")
+      assert.equal(new URL(page.url()).searchParams.has("view"), false)
+      assert.equal(await page.locator('section [role="tablist"]').count(), 0)
       const before = entries.length
       await type(page, "张")
       await page.waitForFunction(() =>
