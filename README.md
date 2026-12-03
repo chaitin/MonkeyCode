@@ -99,7 +99,7 @@ When prompted, enter the absolute path to an empty installation directory and th
 - **Run on your own infrastructure.** Manage MonkeyAI’s configuration, monitor its status, and plan upgrades and maintenance around the way your team works.
 - **Adapt it to your business.** Customize the open-source workspace, choose models and tools that suit your team, and connect your existing business systems.
 
-For source deployments, see the [Docker Compose configuration](./monkeyai/docker-compose.yml).
+For installation options, first sign-in, and maintenance, see the [self-hosting and operations guide](./monkeyai/README.en.md). For source deployments, see the [Docker Compose configuration](./monkeyai/docker-compose.yml).
 
 ## Try the demo
 
@@ -187,10 +187,11 @@ Join our [Discord community](https://discord.gg/2pPmuyr4pP) to ask questions, sh
 
 ## Development and repository layout
 
-- [Docker Compose configuration for the server](./monkeyai/docker-compose.yml)
-- [Backend source code](./monkeyai/backend/), [Admin API specification](./monkeyai/backend/api/admin.yaml), and [Agent API specification](./monkeyai/backend/api/agent.yaml)
-- [Web admin console source code](./monkeyai/web/)
-- [Website source code](./monkeyai/landing/)
+- [Self-hosting and operations guide](./monkeyai/README.en.md) · [Docker Compose configuration](./monkeyai/docker-compose.yml)
+- [Backend development guide](./monkeyai/backend/README.en.md) · [Source](./monkeyai/backend/)
+- [Admin API reference](./monkeyai/backend/api/admin.en.md) · [Agent API reference](./monkeyai/backend/api/agent.en.md)
+- [Web admin console development guide](./monkeyai/web/README.en.md) · [Source](./monkeyai/web/)
+- [Website development guide](./monkeyai/landing/README.en.md) · [Source](./monkeyai/landing/)
 
 ## License
 
