@@ -18,29 +18,37 @@ Describe what you need in your own words. AI completes your office, coding, and 
 
 You can do all three in one workspace. Give MonkeyAI the relevant materials, explain your goal, and say what you want it to deliver. It carries out the task and organizes the results.
 
-### Office work: hand off everyday tasks to AI
-
-Build slide decks, write documents, work with spreadsheets, and organize files. Turn scattered materials into a clear, finished deliverable.
-
-> Use these materials to prepare a briefing in PowerPoint and summarize the key figures from the spreadsheet.
-
-<img src="./monkeyai/landing/src/assets/scene-office.webp" alt="AI chat alongside a spreadsheet and a presentation editor" width="720" />
-
-### Coding: turn requirements into working code
-
-Let AI help design the architecture, write code, and fix issues so you can focus on the engineering decisions that matter most.
-
-> Implement the feature described in this spec, add tests, and fix any issues you find when you run the code.
-
-<img src="./monkeyai/landing/src/assets/scene-coding.webp" alt="AI chat alongside a code editor and a terminal" width="720" />
-
-### Design: bring your ideas to life
-
-Create posters and graphics, design interactions, or produce microdramas. Take your ideas beyond words.
-
-> Use the event theme to design a poster and a matching page.
-
-<img src="./monkeyai/landing/src/assets/scene-design.webp" alt="AI chat alongside graphic design and video creation tools" width="720" />
+<table>
+  <thead>
+    <tr><th scope="col" width="35%">Preview</th><th scope="col">Use case</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><img src="./monkeyai/landing/src/assets/scene-office.webp" alt="AI chat alongside a spreadsheet and a presentation editor" width="280" /></td>
+      <td>
+        <strong>Office work: hand off everyday tasks to AI</strong>
+        <p>Build slide decks, write documents, work with spreadsheets, and organize files. Turn scattered materials into a clear, finished deliverable.</p>
+        <p><em>Example:</em> Use these materials to prepare a briefing in PowerPoint and summarize the key figures from the spreadsheet.</p>
+      </td>
+    </tr>
+    <tr>
+      <td><img src="./monkeyai/landing/src/assets/scene-coding.webp" alt="AI chat alongside a code editor and a terminal" width="280" /></td>
+      <td>
+        <strong>Coding: turn requirements into working code</strong>
+        <p>Let AI help design the architecture, write code, and fix issues so you can focus on the engineering decisions that matter most.</p>
+        <p><em>Example:</em> Implement the feature described in this spec, add tests, and fix any issues you find when you run the code.</p>
+      </td>
+    </tr>
+    <tr>
+      <td><img src="./monkeyai/landing/src/assets/scene-design.webp" alt="AI chat alongside graphic design and video creation tools" width="280" /></td>
+      <td>
+        <strong>Design: bring your ideas to life</strong>
+        <p>Create posters and graphics, design interactions, or produce microdramas. Take your ideas beyond words.</p>
+        <p><em>Example:</em> Use the event theme to design a poster and a matching page.</p>
+      </td>
+    </tr>
+  </tbody>
+</table>
 
 ## Enterprise-grade controls that keep teamwork on track
 
@@ -117,15 +125,20 @@ Open the [admin demo](https://admin.demo.work.baizhi.cloud/?lang=en-US) in your 
 
 ## Plans and support
 
-Start with the free plan. Choose the option that fits your team size and gives you the admin features and support you need.
+See the [official plan comparison](https://work.baizhi.cloud/en/#pricing) for current pricing and features.
 
 | Feature | Free | Paid |
 | --- | --- | --- |
 | Price | $0 | [Contact sales](https://baizhi.cloud/consult?lang=en-US&product=monkeyai) |
 | Team seats | Up to 10 | [Contact sales about seats](https://baizhi.cloud/consult?lang=en-US&product=monkeyai) |
 | Cloud computers | Not included | Available |
+| Custom branding | Not included | Available |
+| AI agent hosting platform | Not included | Available |
+| Automatic publishing of task outputs | Not included | Available |
 | Technical support | Not included | Included |
-| Built-in content | Basic | Expanded |
+| AI resources | Basic selection | Wider selection |
+
+AI resources include skills, MCP connectors, experts, rules, and knowledge bases.
 
 ## FAQ
 
