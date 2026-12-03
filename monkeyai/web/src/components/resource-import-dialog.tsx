@@ -3,7 +3,8 @@ import { api, ApiError } from "@/lib/api"
 import { useTranslation } from "react-i18next"
 import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 import { defaultSections, designSummary, sectionDigests, successfulSections, type Discovery, type ImportResult, type ImportSection, type SectionPlan } from "@/lib/design-import"
-import { archiveDirectory, createUpload, matchArchives, sortArchives, uploadArchives, uploadBase, uploadedFileBytes, validateArchives, type ResourceUpload, type StagedArchive, type UploadProgress } from "@/lib/resource-upload"
+import { archiveDirectory, clientChunksComplete, createUpload, matchArchives, sortArchives, uploadArchives, uploadBase, uploadedFileBytes, validateSelection, type ResourceUpload, type StagedArchive, type UploadProgress } from "@/lib/resource-upload"
+import { ClientDistributionSettings, distributionBase, type ClientPreview } from "@/components/client-distribution-settings"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -55,6 +56,7 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
   const [files, setFiles] = useState<File[]>([])
   const [upload, setUpload] = useState(initialUpload)
   const [preview, setPreview] = useState<Preview | null>(null)
+  const [clientPreview, setClientPreview] = useState<ClientPreview | null>(null)
   const [discovery, setDiscovery] = useState<Discovery | null>(null)
   const [sections, setSections] = useState<ImportSection[]>([])
   const [result, setResult] = useState<ImportResult | null>(null)
@@ -62,7 +64,7 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
   const [phase, setPhase] = useState<Phase>(initialUpload?.status === "ready" ? "previewing" : "idle")
   const [sourceActionLabel, setSourceActionLabel] = useState<string | null>(null)
   const [error, setError] = useState<UiMessage>("")
-  const [notice, setNotice] = useState<UiMessage>(initialUpload?.status === "uploading" ? { key: "importUi.resumeHint" } : "")
+  const [notice, setNotice] = useState<UiMessage>(initialUpload?.status === "uploading" && !clientChunksComplete(initialUpload) ? { key: "importUi.resumeHint" } : "")
   const [progress, setProgress] = useState<UploadProgress>({ chunks: initialUpload?.chunks ?? [], index: -1, loaded: 0 })
   const [modes, setModes] = useState<Record<string, string>>({})
   const [confirmed, setConfirmed] = useState(false)
@@ -74,7 +76,8 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
   const cleanupRef = useRef<StagedArchive["cleanup"]>(undefined)
   const controllerRef = useRef<AbortController | null>(null)
   const busy = phase !== "idle"
-  const sourceButtonLabel = upload?.status === "ready" ? "importUi.preview" : upload ? "importUi.resumePreview" : "importUi.uploadPreview"
+  const canPreview = upload && (upload.status === "ready" || clientChunksComplete(upload))
+  const sourceButtonLabel = canPreview ? "importUi.preview" : upload ? "importUi.resumePreview" : "importUi.uploadPreview"
 
   useEffect(() => () => {
     controllerRef.current?.abort()
@@ -82,7 +85,7 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
   }, [])
 
   useEffect(() => {
-    if (initialUpload?.status !== "ready") return
+    if (initialUpload?.status !== "ready" || initialUpload.purpose === "client") return
     const controller = new AbortController()
     controllerRef.current = controller
     void api<Discovery>(`${base}/preview`, { method: "POST", signal: controller.signal, body: JSON.stringify({ upload_id: initialUpload.id, discover_only: true }) })
@@ -95,7 +98,7 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
   const selectionError = useMemo(() => {
     if (!files.length) return ""
     try {
-      validateArchives(files)
+      validateSelection(files)
       if (upload && !matchArchives(files, upload.files)) return { key: "importUi.fileMismatch" }
       return ""
     } catch (reason) { return message(reason) }
@@ -105,7 +108,7 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
   const fileBytes = uploadedFileBytes(listedFiles, upload?.chunk_size ?? 64 * 1024 * 1024, progress)
   const uploaded = fileBytes.reduce((sum, size) => sum + size, 0)
   const percent = total ? Math.min(100, Math.floor(uploaded / total * 100)) : 0
-  const step = preview ? 2 : upload || busy ? 1 : 0
+  const step = preview || clientPreview ? 2 : upload || busy ? 1 : 0
   const needsNormalization = preview?.changes.some((item) => item.type === "skill" && item.action !== "retain" && (item.warnings?.length ?? 0) > 0)
   const filteredChanges = preview?.changes.filter((item) => (typeFilter === "all" || item.type === typeFilter) && (actionFilter === "all" || (actionFilter === "changed" ? item.action !== "skip" : item.action === actionFilter))) ?? []
   const retired = preview?.changes.filter((item) => item.action === "retire").length ?? 0
@@ -161,6 +164,11 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
     try {
       let current = upload
       if (apply) {
+        if (current?.purpose === "client" && clientPreview) {
+          setPhase("applying")
+          await api(distributionBase + "/publish", { method: "POST", signal: controller.signal, body: JSON.stringify({upload_id: current.id, package_sha256: clientPreview.package_sha256, revision: clientPreview.revision}) })
+          setClientPreview(null);setUpload(null);setFiles([]);setNotice({key:"distributionUi.published"});onChanged();return
+        }
         if (!current || !preview || stale) return
         setPhase("applying")
         const outcome = await api<ImportResult>(base, { method: "POST", signal: controller.signal, body: JSON.stringify({ upload_id: current.id, sections: preview.sections, section_plan_digests: sectionDigests(preview.section_plans ?? {}), options: preview.sections?.includes("agent") ? options(true) : { confirm_final: true, authorization_modes: {}, accept_normalization: false }, package_sha256: preview.package_sha256, plan_digest: preview.plan_digest }) })
@@ -183,9 +191,11 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
           setUpload(current)
         }
         setProgress({ chunks: current.chunks, index: -1, loaded: 0 })
-        if (current.status === "uploading") {
+        if (current.status === "uploading" && (files.length || !clientChunksComplete(current))) {
           current = await uploadArchives(current, files, controller.signal, setProgress)
           setUpload(current)
+        }
+        if (current.status === "uploading" && current.purpose !== "client") {
           setPhase("checking")
           current = await api<ResourceUpload>(`${uploadBase}/${current.id}/complete`, { method: "POST", signal: controller.signal })
           setUpload(current)
@@ -193,6 +203,10 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
         }
       }
       setPhase("previewing")
+      if (current.purpose === "client") {
+        const p = await api<ClientPreview>(distributionBase + "/preview", {method: "POST", signal: controller.signal, body: JSON.stringify({ upload_id: current.id })})
+        setClientPreview(p);setNotice({key:"distributionUi.previewReady"});return
+      }
       if (!discovery) {
         const found = await api<Discovery>(`${base}/preview`, { method: "POST", signal: controller.signal, body: JSON.stringify({ upload_id: current.id, discover_only: true }) })
         setDiscovery(found)
@@ -213,7 +227,7 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
         setError(message(reason))
         if (reason instanceof ApiError && reason.details && typeof reason.details === "object" && "sections" in reason.details) setResult(reason.details as ImportResult)
       }
-      if (apply) { setStale(true); setConfirmed(false) }
+      if (apply) { setClientPreview(null); setStale(true); setConfirmed(false) }
       onChanged()
     } finally {
       setProgress((value) => ({ ...value, index: -1, loaded: 0 }))
@@ -232,6 +246,7 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
       setUpload(null)
       setFiles([])
       setPreview(null)
+      setClientPreview(null)
       setDiscovery(null)
       setSections([])
       setResult(null)
@@ -251,12 +266,13 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
       <DialogContent className={`max-h-[90vh] overflow-y-auto ${preview ? "sm:max-w-3xl" : "sm:max-w-xl"}`} closeLabel={t("common.close")}>
         <DialogHeader>
           <DialogTitle>{t("importUi.title")}</DialogTitle>
-          <p className="text-sm text-muted-foreground">{t("importUi.supportedFiles")}</p>
+          <p className="text-sm text-muted-foreground">{t("importUi.supportedFiles")} {t("importUi.clientFiles")}</p>
         </DialogHeader>
         <ol aria-label={t("importUi.steps")} className="grid gap-3 text-sm sm:grid-cols-3">
           {["importUi.chooseFiles", "importUi.uploadParse", "importUi.confirm"].map((label, index) => <li key={label} aria-current={step === index ? "step" : undefined} className={`flex items-center gap-2 ${step === index ? "font-medium text-foreground" : "text-muted-foreground"}`}><span className={`flex size-6 shrink-0 items-center justify-center rounded-full border ${step === index ? "border-primary bg-primary text-primary-foreground" : ""}`}>{index + 1}</span>{t(label)}</li>)}
         </ol>
-        {!preview && <>
+        {!upload && !files.length && <ClientDistributionSettings />}
+        {!preview && !clientPreview && <>
           <Input ref={archiveInputRef} type="file" multiple className="hidden" aria-label={t("importUi.chooseZip")} disabled={busy} onChange={(event) => {
             const selected = Array.from(event.currentTarget.files ?? [])
             if (selected.length) selectFiles(selected, !upload)
@@ -267,7 +283,7 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
             if (list?.length) void selectDirectory(list)
             event.currentTarget.value = ""
           }} />
-          {(!upload || upload.status === "uploading") && <div className="space-y-3 rounded-lg border border-dashed p-5" onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
+          {!canPreview && <div className="space-y-3 rounded-lg border border-dashed p-5" onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
             event.preventDefault()
             if (event.dataTransfer.files.length) selectFiles(Array.from(event.dataTransfer.files), !upload)
           }}>
@@ -306,12 +322,19 @@ export function ResourceImportDialog({ initialUpload, onClose, onChanged, onImpo
         </div>}
         {(error || selectionError) && <p role="alert" className="break-words text-sm text-destructive">{translateMessage(t, error || selectionError)}</p>}
         {notice && <p role="status" className="text-sm text-muted-foreground">{translateMessage(t, notice)}</p>}
-        {!preview && <DialogFooter className="flex-wrap">
+        {clientPreview && <div className="grid gap-2 rounded-lg border p-3 text-sm">
+          <h3 className="font-medium">{t("distributionUi.package")} · {clientPreview.version}</h3>
+          <p>{clientPreview.oem_profile?.product_name || t("distributionUi.generic")} · {clientPreview.publisher_id}</p>
+          <p>{t("distributionUi.publishTo")} {t("distributionUi." + clientPreview.destination)}</p>
+          <div className="flex flex-wrap gap-1">{clientPreview.targets.map(v=><Badge key={v} variant="outline">{v}</Badge>)}</div>
+          <DialogFooter><Button variant="outline" disabled={busy} onClick={close}>{t("importUi.later")}</Button><Button disabled={busy} loading={busy} onClick={()=>void run(true)}>{t("distributionUi.publish")}</Button></DialogFooter>
+        </div>}
+        {!preview && !clientPreview && <DialogFooter className="flex-wrap">
           {upload && <Button type="button" variant="outline" loading={phase === "discarding"} disabled={busy} onClick={() => { void restart() }}>{t("importUi.restart")}</Button>}
           {!upload && files.length > 0 && <Button type="button" variant="outline" disabled={busy} onClick={() => { cleanupStaged(); setFiles([]); setError("") }}>{t("importUi.clear")}</Button>}
           <Button type="button" variant="outline" disabled={phase === "packing" || phase === "applying" || phase === "discarding"} onClick={close}>{t(upload ? "importUi.later" : "authUi.cancel")}</Button>
           {phase === "uploading" && <Button type="button" variant="outline" onClick={() => controllerRef.current?.abort()}>{t("importUi.pause")}</Button>}
-          <Button type="button" loading={busy && phase !== "discarding"} disabled={busy || Boolean(selectionError) || (!files.length && upload?.status !== "ready")} onClick={() => { setSourceActionLabel(sourceButtonLabel); void run(false) }}>{t(sourceActionLabel ?? sourceButtonLabel)}</Button>
+          <Button type="button" loading={busy && phase !== "discarding"} disabled={busy || Boolean(selectionError) || (!files.length && !canPreview)} onClick={() => { setSourceActionLabel(sourceButtonLabel); void run(false) }}>{t(sourceActionLabel ?? sourceButtonLabel)}</Button>
         </DialogFooter>}
         {preview && <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="break-all font-medium">{knowledge && !preview.sections?.includes("agent") ? `${t("importUi.knowledge")} / ${knowledge.release_id}` : design && !preview.sections?.includes("agent") ? `${t("importUi.design")} / ${design.release_id}` : `${preview.publisher} / v${preview.version}`}</h2><span className="text-sm text-muted-foreground">{t("importUi.agentCount", { count: preview.changes.length })}{design ? ` · ${t("importUi.designCount", { count: Object.values(design.counts).reduce((total, count) => total + count, 0) })}` : ""}</span></div>
