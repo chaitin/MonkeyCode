@@ -16,29 +16,37 @@ Describe what you need in plain language, and MonkeyAI can create a presentation
 
 Start in the same workspace for all three. Share your source material, describe your goal, and tell the AI what you want it to deliver.
 
-### Office work: turn source material into finished documents
-
-Create presentations, draft documents, work with spreadsheets, and organize files. Start with a collection of notes and files and turn them into something you can share.
-
-> Example: Turn these notes into a presentation for my team and summarize the key figures from the spreadsheet.
-
-<img src="./monkeyai/landing/src/assets/scene-office.webp" alt="AI chat alongside a spreadsheet and a presentation editor" width="720" />
-
-### Coding: turn requirements into working code
-
-Use AI to design the architecture, implement features, and fix bugs while you focus on the technical decisions that need your judgment.
-
-> Example: Implement the feature described in this specification, add tests, and fix any issues you find when running it.
-
-<img src="./monkeyai/landing/src/assets/scene-coding.webp" alt="AI chat alongside a code editor and a terminal" width="720" />
-
-### Design: turn ideas into visual work
-
-Explore an idea through posters, graphic design, interactive experiences, or short dramas. Choose the medium that best fits what you want to say.
-
-> Example: Design a poster around the event theme and create a matching page layout.
-
-<img src="./monkeyai/landing/src/assets/scene-design.webp" alt="AI chat alongside image design and video creation tools" width="720" />
+<table>
+  <thead>
+    <tr><th scope="col" width="35%">Preview</th><th scope="col">Use case</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><img src="./monkeyai/landing/src/assets/scene-office.webp" alt="AI chat alongside a spreadsheet and a presentation editor" width="280" /></td>
+      <td>
+        <strong>Office work: turn source material into finished documents</strong>
+        <p>Create presentations, draft documents, work with spreadsheets, and organize files. Start with a collection of notes and files and turn them into something you can share.</p>
+        <p><em>Example:</em> Turn these notes into a presentation for my team and summarize the key figures from the spreadsheet.</p>
+      </td>
+    </tr>
+    <tr>
+      <td><img src="./monkeyai/landing/src/assets/scene-coding.webp" alt="AI chat alongside a code editor and a terminal" width="280" /></td>
+      <td>
+        <strong>Coding: turn requirements into working code</strong>
+        <p>Use AI to design the architecture, implement features, and fix bugs while you focus on the technical decisions that need your judgment.</p>
+        <p><em>Example:</em> Implement the feature described in this specification, add tests, and fix any issues you find when running it.</p>
+      </td>
+    </tr>
+    <tr>
+      <td><img src="./monkeyai/landing/src/assets/scene-design.webp" alt="AI chat alongside image design and video creation tools" width="280" /></td>
+      <td>
+        <strong>Design: turn ideas into visual work</strong>
+        <p>Explore an idea through posters, graphic design, interactive experiences, or short dramas. Choose the medium that best fits what you want to say.</p>
+        <p><em>Example:</em> Design a poster around the event theme and create a matching page layout.</p>
+      </td>
+    </tr>
+  </tbody>
+</table>
 
 ## Team administration
 
@@ -93,15 +101,20 @@ Download the client for your platform from the [official website](https://work.b
 
 ## Plans and services
 
-Start with the free plan and choose a plan based on your team size and the management features and support you need.
+See the [official plan comparison](https://work.baizhi.cloud/en/#pricing) for current pricing and features.
 
 | Feature | Free | Paid |
 | --- | --- | --- |
 | Price | ¥0 | [Contact sales](https://baizhi.cloud/consult) |
 | Team seats | Up to 10 seats | Contact sales for seat options |
 | Cloud computers | Not included | Available |
+| Custom branding | Not included | Available |
+| AI agent hosting platform | Not included | Available |
+| Automatic publishing of deliverables | Not included | Available |
 | Technical support | Not included | Included |
-| Built-in content | Basic collection | Expanded collection |
+| AI resources | Basic selection | Broader selection |
+
+AI resources include skills, MCP integrations, experts, rules, and knowledge bases.
 
 ## Community and support
 
