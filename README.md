@@ -4,115 +4,182 @@
 
 # MonkeyAI
 
-**An open-source AI workspace for teams, with enterprise management tools.**
+[简体中文](./README.zh-CN.md)
 
-Describe what you need in plain language, and MonkeyAI can create a presentation, write code, or turn a design brief into artwork. Your team can share resources, manage access in one place, and run the workspace on its own infrastructure.
+**An open-source AI workspace for teams, with enterprise-grade administration.**
 
-[Website](https://work.baizhi.cloud/) · [Documentation](https://work.docs.baizhi.cloud/) · [Self-hosting](#self-hosting) · [Client downloads](https://work.baizhi.cloud/) · [Community](#community-and-support)
+Describe what you need in your own words. AI completes your office, coding, and design tasks and delivers finished work. Share resources across your team, manage access and usage centrally, and deploy MonkeyAI on your own infrastructure.
+
+[Official website](https://work.baizhi.cloud/en/) · [Download the client](https://work.baizhi.cloud/en/#clients) · [Try the demo](#try-the-demo) · [Self-host MonkeyAI](#self-host-monkeyai) · [Community](#community-and-support)
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](./LICENSE)
 
-## Office work, coding, and design
+## What MonkeyAI can deliver in office work, coding, and design
 
-Start in the same workspace for all three. Share your source material, describe your goal, and tell the AI what you want it to deliver.
+You can do all three in one workspace. Give MonkeyAI the relevant materials, explain your goal, and say what you want it to deliver. It carries out the task and organizes the results.
 
-### Office work: turn source material into finished documents
+### Office work: hand off everyday tasks to AI
 
-Create presentations, draft documents, work with spreadsheets, and organize files. Start with a collection of notes and files and turn them into something you can share.
+Build slide decks, write documents, work with spreadsheets, and organize files. Turn scattered materials into a clear, finished deliverable.
 
-> Example: Turn these notes into a presentation for my team and summarize the key figures from the spreadsheet.
+> Use these materials to prepare a briefing in PowerPoint and summarize the key figures from the spreadsheet.
 
 <img src="./monkeyai/landing/src/assets/scene-office.webp" alt="AI chat alongside a spreadsheet and a presentation editor" width="720" />
 
 ### Coding: turn requirements into working code
 
-Use AI to design the architecture, implement features, and fix bugs while you focus on the technical decisions that need your judgment.
+Let AI help design the architecture, write code, and fix issues so you can focus on the engineering decisions that matter most.
 
-> Example: Implement the feature described in this specification, add tests, and fix any issues you find when running it.
+> Implement the feature described in this spec, add tests, and fix any issues you find when you run the code.
 
 <img src="./monkeyai/landing/src/assets/scene-coding.webp" alt="AI chat alongside a code editor and a terminal" width="720" />
 
-### Design: turn ideas into visual work
+### Design: bring your ideas to life
 
-Explore an idea through posters, graphic design, interactive experiences, or short dramas. Choose the medium that best fits what you want to say.
+Create posters and graphics, design interactions, or produce microdramas. Take your ideas beyond words.
 
-> Example: Design a poster around the event theme and create a matching page layout.
+> Use the event theme to design a poster and a matching page.
 
-<img src="./monkeyai/landing/src/assets/scene-design.webp" alt="AI chat alongside image design and video creation tools" width="720" />
+<img src="./monkeyai/landing/src/assets/scene-design.webp" alt="AI chat alongside graphic design and video creation tools" width="720" />
 
-## Team administration
+## Enterprise-grade controls that keep teamwork on track
 
-Use the admin console to manage your team's AI resources, control access, and track usage in one place.
+Use the web admin console to manage shared AI resources, access, and usage in one place.
 
 | Capability | What your team can do |
 | --- | --- |
-| Shared resources | Share models, knowledge bases, skills, experts, MCP connectors, and rules so members can reuse what the team has already set up. |
-| Usage and billing | Track resource usage and manage usage-based billing. |
-| Access control and auditing | Control who can access resources and audit how those resources are used. |
-| Team usage statistics | Review team usage statistics to decide how to allocate resources. |
+| Resource sharing | Share AI models, knowledge bases, skills, experts, MCP connectors, and rules so team members can reuse them. |
+| Usage and billing | Track resource usage and manage billing. |
+| Access control and auditing | Control who can access each resource. Record and audit how it’s used. |
+| Team usage reporting | Use team-wide usage data to decide where to allocate resources. |
 
-Connect your own model services and use MCP connectors to integrate your business tools. Combine them with knowledge bases, skills, experts, and rules to fit the way your team works.
+You can use your team’s own model services in MonkeyAI and connect business tools through MCP. Tailor your workflows with knowledge bases, skills, experts, and rules.
 
-## Self-hosting
+## Self-host MonkeyAI
 
-Set up a MonkeyAI server for your team with one command:
+**Before you install.** Use a Linux server with an x64 or ARM64 processor. A lightweight deployment can start with **1 CPU core and 1 GB of RAM**. We recommend at least **15 GB of free disk space** for installation. Plan capacity around your team’s size, storage needs, and workload.
+
+For an online installation, the server needs access to the release site and the container image registry. Connect to the server over SSH and run the following command as `root`.
 
 ```bash
 bash -c "$(curl -kfsSL https://release.monkeycode-ai.com/public/monkeyai-install.sh)"
 ```
 
-A lightweight setup needs **1 CPU core and 1 GB of RAM**. Adjust resources to suit your team size, storage needs, and workload.
+When prompted, enter the absolute path to an empty installation directory and the URL your team will use to access MonkeyAI. At the end of the installation, save the server URL, admin email address, and generated password shown in the terminal.
 
-- **Keep control of your data.** Store team data on your own server and set your own access, backup, and retention policies.
-- **Run on your own infrastructure.** Manage the service configuration, monitor its status, and schedule upgrades and maintenance when they suit your team.
-- **Adapt the workspace to your business.** Customize the open-source code, choose your models and tools, and connect the systems you already use.
+**For the team administrator**
 
-For installation and configuration, see the [deployment guide](https://work.docs.baizhi.cloud/). To run from source with Docker Compose, configure proxies and certificates, back up your data, or upgrade, see the repository's [deployment and operations guide](./monkeyai/README.md).
+1. **Add a member.** Open the server URL in a browser and sign in to the admin console with the credentials from the installer. Go to **System → Members / Groups** and select **Add member**.
+2. **Give the member access to a model.** Under **Resources → Models**, grant the member or their group access to a team model. If you need to add a model first, open **Connect a team model** in the [models and tools FAQ](#can-my-team-connect-its-own-ai-models-and-business-tools).
+
+**For the team member**
+
+[Download the client](https://work.baizhi.cloud/en/#clients) and enter the server URL your administrator gave you. Sign in with your own account, choose a model in a conversation, and describe your task. For example, give MonkeyAI this week’s sales data and ask for a summary table.
+
+<details>
+<summary>Trouble getting started?</summary>
+
+- **The admin console won’t open.** Check the URL printed by the installer, including `http://` or `https://` and any port number it shows. Make sure your computer can reach the server at that address.
+- **A member can’t sign in.** Check the server address entered in the client and confirm that the member has an account on that server.
+- **A team model doesn’t appear in the client.** Ask the admin to check that the model is enabled and that you or your group have access.
+
+</details>
+
+**What you control when you self-host**
+
+- **Keep control of your data.** Store team data on your own server. Decide who can access it, how to back it up, and how long to keep it.
+- **Run on your own infrastructure.** Manage MonkeyAI’s configuration, monitor its status, and plan upgrades and maintenance around the way your team works.
+- **Adapt it to your business.** Customize the open-source workspace, choose models and tools that suit your team, and connect your existing business systems.
+
+For source deployments, see the [Docker Compose configuration](./monkeyai/docker-compose.yml).
 
 ## Try the demo
 
-### Try the client
+### Try the app as a team member
 
-1. Download the client from the [official website](https://work.baizhi.cloud/).
-2. Enter the demo server address: `https://demo.work.baizhi.cloud/`.
-3. Sign in with the verification code sent to your email address.
+1. [Download the client](https://work.baizhi.cloud/en/#clients) for your device, then install and open it.
+2. In the client, enter `https://demo.work.baizhi.cloud/` as the server address.
+3. Enter your email address and sign in with the verification code you receive.
 
-### Try the admin console
+### Explore the web admin console
 
-Open the [demo admin console](https://admin.demo.work.baizhi.cloud/) to explore team resources, permissions, usage statistics, and billing.
+Open the [admin demo](https://admin.demo.work.baizhi.cloud/?lang=en-US) in your browser and sign in with the credentials below to explore team resources, permissions, usage, and billing. To try the member app, use the [demo server address for the client](#try-the-app-as-a-team-member).
 
-| Field | Value |
+| Item | Value |
 | --- | --- |
-| URL | <https://admin.demo.work.baizhi.cloud/> |
-| Demo account | `admin@baizhi.cloud` |
+| Address | <https://admin.demo.work.baizhi.cloud/?lang=en-US> |
+| Demo email | `admin@baizhi.cloud` |
 | Demo password | `work.baizhi.cloud` |
 
-## Client downloads
+## Download the client
 
-Download the client for your platform from the [official website](https://work.baizhi.cloud/).
+[Download MonkeyAI for your device](https://work.baizhi.cloud/en/#clients) from the official website.
 
-## Plans and services
+## Plans and support
 
-Start with the free plan and choose a plan based on your team size and the management features and support you need.
+Start with the free plan. Choose the option that fits your team size and gives you the admin features and support you need.
 
 | Feature | Free | Paid |
 | --- | --- | --- |
-| Price | ¥0 | [Contact sales](https://baizhi.cloud/consult) |
-| Team seats | Up to 10 seats | Contact sales for seat options |
+| Price | $0 | [Contact sales](https://baizhi.cloud/consult?lang=en-US&product=monkeyai) |
+| Team seats | Up to 10 | [Contact sales about seats](https://baizhi.cloud/consult?lang=en-US&product=monkeyai) |
 | Cloud computers | Not included | Available |
 | Technical support | Not included | Included |
-| Built-in content | Basic collection | Expanded collection |
+| Built-in content | Basic | Expanded |
+
+## FAQ
+
+### Do I need to know how to code?
+
+No. For everyday office or creative tasks, share any relevant files and describe your goal and the result you need in your own words. For example, ask MonkeyAI to turn your materials into a presentation or analyze a spreadsheet.
+
+### Can my team connect its own AI models and business tools?
+
+Yes. Configure your team’s model services and connect business tools through MCP. Use knowledge bases, skills, experts, and rules to tailor workflows to your team.
+
+<details>
+<summary>Connect a team model</summary>
+
+1. In the admin console, open **Resources → Models**. Under **System models**, select **Add model**.
+2. For a text model, choose **Large language model** and the protocol your provider uses. Enter the provider’s model ID in **Model name** and supply the base URL and API key as required. Set the context length and output limit to values the model supports.
+3. Choose which members or groups can use the model, then save it. Those members can now select it in a conversation.
+
+</details>
+
+<details>
+<summary>Connect a business tool with MCP</summary>
+
+1. In the admin console, open **Resources → Connectors** and select **Add connector**. Enter the MCP server’s URL and a description.
+2. Choose how members will authenticate. If your team manages credentials centrally, set them up here.
+3. Test the connection to see the available tools. Select the tools to share, choose which members or groups can use them, and save the connector.
+
+If the connector requires individual credentials, each member signs in to the service or enters their credentials in the client. Members can then select the connector in a conversation and describe the task.
+
+</details>
+
+### Where does my data go if I self-host?
+
+Team data is stored on your own server. When you use an external model or tool, relevant content is still sent to the service you configure. Choose providers and configure permissions and data access to suit your organization’s requirements.
+
+### Can I modify or build on the source code?
+
+Yes. You can inspect, modify, and build on the source code. Use, modification, and redistribution are subject to the repository’s [AGPL-3.0 license](./LICENSE).
 
 ## Community and support
 
-Join the [Discord community](https://discord.gg/2pPmuyr4pP) or the WeChat group to ask questions and share tips on using and deploying MonkeyAI. Scan the QR code below to join the WeChat group and get AI resource packs.
+- [Join our Discord](https://discord.gg/2pPmuyr4pP)
+- [Contact sales](https://baizhi.cloud/consult?lang=en-US&product=monkeyai)
+- [Report an issue or suggest an improvement](https://github.com/chaitin/MonkeyAI/issues)
 
-<img src="./monkeyai/landing/public/wecom-community-qr.png" alt="QR code for the MonkeyAI WeChat group" width="200" />
+## Development and repository layout
 
-- [Product documentation](https://work.docs.baizhi.cloud/)
-- [Enterprise inquiries and sales](https://baizhi.cloud/consult)
-- [Report an issue or suggest an improvement](https://github.com/chaitin/MonkeyCode/issues)
+- [Docker Compose configuration for the server](./monkeyai/docker-compose.yml)
+- [Backend source code](./monkeyai/backend/), [Admin API specification](./monkeyai/backend/api/admin.yaml), and [Agent API specification](./monkeyai/backend/api/agent.yaml)
+- [Web admin console source code](./monkeyai/web/)
+- [Website source code](./monkeyai/landing/)
+
+For the original MonkeyCode project, read the overview in [English](./README.monkeycode.md) or [Chinese](./readme.cn.md).
 
 ## License
 
-This project is licensed under the [GNU Affero General Public License v3.0](./LICENSE).
+MonkeyAI is open source under the [GNU Affero General Public License v3.0](./LICENSE).
