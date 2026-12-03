@@ -47,6 +47,7 @@ body.page-legal .nav-shell { width: min(calc(100% - 40px), var(--container)); mi
 .brand { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 800; letter-spacing: .08em; }
 .brand img { width: 27px; height: 27px; border-radius: 6px; }
 body.page-legal .brand { color: #fff; letter-spacing: .13em; text-transform: uppercase; }
+html[data-edition='global'] body.page-legal .brand { text-transform: none; }
 body.page-legal .brand img { filter: saturate(.75) brightness(1.1); }
 .header-actions { display: flex; align-items: center; gap: 10px; }
 .scene-content-bottom { display: flex; flex-direction: column; justify-content: center; }

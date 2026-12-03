@@ -1,25 +1,25 @@
 ---
-title: "An open-source alternative to WorkBuddy: put MonkeyAI to the support-ticket test"
-seoTitle: "WorkBuddy open-source alternative: testing MonkeyAI on support tickets"
-summary: "Use two fictional tickets to decide whether a shared rule, an integration, or a source-code change is the right reason to switch to MonkeyAI."
+title: "MonkeyAI as an open-source alternative to WorkBuddy: Can it follow your support team’s rules?"
+seoTitle: "How to evaluate MonkeyAI as an open-source alternative to WorkBuddy using two support tickets"
+summary: "Try two sample support tickets before you change any code. See what a shared rule can do, where you need a connector, and who would maintain a customization through the next upgrade."
 ---
 
-What would you change about your support workflow if you had the source code? If the answer is “stop asking customers questions they’ve already answered,” you might not need to touch the code at all. Writing the result into a field in a legacy ticket system is a different problem. Here’s how to tell those cases apart when evaluating MonkeyAI as an open-source alternative to WorkBuddy.
+If you’re looking for an open-source alternative to WorkBuddy, ask your team one question first. **Which step in the support process do we need to change?** If the AI keeps asking customers for information they’ve already provided, a shared rule may be enough. If you need the AI to write the result back to your own ticketing system, you’ll need to check the API, the permissions it requires, and who will maintain the integration. MonkeyAI gives you access to the source code. How much of it you need to change depends on the problem.
 
-## Give two tickets the same rule
+## Test one rule on two tickets
 
-Make up two tickets. T-17 says “The spreadsheet export fails.” T-18 says “The spreadsheet export fails after the upgrade to 3.2.” Give the team one shared rule: keep the ticket ID, summarize the fault, and ask only for missing information. Generate a draft; don’t send it.
+Create two fictional tickets. T-17 reads, “I get an error when I export a spreadsheet.” There’s no version number. T-18 reads, “I get an error when I export a spreadsheet after upgrading to version 3.2.” Ask MonkeyAI to draft replies using a rule shared with your team. Keep the ticket ID, summarize the problem, and ask only for missing information. Leave both replies as drafts for review.
 
-The T-17 draft should ask for the version. The T-18 draft should keep 3.2 and skip that question. Ask a colleague to repeat the exercise in a fresh conversation. If it only works for the person who wrote the prompt, check whether the colleague actually has the shared rule before changing any code.
+Compare the drafts side by side. The reply to T-17 should ask which version the customer is using. The reply to T-18 should mention 3.2 and skip that question. Ask a colleague to try the same two tickets in a new conversation. If only the person who wrote the prompt gets usable drafts, check that the rule is shared with the team before you change any code.
 
-## Change the rule, the integration, or the product?
+## When do you need custom development?
 
-For a formatting issue, put “ticket ID, summary, information needed” in a team rule or skill. If your old ticket system expects a version in a particular field, a mention in the draft won’t do. Connect a test queue with permission to write drafts only. Check that T-17 does not invent a version and that T-18 writes 3.2 to the right field.
+If the issue is formatting, specify the three parts of the reply in a team rule or skill. Include the ticket ID, a summary of the problem, and any information you still need. Now suppose your existing ticketing system expects the version number in a specific field. Mentioning it in the reply won’t populate that field. In a test queue, give the connector permission to save drafts only. For T-17, check that the AI doesn’t invent a version number. For T-18, check that it puts 3.2 in the right field.
 
-If the product itself needs a change, open the release you intend to use in the [MonkeyAI source repository](https://github.com/chaitin/monkeycode). Identify the component, check its license and those of its dependencies, and name the person who will carry the change into the next release. Keep the version and both sample tickets with the patch.
+If you need to modify MonkeyAI itself, find the version you plan to use in the [MonkeyAI source repository](https://github.com/chaitin/MonkeyAI). Which component would you change? What licenses cover the component and its dependencies? Who will carry the change forward when you upgrade? Note the version and where you made the change. Keep both sample tickets with your notes. The next developer will learn far more from those examples than from a check mark next to “customizable.”
 
-## Make the next upgrade part of the decision
+## Would the change survive the next upgrade?
 
-If a shared rule is enough, there’s no reason to maintain a fork. If code changes are essential, have someone other than the author replay the tickets, rehearse an upgrade, and roll it back. That’s a more useful handover than a checkbox labeled “customizable.”
+If a shared rule solves the problem, you can skip the work of maintaining your own fork. If you do need to change the code, ask someone who didn’t work on it to use the notes to reproduce the results with both tickets. Then have them practice upgrading and rolling back. You’ll learn whether someone else can take over the customization and verify that it still works.
 
-If contracts must never reach an external model, start with the [self-hosted WorkBuddy alternative](../workbuddy-self-hosted-alternative/) instead. For a day-to-day office task, see [MonkeyAI vs WorkBuddy](../monkeyai-vs-workbuddy/).
+If your main requirement is keeping contracts away from external models, see [where contract data goes when you self-host MonkeyAI](../workbuddy-self-hosted-alternative/). To compare the two tools on an everyday office task, start with [MonkeyAI vs WorkBuddy](../monkeyai-vs-workbuddy/).

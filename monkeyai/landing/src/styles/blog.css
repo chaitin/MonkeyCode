@@ -16,3 +16,9 @@
 .blog-prose ol { list-style: decimal; }
 .blog-prose ul { list-style: disc; }
 .blog-prose blockquote { margin: 1.1rem 0; padding: .85rem 1.15rem; border-inline-start: 3px solid var(--green); background: var(--studio-surface); }
+html[data-edition='global'] .blog-prose table { width: 100%; margin-block: 1.25rem; border-collapse: collapse; text-align: start; }
+html[data-edition='global'] .blog-prose :is(th, td) { padding-block: .75rem; border-bottom: 1px solid var(--studio-line); text-align: start; vertical-align: top; }
+html[data-edition='global'] .blog-prose :is(th, td):first-child { width: 30%; padding-inline-end: 1rem; font-weight: var(--weight-heading); }
+@media (max-width: 32rem) {
+  html[data-edition='global'] .blog-prose :is(th, td):first-child { width: 33%; padding-inline-end: .75rem; }
+}

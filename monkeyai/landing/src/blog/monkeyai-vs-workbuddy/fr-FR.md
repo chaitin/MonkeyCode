@@ -17,7 +17,7 @@ Le net attendu est de **1 500 yuans**, et non de 1 900. Portez le remboursement 
 
 ## Un collègue peut-il prendre le relais ?
 
-[Le comparatif du site](../../#capability-title) attribue aux deux produits la gestion d’équipe, les bases de connaissances, les compétences et les connecteurs. Demandez à un collègue d’ouvrir le modèle depuis son propre compte. Avec les deux fichiers anonymisés, peut-il refaire le rapport sans vous redemander la consigne ? Ne voit-il que les documents autorisés ?
+Consultez les [fonctions de gestion d’équipe de MonkeyAI](../../#advantages-title), puis essayez de passer le relais à un collègue dans chacun des deux outils. Demandez à un collègue d’ouvrir le modèle depuis son propre compte. Avec les deux fichiers anonymisés, peut-il refaire le rapport sans vous redemander la consigne ? Ne voit-il que les documents autorisés ?
 
 MonkeyAI permet de partager modèles, bases de connaissances et règles. L’administrateur peut régler les accès et consulter les journaux d’utilisation. Si vos modèles de rapport et vos connaissances se trouvent déjà dans WorkBuddy, commencez par y tester la passation. Si les deux outils conviennent, chiffrez l’effort de migration, de reconfiguration des droits et de formation.
 

@@ -7,6 +7,7 @@
 .promotion-banner-label { display: inline-flex; flex-shrink: 0; align-items: center; gap: 6px; padding: 1px 8px; border: 1px solid rgb(255 241 194 / 40%); border-radius: 4px; color: var(--promotion-gold); background: rgb(255 255 255 / 8%); }
 .promotion-banner-label svg, .promotion-banner-action svg { width: 16px; height: 16px; flex-shrink: 0; }
 .promotion-banner-copy { min-width: 0; overflow-wrap: anywhere; }
+.promotion-banner-mobile-label { display: none; }
 .promotion-banner-action { display: inline-flex; flex-shrink: 0; align-items: center; gap: 6px; color: var(--promotion-gold); white-space: nowrap; }
 .promotion-banner:hover .promotion-banner-action { text-decoration: underline; text-underline-offset: 3px; }
 
@@ -27,7 +28,9 @@ body.site-theme .promotion-dialog .promotion-close { position: absolute; top: 16
 }
 @media (max-width: 640px) {
   .promotion-banner-inner { justify-content: space-between; gap: 12px; }
+  html[data-edition='global'] .promotion-banner-inner { width: calc(100% - 32px); }
   .promotion-banner-label { display: none; }
+  .promotion-banner-mobile-label { display: block; }
   .promotion-dialog { width: calc(100vw - 24px); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); padding: 28px 20px 24px; }
 }
 @media (prefers-reduced-motion: reduce) {

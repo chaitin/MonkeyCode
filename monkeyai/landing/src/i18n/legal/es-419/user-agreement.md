@@ -1,4 +1,4 @@
-Bienvenido a MonkeyAI, herramienta de mensajería instantánea para equipos desarrollada y publicada como código abierto por Beijing Chaitin Technology Co., Ltd. Conecta mensajes, conocimiento y tareas e integra agentes en el trabajo del equipo. Puedes usar la demostración oficial y los clientes asociados, o instalar el software en tu infraestructura. Lee el acuerdo antes de usarlo.
+Bienvenido a MonkeyAI, espacio de trabajo con IA para equipos desarrollado y publicado como software de código abierto por Beijing Chaitin Technology Co., Ltd. Conecta mensajes, conocimiento y tareas e integra agentes en el trabajo del equipo. Puedes usar la demostración oficial y los clientes asociados, o instalar el software en tu infraestructura. Lee el acuerdo antes de usarlo.
 
 Fecha de entrada en vigor y última actualización: 4 de septiembre de 2026.
 

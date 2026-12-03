@@ -23,4 +23,4 @@ summary: "架空の購買契約を使い、ファイルの保存先、モデル�
 
 契約書の閲覧権限がないテストアカウントでも同じ質問をして、全文も抜粋も返らないことを確認します。両アカウントの結果、使用モデル、外部サービス、未検証項目を一緒に記録し、モデル変更やコネクター追加の後は再検証してください。
 
-試験導入は [MonkeyAI の導入ドキュメント](https://work.docs.baizhi.cloud)から始められます。業務フローを変更できるかが主題なら[チケットで試す WorkBuddy のオープンソース代替](../workbuddy-open-source-alternative/)を、製品選びの全体像は [MonkeyAI と WorkBuddy の比較](../monkeyai-vs-workbuddy/)をご覧ください。
+試験導入は [MonkeyAI のセルフホストの概要](../../#deployment)から始められます。業務フローを変更できるかが主題なら[チケットで試す WorkBuddy のオープンソース代替](../workbuddy-open-source-alternative/)を、製品選びの全体像は [MonkeyAI と WorkBuddy の比較](../monkeyai-vs-workbuddy/)をご覧ください。

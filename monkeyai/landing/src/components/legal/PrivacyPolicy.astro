@@ -1,0 +1,85 @@
+---
+import EnglishLegalPage from './EnglishLegalPage.astro';
+
+const sections = [
+  ['collection', 'Information we collect'],
+  ['use', 'How we use information'],
+  ['moderation', 'Content safety, reporting, and blocking'],
+  ['security', 'Storage and security'],
+  ['sharing', 'Sharing, transfers, and public disclosure'],
+  ['self-hosting', 'Self-hosted deployments'],
+  ['rights', 'Your rights'],
+  ['minors', 'Minors’ privacy'],
+  ['cookies', 'Cookies, sessions, and logs'],
+  ['updates', 'Policy updates and contact information'],
+];
+---
+
+<EnglishLegalPage
+  title="Privacy Policy"
+  description="How we collect, use, store, and protect personal information on the MonkeyAI website, in the official demo, and in related client apps."
+  sections={sections}
+  effectiveDate="September 4, 2026"
+>
+  <p class="legal-lead" slot="lead">This policy applies to the MonkeyAI website, official demo, and related client apps operated by Beijing Chaitin Technology Co., Ltd. MonkeyAI is an open-source AI workspace for teams. It brings messages, knowledge, and tasks together so AI agents can work within team workflows. Organizations can also deploy MonkeyAI on their own infrastructure.</p>
+
+  <section id="collection">
+    <h2>1. Information we collect</h2>
+    <p>We collect the following information only as necessary to provide and maintain the website, official demo, and related client apps.</p>
+    <ul>
+      <li><strong>Account information.</strong> Your name, display name, profile picture, email address, phone number, team affiliation, and any required identifiers you provide when you register, sign in, or join a workspace.</li>
+      <li><strong>Collaboration content.</strong> Messages, tasks, projects, files, comments, notifications, and related permission information that you create, send, or upload.</li>
+      <li><strong>Content safety information.</strong> Reasons you provide for reporting content, reported content and necessary context, reported users, records of who blocked whom, case status, and related activity records.</li>
+      <li><strong>Device and log information.</strong> Device and operating system, app version, browser, IP address, access times, activity logs, and error diagnostics.</li>
+      <li><strong>Website analytics.</strong> Google Analytics 4 measures page visits, device types, and basic interactions on the website. It does not read messages, tasks, or files within the product.</li>
+    </ul>
+  </section>
+
+  <section id="use">
+    <h2>2. How we use information</h2>
+    <p>We use this information to let you sign in, collaborate, and send messages. We also use it to troubleshoot issues, maintain security, improve features, send necessary notices, and comply with applicable legal obligations. When you use an AI assistant, the system processes the content you submit and the context needed for the request within your workspace permissions.</p>
+  </section>
+
+  <section id="moderation">
+    <h2>3. Content safety, reporting, and blocking</h2>
+    <p>When you report a message or block a user, we process account identifiers for the reporting and reported users, the reported content and necessary context, the reason for the report, records of who blocked whom, the submission time, and records of actions taken. We use this information to identify violations, prevent harassment and abuse, protect other users, and meet platform governance and legal obligations.</p>
+    <p>When you block a user, their related content is immediately removed from your message feed. We receive the block and associated content as a safety report. We complete our review of reports in the official demo within 24 hours of receipt. If we confirm a violation, we may remove content, restrict features, or suspend or terminate the account. We keep related records only as long as needed for investigations, appeals, audits, or legal requirements.</p>
+    <p>We share report information only with those responsible for safety review, customer support, or system operations, and with people or organizations legally entitled to receive it. For self-hosted deployments, the deployment operator or organization administrator handles reporting and blocking information and should give users the applicable privacy notice.</p>
+  </section>
+
+  <section id="security">
+    <h2>4. Storage and security</h2>
+    <p>We use account authentication, access controls, encryption in transit, and operational logs to protect information. We keep information for as long as needed to provide the service and meet legal obligations, then delete or anonymize it. If a security incident occurs, we take remedial action as required by law.</p>
+  </section>
+
+  <section id="sharing">
+    <h2>5. Sharing, transfers, and public disclosure</h2>
+    <p>We do not share, transfer, or publicly disclose information to unrelated third parties except with your consent, as necessary to provide the service, to comply with lawful requests from authorities, or to protect legitimate rights and interests. Third-party sign-in providers, infrastructure providers, analytics tools, and model services you choose to connect may process necessary information under their own rules.</p>
+  </section>
+
+  <section id="self-hosting">
+    <h2>6. Self-hosted deployments</h2>
+    <p>Businesses and other organizations can deploy MonkeyAI on their own servers or cloud infrastructure. The operator of a self-hosted instance manages its data, access permissions, retention, and third-party connections and is responsible for providing the applicable privacy notice to workspace members. This policy primarily covers the website, official demo, and related client apps operated by Beijing Chaitin Technology Co., Ltd.</p>
+  </section>
+
+  <section id="rights">
+    <h2>7. Your rights</h2>
+    <p>To the extent permitted by law, you can access, correct, or delete relevant information, withdraw authorization, delete your account, or ask us to explain this policy. Some requests require help from your organization administrator or verification of your identity. For a self-hosted instance, direct requests to the deployment operator or organization administrator. We delete or anonymize information that we must keep by law once the applicable retention period ends.</p>
+  </section>
+
+  <section id="minors">
+    <h2>8. Minors’ privacy</h2>
+    <p>MonkeyAI is intended primarily for businesses and adults. Minors should use it with the consent and guidance of a parent or guardian. If we discover that we collected information without valid consent, we will handle it as required by law.</p>
+  </section>
+
+  <section id="cookies">
+    <h2>9. Cookies, sessions, and logs</h2>
+    <p>The website, official demo, and related client apps may use cookies, local storage, session identifiers, and operational logs to keep you signed in, maintain security, improve performance, and analyze how the service operates. You can manage these through your browser or device settings. Some features may be affected by your settings.</p>
+  </section>
+
+  <section id="updates">
+    <h2>10. Policy updates and contact information</h2>
+    <p>We update this policy as the service or legal requirements change. We notify you of material changes on the website, through in-product notices, or by other reasonable means.</p>
+    <p>If you have a question, comment, or request about this policy or our handling of personal information, contact us through the <a href="https://www.chaitin.cn/en/" target="_blank" rel="noopener noreferrer">Chaitin Technology website</a> or the <a href="https://www.baizhi.cloud/" target="_blank" rel="noopener noreferrer">Baizhi Cloud</a>.</p>
+  </section>
+</EnglishLegalPage>

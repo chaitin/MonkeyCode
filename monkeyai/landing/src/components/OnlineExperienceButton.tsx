@@ -1,4 +1,5 @@
 import { translator, type Messages } from "@/i18n/translate"
+import { demoServerURL } from "@/i18n/landing-content"
 import { useRef, useState } from "react"
 import { ArrowUpRight, Download, MonitorPlay, Settings2, X } from "lucide-react"
 import { Dialog } from "radix-ui"
@@ -6,10 +7,7 @@ import { ClipboardFeedback, useClipboardFeedback } from "@/components/ClipboardF
 import { Button, ButtonLink, type ButtonProps } from "@/components/ui/button"
 import "@/styles/online-experience.css"
 
-const demoServerURL = "https://demo.work.baizhi.cloud/"
-const demoAdminURL = "https://admin.demo.work.baizhi.cloud/"
-
-type Props = Pick<ButtonProps, "size" | "className"> & { messages: Messages; home: string }
+type Props = Pick<ButtonProps, "size" | "className"> & { messages: Messages; home: string; demoAdmin: string }
 type CopyFieldProps = {
   copyLabel: string
   label: string
@@ -32,7 +30,7 @@ function CopyField({ copyLabel, label, value, onCopy }: CopyFieldProps) {
   )
 }
 
-export function OnlineExperienceButton({ size = "md", className, messages, home }: Props) {
+export function OnlineExperienceButton({ size = "md", className, messages, home, demoAdmin }: Props) {
   const t = translator(messages)
   const [open, setOpen] = useState(false)
   const feedback = useClipboardFeedback(messages)
@@ -114,14 +112,14 @@ export function OnlineExperienceButton({ size = "md", className, messages, home 
               <div className="experience-server experience-admin-server">
                 <span className="experience-server-label">{t("管理后台地址")}</span>
                 <div className="experience-server-address">
-                  <CopyField copyLabel={t("复制")} label={t("管理后台地址")} value={demoAdminURL} onCopy={copyField} />
+                  <CopyField copyLabel={t("复制")} label={t("管理后台地址")} value={demoAdmin} onCopy={copyField} />
                 </div>
               </div>
               <dl className="experience-account">
                 <div><dt>{t("账号")}</dt><dd><CopyField copyLabel={t("复制")} label={t("账号")} value="admin@baizhi.cloud" onCopy={copyField} /></dd></div>
                 <div><dt>{t("密码")}</dt><dd><CopyField copyLabel={t("复制")} label={t("密码")} value="work.baizhi.cloud" onCopy={copyField} /></dd></div>
               </dl>
-              <ButtonLink href={demoAdminURL} target="_blank" rel="noopener noreferrer" variant="outline" className="experience-option-action">
+              <ButtonLink href={demoAdmin} target="_blank" rel="noopener noreferrer" variant="outline" className="experience-option-action">
                 <span>{t("查看管理后台")}</span>
                 <ArrowUpRight aria-hidden="true" />
               </ButtonLink>

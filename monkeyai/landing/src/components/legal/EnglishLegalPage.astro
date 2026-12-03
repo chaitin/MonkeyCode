@@ -1,0 +1,42 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import LegalNav from '../LegalNav.astro';
+import { ActionButton } from '../ActionButton';
+
+interface Props {
+  title: string;
+  description: string;
+  sections: string[][];
+  effectiveDate?: string;
+}
+
+const { title, description, sections, effectiveDate } = Astro.props;
+const document = Astro.params.document;
+const isServiceAgreement = document === 'user-service';
+const home = import.meta.env.BASE_URL + 'en/';
+const backLink = isServiceAgreement ? home : home + 'user-service/';
+const backLabel = isServiceAgreement ? 'Back to homepage' : 'Back to Service Agreement';
+---
+
+<BaseLayout title={title + ' | MonkeyAI'} description={description} pathname={`/${document}/`} type="article" bodyClass="page-legal">
+  <main id="main-content" class="legal-page">
+    <article class:list={['container legal-content legal-document', isServiceAgreement && 'user-service-document']}>
+      <div class="legal-body">
+        <LegalNav label={title + ' navigation'} sections={sections} />
+        <div class="legal-main">
+          <header class="legal-header">
+            <div class="legal-title-row">
+              <h1>MonkeyAI {title}</h1>
+              <ActionButton client:load href={backLink} label={backLabel} icon="arrow-left" variant="outline" />
+            </div>
+            <slot name="lead" />
+            {effectiveDate && <p class="legal-updated">Effective and last updated {effectiveDate}</p>}
+          </header>
+          <div class="legal-sections">
+            <slot />
+          </div>
+        </div>
+      </div>
+    </article>
+  </main>
+</BaseLayout>

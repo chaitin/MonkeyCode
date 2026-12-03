@@ -2,12 +2,12 @@ import { translator, type Messages } from "@/i18n/translate"
 import { ButtonLink } from "@/components/ui/button"
 import { OnlineExperienceButton } from "@/components/OnlineExperienceButton"
 
-export function HeaderActions({ messages, home }: { messages: Messages; home: string }) {
+export function HeaderActions({ messages, home, github, demoAdmin }: { messages: Messages; home: string; github: string; demoAdmin: string }) {
   const t = translator(messages)
   return (
     <nav className="header-actions" aria-label={t("快捷入口")}>
       <ButtonLink variant="outline" className="header-github"
-        href="https://github.com/chaitin/monkeycode"
+        href={github}
         target="_blank"
         rel="noopener noreferrer"
         aria-label={t("GitHub 源码")}
@@ -17,7 +17,7 @@ export function HeaderActions({ messages, home }: { messages: Messages; home: st
         </svg>
         <span className="header-github-label">GitHub</span>
       </ButtonLink>
-      <OnlineExperienceButton messages={messages} home={home} className="header-online" />
+      <OnlineExperienceButton messages={messages} home={home} demoAdmin={demoAdmin} className="header-online" />
     </nav>
   )
 }

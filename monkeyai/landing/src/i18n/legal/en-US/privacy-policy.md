@@ -1,6 +1,6 @@
 Effective and last updated: September 4, 2026.
 
-This policy covers the MonkeyAI website, official online demo and associated clients operated by Beijing Chaitin Technology Co., Ltd. MonkeyAI is an open-source messaging tool that connects messages, knowledge and tasks, integrates agents into team workflows and can be deployed on an organization’s own infrastructure.
+This policy covers the MonkeyAI website, official online demo and associated clients operated by Beijing Chaitin Technology Co., Ltd. MonkeyAI is an open-source AI workspace for teams that connects messages, knowledge and tasks, integrates agents into team workflows and can be deployed on an organization’s own infrastructure.
 
 ## 1. Information we collect
 

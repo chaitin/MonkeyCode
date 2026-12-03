@@ -1,6 +1,6 @@
 Stand und Inkrafttreten: 4. September 2026.
 
-Diese Richtlinie gilt für die Website von MonkeyAI, die offizielle Online-Demo und die zugehörigen Clients, betrieben von Beijing Chaitin Technology Co., Ltd. Der quelloffene Messenger verbindet Nachrichten, Wissen und Aufgaben, bindet KI-Agenten in die Teamarbeit ein und lässt sich auf eigener Infrastruktur betreiben.
+Diese Richtlinie gilt für die Website von MonkeyAI, die offizielle Online-Demo und die zugehörigen Clients, betrieben von Beijing Chaitin Technology Co., Ltd. Der quelloffene KI-Arbeitsbereich für Teams verbindet Nachrichten, Wissen und Aufgaben, bindet KI-Agenten in die Teamarbeit ein und lässt sich auf eigener Infrastruktur betreiben.
 
 ## 1. Welche Informationen wir erheben
 

@@ -10,7 +10,7 @@ import { EASE_OUT } from "@/lib/ease";
 export type BouncyAccordionItem = {
   id: string;
   title: string;
-  description: string;
+  description: ReactNode;
   icon?: ReactNode;
 };
 

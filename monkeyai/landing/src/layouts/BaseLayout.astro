@@ -1,6 +1,6 @@
 ---
 import { pageCopy } from '../i18n/page';
-const { t } = pageCopy(Astro.params.lang);
+const { t, isGlobal } = pageCopy(Astro.params.lang);
 import '../styles/global.css';
 import '../styles/site.css';
 import '../styles/legal.css';
@@ -47,7 +47,7 @@ const hasValidGaId = /^G-[A-Z0-9]+$/.test(gaId);
 ---
 
 <!doctype html>
-<html lang={language.code} dir={language.code === 'ar' ? 'rtl' : 'ltr'} data-language-root={!language.path && (isHome || pathname === '/app-link/scan/') ? pathname : undefined}>
+<html data-edition={isGlobal ? 'global' : undefined} lang={language.code} dir={language.code === 'ar' ? 'rtl' : 'ltr'} data-language-root={!language.path && (isHome || pathname === '/app-link/scan/') ? pathname : undefined}>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -103,7 +103,7 @@ const hasValidGaId = /^G-[A-Z0-9]+$/.test(gaId);
   </head>
   <body class:list={['site-theme', bodyClass]}>
     <a class="skip-link" href="#main-content">{t("跳到主要内容")}</a>
-    <SiteTopbar pathname={pathname} />
+    <SiteTopbar pathname={pathname} isHome={isHome} />
     <slot />
     {showFooter && <SiteFooter />}
     {language.code === 'zh-CN' && <script is:inline defer src="https://work.docs.baizhi.cloud/widget-bot.js"></script>}

@@ -1,6 +1,6 @@
 Entrée en vigueur et dernière mise à jour : 4 septembre 2026.
 
-Bienvenue sur MonkeyAI, messagerie collaborative développée et publiée en code source ouvert par Beijing Chaitin Technology Co., Ltd. Elle relie messages, connaissances et tâches et intègre les agents au travail des équipes. Vous pouvez utiliser la démonstration officielle, les clients ou votre propre infrastructure. Lisez cet accord avant utilisation.
+Bienvenue sur MonkeyAI, espace de travail IA pour les équipes, développé et publié en open source par Beijing Chaitin Technology Co., Ltd. Il relie messages, connaissances et tâches et intègre les agents au travail des équipes. Vous pouvez utiliser la démonstration officielle, les clients ou votre propre infrastructure. Lisez cet accord avant utilisation.
 
 ## 1. Acceptation et champ d’application
 En visitant le site, utilisant la démonstration, créant un compte, rejoignant un espace, téléchargeant un client, déployant ou utilisant le logiciel, vous reconnaissez avoir lu, compris et accepté cet accord et la [politique de confidentialité](../privacy-policy/). En cas de désaccord, cessez d’utiliser les fonctions concernées. Si vous représentez une organisation, vous confirmez être légalement habilité à accepter en son nom. Ses administrateurs peuvent configurer membres, autorisations, applications et accès aux données selon ses besoins.

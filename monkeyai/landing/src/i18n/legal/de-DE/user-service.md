@@ -1,4 +1,4 @@
-Willkommen bei MonkeyAI. Der quelloffene Messenger verbindet Nachrichten, Wissen und Aufgaben und integriert KI-Agenten als digitale Mitarbeiter, die im Team mitarbeiten und Aufgaben ausführen. Bei Problemen helfen die folgenden Antworten und unser Support bei der Fehlersuche und Lösung.
+Willkommen bei MonkeyAI. Der quelloffene KI-Arbeitsbereich für Teams verbindet Nachrichten, Wissen und Aufgaben und integriert KI-Agenten als digitale Mitarbeiter, die im Team mitarbeiten und Aufgaben ausführen. Bei Problemen helfen die folgenden Antworten und unser Support bei der Fehlersuche und Lösung.
 
 ## 1. Kontakt
 
@@ -52,5 +52,5 @@ Verwenden Sie für einen stabileren Betrieb eine unterstützte iOS- oder iPadOS-
 
 - App: MonkeyAI. Entwickler und Betreiber: Beijing Chaitin Technology Co., Ltd.
 - Support: [changzhi.li@chaitin.com](mailto:changzhi.li@chaitin.com).
-- Offizielle Website: [jiying.chat](https://jiying.chat/).
+- Offizielle Website: [work.baizhi.cloud/en/](https://work.baizhi.cloud/en/).
 - Letzte Aktualisierung: August 2026.

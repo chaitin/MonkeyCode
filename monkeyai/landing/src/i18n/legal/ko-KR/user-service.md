@@ -1,4 +1,4 @@
-MonkeyAI를 이용해 주셔서 감사합니다. 이 오픈 소스 메신저는 메시지, 지식 및 작업을 연결하여 에이전트가 팀 협업과 업무 수행에 참여할 수 있게 합니다. 이용에 문제가 있다면 자주 묻는 질문을 확인하거나 지원팀으로 연락하세요. 문제 진단과 해결을 돕겠습니다.
+MonkeyAI를 이용해 주셔서 감사합니다. MonkeyAI는 팀을 위한 오픈 소스 AI 작업 공간으로, 메시지, 지식 및 작업을 연결하여 에이전트가 팀 협업과 업무 수행에 참여할 수 있게 합니다. 이용에 문제가 있다면 자주 묻는 질문을 확인하거나 지원팀으로 연락하세요. 문제 진단과 해결을 돕겠습니다.
 
 ## 1. 문의처
 
@@ -54,5 +54,5 @@ iPhone 또는 iPad에서 **설정 → 알림 → MonkeyAI**로 이동해 알림�
 - 앱 이름: MonkeyAI
 - 개발 및 운영: 베이징 창팅과기유한공사(北京长亭科技有限公司)
 - 지원 이메일: [changzhi.li@chaitin.com](mailto:changzhi.li@chaitin.com)
-- 공식 웹사이트: [https://jiying.chat/](https://jiying.chat/)
+- 공식 웹사이트: [https://work.baizhi.cloud/en/](https://work.baizhi.cloud/en/)
 - 최종 개정: 2026년 8월
