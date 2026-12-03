@@ -47,7 +47,7 @@ const legalBase = isGlobal ? import.meta.env.BASE_URL + 'en/' : home;
       {links.docs && <a href={links.docs} target="_blank" rel="noopener noreferrer">{t("产品文档")}</a>}
       <a href={home + 'blog/'}>{t("博客")}</a>
       <a href={links.github} target="_blank" rel="noopener noreferrer">{t("GitHub 仓库")}</a>
-      <a href="https://www.baizhi.cloud/" target="_blank" rel="noopener noreferrer">{t("长亭百智云")}</a>
+      <a href={isGlobal ? "https://baizhi.cloud/" : "https://www.baizhi.cloud/"} target="_blank" rel="noopener noreferrer">{t("长亭百智云")}</a>
     </div>
     <div class="footer-column">
       <h2>{t("关于我们")}</h2>
