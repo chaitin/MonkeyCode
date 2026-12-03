@@ -752,3 +752,11 @@ user 搜索条件过长	The user search query is too long.
 解析生图配置: %w	Could not parse image settings: %w
 解析视频积分: %w	Could not parse video pricing: %w
 解析视频配置: %w	Could not parse video settings: %w
+知识库视觉模型未配置	The knowledge base vision model is not configured.
+知识库向量模型未配置	The knowledge base embedding model is not configured.
+知识库视觉模型已停用	The knowledge base vision model is disabled.
+知识库向量模型已停用	The knowledge base embedding model is disabled.
+知识库图片解析服务不可用	The knowledge base image parsing service is unavailable.
+知识库视觉模型不支持图片解析，请检查视觉模型配置	The knowledge base vision model does not support image parsing. Check its configuration.
+知识库视觉模型调用失败或响应过大，请检查视觉模型配置及图片大小限制	The knowledge base vision model request failed or its response was too large. Check the vision model configuration and image size limits.
+知识库视觉模型未完成图片解析或拒绝了请求	The knowledge base vision model did not finish parsing the image or refused the request.

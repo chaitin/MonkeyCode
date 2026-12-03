@@ -79,7 +79,7 @@ function DocumentEditorPage({
   const readOnly = !loaded?.writable
   const contentReadOnly = readOnly || loaded?.document.content_editable !== true
   const sourceEditor = ["txt", "html", "svg", "csv"].includes(loaded?.document.file_type ?? "")
-  const imageDocument = Boolean(loaded?.document.has_original && ["jpg", "png"].includes(loaded.document.file_type ?? ""))
+  const imageDocument = Boolean(loaded?.document.has_original && ["jpg", "png", "webp"].includes(loaded.document.file_type ?? ""))
   const previewable = ["html", "svg"].includes(loaded?.document.file_type ?? "")
   const preview = useMemo(() => {
     if (!previewable) return ""
@@ -144,7 +144,7 @@ function DocumentEditorPage({
         )
       )
         throw new LocalizedError("pages.knowledgeBases.imageUploadInvalid", t("pages.knowledgeBases.imageUploadInvalid"))
-      if (!file.size || file.size > 32 * 1024 * 1024)
+      if (!file.size || file.size > 100 * 1024 * 1024)
         throw new LocalizedError("pages.knowledgeBases.imageUploadTooLarge", t("pages.knowledgeBases.imageUploadTooLarge"))
       const form = new FormData()
       form.append("file", file)
@@ -261,7 +261,7 @@ function DocumentEditorPage({
           </span>
         )}
         {loaded?.document.has_original && <Button variant="outline" render={<a href={`${path}/file/detail`} download />}>{t("pages.knowledgeBases.downloadOriginal")}</Button>}
-        {loaded?.document.has_original && ["pdf", "jpg", "png"].includes(loaded.document.file_type ?? "") && <Button variant="outline" render={<a href={`${path}/file/detail?preview=true`} target="_blank" rel="noopener noreferrer" />}>{t("pages.knowledgeBases.previewOriginal")}</Button>}
+        {loaded?.document.has_original && ["pdf", "jpg", "png", "webp"].includes(loaded.document.file_type ?? "") && <Button variant="outline" render={<a href={`${path}/file/detail?preview=true`} target="_blank" rel="noopener noreferrer" />}>{t("pages.knowledgeBases.previewOriginal")}</Button>}
         {loaded?.writable && (
           <Button
             loading={saving}
@@ -290,7 +290,7 @@ function DocumentEditorPage({
               <div data-kb-image-preview className="flex min-h-0 min-w-0 items-center justify-center overflow-auto rounded-md border p-4">
                 <img src={`${path}/file/detail?preview=true`} alt={loaded.document.title} className="h-full w-full object-contain" />
               </div>
-              <div data-kb-image-description className="min-h-0 min-w-0 overflow-hidden">
+              <div data-kb-image-description className="min-h-0 min-w-0 overflow-hidden [&_.codeblock-toolbar]:hidden [&_.codeblock-wrapper_code]:!pt-3">
                 <MarkdownEditor key={path} value={content} readOnly={contentReadOnly || saving} onChange={setContent} onSave={() => void save()} onImageUpload={uploadImage} />
               </div>
             </div>

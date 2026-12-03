@@ -5,7 +5,7 @@ const signal = () => new AbortController().signal
 const item = (name) => ({ file: new File(['data'], name), parentID: null, stage: 'uploading' })
 
 test('retry after losing the first image upload response reuses its upload key', async () => {
-  const state = item('photo.png'); state.modelID = 'vision'
+  const state = item('photo.png')
   const keys = []
   const request = async (_, init) => {
     keys.push(init.body.get('upload_key'))
@@ -20,8 +20,11 @@ test('retry after losing the first image upload response reuses its upload key',
 
 test('reject unsupported files and invalid image parameters before upload', async () => {
   assert.throws(() => validateKnowledgeFile({ name: 'old.DOC', size: 2 }), /importUnsupported/)
-  assert.throws(() => validateKnowledgeFile({ name: 'a.pdf', size: 33 * 1024 * 1024 }), /importSize/)
-  await assert.rejects(importKnowledgeFile(item('a.png'), '/imports', async () => { throw Error('unexpected') }, signal(), () => {}), /imageModelRequired/)
+  for (const name of ['a.pdf', 'a.png']) validateKnowledgeFile({ name, size: 100 * 1024 * 1024 })
+  assert.throws(() => validateKnowledgeFile({ name: 'a.pdf', size: 100 * 1024 * 1024 + 1 }), /importSize/)
+  assert.throws(() => validateKnowledgeFile({ name: 'a.png', size: 100 * 1024 * 1024 + 1 }), /importSize/)
+  assert.throws(() => validateKnowledgeFile({ name: 'a.txt', size: 16 * 1024 * 1024 + 1 }), /importSize/)
+  await importKnowledgeFile(item('a.png'), '/imports', async (_, init) => { assert.equal(init.body.get('model_id'), null); return {status: 'completed', document_id: 'configured-vision'} }, signal(), () => {})
 })
 for (const ext of ['txt', 'html', 'csv']) test(`${ext} is saved by upload without body roundtrip`, async () => {
   const state = item(`file.${ext}`); state.parentID = 'folder'; const calls = []
@@ -84,16 +87,16 @@ test('abort while pending stops further queries', async () => {
   }, controller.signal, () => {}, 1), { name: 'AbortError' })
   assert.equal(queries, 1)
 })
-test('images send model on upload and never automatically replay a paid failure', async () => {
-  const state = item('photo.JPEG'); state.modelID = 'vision'; let calls = 0
+test('images omit model ID on upload and never automatically replay a failed parse', async () => {
+  const state = item('photo.JPEG'); let calls = 0
   await assert.rejects(importKnowledgeFile(state, '/imports', async (path, init) => {
-    calls++; assert.equal(path, '/imports/upload'); assert.equal(init.body.get('model_id'), 'vision')
+    calls++; assert.equal(path, '/imports/upload'); assert.equal(init.body.get('model_id'), null)
     return { status: 'failed', error: 'provider failed', retryable: true, import_context: 'original', file_type: 'jpg' }
   }, signal(), () => {}, 1), /provider failed/)
   assert.equal(calls, 1); assert.equal(state.upload.import_context, 'original')
 })
 test('image retry checks saved document before re-parsing', async () => {
-  const state = item('photo.png'); state.modelID = 'vision'; state.upload = { import_context: 'original', file_type: 'png' }
+  const state = item('photo.png'); state.upload = { import_context: 'original', file_type: 'png' }
   await importKnowledgeFile(state, '/imports', async path => {
     assert.equal(path, '/imports/result'); return { exists: true, document_id: 'already-saved' }
   }, signal(), () => {})
@@ -168,4 +171,12 @@ test('local timeout retains original identity for reconciliation', async () => {
     return { exists: true, document_id: 'committed' }
   }, signal(), () => {})
   assert.equal(state.documentID, 'committed')
+})
+
+test('WebP uses image upload without a model ID', async () => {
+  await importKnowledgeFile(item('photo.WEBP'), '/imports', async (path, init) => {
+    assert.equal(path, '/imports/upload')
+    assert.equal(init.body.get('model_id'), null)
+    return {status: 'completed', document_id: 'webp'}
+  }, signal(), () => {})
 })

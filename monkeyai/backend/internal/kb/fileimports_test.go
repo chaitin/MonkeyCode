@@ -1,7 +1,9 @@
 package kb
 
 import (
+	"bytes"
 	"context"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -149,5 +151,71 @@ func TestCSVImportIsDirectAndEditable(t *testing.T) {
 
 	if _, _, err = s.fileImportOperation(ctx, c, "list", fileImportInput{}); err == nil {
 		t.Fatal("CSV sent to conversion")
+	}
+}
+
+func TestImportMultipartSizeBoundary(t *testing.T) {
+	for _, size := range []int{0, 1024, 1025} {
+		body, kind := mcpFileBody(t, "source.pdf", bytes.Repeat([]byte("x"), size))
+		request := httptest.NewRequest("POST", "/", body)
+		request.Header.Set("Content-Type", kind)
+		_, data, err := readImportMultipartLimit(httptest.NewRecorder(), request, 1024)
+		if size == 1024 {
+			if err != nil || len(data) != size {
+				t.Fatalf("boundary rejected: %v", err)
+			}
+		} else if err == nil {
+			t.Fatalf("invalid size %d accepted", size)
+		}
+	}
+	// An over-limit chunked request must be bounded by actual bytes, not its header.
+	body, kind := mcpFileBody(t, "source.pdf", bytes.Repeat([]byte("x"), (64<<10)+1025))
+	request := httptest.NewRequest("POST", "/", body)
+	request.ContentLength = -1
+	request.Header.Set("Content-Type", kind)
+	if _, _, err := readImportMultipartLimit(httptest.NewRecorder(), request, 1024); err == nil {
+		t.Fatal("oversized chunked upload accepted")
+	}
+	request = httptest.NewRequest("POST", "/", nil)
+	request.ContentLength = importFileLimit + (64 << 10) + 1
+	if _, _, err := readImportMultipart(httptest.NewRecorder(), request); err == nil {
+		t.Fatal("over-limit Content-Length accepted")
+	}
+}
+
+func TestImportMultipartAbovePreviousLimit(t *testing.T) {
+	// Exercise the real spill-to-disk path above the previous 32 MiB ceiling.
+	original := bytes.Repeat([]byte("x"), 33<<20)
+	body, kind := mcpFileBody(t, "large.pdf", original)
+	request := httptest.NewRequest("POST", "/", body)
+	request.Header.Set("Content-Type", kind)
+	_, got, err := readImportMultipart(httptest.NewRecorder(), request)
+	if err != nil || !bytes.Equal(got, original) {
+		t.Fatalf("large upload changed or rejected: %v", err)
+	}
+	if importFileLimit != 100<<20 {
+		t.Fatal("unexpected original size limit")
+	}
+	// Parsing temp files must have been removed even after the bytes were returned.
+	if f, err := request.MultipartForm.File["file"][0].Open(); err == nil {
+		f.Close()
+		t.Fatal("multipart temporary file was not removed")
+	}
+}
+
+func TestLargeImageUploadAndReadback(t *testing.T) {
+	data := make([]byte, imageUploadLimit+1)
+	copy(data, avatarImage(t, "png"))
+	name, _, err := readContentImage(data[:imageUploadLimit])
+	if err != nil {
+		t.Fatalf("100 MiB image rejected: %v", err)
+	}
+	service := NewService(nil, nil).WithStorage(&avatarStorage{files: map[string][]byte{assetObjectKey("book", name): data[:imageUploadLimit]}})
+	got, _, err := service.readAsset(t.Context(), "book", name)
+	if err != nil || !bytes.Equal(got, data[:imageUploadLimit]) {
+		t.Fatalf("image readback: %v", err)
+	}
+	if _, _, err := readContentImage(data); err == nil {
+		t.Fatal("oversized image accepted")
 	}
 }

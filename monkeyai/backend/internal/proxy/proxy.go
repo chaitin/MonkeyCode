@@ -164,7 +164,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // ServeKnowledgeImage is used only for server-built vision requests, never registered as a route.
 func (p *Proxy) ServeKnowledgeImage(w http.ResponseWriter, r *http.Request) {
-	const encodedImageLimit = ((32<<20 + 2) / 3) * 4
+	const encodedImageLimit = ((100<<20 + 2) / 3) * 4
 	p.serveHTTP(w, r, encodedImageLimit+(64<<10))
 }
 

@@ -183,13 +183,13 @@ func (s *Service) ListAccessibleDocuments(ctx context.Context, userID, kbID stri
 		return DocumentPage{}, err
 	}
 	if strings.TrimSpace(filter.Query) == "" && strings.TrimSpace(filter.Status) == "" && strings.TrimSpace(filter.SourceType) == "" && filter.Page == 0 && filter.PageSize == 0 {
-		tree := publicDocumentTree(buildDocumentTree(items))
+		tree := s.agentDocumentTree(buildDocumentTree(items))
 		return DocumentPage{Items: tree, TotalCount: len(tree), Page: 1, PageSize: len(tree)}, nil
 	}
-	return filterDocumentPage(items, filter)
+	return s.filterDocumentPage(items, filter)
 }
 
-func filterDocumentPage(items []resource.Object, filter DocumentListFilter) (DocumentPage, error) {
+func (s *Service) filterDocumentPage(items []resource.Object, filter DocumentListFilter) (DocumentPage, error) {
 	normalized, err := normalizeDocumentListFilter(filter)
 	if err != nil {
 		return DocumentPage{}, err
@@ -211,7 +211,7 @@ func filterDocumentPage(items []resource.Object, filter DocumentListFilter) (Doc
 	selected := resource.PageSlice(filtered, normalized.Page, normalized.PageSize)
 	out := make([]resource.Object, 0, len(selected))
 	for _, item := range selected {
-		out = append(out, publicDocumentSummary(item))
+		out = append(out, s.agentDocumentSummary(item))
 	}
 	return DocumentPage{
 		Items:      out,
@@ -698,28 +698,17 @@ func (s *Service) restudyDocument(ctx context.Context, id, actor string) (resour
 		return nil, err
 	}
 	modelID, dimension := embeddingBindingTarget(binding.EmbeddingModelID, binding.EmbeddingDimension)
-	if documentHasChunks(document) {
-		if modelID == "" || dimension <= 0 {
-			if err = queries.SetKbDocumentLexicallyLearned(ctx, id); err != nil {
-				return nil, err
-			}
-		} else {
-			revision, err := queries.SetKbDocumentVectorLearning(ctx, id)
-			if err != nil {
-				return nil, err
-			}
-			if err = createKbDocumentJob(ctx, queries, document.String("kb_id"), id, OperationRebuildVector, revision, modelID, dimension); err != nil {
-				return nil, err
-			}
-		}
-	} else {
-		revision, err := queries.SetKbDocumentPending(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		if err = createKbDocumentJob(ctx, queries, document.String("kb_id"), id, OperationRelearn, revision, modelID, dimension); err != nil {
-			return nil, err
-		}
+	// Explicit restudy rebuilds from source, including image descriptions and
+	// chunk boundaries. Model lifecycle jobs still reuse existing chunks.
+	if err = queries.DeleteKbChunksByDocument(ctx, id); err != nil {
+		return nil, err
+	}
+	revision, err := queries.SetKbDocumentPending(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err = createKbDocumentJob(ctx, queries, document.String("kb_id"), id, OperationRelearn, revision, modelID, dimension); err != nil {
+		return nil, err
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return nil, err
@@ -762,7 +751,7 @@ func (s *Service) SearchLearnedWithResponse(ctx context.Context, userID string, 
 	} else {
 		normalized.KbIDs = ids
 	}
-	return s.searchWithPermissionRecheck(ctx, userID, accessible, normalized)
+	return s.searchWithPermissionRecheck(ctx, userID, accessible, normalized, true)
 }
 
 func (s *Service) SearchWithResponse(ctx context.Context, userID string, input SearchInput) (SearchResponse, error) {
@@ -770,7 +759,7 @@ func (s *Service) SearchWithResponse(ctx context.Context, userID string, input S
 	if err != nil {
 		return SearchResponse{}, err
 	}
-	return s.searchWithPermissionRecheck(ctx, userID, accessible, input)
+	return s.searchWithPermissionRecheck(ctx, userID, accessible, input, false)
 }
 
 func normalizeSearchInput(input SearchInput) (SearchInput, error) {
@@ -790,7 +779,7 @@ func normalizeSearchInput(input SearchInput) (SearchInput, error) {
 	}
 	for _, typ := range input.FileTypes {
 		if !imageFileType(typ) {
-			return SearchInput{}, resource.Invalid("file_types 仅支持 jpg、png")
+			return SearchInput{}, resource.Invalid("file_types 仅支持 jpg、png、webp")
 		}
 	}
 	input.FileTypes = uniqueStrings(input.FileTypes)
@@ -803,7 +792,7 @@ func learnedKBIDs(items []resource.Object) []string {
 	ids := make([]string, 0, len(items))
 	for _, item := range items {
 		id := item.String("id")
-		if id == "" || objectInt64(item["learned_count"]) <= 0 {
+		if id == "" || objectInt64(item["indexed_count"]) <= 0 {
 			continue
 		}
 		ids = append(ids, id)
