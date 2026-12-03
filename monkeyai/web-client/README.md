@@ -1,6 +1,6 @@
 # MonkeyAI Web Client
 
-这个工程负责浏览器里的 Client 工作台、设备连接与会话。源码、依赖锁、样式和静态资源都在本目录内。登录页、授权页和管理后台仍在老 web 工程；生产部署尚未切换。
+这个工程负责浏览器里的 Client 工作台、设备连接与会话。源码、依赖锁、样式和静态资源都在本目录内。登录页、授权页和管理后台仍在老 web 工程。
 
 在本目录使用与原工程相同的 Node 和 pnpm 10.12.4：
 
@@ -39,4 +39,14 @@ pnpm install --frozen-lockfile && MONKEYAI_DEV_CLIENT_URL=http://localhost:5174 
 
 ## 测试服务器与生产部署
 
-双 Vite 只用于本地源码联调。测试服务器和生产环境采用相同的部署方案：两个工程分别构建，将产物放进同一个前端镜像，由同一个 Nginx 容器提供页面，不运行 Vite。当前分支尚未接入这一步，不能直接用现有镜像部署新 Client。
+双 Vite 只用于本地源码联调。发布时，`web/dist/` 放进静态根目录，`web-client/dist/` 放进其 `client/` 子目录。仍使用原 `admin` 前端镜像和静态容器，不新增服务；API、OAuth 和设备 WebSocket 沿用入口网关的原代理。
+
+仅在本机构建镜像，不上传或切换服务（从仓库根目录执行）：
+
+```sh
+make -C monkeyai image-admin ADMIN_IMAGE=monkeyai-admin:split-check
+```
+
+若要先在本机检查静态分流，可运行 `docker run --rm -p 127.0.0.1:8180:8080 monkeyai-admin:split-check`。在另一个终端检查，`/client`、`/client/`、设备深链和 `/client/oauth/callback` 应与 `/client/index.html` 返回同一份 HTML；`/admin/`、`/client-login`、`/device` 应与 `/index.html` 相同；不存在的 `/client/assets/missing.js` 应返回 404。该静态容器不包含后端，完整登录与 OAuth 需经测试站点网关验收。
+
+部署沿用维护者自己的脚本。若脚本直接调用 `docker buildx build`，从 `monkeyai/` 目录构建时保留 `./web` 为主上下文，并传入 `--build-context web-client=./web-client`；使用 `make image-admin` 则已包含该参数。
