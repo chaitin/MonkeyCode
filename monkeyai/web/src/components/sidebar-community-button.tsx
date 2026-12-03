@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
-export function CommunityButton() {
+export function SidebarCommunityButton() {
   const { t, i18n } = useTranslation()
   const language = i18n.resolvedLanguage ?? i18n.language
   if (language === "zh-CN" || language === "zh-TW") {
