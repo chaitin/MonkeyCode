@@ -10,6 +10,22 @@ import (
 	"time"
 )
 
+const backfillReportingFacts = `-- name: BackfillReportingFacts :one
+SELECT reporting_advance(100,$1::text,$2::boolean)::integer AS advanced
+`
+
+type BackfillReportingFactsParams struct {
+	InitialAdmin string
+	Standalone   bool
+}
+
+func (q *Queries) BackfillReportingFacts(ctx context.Context, arg BackfillReportingFactsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, backfillReportingFacts, arg.InitialAdmin, arg.Standalone)
+	var advanced int32
+	err := row.Scan(&advanced)
+	return advanced, err
+}
+
 const calibrateTurnCounts = `-- name: CalibrateTurnCounts :one
 SELECT session_calibrate_turn_counts(100)::integer
 `
@@ -157,6 +173,15 @@ func (q *Queries) DeleteModelCalls(ctx context.Context, dollar_1 []string) error
 	return err
 }
 
+const deleteObservedLegacyTurns = `-- name: DeleteObservedLegacyTurns :exec
+SELECT reporting_purge_legacy($1::uuid[])
+`
+
+func (q *Queries) DeleteObservedLegacyTurns(ctx context.Context, dollar_1 []string) error {
+	_, err := q.db.Exec(ctx, deleteObservedLegacyTurns, dollar_1)
+	return err
+}
+
 const deleteSkillEvents = `-- name: DeleteSkillEvents :exec
 DELETE FROM session_skill_events WHERE session_id=ANY($1::uuid[])
 `
@@ -216,7 +241,7 @@ func (q *Queries) EnsureTurnMonths(ctx context.Context, atTime time.Time) (bool,
 
 const getParent = `-- name: GetParent :one
 SELECT jsonb_build_object('owner',owner_user_id,'parent',parent_session_id,'purged',purged_at,'deleted',deleted_at) AS data
-FROM sessions WHERE id = $1::uuid
+FROM sessions WHERE id = $1::uuid FOR NO KEY UPDATE
 `
 
 func (q *Queries) GetParent(ctx context.Context, dollar_1 string) ([]byte, error) {
@@ -332,7 +357,7 @@ SELECT jsonb_build_object(
  'turn_index',t.turn_index,'started_at',t.started_at,'ended_at',ended_at,
  'stop_reason',stop_reason,'facts_version',facts_version,
  'resources_snapshot_id',resources_snapshot_id,'error_code',error_code
-) AS data FROM session_turn_times($1::uuid) AS k(turn_index,started_at) CROSS JOIN LATERAL (SELECT t.session_id, t.turn_index, t.facts_version, t.report_hash, t.input_seq, t.started_at, t.ended_at, t.received_at, t.stop_reason, t.error_code, t.recovered, t.model_id, t.thinking_enabled, t.thinking_effort, t.resources_snapshot_id, t.client_version, t.engine_version, t.input_tokens, t.output_tokens, t.cache_creation_input_tokens, t.cache_read_input_tokens, t.subagent_input_tokens, t.subagent_output_tokens, t.subagent_cache_creation_input_tokens, t.subagent_cache_read_input_tokens, t.context_used, t.context_window, t.input_kind, t.input_client_type, t.input_machine_id, t.command_skill_id, t.attachments, t.canvas_nodes, t.steers, t.files_created, t.files_updated, t.files_deleted, t.compactions, t.permissions_asked, t.permissions_allowed, t.permissions_denied, t.truncated, t.input_text, t.input_text_truncated, t.title, t.title_source FROM session_turns t WHERE t.session_id=$1::uuid AND t.turn_index=k.turn_index AND t.started_at=k.started_at OFFSET 0) t ORDER BY t.turn_index
+) AS data FROM session_turn_times($1::uuid) AS k(turn_index,started_at) CROSS JOIN LATERAL (SELECT t.session_id, t.turn_index, t.facts_version, t.report_hash, t.input_seq, t.started_at, t.ended_at, t.received_at, t.stop_reason, t.error_code, t.recovered, t.model_id, t.thinking_enabled, t.thinking_effort, t.resources_snapshot_id, t.client_version, t.engine_version, t.input_tokens, t.output_tokens, t.cache_creation_input_tokens, t.cache_read_input_tokens, t.subagent_input_tokens, t.subagent_output_tokens, t.subagent_cache_creation_input_tokens, t.subagent_cache_read_input_tokens, t.context_used, t.context_window, t.input_kind, t.input_client_type, t.input_machine_id, t.command_skill_id, t.attachments, t.canvas_nodes, t.steers, t.files_created, t.files_updated, t.files_deleted, t.compactions, t.permissions_asked, t.permissions_allowed, t.permissions_denied, t.truncated, t.input_text, t.input_text_truncated, t.title, t.title_source, t.expert_id, t.expert_known, t.snapshot_covered_types, t.usage_covered_types FROM session_turns t WHERE t.session_id=$1::uuid AND t.turn_index=k.turn_index AND t.started_at=k.started_at OFFSET 0) t ORDER BY t.turn_index
 `
 
 func (q *Queries) ListTurnFacts(ctx context.Context, dollar_1 string) ([][]byte, error) {
@@ -403,6 +428,28 @@ func (q *Queries) LockFamily(ctx context.Context, dollar_1 string) ([]string, er
 	return items, nil
 }
 
+const lockPurgeActor = `-- name: LockPurgeActor :one
+SELECT id FROM users WHERE id=$1::uuid FOR KEY SHARE
+`
+
+func (q *Queries) LockPurgeActor(ctx context.Context, dollar_1 string) (string, error) {
+	row := q.db.QueryRow(ctx, lockPurgeActor, dollar_1)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const lockPurgeTarget = `-- name: LockPurgeTarget :one
+SELECT parent_session_id FROM sessions WHERE id=$1::uuid FOR UPDATE
+`
+
+func (q *Queries) LockPurgeTarget(ctx context.Context, dollar_1 string) (*string, error) {
+	row := q.db.QueryRow(ctx, lockPurgeTarget, dollar_1)
+	var parent_session_id *string
+	err := row.Scan(&parent_session_id)
+	return parent_session_id, err
+}
+
 const lockReportingUser = `-- name: LockReportingUser :one
 SELECT id::text FROM users WHERE id = $1::uuid FOR NO KEY UPDATE
 `
@@ -433,6 +480,20 @@ func (q *Queries) LockSession(ctx context.Context, dollar_1 string) ([]byte, err
 	var data []byte
 	err := row.Scan(&data)
 	return data, err
+}
+
+const projectTurnSkills = `-- name: ProjectTurnSkills :exec
+SELECT reporting_project_skills($1::uuid,$2::integer)
+`
+
+type ProjectTurnSkillsParams struct {
+	Column1 string
+	Column2 int32
+}
+
+func (q *Queries) ProjectTurnSkills(ctx context.Context, arg ProjectTurnSkillsParams) error {
+	_, err := q.db.Exec(ctx, projectTurnSkills, arg.Column1, arg.Column2)
+	return err
 }
 
 const purgeSessions = `-- name: PurgeSessions :exec
@@ -469,8 +530,53 @@ func (q *Queries) RecomputeSession(ctx context.Context, payload []byte) error {
 	return err
 }
 
+const renewReportingLease = `-- name: RenewReportingLease :exec
+INSERT INTO reporting_writer_leases(plane,expires_at) VALUES($1,clock_timestamp()+interval '2 minutes')
+ON CONFLICT(plane) DO UPDATE SET expires_at=excluded.expires_at
+`
+
+func (q *Queries) RenewReportingLease(ctx context.Context, plane string) error {
+	_, err := q.db.Exec(ctx, renewReportingLease, plane)
+	return err
+}
+
+const resolveReportedExpert = `-- name: ResolveReportedExpert :one
+SELECT coalesce(reporting_catalog_resource('expert',$1::text)::text,'')::text AS id
+`
+
+func (q *Queries) ResolveReportedExpert(ctx context.Context, dollar_1 string) (string, error) {
+	row := q.db.QueryRow(ctx, resolveReportedExpert, dollar_1)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
+const saveActualUsage = `-- name: SaveActualUsage :exec
+INSERT INTO session_turn_resource_usage(session_id,turn_index,resource_type,resource_id,use_count) VALUES($1::uuid,$2::integer,$3::text,$4::uuid,$5::integer)
+`
+
+type SaveActualUsageParams struct {
+	SessionID  string
+	TurnIndex  int32
+	Kind       string
+	ResourceID string
+	Uses       int32
+}
+
+func (q *Queries) SaveActualUsage(ctx context.Context, arg SaveActualUsageParams) error {
+	_, err := q.db.Exec(ctx, saveActualUsage,
+		arg.SessionID,
+		arg.TurnIndex,
+		arg.Kind,
+		arg.ResourceID,
+		arg.Uses,
+	)
+	return err
+}
+
 const saveSession = `-- name: SaveSession :exec
 UPDATE sessions SET
+ machine_id=CASE WHEN device_id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN device_id::uuid END,
  title=COALESCE($1::jsonb->>'title',title),
  title_source=COALESCE($1::jsonb->>'title_source',title_source),
  session_type=$1::jsonb->>'session_type',
@@ -521,7 +627,7 @@ func (q *Queries) SaveSnapshot(ctx context.Context, payload []byte) error {
 
 const saveSnapshotItem = `-- name: SaveSnapshotItem :exec
 INSERT INTO session_resource_snapshot_items
-SELECT (jsonb_populate_record(NULL::session_resource_snapshot_items,$1::jsonb)).*
+SELECT (jsonb_populate_record(NULL::session_resource_snapshot_items,$1::jsonb || jsonb_build_object('catalog_resource_id',reporting_catalog_resource($1::jsonb->>'kind',$1::jsonb->>'resource_id')))).*
 ON CONFLICT (session_id,snapshot_id,resource_id) DO NOTHING
 `
 
@@ -547,6 +653,31 @@ SELECT (jsonb_populate_record(NULL::session_turns,$1::jsonb)).*
 
 func (q *Queries) SaveTurn(ctx context.Context, payload []byte) error {
 	_, err := q.db.Exec(ctx, saveTurn, payload)
+	return err
+}
+
+const saveTurnContent = `-- name: SaveTurnContent :exec
+INSERT INTO session_turn_content(session_id,turn_index,input_text,input_text_truncated,title,title_source) VALUES($1,$2,$3,$4,$5,$6)
+`
+
+type SaveTurnContentParams struct {
+	SessionID          string
+	TurnIndex          int32
+	InputText          *string
+	InputTextTruncated bool
+	Title              *string
+	TitleSource        *string
+}
+
+func (q *Queries) SaveTurnContent(ctx context.Context, arg SaveTurnContentParams) error {
+	_, err := q.db.Exec(ctx, saveTurnContent,
+		arg.SessionID,
+		arg.TurnIndex,
+		arg.InputText,
+		arg.InputTextTruncated,
+		arg.Title,
+		arg.TitleSource,
+	)
 	return err
 }
 
@@ -703,6 +834,23 @@ func (q *Queries) TakeReportingRateLimit(ctx context.Context, arg TakeReportingR
 	var request_count int32
 	err := row.Scan(&request_count)
 	return request_count, err
+}
+
+const usageCatalogItem = `-- name: UsageCatalogItem :one
+SELECT jsonb_build_object('id',id,'ownership_type',ownership_type,'owner_user_id',owner_user_id,'enabled',enabled) FROM knowledge_bases WHERE $1::text='knowledge_base' AND id=$2::uuid
+UNION ALL SELECT jsonb_build_object('id',id,'ownership_type',ownership_type,'owner_user_id',owner_user_id,'enabled',enabled) FROM rules WHERE $1::text='rule' AND id=$2::uuid AND deleted_at IS NULL
+`
+
+type UsageCatalogItemParams struct {
+	Kind string
+	ID   string
+}
+
+func (q *Queries) UsageCatalogItem(ctx context.Context, arg UsageCatalogItemParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, usageCatalogItem, arg.Kind, arg.ID)
+	var jsonb_build_object []byte
+	err := row.Scan(&jsonb_build_object)
+	return jsonb_build_object, err
 }
 
 const verifySessionHost = `-- name: VerifySessionHost :exec

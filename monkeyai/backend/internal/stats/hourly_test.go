@@ -62,6 +62,32 @@ func assertHourlyOverview(t *testing.T, s *Service) {
 		t.Fatal(distribution)
 	}
 	delete(actual, "message_distribution")
+	delete(actual, "message_distributions")
+	hours := actual["hours"].([]any)
+	if len(hours) < 24 || len(hours) > 25 {
+		t.Fatalf("滚动窗口小时桶数错误: %d", len(hours))
+	}
+	for _, key := range []string{"model_calls", "input_tokens", "output_tokens"} {
+		var total float64
+		for _, item := range hours {
+			total += item.(map[string]any)[key].(float64)
+		}
+		if total != expected["last_24h"].(map[string]any)[key].(float64) {
+			t.Fatalf("小时汇总与原始明细不一致: %s", key)
+		}
+	}
+	delete(actual, "hours")
+	prior := actual["previous_usage"].(map[string]any)["1"].(map[string]any)
+	for _, key := range []string{"model_calls", "input_tokens", "output_tokens"} {
+		v := prior[key]
+		if v == nil {
+			v = float64(0)
+		}
+		if v != expected["previous_24h"].(map[string]any)[key] {
+			t.Fatalf("上期口径不一致：%s", key)
+		}
+	}
+	delete(actual, "previous_usage")
 	if !reflect.DeepEqual(actual, expected) {
 		t.Fatalf("汇总接口改变统计口径\nactual=%v\nexpected=%v", actual, expected)
 	}

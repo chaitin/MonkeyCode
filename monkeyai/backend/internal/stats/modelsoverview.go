@@ -12,6 +12,10 @@ import (
 )
 
 func (s *Service) modelsOverview(w http.ResponseWriter, r *http.Request, scope memberscope.Scope) {
+	block, ok := readBlock(w, r, "usage", "quality", "distribution")
+	if !ok {
+		return
+	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	if r.URL.RawQuery != "" {
 		resource.Fail(r.Context(), w, resource.Invalid("模型总览不支持查询参数"))
@@ -25,7 +29,7 @@ func (s *Service) modelsOverview(w http.ResponseWriter, r *http.Request, scope m
 		return
 	}
 	defer rollbackStats(ctx, tx, "models_overview")
-	out, err := resource.DecodeObject(sqlc.New(tx).ReportingModelsOverview(ctx, sqlc.ReportingModelsOverviewParams{At: s.now().UTC(), VisibleUsers: scope.IDs()}))
+	out, err := resource.DecodeObject(sqlc.New(tx).ReportingModelsOverview(ctx, sqlc.ReportingModelsOverviewParams{Block: block, At: s.now().UTC(), VisibleUsers: scope.IDs()}))
 	if err != nil {
 		resource.Fail(r.Context(), w, err)
 		return

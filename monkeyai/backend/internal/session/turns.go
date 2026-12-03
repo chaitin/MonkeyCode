@@ -59,7 +59,8 @@ func (s *Service) postTurns(w http.ResponseWriter, r *http.Request) {
 		resource.Fail(r.Context(), w, err)
 		return
 	}
-	if err := s.checkReporting(r.Context()); err != nil {
+	content, err := s.reportingContent(r.Context())
+	if err != nil {
 		resource.Fail(r.Context(), w, err)
 		return
 	}
@@ -90,6 +91,12 @@ func (s *Service) postTurns(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		resource.Fail(r.Context(), w, err)
 		return
+	}
+	if !content {
+		for i := range preparedTurns {
+			t := &preparedTurns[i].input
+			t.Title, t.TitleSource, t.Input.Text, t.Input.TextTruncated = nil, nil, nil, nil
+		}
 	}
 
 	tx, err := s.begin(r.Context())
@@ -305,7 +312,43 @@ func prepareTurn(in turnInput, batchFacts *int32) (preparedTurn, error) {
 	if facts == nil || *facts <= 0 {
 		return preparedTurn{}, invalidState("facts_version 必填且必须为正数")
 	}
+	if len(in.ExpertID) > 0 && string(in.ExpertID) != "null" {
+		var key string
+		if json.Unmarshal(in.ExpertID, &key) != nil || !validText(key, 256, true) {
+			return preparedTurn{}, invalidState("逐轮专家标识无效")
+		}
+	}
+	if len(in.CoveredTypes) > 0 {
+		seen := map[string]bool{}
+		for _, kind := range in.CoveredTypes {
+			if *facts < 2 || seen[kind] || !contains([]string{"skill", "expert", "rule", "connector", "knowledge_base"}, kind) {
+				return preparedTurn{}, invalidState("资源快照覆盖类型无效")
+			}
+			seen[kind] = true
+		}
+	}
+	if len(in.ResourceUsage) > 0 {
+		if *facts < 2 || len(in.ResourceUsage) > 200 {
+			return preparedTurn{}, invalidState("资源用量超限或版本不符")
+		}
+		seen := map[turnResourceKey]bool{}
+		for _, r := range in.ResourceUsage {
+			k := turnResourceKey{r.Kind, strings.ToLower(r.ID)}
+			if !validUUID(r.ID) || (r.Kind != "rule" && r.Kind != "knowledge_base") || r.Count < 1 || r.Count > 10000 || (r.Kind == "rule" && r.Count != 1) || seen[k] {
+				return preparedTurn{}, invalidState("逐轮资源用量无效")
+			}
+			seen[k] = true
+		}
+	}
 	hash, err := turnHash(in, *facts)
+	if len(in.UsageCoverage) > 2 || (len(in.UsageCoverage) > 0 && *facts < 2) {
+		return preparedTurn{}, invalidState("实际用量覆盖类型无效")
+	}
+	for i, k := range in.UsageCoverage {
+		if (k != "knowledge_base" && k != "rule") || (i > 0 && k == in.UsageCoverage[0]) {
+			return preparedTurn{}, invalidState("实际用量覆盖类型无效")
+		}
+	}
 	if err != nil {
 		return preparedTurn{}, err
 	}
@@ -480,6 +523,9 @@ func (s *Service) applyBatch(ctx context.Context, tx pgx.Tx, sessionID string, r
 		if err := insertTurn(ctx, tx, sessionID, turn); err != nil {
 			return 0, 0, err
 		}
+		if err := saveResourceUsage(ctx, tx, row.OwnerUserID, sessionID, turn.input); err != nil {
+			return 0, 0, err
+		}
 	}
 	if err := s.recompute(ctx, tx, sessionID, row.AckedTurn); err != nil {
 		return 0, 0, err
@@ -579,8 +625,26 @@ func ensureSnapshot(ctx context.Context, tx pgx.Tx, sessionID, snapshotID string
 func insertTurn(ctx context.Context, tx pgx.Tx, sessionID string, prepared preparedTurn) error {
 	in := prepared.input
 	q := sqlc.New(tx)
+	var expert *string
+	known := string(in.ExpertID) == "null"
+	if len(in.ExpertID) > 0 && !known {
+		var key string
+		if err := json.Unmarshal(in.ExpertID, &key); err != nil {
+			return err
+		}
+		id, err := q.ResolveReportedExpert(ctx, key)
+		if err != nil {
+			return err
+		}
+		if id != "" {
+			expert = &id
+			known = true
+		}
+	}
 	payload, err := json.Marshal(resource.Object{
-		"session_id": sessionID, "turn_index": in.TurnIndex, "facts_version": prepared.facts,
+		"expert_id": expert, "expert_known": known, "snapshot_covered_types": in.CoveredTypes,
+		"usage_covered_types": in.UsageCoverage,
+		"session_id":          sessionID, "turn_index": in.TurnIndex, "facts_version": prepared.facts,
 		"report_hash": fmt.Sprintf(`\x%x`, prepared.hash), "input_seq": in.InputSeq,
 		"started_at": in.StartedAt.Time, "ended_at": in.EndedAt.Time, "received_at": time.Now().UTC(),
 		"stop_reason": in.StopReason, "error_code": in.ErrorCode, "recovered": in.Recovered,
@@ -644,6 +708,14 @@ func insertTurn(ctx context.Context, tx pgx.Tx, sessionID string, prepared prepa
 		if err := q.SaveSkillEvent(ctx, payload); err != nil {
 			return err
 		}
+	}
+	if in.Input.Text != nil || boolValue(in.Input.TextTruncated) || in.Title != nil || in.TitleSource != nil {
+		if err := q.SaveTurnContent(ctx, sqlc.SaveTurnContentParams{SessionID: sessionID, TurnIndex: in.TurnIndex, InputText: in.Input.Text, InputTextTruncated: boolValue(in.Input.TextTruncated), Title: in.Title, TitleSource: in.TitleSource}); err != nil {
+			return err
+		}
+	}
+	if len(in.SkillEvents) > 0 {
+		return q.ProjectTurnSkills(ctx, sqlc.ProjectTurnSkillsParams{Column1: sessionID, Column2: in.TurnIndex})
 	}
 	return nil
 }

@@ -1,4 +1,9 @@
-import { useEffect, useId, useMemo, useState } from "react"
+import { StatSkeleton } from "@/components/statistics-skeleton"
+import { statsColor } from "@/components/statistics-palette"
+import { StatisticsMetricCard } from "@/components/statistics-metric-card"
+import { StatisticsBarChart } from "@/components/statistics-bar-chart"
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react"
+import { MetricComparison } from "@/components/metric-comparison"
 import { Link, useSearchParams } from "react-router-dom"
 import { useTranslation } from "react-i18next"
 import {
@@ -6,7 +11,6 @@ import {
   AiChat02Icon,
   Coins01Icon,
   DocumentValidationIcon,
-  Loading03Icon,
   Task01Icon,
   User02Icon,
   UserAdd01Icon,
@@ -15,7 +19,9 @@ import {
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 
 import { MemberActivityHeatmap } from "@/components/member-activity-heatmap"
+import { StatisticsTimeRange } from "@/components/statistics-time-range"
 import {
+  MemberActivityChart,
   MemberUsageDepthChart,
   MemberMessageRanking,
 } from "@/components/member-usage-depth-examples"
@@ -34,6 +40,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { BlockStatus } from "@/components/statistics-block"
 import { useStatistics } from "@/hooks/use-statistics"
 import type { MemberAnalysis, MemberOverview } from "@/lib/statistics"
 import { CONSOLE_ROUTES } from "@/lib/routes"
@@ -97,92 +104,35 @@ function OverviewMetric({
   value: string
   note: string
   icon: IconSvgElement
-  comparison?: { current?: number; previous?: number; periodLabel: string }
+  comparison?: ReactNode
   qualifier?: string
   loading: boolean
   textClassName?: string
   to?: string
 }) {
-  const { t } = useTranslation()
   return (
-    <Card
-      className="min-w-0 gap-2 bg-muted/40 p-2 shadow-none ring-1 ring-border/70"
-      role="group"
-      aria-label={qualifier ? `${title} · ${qualifier}` : title}
-    >
-      <CardHeader className="flex min-h-7 flex-row items-center gap-3 px-3 py-0">
-        <HugeiconsIcon
-          icon={icon}
-          className="shrink-0 text-muted-foreground"
-          size={16}
-          strokeWidth={1.75}
-        />
-        <CardTitle className="min-w-0 flex-1 font-mono text-sm font-medium uppercase tracking-wide text-muted-foreground">
-          {title}
-        </CardTitle>
-        {qualifier && (
-          <span className="ms-auto shrink-0 font-mono text-xs text-muted-foreground/70">
-            {qualifier}
-          </span>
-        )}
-      </CardHeader>
-      <CardContent
-        className={cn(
-          "group/metric-body min-h-20 flex-1 flex-row items-center gap-3 rounded-xl border border-border/60 bg-card p-5",
-          loading ? "justify-center" : "justify-between",
-          to && "relative cursor-pointer"
-        )}
-        aria-busy={loading}
-      >
-        {loading ? (
-          <span
-            role="status"
-            aria-label={t("statistics.loading")}
-            className="inline-flex items-center justify-center text-muted-foreground"
-          >
-            <HugeiconsIcon
-              icon={Loading03Icon}
-              className="animate-spin motion-reduce:animate-none"
-              size={20}
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-          </span>
-        ) : (
-          <>
-            <p
-              className={cn(
-                "min-w-0 break-words text-2xl font-medium tabular-nums tracking-tight",
-                textClassName
-              )}
-              title={`${value} · ${note}`}
-            >
-              {to ? (
-                <Link
-                  to={to}
-                  aria-label={title}
-                  className="absolute inset-0 flex items-center rounded-xl p-5 outline-none transition-colors focus-visible:text-teal-600 focus-visible:ring-2 focus-visible:ring-teal-500/50 group-hover/metric-body:text-teal-600 dark:focus-visible:text-teal-400 dark:group-hover/metric-body:text-teal-400"
-                >
-                  {value}
-                </Link>
-              ) : (
-                value
-              )}
-            </p>
-            {comparison && (
-              <StatisticsPeriodComparison
-                {...comparison}
-                translationKey={`${key}.comparison`}
-              />
-            )}
-          </>
-        )}
-      </CardContent>
-    </Card>
+    <StatisticsMetricCard
+      label={title}
+      accessibleLabel={qualifier ? title + " · " + qualifier : title}
+      value={value}
+      icon={icon}
+      period={qualifier}
+      hint={value + " · " + note}
+      valueClassName={textClassName}
+      to={to}
+      loading={loading}
+      comparison={comparison}
+    />
   )
 }
 
-function MemberUsageDetails({ userID }: { userID: string }) {
+function MemberUsageDetails({
+  userID,
+  days,
+}: {
+  userID: string
+  days: number
+}) {
   const { t, i18n } = useTranslation()
   const [now, setNow] = useState(() => Date.now())
   const locale = i18n.resolvedLanguage ?? i18n.language
@@ -195,7 +145,7 @@ function MemberUsageDetails({ userID }: { userID: string }) {
     return () => window.clearInterval(timer)
   }, [])
   const request = useStatistics<MemberAnalysis>(
-    `/api/admin/v1/statistics/session-reporting/members/${encodeURIComponent(userID)}`
+    `/api/admin/v1/statistics/session-reporting/members/${encodeURIComponent(userID)}?token_days=${days}`
   )
   const number = new Intl.NumberFormat(i18n.language)
   const dateTime = new Intl.DateTimeFormat(i18n.language, {
@@ -203,18 +153,7 @@ function MemberUsageDetails({ userID }: { userID: string }) {
     timeZone: "Asia/Shanghai",
   })
   if (request.loading)
-    return (
-      <div
-        className="flex min-h-96 items-center justify-center"
-        role="status"
-        aria-label={t("statistics.loading")}
-      >
-        <HugeiconsIcon
-          icon={Loading03Icon}
-          className="size-5 animate-spin text-muted-foreground motion-reduce:animate-none"
-        />
-      </div>
-    )
+    return <StatSkeleton shape="rows" label={t("statistics.loading")} />
   if (!request.data)
     return (
       <div className="flex min-h-96 flex-col items-center justify-center gap-3">
@@ -232,6 +171,7 @@ function MemberUsageDetails({ userID }: { userID: string }) {
     created_resources: createdResources,
     recent_tasks: recent,
     activity,
+    token_trend: tokenTrend,
   } = request.data
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -275,9 +215,7 @@ function MemberUsageDetails({ userID }: { userID: string }) {
             icon={detailMetricIcons[metric]}
             to={`${detailMetricRoutes[metric]}?${new URLSearchParams({ user_id: member.id })}`}
             textClassName={
-              metric === "credits"
-                ? "text-amber-600 dark:text-amber-400"
-                : undefined
+              metric === "credits" ? "text-[var(--stat-primary)]" : undefined
             }
             loading={false}
           />
@@ -341,6 +279,36 @@ function MemberUsageDetails({ userID }: { userID: string }) {
           </div>
         </CardContent>
       </Card>
+      <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+        {(
+          [
+            ["input_tokens", "inputTokens", statsColor.input],
+            ["output_tokens", "outputTokens", statsColor.output],
+          ] as const
+        ).map(([field, key, color]) => {
+          const label = t("pages.realtimeStatus.metrics." + key)
+          return (
+            <Card
+              key={field}
+              role="figure"
+              aria-label={label}
+              className="min-w-0 gap-4 p-5"
+            >
+              <CardHeader className="flex items-center justify-between gap-2 px-0">
+                <CardTitle>{label}</CardTitle>
+                <span className="text-xs text-muted-foreground">
+                  {days === 1 ? "近 24 小时" : "近 " + days + " 天"}
+                </span>
+              </CardHeader>
+              <StatisticsBarChart
+                className="h-48"
+                data={tokenTrend}
+                series={[{ key: field, label, color }]}
+              />
+            </Card>
+          )
+        })}
+      </div>
       <MemberActivityHeatmap
         userID={member.id}
         days={activity.days}
@@ -348,7 +316,8 @@ function MemberUsageDetails({ userID }: { userID: string }) {
       />
       {summary.tasks === 0 &&
         summary.conversations === 0 &&
-        Number(summary.credits) === 0 && (
+        Number(summary.credits) === 0 &&
+        !tokenTrend.some((p) => p.input_tokens || p.output_tokens) && (
           <div className="flex min-h-60 flex-col items-center justify-center gap-2 text-center">
             <HugeiconsIcon
               icon={Activity01Icon}
@@ -450,12 +419,22 @@ export function MemberAnalysisPage({
   overviewOnly?: boolean
 }) {
   const { t, i18n } = useTranslation()
+  const [days, setDays] = useState(30)
+  const period = days === 1 ? "近 24 小时" : "近 " + days + " 天"
   const {
     data: overview,
     loading,
     error,
+    reload,
   } = useStatistics<MemberOverview>(
-    "/api/admin/v1/statistics/session-reporting/members/overview"
+    "/api/admin/v1/statistics/session-reporting/members/overview" +
+      (overviewOnly ? "" : "?block=activity&days=" + days)
+  )
+  const depth = useStatistics<Pick<MemberOverview, "message_depth">>(
+    "/api/admin/v1/statistics/session-reporting/members/overview?block=depth&days=" +
+      days,
+    0,
+    { enabled: !overviewOnly, retryAction: false }
   )
   const overviewTrends = useMemo(
     () => ({
@@ -489,6 +468,7 @@ export function MemberAnalysisPage({
   const previous7Days = overview?.previous_7d.active_members
   const active24Hours = overview?.last_24h.active_members
   const previous24Hours = overview?.previous_24h.active_members
+  const newMembers = overview?.days.reduce((sum, p) => sum + p.new_members, 0)
   const number = new Intl.NumberFormat(i18n.language, {
     maximumFractionDigits: 1,
   })
@@ -498,10 +478,18 @@ export function MemberAnalysisPage({
     <section
       className={cn(
         "flex min-w-0 flex-col gap-5",
-        !overviewOnly && "flex-1 p-4 pt-0"
+        !overviewOnly &&
+          "mx-auto w-full max-w-[1600px] flex-1 px-4 py-5 sm:px-6"
       )}
       aria-label={t(`${key}.title`)}
     >
+      {!overviewOnly && (
+        <header className="flex items-center justify-between gap-3">
+          <h2 className="text-base font-semibold">成员概览</h2>
+          <StatisticsTimeRange days={days} onChange={setDays} />
+        </header>
+      )}
+      {error && <BlockStatus label="成员概览" error={error} reload={reload} />}
       <div
         className="grid gap-5 md:grid-cols-2 lg:grid-cols-3"
         aria-label={t(`${key}.overview`)}
@@ -515,70 +503,134 @@ export function MemberAnalysisPage({
         />
         <OverviewMetric
           title={t(`${key}.activeMembers`)}
-          qualifier={t("pages.realtimeStatus.ranges.7d")}
-          value={formatCount(active7Days)}
+          qualifier={
+            overviewOnly ? t("pages.realtimeStatus.ranges.7d") : period
+          }
+          value={formatCount(
+            overviewOnly ? active7Days : overview?.selected_active
+          )}
           loading={loading}
-          note={t(`${key}.activeMembers7DaysNote`)}
-          comparison={{
-            current: active7Days,
-            previous: previous7Days,
-            periodLabel: t(`${key}.previous7Days`),
-          }}
+          note={
+            overviewOnly
+              ? t(`${key}.activeMembers7DaysNote`)
+              : "所选时段有消息记录的去重成员数"
+          }
+          comparison={
+            overviewOnly ? (
+              <StatisticsPeriodComparison
+                current={active7Days}
+                previous={previous7Days}
+                periodLabel={t(`${key}.previous7Days`)}
+                translationKey={key + ".comparison"}
+              />
+            ) : (
+              overview && (
+                <MetricComparison
+                  value={overview.selected_active}
+                  prior={overview.previous_activity?.active_members}
+                  days={days}
+                />
+              )
+            )
+          }
           icon={User02Icon}
         />
-        <OverviewMetric
-          title={t(`${key}.activeMembers`)}
-          qualifier={t("pages.realtimeStatus.period24h")}
-          value={formatCount(active24Hours)}
-          loading={loading}
-          note={t(`${key}.activeMembers24HoursNote`)}
-          comparison={{
-            current: active24Hours,
-            previous: previous24Hours,
-            periodLabel: t(`${key}.previous24Hours`),
-          }}
-          icon={Activity01Icon}
-        />
-      </div>
-      <div className="grid gap-5 lg:grid-cols-2">
-        <div className={overviewOnly ? "contents" : "grid min-w-0 gap-5"}>
-          <StatisticsTrendCard
+        {!overviewOnly ? (
+          <OverviewMetric
+            title="新增成员"
+            qualifier={period}
+            value={formatCount(newMembers)}
+            comparison={
+              newMembers !== undefined && (
+                <MetricComparison
+                  value={newMembers}
+                  prior={overview?.previous_activity?.new_members}
+                  days={days}
+                />
+              )
+            }
+            note="所选时段内注册的成员数"
             icon={UserAdd01Icon}
-            title={t("pages.realtimeStatus.newUsersTrend")}
-            periodLabel={t("pages.realtimeStatus.period90d")}
-            points={overviewTrends.newUsers}
             loading={loading}
-            color="var(--color-orange-500)"
-            barClassName="fill-orange-500"
           />
-          <StatisticsTrendCard
-            icon={User02Icon}
-            title={t("pages.realtimeStatus.activeUsersTrend")}
-            periodLabel={t("pages.realtimeStatus.period90d")}
-            points={overviewTrends.activeUsers}
+        ) : (
+          <OverviewMetric
+            title={t(`${key}.activeMembers`)}
+            qualifier={t("pages.realtimeStatus.period24h")}
+            value={formatCount(active24Hours)}
             loading={loading}
-            color="var(--color-orange-400)"
-            barClassName="fill-orange-400"
+            note={t(`${key}.activeMembers24HoursNote`)}
+            comparison={
+              <StatisticsPeriodComparison
+                current={active24Hours}
+                previous={previous24Hours}
+                periodLabel={t(`${key}.previous24Hours`)}
+                translationKey={key + ".comparison"}
+              />
+            }
+            icon={Activity01Icon}
           />
-          {!overviewOnly && (
-            <MemberUsageDepthChart
-              data={overview?.message_depth}
+        )}
+      </div>
+      <div
+        className={cn(
+          "grid gap-5",
+          overviewOnly
+            ? "lg:grid-cols-2"
+            : "items-start lg:grid-cols-[minmax(0,1fr)_clamp(20rem,36%,30rem)] lg:items-stretch"
+        )}
+      >
+        <div className={overviewOnly ? "contents" : "grid min-w-0 gap-5"}>
+          {overviewOnly ? (
+            <>
+              <StatisticsTrendCard
+                icon={UserAdd01Icon}
+                title={t("pages.realtimeStatus.newUsersTrend")}
+                periodLabel={t("pages.realtimeStatus.period90d")}
+                points={overviewTrends.newUsers}
+                loading={loading}
+                color={statsColor.new}
+              />
+              <StatisticsTrendCard
+                icon={User02Icon}
+                title={t("pages.realtimeStatus.activeUsersTrend")}
+                periodLabel={t("pages.realtimeStatus.period90d")}
+                points={overviewTrends.activeUsers}
+                loading={loading}
+                color={statsColor.active}
+              />
+            </>
+          ) : (
+            <MemberActivityChart
+              period={period}
+              rows={overview?.days ?? []}
               loading={loading}
             />
           )}
+          {!overviewOnly &&
+            (depth.error ? (
+              <BlockStatus label="成员消息量分布" {...depth} />
+            ) : (
+              <MemberUsageDepthChart
+                period={period}
+                data={depth.data?.message_depth}
+                loading={depth.loading}
+              />
+            ))}
         </div>
         {!overviewOnly && (
           <MemberMessageRanking
-            data={overview?.message_depth}
-            loading={loading}
-            error={error}
+            period={period}
+            data={depth.data?.message_depth}
+            loading={depth.loading}
+            error={depth.error}
           />
         )}
       </div>
       {!overviewOnly && (
         <Card
           id="member-details"
-          className="min-w-0 flex-1 gap-2 bg-muted/40 p-2 shadow-none ring-1 ring-border/70"
+          className="min-w-0 flex-1 gap-4 rounded-2xl bg-card p-5 shadow-none ring-1 ring-border"
         >
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4 px-3 py-0">
             <CardTitle className="min-w-0" role="heading" aria-level={2}>
@@ -590,11 +642,15 @@ export function MemberAnalysisPage({
               onSelect={selectMember}
             />
           </CardHeader>
-          <CardContent className="min-w-0 flex-1 rounded-xl border border-border/60 bg-card p-4">
+          <CardContent className="min-w-0 flex-1 p-0">
             {selectedID ? (
-              <MemberUsageDetails key={selectedID} userID={selectedID} />
+              <MemberUsageDetails
+                key={selectedID}
+                userID={selectedID}
+                days={days}
+              />
             ) : (
-              <div className="flex min-h-96 flex-1 flex-col items-center justify-center gap-3 px-4 text-center">
+              <div className="flex min-h-40 flex-1 flex-col items-center justify-center gap-3 px-4 text-center">
                 <div className="mb-1 flex size-14 items-center justify-center rounded-full bg-muted">
                   <HugeiconsIcon
                     icon={User02Icon}

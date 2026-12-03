@@ -179,6 +179,7 @@ FROM
     experts t
 WHERE
     id = $1
+    AND t.origin <> 'builtin'
     AND deleted_at IS NULL
 `
 
@@ -251,6 +252,7 @@ FROM
     experts t
 WHERE
     deleted_at IS NULL
+    AND t.origin <> 'builtin'
 ORDER BY
     lower(name),
     id
@@ -373,6 +375,7 @@ FROM
     experts t
 WHERE
     id = $1
+    AND t.origin <> 'builtin'
     AND deleted_at IS NULL
 FOR UPDATE
 `
@@ -425,6 +428,7 @@ FROM
     experts t
 WHERE
     deleted_at IS NULL
+    AND t.origin <> 'builtin'
     AND ($1::jsonb ->> 'ownership' = ''
         OR t.ownership_type = $1::jsonb ->> 'ownership')
     AND (strpos(lower(name), lower($1::jsonb ->> 'search')) > 0

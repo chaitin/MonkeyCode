@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react"
+import { useContext, useEffect, useId, useMemo, useRef, useState } from "react"
+import { StatisticsGroup } from "@/components/statistics-group"
 import { Combobox } from "@base-ui/react/combobox"
 import {
   Cancel01Icon,
@@ -56,9 +57,15 @@ export function UserSearch({
 }: UserSearchProps) {
   const { t } = useTranslation()
   const { user } = useAuth()
+  const group = useContext(StatisticsGroup)?.value ?? null
+  const lookupPath =
+    group === null
+      ? "/api/admin/v1/users"
+      : "/api/admin/v1/statistics/member-candidates"
   const showDeleted = includeDeleted && user?.role === "admin"
   const lookupParams =
     (managed ? "&scope=managed" : "") +
+    (group ? "&scope_group_id=" + encodeURIComponent(group) : "") +
     (showDeleted ? "&include_deleted=true" : "")
   const lookupKey = JSON.stringify([user?.id, user?.role, lookupParams])
   const generatedID = useId()
@@ -103,7 +110,7 @@ export function UserSearch({
     if (users || !userID || resolvedUser?.id === userID) return
     const controller = new AbortController()
     void api<Result>(
-      `/api/admin/v1/users?id=${encodeURIComponent(userID)}${lookupParams}`,
+      `${lookupPath}?id=${encodeURIComponent(userID)}${lookupParams}`,
       { signal: controller.signal }
     )
       .then((data) => {
@@ -114,14 +121,14 @@ export function UserSearch({
         /* The UUID remains usable if its display lookup fails. */
       })
     return () => controller.abort()
-  }, [userID, resolvedUser?.id, users, lookupParams, lookupKey])
+  }, [userID, resolvedUser?.id, users, lookupPath, lookupParams, lookupKey])
 
   useEffect(() => {
     if (users || !open) return
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
       void api<Result>(
-        `/api/admin/v1/users?q=${encodeURIComponent(term)}&limit=20${lookupParams}`,
+        `${lookupPath}?q=${encodeURIComponent(term)}&limit=20${lookupParams}`,
         { signal: controller.signal }
       )
         .then((data) => {
@@ -142,7 +149,7 @@ export function UserSearch({
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [open, term, requestKey, users, lookupParams])
+  }, [open, term, requestKey, users, lookupParams, lookupPath])
 
   const current = users
     ? {

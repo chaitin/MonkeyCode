@@ -4,6 +4,7 @@ package memberscope
 import "net/http"
 
 type Scope struct {
+	group  string
 	all    bool
 	viewer string
 	ids    []string
@@ -23,6 +24,10 @@ func (s Scope) IDs() []string {
 	return s.ids
 }
 func (s Scope) Viewer() string { return s.viewer }
+func (s Scope) ForGroup(group string, ids []string) Scope {
+	return Scope{viewer: s.viewer, group: group, ids: ids}
+}
+func (s Scope) Group() string { return s.group }
 
 type Handler func(http.ResponseWriter, *http.Request, Scope)
 type Get func(string, Handler)
