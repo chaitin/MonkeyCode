@@ -417,7 +417,7 @@ SELECT
 FROM
     models
 WHERE
-    deleted_at IS NULL
+    deleted_at IS NULL AND kind <> 'embedding'
     AND ($1::text = ''
         OR ownership_type = $1::text)
 ORDER BY
@@ -619,7 +619,7 @@ func (q *Queries) LockOwned(ctx context.Context, arg LockOwnedParams) (string, e
 const pageModels = `-- name: PageModels :many
 SELECT id, ownership_type, owner_user_id, model_id, display_name, protocol, base_url, api_key, advanced_config, credit_multiplier, enabled, created_at, updated_at, deleted_at, kind, provider, provider_options, image_config, image_pricing, video_config, video_pricing, proxy_id, embedding_config
 FROM models
-WHERE deleted_at IS NULL
+WHERE deleted_at IS NULL AND kind <> 'embedding'
     AND ($1::jsonb ->> 'ownership' = ''
         OR ownership_type = $1::jsonb ->> 'ownership')
     AND (strpos(lower(display_name), lower($1::jsonb ->> 'search')) > 0

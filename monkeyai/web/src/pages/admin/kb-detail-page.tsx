@@ -62,7 +62,6 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import {
@@ -143,19 +142,7 @@ export default function KbDetailPage() {
   const [documentMode, setDocumentMode] = useState<KbDocumentSource>("text")
   const [documentSaving, setDocumentSaving] = useState(false)
   const [fileImports, setFileImports] = useState<FileImport[]>([])
-  const [hasSelectedImage, setHasSelectedImage] = useState(false)
-  const [imageModels, setImageModels] = useState<{ id: string; display_name: string }[]>([])
-  const [imageModelID, setImageModelID] = useState("")
-  const [imageModelsError, setImageModelsError] = useState("")
   const importsRef = useRef<FileImport[]>([])
-  useEffect(() => {
-    if (!documentDialogOpen || documentMode !== "file") return
-    const controller = new AbortController()
-    api<{ items: { id: string; display_name: string }[] }>(`${base}/kb/${kbId}/imports/models`, { signal: controller.signal })
-      .then(({ items }) => { setImageModels(items); setImageModelsError("") })
-      .catch((error: unknown) => { if (!controller.signal.aborted) { setImageModels([]); setImageModelsError(error instanceof Error ? error.message : String(error)) } })
-    return () => controller.abort()
-  }, [documentDialogOpen, documentMode, kbId])
   const importController = useRef<AbortController | null>(null)
   useEffect(() => {
     const stop = () => importController.current?.abort()
@@ -255,7 +242,6 @@ export default function KbDetailPage() {
       importController.current?.abort()
       importsRef.current = []
       setFileImports([])
-      setHasSelectedImage(false)
       setDocumentMode("text")
       setEditingDocumentId(null)
       setDocumentParentId(null)
@@ -299,7 +285,7 @@ export default function KbDetailPage() {
         if (!title || !content) return
         await saveDocument({ title, parent_id: documentParentId, source_type: "text", content, size_bytes: content.length })
       } else {
-        if (!importsRef.current.length) importsRef.current = files.map((file) => ({ file, parentID: documentParentId, stage: "uploading", modelID: imageModelID }))
+        if (!importsRef.current.length) importsRef.current = files.map((file) => ({ file, parentID: documentParentId, stage: "uploading" }))
         const controller = new AbortController()
         importController.current = controller
         const changed = () => setFileImports([...importsRef.current])
@@ -308,7 +294,6 @@ export default function KbDetailPage() {
           if (controller.signal.aborted) break
           if (item.documentID) continue
           try {
-            item.modelID = imageModelID
             await importKnowledgeFile(item, `${base}/kb/${kbId}/imports`, api, controller.signal, changed)
             reload()
           } catch (reason) {
@@ -337,16 +322,18 @@ export default function KbDetailPage() {
     setBatchDeleteOpen(false)
     setBatchMoveOpen(false)
   }
-  const visibleDocumentIds = useMemo(() => {
+  const { visibleDocumentIds, visibleFileIds } = useMemo(() => {
     const ids: string[] = []
+    const fileIds: string[] = []
     const visit = (items: KbDocument[]) => {
       items.forEach((item) => {
         ids.push(item.id)
+        if (item.node_type !== "folder") fileIds.push(item.id)
         if (item.children?.length) visit(item.children)
       })
     }
     visit(visibleDocuments)
-    return ids
+    return { visibleDocumentIds: ids, visibleFileIds: fileIds }
   }, [visibleDocuments])
   const toggleBatchDocument = (id: string) => {
     setBatchSelectedIds((current) => toggleKbSelection(documents, current, id))
@@ -615,6 +602,7 @@ export default function KbDetailPage() {
             <span className="text-sm text-muted-foreground">{t("pages.knowledgeBases.batchSelected", { count: batchSelectedIds.length })}</span>
             <div className="flex gap-2">
               <Button type="button" variant="outline" size="sm" disabled={!visibleDocumentIds.length || batchPending} onClick={() => setBatchSelectedIds(visibleDocumentIds)}>{t("pages.knowledgeBases.batchSelectAll")}</Button>
+              <Button type="button" variant="outline" size="sm" disabled={!visibleFileIds.length || batchPending} onClick={() => setBatchSelectedIds(visibleFileIds)}>{t("pages.knowledgeBases.batchSelectAllFiles")}</Button>
               <Button type="button" variant="outline" size="sm" disabled={!batchSelectedIds.length || batchPending} onClick={() => setBatchSelectedIds([])}>{t("pages.knowledgeBases.batchClear")}</Button>
               <Button type="button" variant="outline" size="sm" disabled={!batchSelectedIds.length || batchPending} onClick={() => { setBatchMoveParentId(""); setBatchMoveOpen(true) }}>{t("pages.knowledgeBases.batchMove")}</Button>
               <Button type="button" variant="outline" size="sm" disabled={!batchSelectedIds.length || batchPending} onClick={() => void submitBatch("restudy")}>{t("pages.knowledgeBases.retryLearning")}</Button>
@@ -699,7 +687,7 @@ export default function KbDetailPage() {
               <DialogTitle>{editingDocument ? t("pages.knowledgeBases.editContentTitle") : t("pages.knowledgeBases.addContentTitle")}</DialogTitle>
               <DialogDescription>{editingDocument ? t("pages.knowledgeBases.editContentDescription") : t("pages.knowledgeBases.addContentDescription")}</DialogDescription>
             </DialogHeader>
-            <Tabs value={documentMode} onValueChange={(value) => { if (!documentSaving) { setDocumentMode(value as KbDocumentSource); if (!fileImports.length) setHasSelectedImage(false) } }}>
+            <Tabs value={documentMode} onValueChange={(value) => { if (!documentSaving) { setDocumentMode(value as KbDocumentSource) } }}>
               {!editingDocument && <TabsList className="w-full"><TabsTrigger value="text">{t("pages.knowledgeBases.textContent")}</TabsTrigger><TabsTrigger value="file">{t("pages.knowledgeBases.fileContent")}</TabsTrigger></TabsList>}
               <TabsContent value="text">
                 <FieldGroup className="gap-4">
@@ -707,15 +695,8 @@ export default function KbDetailPage() {
                   <Field><FieldLabel htmlFor="kb-document-body">{t("pages.knowledgeBases.textContent")}</FieldLabel><Textarea id="kb-document-body" name="body" defaultValue={editingDocument?.content} required /></Field>
                 </FieldGroup>
               </TabsContent>
-              <TabsContent value="file"><FieldGroup><Field><FieldLabel htmlFor="kb-document-file">{t("pages.knowledgeBases.selectFile")}</FieldLabel><Input id="kb-document-file" name="file" type="file" multiple accept={knowledgeFileAccept} onChange={(event) => setHasSelectedImage(Array.from(event.currentTarget.files ?? []).some((file) => /\.(jpe?g|png)$/i.test(file.name)))} disabled={documentSaving || fileImports.length > 0} required={fileImports.length === 0} /><FieldDescription>{t("pages.knowledgeBases.importDescription")}</FieldDescription></Field>
-                {hasSelectedImage && <Field>
-                  <FieldLabel htmlFor="kb-image-model">{t("pages.knowledgeBases.imageModel")}</FieldLabel>
-                  <Select value={imageModelID} onValueChange={(value) => setImageModelID(value ?? "")} disabled={documentSaving} items={imageModels.map((model) => ({ value: model.id, label: model.display_name }))}>
-                    <SelectTrigger id="kb-image-model" className="w-full"><SelectValue placeholder={t("pages.knowledgeBases.imageModelPlaceholder")} /></SelectTrigger>
-                    <SelectContent><SelectGroup>{imageModels.map((model) => <SelectItem key={model.id} value={model.id}>{model.display_name}</SelectItem>)}</SelectGroup></SelectContent>
-                  </Select>
-                  <FieldDescription>{imageModelsError || t(imageModels.length ? "pages.knowledgeBases.imageModelHint" : "pages.knowledgeBases.imageModelUnavailable")}</FieldDescription>
-                </Field>}
+              <TabsContent value="file"><FieldGroup><Field><FieldLabel htmlFor="kb-document-file">{t("pages.knowledgeBases.selectFile")}</FieldLabel><Input id="kb-document-file" name="file" type="file" multiple accept={knowledgeFileAccept} disabled={documentSaving || fileImports.length > 0} required={fileImports.length === 0} /><FieldDescription>{t("pages.knowledgeBases.importDescription")}</FieldDescription></Field>
+
               </FieldGroup></TabsContent>
             </Tabs>
             {fileImports.length > 0 && <ul className="flex flex-col gap-2" aria-live="polite">

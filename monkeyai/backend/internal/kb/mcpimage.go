@@ -12,14 +12,14 @@ const mcpImageRequestLimit = mcpImageBase64Limit + (64 << 10)
 
 func decodeMCPImage(encoded string) ([]byte, error) {
 	if len(encoded) == 0 || len(encoded) > mcpImageBase64Limit {
-		return nil, resource.Invalid("图片不能为空且不能超过 32 MiB")
+		return nil, resource.Invalid("图片不能为空且不能超过 100 MiB")
 	}
 	data, err := base64.StdEncoding.Strict().DecodeString(encoded)
 	if err != nil {
 		return nil, resource.Invalid("图片必须使用标准 Base64 编码，不包含 data URL 前缀")
 	}
 	if len(data) == 0 || len(data) > imageUploadLimit {
-		return nil, resource.Invalid("图片不能为空且不能超过 32 MiB")
+		return nil, resource.Invalid("图片不能为空且不能超过 100 MiB")
 	}
 	return data, nil
 }

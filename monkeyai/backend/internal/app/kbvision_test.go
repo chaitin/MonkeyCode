@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/kb"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/model"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/resource"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/setting"
@@ -63,7 +64,7 @@ func TestVisionProtocolsCarryImageAndRejectIncompleteResults(t *testing.T) {
 	result := `{"description":"一只棕色的狗坐在草地上。","text":""}`
 	for _, protocol := range []model.Protocol{model.ProtocolOpenAIChat, model.ProtocolOpenAIResponses, model.ProtocolAnthropic} {
 		t.Run(string(protocol), func(t *testing.T) {
-			m := model.Model{ID: "model", Protocol: protocol, AdvancedConfig: model.AdvancedConfig{MaxOutputTokens: 4096}}
+			m := model.Model{ID: "model", Protocol: protocol, AdvancedConfig: model.AdvancedConfig{MaxOutputTokens: 16384}}
 			path, body, err := visionRequest(m, "image/png", []byte("image-bytes"))
 			if err != nil || path == "" || !strings.Contains(string(body), "aW1hZ2UtYnl0ZXM=") {
 				t.Fatalf("request path=%s err=%v", path, err)
@@ -73,6 +74,10 @@ func TestVisionProtocolsCarryImageAndRejectIncompleteResults(t *testing.T) {
 				t.Fatal("invalid payload")
 			}
 			var response any
+			tokenField := map[model.Protocol]string{model.ProtocolOpenAIChat: "max_completion_tokens", model.ProtocolOpenAIResponses: "max_output_tokens", model.ProtocolAnthropic: "max_tokens"}[protocol]
+			if got := payload[tokenField]; got != float64(m.AdvancedConfig.MaxOutputTokens) {
+				t.Fatalf("%s = %v, want %d", tokenField, got, m.AdvancedConfig.MaxOutputTokens)
+			}
 			switch protocol {
 			case model.ProtocolOpenAIChat:
 				response = map[string]any{"choices": []any{map[string]any{"finish_reason": "stop", "message": map[string]any{"content": result}}}}
@@ -117,13 +122,22 @@ func TestKnowledgeVisionGatewayIntegration(t *testing.T) {
 	repo := model.NewPostgres(pool)
 	models := model.NewService(repo)
 	settings := setting.NewService(setting.NewPostgres(pool))
-	services := executionServices{pool: pool, modelRepo: repo, models: models, settings: settings}
+	services := executionServices{pool: pool, modelRepo: repo, models: models, settings: settings, knowledgeBases: kb.NewService(resource.NewStore(pool), models)}
 	v := knowledgeVision{services: services, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	for _, protocol := range []model.Protocol{model.ProtocolOpenAIChat, model.ProtocolOpenAIResponses, model.ProtocolAnthropic} {
 		t.Run(string(protocol), func(t *testing.T) {
 			var calls atomic.Int32
+			var reject atomic.Bool
+			var logs bytes.Buffer
+			vision := v
+			vision.logger = slog.New(slog.NewJSONHandler(&logs, nil))
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)
+				if reject.Load() {
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = w.Write([]byte(`{"error":{"message":"unsupported image provider-secret"}}`))
+					return
+				}
 				data, err := io.ReadAll(r.Body)
 				if err != nil {
 					t.Error(err)
@@ -153,11 +167,11 @@ func TestKnowledgeVisionGatewayIntegration(t *testing.T) {
 			}))
 			defer upstream.Close()
 			id := resource.ID()
-			_, err := pool.Exec(ctx, `INSERT INTO models(id,ownership_type,owner_user_id,model_id,display_name,protocol,base_url,api_key,advanced_config) VALUES($1,'user',$2,'upstream-vision','Vision',$3,$4,'provider-secret','{"context_window_tokens":128000,"max_output_tokens":4096,"supports_vision":true}')`, id, actor, string(protocol), upstream.URL+"/v1")
+			_, err := pool.Exec(ctx, `INSERT INTO knowledge_base_models(id,kind,model_id,protocol,base_url,api_key,advanced_config) VALUES($1,'vision','upstream-vision',$2,$3,'provider-secret','{"max_output_tokens":4096,"supports_vision":true}') ON CONFLICT(kind) DO UPDATE SET id=EXCLUDED.id,protocol=EXCLUDED.protocol,base_url=EXCLUDED.base_url,enabled=true`, id, string(protocol), upstream.URL+"/v1")
 			if err != nil {
 				t.Fatal(err)
 			}
-			output, err := v.DescribeImage(ctx, actor, id, "image/png", []byte("image-bytes"))
+			output, err := v.DescribeImage(ctx, actor, "image/png", []byte("image-bytes"))
 			if err != nil || !strings.Contains(output, "狗") {
 				t.Fatalf("%s %v", output, err)
 			}
@@ -165,19 +179,23 @@ func TestKnowledgeVisionGatewayIntegration(t *testing.T) {
 				t.Fatal("unexpected upstream calls")
 			}
 			var recorded int
-			if err = pool.QueryRow(ctx, `SELECT count(*) FROM model_calls WHERE user_id=$1 AND model_id=$2`, actor, id).Scan(&recorded); err != nil || recorded != 1 {
+			if err = pool.QueryRow(ctx, `SELECT count(*) FROM model_calls WHERE user_id=$1 AND model_id=$2`, actor, id).Scan(&recorded); err != nil || recorded != 0 {
 				t.Fatalf("usage %d %v", recorded, err)
 			}
-			if _, err = v.DescribeImage(ctx, other, id, "image/png", []byte("image-bytes")); err == nil {
-				t.Fatal("unauthorized model accepted")
+			reject.Store(true)
+			if _, err = vision.DescribeImage(ctx, actor, "image/png", []byte("image-bytes")); err == nil || !strings.Contains(err.Error(), "视觉模型（upstream-vision）") || !strings.Contains(err.Error(), "HTTP 400") {
+				t.Fatalf("vision error=%v", err)
 			}
-			if _, err = pool.Exec(ctx, `UPDATE models SET advanced_config=jsonb_set(advanced_config,'{supports_vision}','false') WHERE id=$1`, id); err != nil {
+			if !strings.Contains(logs.String(), `"model_kind":"vision"`) || !strings.Contains(logs.String(), "unsupported image") || strings.Contains(logs.String(), "provider-secret") || strings.Contains(logs.String(), "aW1hZ2UtYnl0ZXM=") {
+				t.Fatalf("vision log=%s", logs.String())
+			}
+			if _, err = pool.Exec(ctx, `UPDATE knowledge_base_models SET enabled=false WHERE id=$1`, id); err != nil {
 				t.Fatal(err)
 			}
-			if _, err = v.DescribeImage(ctx, actor, id, "image/png", []byte("image-bytes")); err == nil {
-				t.Fatal("non-vision model accepted")
+			if _, err = v.DescribeImage(ctx, actor, "image/png", []byte("image-bytes")); err == nil {
+				t.Fatal("disabled vision model accepted")
 			}
-			if calls.Load() != 1 {
+			if calls.Load() != 2 {
 				t.Fatal("rejected request reached provider")
 			}
 		})

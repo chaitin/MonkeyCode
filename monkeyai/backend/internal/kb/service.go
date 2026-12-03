@@ -18,6 +18,8 @@ import (
 )
 
 type Service struct {
+	modelClient  *model.Service
+	publicURL    string
 	anydoc       AnyDocConfig
 	CRUD         *resource.CRUD
 	store        *resource.Store
@@ -34,7 +36,10 @@ type Embedder interface {
 }
 
 func NewService(store *resource.Store, models *model.Service) *Service {
-	s := &Service{store: store, models: models, worker: resource.ID()}
+	s := &Service{store: store, modelClient: models, worker: resource.ID()}
+	if models != nil {
+		s.models = models
+	}
 	s.CRUD = resource.NewCRUD(store, resource.Definition{
 		Kind:           "kb",
 		Path:           "/kb",
@@ -105,6 +110,8 @@ func (s *Service) decorate(ctx context.Context, q resource.Queryer, item resourc
 	}
 	item["document_count"] = count.Total
 	item["learned_count"] = count.Learned
+	// Existing chunks remain searchable during vector learning or after vector failure.
+	item["indexed_count"] = count.Indexed
 	decorateRetrievalCapabilities(item)
 	summary := resource.Object{
 		"pending":      int64(0),
@@ -403,4 +410,10 @@ func (s *Service) persistAvatar(ctx context.Context, tx pgx.Tx, in resource.Obje
 		return sqlc.New(tx).SetAvatar(ctx, sqlc.SetAvatarParams{ID: in.String("id"), AvatarS3Key: avatar.key})
 	}
 	return nil
+}
+
+// WithPublicURL configures the externally reachable origin for document assets.
+func (s *Service) WithPublicURL(publicURL string) *Service {
+	s.publicURL = strings.TrimRight(publicURL, "/")
+	return s
 }

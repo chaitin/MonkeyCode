@@ -89,14 +89,38 @@ WHERE knowledge_bases.id = sqlc.arg(id);
 
 -- name: CountKbDocuments :one
 SELECT count(*) FILTER (WHERE node_type = 'document')::bigint AS total,
-       count(*) FILTER (WHERE node_type = 'document' AND chunk_count > 0)::bigint AS learned
+       count(*) FILTER (WHERE node_type = 'document' AND status = 'learned')::bigint AS learned,
+       count(*) FILTER (WHERE node_type = 'document' AND chunk_count > 0)::bigint AS indexed
 FROM knowledge_base_documents
 WHERE kb_id = $1;
 
 -- name: CountKbLearningJobs :many
+WITH current_summary AS (
+    SELECT history.operation, history.status
+    FROM knowledge_base_learning_jobs history
+    WHERE history.kb_id = $1 AND history.status <> 'failed'
+    UNION ALL
+    -- Failed documents are counted once. Historical job failures never
+    -- contribute to this count.
+    SELECT COALESCE(latest.operation, 'learn') AS operation, 'failed'::text AS status
+    FROM knowledge_base_documents d
+    LEFT JOIN LATERAL (
+        SELECT j.operation
+        FROM knowledge_base_learning_jobs j
+        WHERE j.kb_id = d.kb_id AND (j.document_id = d.id OR j.document_id IS NULL)
+        ORDER BY j.created_at DESC, j.id DESC
+        LIMIT 1
+    ) latest ON true
+    WHERE d.kb_id = $1 AND d.node_type = 'document' AND d.status = 'failed'
+      AND NOT EXISTS (
+          SELECT 1 FROM knowledge_base_learning_jobs active
+          WHERE active.kb_id = d.kb_id
+            AND (active.document_id = d.id OR active.document_id IS NULL)
+            AND active.status IN ('pending', 'running')
+      )
+)
 SELECT operation, status, count(*)::bigint AS total
-FROM knowledge_base_learning_jobs
-WHERE kb_id = $1
+FROM current_summary
 GROUP BY operation, status;
 
 -- name: ClaimKbLearningJob :one
@@ -140,6 +164,20 @@ WHERE id = sqlc.arg(id)
     AND status = 'running'
     AND attempts = sqlc.arg(attempts)
     AND locked_by = sqlc.arg(worker_id);
+
+-- name: AdvanceKbLearningJobRevision :exec
+-- Preserve the revision guard across this attempt's own vector-failure write.
+-- External edits still invalidate/cancel the job through the normal write path.
+UPDATE knowledge_base_learning_jobs j
+SET document_revision = d.revision,
+    updated_at = now()
+FROM knowledge_base_documents d
+WHERE j.id = sqlc.arg(id)
+    AND j.document_id = d.id
+    AND j.document_revision IS NOT NULL
+    AND j.status = 'running'
+    AND j.attempts = sqlc.arg(attempts)
+    AND j.locked_by = sqlc.arg(worker_id);
 
 -- name: FailKbLearningJob :exec
 UPDATE knowledge_base_learning_jobs
@@ -628,3 +666,66 @@ SELECT EXISTS(SELECT 1 FROM knowledge_base_documents WHERE storage_key=sqlc.arg(
 
 -- name: KbLockImageImport :one
 SELECT pg_try_advisory_xact_lock(hashtextextended(sqlc.arg(import_lock)::text, 0))::boolean;
+
+-- name: ListKnowledgeModels :many
+SELECT to_jsonb(m) FROM knowledge_base_models m
+UNION ALL
+SELECT to_jsonb(e) FROM (SELECT * FROM models WHERE kind='embedding' AND ownership_type='system' AND deleted_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 1) e;
+
+-- name: GetKnowledgeModel :one
+SELECT to_jsonb(m) FROM knowledge_base_models m WHERE m.kind=$1
+UNION ALL
+SELECT to_jsonb(e) FROM (SELECT source.* FROM models source WHERE $1::text='embedding' AND source.kind='embedding' AND source.ownership_type='system' AND source.deleted_at IS NULL ORDER BY source.created_at DESC,source.id DESC LIMIT 1) e;
+
+-- name: LockKnowledgeModel :exec
+SELECT pg_advisory_xact_lock(hashtextextended('knowledge-model:' || $1::text, 0));
+
+-- name: SaveKnowledgeModel :one
+INSERT INTO knowledge_base_models(id,kind,model_id,base_url,api_key,protocol,proxy_id,advanced_config,enabled)
+VALUES (($1::jsonb->>'id')::uuid,$1::jsonb->>'kind',$1::jsonb->>'model_id',$1::jsonb->>'base_url',
+ $1::jsonb->>'api_key',$1::jsonb->>'protocol',$1::jsonb->>'proxy_id',
+ $1::jsonb->'advanced_config',($1::jsonb->>'enabled')::boolean)
+ON CONFLICT(kind) DO UPDATE SET id=EXCLUDED.id,model_id=EXCLUDED.model_id,base_url=EXCLUDED.base_url,
+ api_key=EXCLUDED.api_key,protocol=EXCLUDED.protocol,proxy_id=EXCLUDED.proxy_id,
+ advanced_config=EXCLUDED.advanced_config,enabled=EXCLUDED.enabled,
+ updated_at=now()
+RETURNING to_jsonb(knowledge_base_models.*);
+
+-- name: ListKnowledgeModelAffectedBases :many
+SELECT id::text FROM knowledge_bases WHERE embedding_model_id=$1::uuid OR embedding_model_id IS NULL ORDER BY id;
+
+-- name: SaveKnowledgeEmbeddingModel :one
+INSERT INTO models(id,kind,ownership_type,owner_user_id,model_id,display_name,base_url,api_key,protocol,proxy_id,embedding_config,advanced_config,enabled)
+VALUES (($1::jsonb->>'id')::uuid,'embedding','system',($1::jsonb->>'owner_user_id')::uuid,
+ $1::jsonb->>'model_id',$1::jsonb->>'model_id',$1::jsonb->>'base_url',$1::jsonb->>'api_key',
+ 'openai_embeddings',$1::jsonb->>'proxy_id',$1::jsonb->'embedding_config','{}',($1::jsonb->>'enabled')::boolean)
+ON CONFLICT(id) DO UPDATE SET model_id=EXCLUDED.model_id,display_name=EXCLUDED.display_name,
+ base_url=EXCLUDED.base_url,api_key=EXCLUDED.api_key,proxy_id=EXCLUDED.proxy_id,
+ embedding_config=EXCLUDED.embedding_config,enabled=EXCLUDED.enabled,updated_at=now()
+RETURNING to_jsonb(models.*);
+
+-- name: RenewKbLearningJob :execrows
+UPDATE knowledge_base_learning_jobs
+SET locked_at = now(), updated_at = now()
+WHERE id = sqlc.arg(id) AND status = 'running'
+  AND attempts = sqlc.arg(attempts) AND locked_by = sqlc.arg(worker_id);
+
+-- name: GetKnowledgeConcurrency :one
+SELECT value FROM settings WHERE key='kb_concurrency';
+
+-- name: SaveKnowledgeConcurrency :exec
+INSERT INTO settings(key,value,schema_version,updated_by_user_id)
+VALUES('kb_concurrency',sqlc.arg(value)::jsonb,1,sqlc.narg(actor)::uuid)
+ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value, updated_by_user_id=EXCLUDED.updated_by_user_id, updated_at=now();
+
+-- name: LockKnowledgeLearningAdmission :exec
+SELECT pg_advisory_xact_lock(731246801);
+
+-- name: CountRunningKnowledgeJobs :one
+SELECT count(*) FROM knowledge_base_learning_jobs WHERE status IN ('running', 'canceled') AND locked_at >= now() - interval '5 minutes';
+
+-- name: ReleaseCanceledKnowledgeJob :exec
+UPDATE knowledge_base_learning_jobs
+SET locked_at=NULL, locked_by=NULL, updated_at=now()
+WHERE id=sqlc.arg(id) AND attempts=sqlc.arg(attempts)
+  AND locked_by=sqlc.arg(worker_id) AND status='canceled';

@@ -30,7 +30,6 @@ type fileImportInput struct {
 	TaskContext   string  `json:"task_context"`
 	Title         string  `json:"title"`
 	ParentID      *string `json:"parent_id"`
-	ModelID       string  `json:"model_id"`
 }
 
 func validateImportText(b []byte) (string, error) {
@@ -51,8 +50,11 @@ func importType(name string, data []byte) (string, string, error) {
 	if t == "jpeg" {
 		t = "jpg"
 	}
+	if t == "xls" || t == "ppt" || t == "doc" {
+		return "", "", resource.Invalid("不支持旧版 Office 格式，请在客户端转换为 .xlsx、.pptx 或 .docx 后上传")
+	}
 	if !knownFileType(t) {
-		return "", "", resource.Invalid("不支持此文件格式（不支持 DOC、PPT）")
+		return "", "", resource.Invalid("不支持此文件格式")
 	}
 	if imageFileType(t) {
 		name, kind, err := readContentImage(data)
@@ -64,12 +66,12 @@ func importType(name string, data []byte) (string, string, error) {
 		}
 		return t, kind, nil
 	}
-	m := map[string]string{"csv": "text/csv", "txt": "text/plain", "md": "text/markdown", "html": "text/html", "svg": "image/svg+xml", "pdf": "application/pdf", "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation", "xls": "application/vnd.ms-excel"}[t]
+	m := map[string]string{"csv": "text/csv", "txt": "text/plain", "md": "text/markdown", "html": "text/html", "svg": "image/svg+xml", "pdf": "application/pdf", "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation"}[t]
 	if textFileType(t) {
 		_, e := validateImportText(data)
 		return t, m, e
 	}
-	if (t == "pdf" && !bytes.HasPrefix(data, []byte("%PDF-"))) || (t == "xls" && !bytes.HasPrefix(data, []byte{0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1})) || ((t == "docx" || t == "xlsx" || t == "pptx") && !bytes.HasPrefix(data, []byte("PK\x03\x04"))) {
+	if (t == "pdf" && !bytes.HasPrefix(data, []byte("%PDF-"))) || ((t == "docx" || t == "xlsx" || t == "pptx") && !bytes.HasPrefix(data, []byte("PK\x03\x04"))) {
 		return "", "", resource.Invalid("文件内容与格式不匹配")
 	}
 	return t, m, nil
@@ -111,28 +113,41 @@ func (s *Service) importAccessTx(ctx context.Context, tx pgx.Tx, c importContext
 	return resource.RequireEditable(ctx, tx, "kb", c.KB)
 }
 func readImportMultipart(w http.ResponseWriter, r *http.Request) (string, []byte, error) {
-	r.Body = http.MaxBytesReader(w, r.Body, importFileLimit+(64<<10))
+	return readImportMultipartLimit(w, r, importFileLimit)
+}
+
+func readImportMultipartLimit(w http.ResponseWriter, r *http.Request, limit int64) (string, []byte, error) {
+	if r.ContentLength > limit+(64<<10) {
+		return "", nil, resource.Invalid("文件上传请求超过大小限制")
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit+(64<<10))
 	e := r.ParseMultipartForm(1 << 20)
 	if r.MultipartForm != nil {
 		defer r.MultipartForm.RemoveAll()
 	}
 	if e != nil || r.MultipartForm == nil {
-		return "", nil, resource.Invalid("请上传不超过 32 MiB 的文件")
+		return "", nil, resource.Invalid("请上传不超过 100 MiB 的文件")
 	}
 	files := r.MultipartForm.File["file"]
 	if len(files) != 1 || len(r.MultipartForm.File) != 1 {
 		return "", nil, resource.Invalid("请上传一个 file 文件")
+	}
+	if files[0].Size <= 0 || files[0].Size > limit {
+		return "", nil, resource.Invalid("文件大小无效")
 	}
 	f, e := files[0].Open()
 	if e != nil {
 		return "", nil, e
 	}
 	defer f.Close()
-	b, e := io.ReadAll(io.LimitReader(f, importFileLimit+1))
+	// Multipart parsing measured the actual bytes and spilled large files to disk.
+	// Allocate exactly once instead of growing a 100 MiB ReadAll buffer.
+	b := make([]byte, int(files[0].Size))
+	_, e = io.ReadFull(f, b)
 	if e != nil {
 		return "", nil, e
 	}
-	if len(b) == 0 || len(b) > importFileLimit {
+	if len(b) == 0 || int64(len(b)) > limit {
 		return "", nil, resource.Invalid("文件大小无效")
 	}
 	return path.Base(strings.ReplaceAll(files[0].Filename, "\\", "/")), b, nil
@@ -164,22 +179,7 @@ func (s *Service) handleFileImport(w http.ResponseWriter, r *http.Request, admin
 		return
 	}
 	if op == "upload" && !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-		var name string
-		var data []byte
-		name, data, e = readImportMultipart(w, r)
-		if e != nil {
-			return
-		}
-		var uploaded resource.Object
-		c.DocumentID, e = multipartDocumentID(c, r.PostFormValue("upload_key"), name, data)
-		if e != nil {
-			return
-		}
-		uploaded, e = s.uploadFileImport(ctx, c, name, data, false)
-		if e != nil {
-			return
-		}
-		c, e = s.verifyImport(uploaded.String("import_context"), "import")
+		c, e = s.storeMultipartOriginal(w, r, c)
 		if e != nil {
 			return
 		}
@@ -213,6 +213,29 @@ func (s *Service) handleFileImport(w http.ResponseWriter, r *http.Request, admin
 	default:
 		out, status, e = s.fileImportOperation(ctx, c, op, in)
 	}
+}
+
+// Release the shared byte-buffer slot before any synchronous conversion or model call.
+func (s *Service) storeMultipartOriginal(w http.ResponseWriter, r *http.Request, c importContext) (importContext, error) {
+	ctx := r.Context()
+	release, err := acquireImportSlot(ctx, fileUploads)
+	if err != nil {
+		return c, err
+	}
+	defer release()
+	name, data, err := readImportMultipart(w, r)
+	if err != nil {
+		return c, err
+	}
+	c.DocumentID, err = multipartDocumentID(c, r.PostFormValue("upload_key"), name, data)
+	if err != nil {
+		return c, err
+	}
+	uploaded, err := s.uploadFileImport(ctx, c, name, data, false)
+	if err != nil {
+		return c, err
+	}
+	return s.verifyImport(uploaded.String("import_context"), "import")
 }
 
 // Bind browser retries to the same original without allowing callers to choose a document ID.
@@ -441,6 +464,11 @@ func (s *Service) serveOriginal(w http.ResponseWriter, r *http.Request, admin bo
 		resource.Fail(ctx, w, e)
 		return
 	}
+	s.writeOriginal(w, r, doc, r.URL.Query().Get("preview") == "true")
+}
+
+func (s *Service) writeOriginal(w http.ResponseWriter, r *http.Request, doc resource.Object, preview bool) {
+	ctx := r.Context()
 	storage, ok := s.storage.(ImportStorage)
 	if !ok || doc.String("storage_key") == "" {
 		resource.Fail(ctx, w, resource.NotFound)
@@ -458,9 +486,9 @@ func (s *Service) serveOriginal(w http.ResponseWriter, r *http.Request, admin bo
 		kind = "application/octet-stream"
 	}
 	disposition := "attachment"
-	if r.URL.Query().Get("preview") == "true" && (doc.String("file_type") == "pdf" || imageFileType(doc.String("file_type"))) {
+	if preview && (doc.String("file_type") == "pdf" || imageFileType(doc.String("file_type"))) {
 		disposition = "inline"
-		kind = map[string]string{"pdf": "application/pdf", "jpg": "image/jpeg", "png": "image/png"}[doc.String("file_type")]
+		kind = map[string]string{"pdf": "application/pdf", "jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}[doc.String("file_type")]
 	}
 	f, e := storage.Get(ctx, doc.String("storage_key"))
 	if e != nil {

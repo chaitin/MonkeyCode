@@ -2,6 +2,8 @@ package kb
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/model"
 	"strings"
@@ -107,5 +109,77 @@ func TestLearningSkipsUnsearchableChunksBeforeEmbedding(t *testing.T) {
 	document, err := s.GetDocument(ctx, docID)
 	if err != nil || document.String("status") != "learned" || objectInt64(document["chunk_count"]) != 1 || calls != 1 || index != 0 || !hasVector {
 		t.Fatalf("document=%v err=%v calls=%d index=%d vector=%v", document, err, calls, index, hasVector)
+	}
+}
+
+func TestVectorFailureRetriesWholeJob(t *testing.T) {
+	for _, operation := range []string{OperationLearn, OperationRebuildVector} {
+		for _, recover := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/recover=%v", operation, recover), func(t *testing.T) {
+				pool, actor := kbTestPool(t)
+				ctx := t.Context()
+				s, kbID, docID := seedLearningKB(t, pool, actor, operation, "learned")
+				if _, err := pool.Exec(ctx, `UPDATE knowledge_base_learning_jobs SET document_id=$2 WHERE kb_id=$1`, kbID, docID); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := pool.Exec(ctx, `INSERT INTO knowledge_base_chunks(kb_id,document_id,chunk_index,content,search_tokens) VALUES($1,$2,0,'old content','old content')`, kbID, docID); err != nil {
+					t.Fatal(err)
+				}
+				calls := 0
+				s.models = callbackEmbedder(func(context.Context, string, string) (model.EmbeddingResult, error) {
+					calls++
+					if recover && calls == 3 {
+						return model.EmbeddingResult{Vector: []float64{1, 2, 3}}, nil
+					}
+					return model.EmbeddingResult{}, errors.New("upstream vector failure")
+				})
+				for attempt := 1; attempt <= 3; attempt++ {
+					worked, err := s.runLearningJob(ctx)
+					success := recover && attempt == 3
+					if !worked || (success && err != nil) || (!success && !errors.Is(err, errVectorLearningFailed)) {
+						t.Fatalf("attempt=%d worked=%v err=%v", attempt, worked, err)
+					}
+					var status, message string
+					var attempts int
+					var finished, unlocked, delayed, revisionMatches bool
+					if err := pool.QueryRow(ctx, `SELECT j.status,COALESCE(j.error_message,''),j.attempts,j.finished_at IS NOT NULL,j.locked_at IS NULL AND j.locked_by IS NULL,j.available_at > now(),j.document_revision=d.revision FROM knowledge_base_learning_jobs j JOIN knowledge_base_documents d ON j.document_id=d.id WHERE j.kb_id=$1`, kbID).Scan(&status, &message, &attempts, &finished, &unlocked, &delayed, &revisionMatches); err != nil {
+						t.Fatal(err)
+					}
+					expected := "pending"
+					if attempt == 3 {
+						expected = "failed"
+					}
+					if success {
+						expected = "succeeded"
+					}
+					if status != expected || attempts != attempt || !unlocked || finished != (attempt == 3) || (!success && (message == "" || !revisionMatches)) || (success && message != "") || (attempt < 3 && !delayed) {
+						t.Fatalf("attempt=%d status=%s error=%s attempts=%d finished=%v unlocked=%v delayed=%v revision=%v", attempt, status, message, attempts, finished, unlocked, delayed, revisionMatches)
+					}
+					document, err := s.GetDocument(ctx, docID)
+					expectedDocument := "failed"
+					if success {
+						expectedDocument = "learned"
+					}
+					if err != nil || document.String("status") != expectedDocument || objectInt64(document["chunk_count"]) != 1 {
+						t.Fatalf("document=%v err=%v", document, err)
+					}
+					chunks, err := s.ListChunks(ctx, docID)
+					if err != nil || len(chunks) != 1 {
+						t.Fatalf("chunks=%v err=%v", chunks, err)
+					}
+					if worked, err := s.runLearningJob(ctx); worked || err != nil {
+						t.Fatalf("job ran before delay or after completion: worked=%v err=%v", worked, err)
+					}
+					if attempt < 3 {
+						if _, err := pool.Exec(ctx, `UPDATE knowledge_base_learning_jobs SET available_at=now()-interval '1 second' WHERE kb_id=$1`, kbID); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				if calls != 3 {
+					t.Fatalf("vector calls=%d, want 3", calls)
+				}
+			})
+		}
 	}
 }

@@ -9,6 +9,32 @@ import (
 	"context"
 )
 
+const advanceKbLearningJobRevision = `-- name: AdvanceKbLearningJobRevision :exec
+UPDATE knowledge_base_learning_jobs j
+SET document_revision = d.revision,
+    updated_at = now()
+FROM knowledge_base_documents d
+WHERE j.id = $1
+    AND j.document_id = d.id
+    AND j.document_revision IS NOT NULL
+    AND j.status = 'running'
+    AND j.attempts = $2
+    AND j.locked_by = $3
+`
+
+type AdvanceKbLearningJobRevisionParams struct {
+	ID       string
+	Attempts int32
+	WorkerID *string
+}
+
+// Preserve the revision guard across this attempt's own vector-failure write.
+// External edits still invalidate/cancel the job through the normal write path.
+func (q *Queries) AdvanceKbLearningJobRevision(ctx context.Context, arg AdvanceKbLearningJobRevisionParams) error {
+	_, err := q.db.Exec(ctx, advanceKbLearningJobRevision, arg.ID, arg.Attempts, arg.WorkerID)
+	return err
+}
+
 const avatarReferenced = `-- name: AvatarReferenced :one
 SELECT EXISTS (SELECT 1 FROM knowledge_bases WHERE avatar_s3_key = $1)
 `
@@ -152,7 +178,8 @@ func (q *Queries) CountKbDocumentChildren(ctx context.Context, parentID *string)
 
 const countKbDocuments = `-- name: CountKbDocuments :one
 SELECT count(*) FILTER (WHERE node_type = 'document')::bigint AS total,
-       count(*) FILTER (WHERE node_type = 'document' AND chunk_count > 0)::bigint AS learned
+       count(*) FILTER (WHERE node_type = 'document' AND status = 'learned')::bigint AS learned,
+       count(*) FILTER (WHERE node_type = 'document' AND chunk_count > 0)::bigint AS indexed
 FROM knowledge_base_documents
 WHERE kb_id = $1
 `
@@ -160,19 +187,43 @@ WHERE kb_id = $1
 type CountKbDocumentsRow struct {
 	Total   int64
 	Learned int64
+	Indexed int64
 }
 
 func (q *Queries) CountKbDocuments(ctx context.Context, kbID string) (CountKbDocumentsRow, error) {
 	row := q.db.QueryRow(ctx, countKbDocuments, kbID)
 	var i CountKbDocumentsRow
-	err := row.Scan(&i.Total, &i.Learned)
+	err := row.Scan(&i.Total, &i.Learned, &i.Indexed)
 	return i, err
 }
 
 const countKbLearningJobs = `-- name: CountKbLearningJobs :many
+WITH current_summary AS (
+    SELECT history.operation, history.status
+    FROM knowledge_base_learning_jobs history
+    WHERE history.kb_id = $1 AND history.status <> 'failed'
+    UNION ALL
+    -- Failed documents are counted once. Historical job failures never
+    -- contribute to this count.
+    SELECT COALESCE(latest.operation, 'learn') AS operation, 'failed'::text AS status
+    FROM knowledge_base_documents d
+    LEFT JOIN LATERAL (
+        SELECT j.operation
+        FROM knowledge_base_learning_jobs j
+        WHERE j.kb_id = d.kb_id AND (j.document_id = d.id OR j.document_id IS NULL)
+        ORDER BY j.created_at DESC, j.id DESC
+        LIMIT 1
+    ) latest ON true
+    WHERE d.kb_id = $1 AND d.node_type = 'document' AND d.status = 'failed'
+      AND NOT EXISTS (
+          SELECT 1 FROM knowledge_base_learning_jobs active
+          WHERE active.kb_id = d.kb_id
+            AND (active.document_id = d.id OR active.document_id IS NULL)
+            AND active.status IN ('pending', 'running')
+      )
+)
 SELECT operation, status, count(*)::bigint AS total
-FROM knowledge_base_learning_jobs
-WHERE kb_id = $1
+FROM current_summary
 GROUP BY operation, status
 `
 
@@ -200,6 +251,17 @@ func (q *Queries) CountKbLearningJobs(ctx context.Context, kbID string) ([]Count
 		return nil, err
 	}
 	return items, nil
+}
+
+const countRunningKnowledgeJobs = `-- name: CountRunningKnowledgeJobs :one
+SELECT count(*) FROM knowledge_base_learning_jobs WHERE status IN ('running', 'canceled') AND locked_at >= now() - interval '5 minutes'
+`
+
+func (q *Queries) CountRunningKnowledgeJobs(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countRunningKnowledgeJobs)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const createKbDocument = `-- name: CreateKbDocument :exec
@@ -585,6 +647,30 @@ func (q *Queries) GetKbResource(ctx context.Context, id string) ([]byte, error) 
 	return to_jsonb, err
 }
 
+const getKnowledgeConcurrency = `-- name: GetKnowledgeConcurrency :one
+SELECT value FROM settings WHERE key='kb_concurrency'
+`
+
+func (q *Queries) GetKnowledgeConcurrency(ctx context.Context) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getKnowledgeConcurrency)
+	var value []byte
+	err := row.Scan(&value)
+	return value, err
+}
+
+const getKnowledgeModel = `-- name: GetKnowledgeModel :one
+SELECT to_jsonb(m) FROM knowledge_base_models m WHERE m.kind=$1
+UNION ALL
+SELECT to_jsonb(e) FROM (SELECT source.id, source.ownership_type, source.owner_user_id, source.model_id, source.display_name, source.protocol, source.base_url, source.api_key, source.advanced_config, source.credit_multiplier, source.enabled, source.created_at, source.updated_at, source.deleted_at, source.kind, source.provider, source.provider_options, source.image_config, source.image_pricing, source.video_config, source.video_pricing, source.proxy_id, source.embedding_config FROM models source WHERE $1::text='embedding' AND source.kind='embedding' AND source.ownership_type='system' AND source.deleted_at IS NULL ORDER BY source.created_at DESC,source.id DESC LIMIT 1) e
+`
+
+func (q *Queries) GetKnowledgeModel(ctx context.Context, kind string) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getKnowledgeModel, kind)
+	var to_jsonb []byte
+	err := row.Scan(&to_jsonb)
+	return to_jsonb, err
+}
+
 const insertKbChunk = `-- name: InsertKbChunk :exec
 INSERT INTO knowledge_base_chunks (
     kb_id, document_id, chunk_index, content, token_count, search_tokens,
@@ -956,6 +1042,56 @@ func (q *Queries) ListKbResources(ctx context.Context) ([][]byte, error) {
 	return items, nil
 }
 
+const listKnowledgeModelAffectedBases = `-- name: ListKnowledgeModelAffectedBases :many
+SELECT id::text FROM knowledge_bases WHERE embedding_model_id=$1::uuid OR embedding_model_id IS NULL ORDER BY id
+`
+
+func (q *Queries) ListKnowledgeModelAffectedBases(ctx context.Context, dollar_1 string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listKnowledgeModelAffectedBases, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listKnowledgeModels = `-- name: ListKnowledgeModels :many
+SELECT to_jsonb(m) FROM knowledge_base_models m
+UNION ALL
+SELECT to_jsonb(e) FROM (SELECT id, ownership_type, owner_user_id, model_id, display_name, protocol, base_url, api_key, advanced_config, credit_multiplier, enabled, created_at, updated_at, deleted_at, kind, provider, provider_options, image_config, image_pricing, video_config, video_pricing, proxy_id, embedding_config FROM models WHERE kind='embedding' AND ownership_type='system' AND deleted_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 1) e
+`
+
+func (q *Queries) ListKnowledgeModels(ctx context.Context) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, listKnowledgeModels)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := [][]byte{}
+	for rows.Next() {
+		var to_jsonb []byte
+		if err := rows.Scan(&to_jsonb); err != nil {
+			return nil, err
+		}
+		items = append(items, to_jsonb)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockKbDocument = `-- name: LockKbDocument :one
 SELECT to_jsonb(d)
 FROM knowledge_base_documents d
@@ -982,6 +1118,24 @@ func (q *Queries) LockKbResource(ctx context.Context, id string) ([]byte, error)
 	var to_jsonb []byte
 	err := row.Scan(&to_jsonb)
 	return to_jsonb, err
+}
+
+const lockKnowledgeLearningAdmission = `-- name: LockKnowledgeLearningAdmission :exec
+SELECT pg_advisory_xact_lock(731246801)
+`
+
+func (q *Queries) LockKnowledgeLearningAdmission(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockKnowledgeLearningAdmission)
+	return err
+}
+
+const lockKnowledgeModel = `-- name: LockKnowledgeModel :exec
+SELECT pg_advisory_xact_lock(hashtextextended('knowledge-model:' || $1::text, 0))
+`
+
+func (q *Queries) LockKnowledgeModel(ctx context.Context, dollar_1 string) error {
+	_, err := q.db.Exec(ctx, lockKnowledgeModel, dollar_1)
+	return err
 }
 
 const markKbDocumentFailed = `-- name: MarkKbDocumentFailed :exec
@@ -1098,6 +1252,45 @@ func (q *Queries) PageKbResources(ctx context.Context, dollar_1 []byte) ([][]byt
 	return items, nil
 }
 
+const releaseCanceledKnowledgeJob = `-- name: ReleaseCanceledKnowledgeJob :exec
+UPDATE knowledge_base_learning_jobs
+SET locked_at=NULL, locked_by=NULL, updated_at=now()
+WHERE id=$1 AND attempts=$2
+  AND locked_by=$3 AND status='canceled'
+`
+
+type ReleaseCanceledKnowledgeJobParams struct {
+	ID       string
+	Attempts int32
+	WorkerID *string
+}
+
+func (q *Queries) ReleaseCanceledKnowledgeJob(ctx context.Context, arg ReleaseCanceledKnowledgeJobParams) error {
+	_, err := q.db.Exec(ctx, releaseCanceledKnowledgeJob, arg.ID, arg.Attempts, arg.WorkerID)
+	return err
+}
+
+const renewKbLearningJob = `-- name: RenewKbLearningJob :execrows
+UPDATE knowledge_base_learning_jobs
+SET locked_at = now(), updated_at = now()
+WHERE id = $1 AND status = 'running'
+  AND attempts = $2 AND locked_by = $3
+`
+
+type RenewKbLearningJobParams struct {
+	ID       string
+	Attempts int32
+	WorkerID *string
+}
+
+func (q *Queries) RenewKbLearningJob(ctx context.Context, arg RenewKbLearningJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, renewKbLearningJob, arg.ID, arg.Attempts, arg.WorkerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const resolveKbImportTag = `-- name: ResolveKbImportTag :one
 INSERT INTO tags(name,created_by_user_id) VALUES($1,$2)
 ON CONFLICT (lower(name)) WHERE deleted_at IS NULL
@@ -1114,6 +1307,59 @@ func (q *Queries) ResolveKbImportTag(ctx context.Context, arg ResolveKbImportTag
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const saveKnowledgeConcurrency = `-- name: SaveKnowledgeConcurrency :exec
+INSERT INTO settings(key,value,schema_version,updated_by_user_id)
+VALUES('kb_concurrency',$1::jsonb,1,$2::uuid)
+ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value, updated_by_user_id=EXCLUDED.updated_by_user_id, updated_at=now()
+`
+
+type SaveKnowledgeConcurrencyParams struct {
+	Value []byte
+	Actor *string
+}
+
+func (q *Queries) SaveKnowledgeConcurrency(ctx context.Context, arg SaveKnowledgeConcurrencyParams) error {
+	_, err := q.db.Exec(ctx, saveKnowledgeConcurrency, arg.Value, arg.Actor)
+	return err
+}
+
+const saveKnowledgeEmbeddingModel = `-- name: SaveKnowledgeEmbeddingModel :one
+INSERT INTO models(id,kind,ownership_type,owner_user_id,model_id,display_name,base_url,api_key,protocol,proxy_id,embedding_config,advanced_config,enabled)
+VALUES (($1::jsonb->>'id')::uuid,'embedding','system',($1::jsonb->>'owner_user_id')::uuid,
+ $1::jsonb->>'model_id',$1::jsonb->>'model_id',$1::jsonb->>'base_url',$1::jsonb->>'api_key',
+ 'openai_embeddings',$1::jsonb->>'proxy_id',$1::jsonb->'embedding_config','{}',($1::jsonb->>'enabled')::boolean)
+ON CONFLICT(id) DO UPDATE SET model_id=EXCLUDED.model_id,display_name=EXCLUDED.display_name,
+ base_url=EXCLUDED.base_url,api_key=EXCLUDED.api_key,proxy_id=EXCLUDED.proxy_id,
+ embedding_config=EXCLUDED.embedding_config,enabled=EXCLUDED.enabled,updated_at=now()
+RETURNING to_jsonb(models.*)
+`
+
+func (q *Queries) SaveKnowledgeEmbeddingModel(ctx context.Context, dollar_1 []byte) ([]byte, error) {
+	row := q.db.QueryRow(ctx, saveKnowledgeEmbeddingModel, dollar_1)
+	var to_jsonb []byte
+	err := row.Scan(&to_jsonb)
+	return to_jsonb, err
+}
+
+const saveKnowledgeModel = `-- name: SaveKnowledgeModel :one
+INSERT INTO knowledge_base_models(id,kind,model_id,base_url,api_key,protocol,proxy_id,advanced_config,enabled)
+VALUES (($1::jsonb->>'id')::uuid,$1::jsonb->>'kind',$1::jsonb->>'model_id',$1::jsonb->>'base_url',
+ $1::jsonb->>'api_key',$1::jsonb->>'protocol',$1::jsonb->>'proxy_id',
+ $1::jsonb->'advanced_config',($1::jsonb->>'enabled')::boolean)
+ON CONFLICT(kind) DO UPDATE SET id=EXCLUDED.id,model_id=EXCLUDED.model_id,base_url=EXCLUDED.base_url,
+ api_key=EXCLUDED.api_key,protocol=EXCLUDED.protocol,proxy_id=EXCLUDED.proxy_id,
+ advanced_config=EXCLUDED.advanced_config,enabled=EXCLUDED.enabled,
+ updated_at=now()
+RETURNING to_jsonb(knowledge_base_models.*)
+`
+
+func (q *Queries) SaveKnowledgeModel(ctx context.Context, dollar_1 []byte) ([]byte, error) {
+	row := q.db.QueryRow(ctx, saveKnowledgeModel, dollar_1)
+	var to_jsonb []byte
+	err := row.Scan(&to_jsonb)
+	return to_jsonb, err
 }
 
 const searchKbChunksLexical = `-- name: SearchKbChunksLexical :many

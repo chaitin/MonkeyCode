@@ -9,8 +9,8 @@ import (
 
 func TestKnowledgeImageBodyLimitIsPrivate(t *testing.T) {
 	p := NewProxy(nil, nil)
-	// Encoded length of a 32 MiB original, plus the surrounding model JSON.
-	body := `{"model":"vision","image":"` + strings.Repeat("A", 44739244) + `"}`
+	// Encoded length of a 100 MiB original, plus the surrounding model JSON.
+	body := `{"model":"vision","image":"` + strings.Repeat("A", 139810136) + `"}`
 	for _, tc := range []struct {
 		name  string
 		serve http.HandlerFunc
