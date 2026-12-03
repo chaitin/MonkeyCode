@@ -1,8 +1,11 @@
 ---
 import { pageCopy } from '../i18n/page';
-const { t } = pageCopy(Astro.params.lang);
-const home = homePath(import.meta.env.BASE_URL, pageLanguage(Astro.params.lang));
+const { t, isGlobal, links } = pageCopy(Astro.params.lang);
+import { communityCopy } from '../i18n/landing-content';
 import { pageLanguage, homePath } from '../i18n/languages';
+const community = communityCopy(t, isGlobal);
+const home = homePath(import.meta.env.BASE_URL, pageLanguage(Astro.params.lang));
+const legalBase = isGlobal ? import.meta.env.BASE_URL + 'en/' : home;
 ---
 <footer class="site-footer">
   <div class="footer-light-curtain" aria-hidden="true">
@@ -32,7 +35,7 @@ import { pageLanguage, homePath } from '../i18n/languages';
   <div class="container footer-grid">
     <div class="footer-intro-block">
       <div class="footer-brand-line">
-        <a class="brand brand-light" href={homePath(import.meta.env.BASE_URL, pageLanguage(Astro.params.lang))} aria-label={t("百智办公官网首页")}>
+        <a class="brand brand-light" href={home} aria-label={t("百智办公官网首页")}>
           <img src={`${import.meta.env.BASE_URL}monkeyai-logo.png`} width="34" height="34" alt="" />
           <span>{t("百智办公")}</span>
         </a>
@@ -41,23 +44,24 @@ import { pageLanguage, homePath } from '../i18n/languages';
     </div>
     <div class="footer-column">
       <h2>{t("资源")}</h2>
-      <a href="https://work.docs.baizhi.cloud" target="_blank" rel="noopener noreferrer">{t("产品文档")}</a>
+      {links.docs && <a href={links.docs} target="_blank" rel="noopener noreferrer">{t("产品文档")}</a>}
       <a href={home + 'blog/'}>{t("博客")}</a>
-      <a href="https://github.com/chaitin/monkeycode" target="_blank" rel="noopener noreferrer">{t("GitHub 仓库")}</a>
-      <a href="https://www.baizhi.cloud/" target="_blank" rel="noopener noreferrer">{t("长亭百智云")}</a>
+      <a href={links.github} target="_blank" rel="noopener noreferrer">{t("GitHub 仓库")}</a>
+      <a href={isGlobal ? "https://baizhi.cloud/" : "https://www.baizhi.cloud/"} target="_blank" rel="noopener noreferrer">{t("长亭百智云")}</a>
     </div>
     <div class="footer-column">
       <h2>{t("关于我们")}</h2>
-      <a href="https://www.chaitin.cn/" target="_blank" rel="noopener noreferrer">{t("长亭科技")}</a>
-      <a href={`${home}user-service/`}>{t("服务协议")}</a>
-      <a href={`${home}privacy-policy/`}>{t("隐私政策")}</a>
-      <a href={`${home}user-agreement/`}>{t("用户协议")}</a>
+      <a href={isGlobal ? "https://www.chaitin.cn/en/" : "https://www.chaitin.cn/"} target="_blank" rel="noopener noreferrer">{t("长亭科技")}</a>
+      <a href={legalBase + 'user-service/'}>{t("服务协议")}</a>
+      <a href={legalBase + 'privacy-policy/'}>{t("隐私政策")}</a>
+      <a href={legalBase + 'user-agreement/'}>{t("用户协议")}</a>
     </div>
     <div class="footer-community">
-      <h2>{t("微信交流群")}</h2>
+      <h2>{community.title}</h2>
       <div class="community-qr-list">
-        <figure class="community-qr">
-          <img src={`${import.meta.env.BASE_URL}wecom-community-qr.png`} width="396" height="396" alt={t("微信交流群二维码")} loading="lazy" />
+        <figure class:list={['community-qr', isGlobal && 'community-qr-discord']}>
+          <img src={import.meta.env.BASE_URL + community.image} width={isGlobal ? 96 : 396} height={isGlobal ? 96 : 396} alt={community.alt} loading="lazy" />
+          {community.inviteUrl && <figcaption class="footer-qr-note"><a href={community.inviteUrl} target="_blank" rel="noopener noreferrer">{community.buttonLabel}</a></figcaption>}
         </figure>
       </div>
     </div>

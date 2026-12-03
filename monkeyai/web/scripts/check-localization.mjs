@@ -4,10 +4,13 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium } from "playwright-core"
 import { LANGUAGE_OPTIONS, LANGUAGE_STORAGE_KEY } from "../src/i18n/language.ts"
+import { enUS } from "../src/i18n/locales/en-US.ts"
+import { frFR } from "../src/i18n/locales/fr-FR.ts"
 import { zhCN } from "../src/i18n/locales/zh-CN.ts"
+import { emptySessionOverviewFixture } from "./fixtures/task-analysis.ts"
 
 if (!process.env.CHROME_BIN) throw new Error("请设置 CHROME_BIN，并先执行 npm run build")
-const dist = fileURLToPath(new URL("../dist/", import.meta.url))
+const dist = path.resolve(fileURLToPath(new URL("../dist/", import.meta.url)))
 await stat(path.join(dist, "index.html"))
 const origin = "http://localization.test"
 const browser = await chromium.launch({
@@ -27,25 +30,49 @@ const types = {
   ".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png",
   ".webp": "image/webp",
 }
+const overviewResponse = {
+  "/api/admin/v1/statistics/models/overview": { days: [] },
+  "/api/admin/v1/statistics/session-reporting/members/overview": {
+    total_members: 0, days: [],
+    last_7d: { active_members: 0 }, previous_7d: { active_members: 0 },
+    last_24h: { active_members: 0 }, previous_24h: { active_members: 0 },
+  },
+  "/api/admin/v1/statistics/session-reporting/sessions/overview":
+    emptySessionOverviewFixture(new Date("2026-11-03T12:00:00Z")),
+}
 
-async function fixture(language, width, authenticated = true) {
+async function fixture(language, width, authenticated = true, {
+  storedLanguage = language, allowPasswordLogin = false,
+} = {}) {
   const context = await browser.newContext({
     viewport: { width, height: 900 }, locale: language, reducedMotion: "reduce",
+    storageState: { cookies: [], origins: [{
+      origin,
+      localStorage: storedLanguage === null ? [] : [{ name: LANGUAGE_STORAGE_KEY, value: storedLanguage }],
+    }] },
   })
-  await context.addInitScript(({ key, language }) => {
-    localStorage.setItem(key, language)
-  }, { key: LANGUAGE_STORAGE_KEY, language })
   const state = { failNetwork: false, networkReads: 0 }
   const user = { id: "admin", name: "测试管理员", email: "admin@example.com", role: "admin", status: "active", joined_at: "2026-01-01T00:00:00Z" }
   await context.route("**/*", async (route) => {
     const request = route.request()
     const endpoint = new URL(request.url()).pathname
     if (endpoint.startsWith("/api/")) {
+      if (allowPasswordLogin && endpoint === "/api/auth/v1/login" && request.method() === "POST") {
+        authenticated = true
+        return route.fulfill({ json: user })
+      }
       assert.equal(request.method(), "GET", "此检查不应发起写请求：" + endpoint)
       let body = { items: [] }
       if (endpoint.endsWith("/session")) body = { authenticated, user: authenticated ? user : null }
       else if (endpoint.endsWith("/branding")) body = { product_name: "测试团队" }
       else if (endpoint.endsWith("/license/status")) body = { state: "valid" }
+      else if (Object.hasOwn(overviewResponse, endpoint)) body = overviewResponse[endpoint]
+      else if (endpoint === "/api/auth/v1/clients") body = { clients: [{ client_id: "monkeyai-web" }] }
+      else if (endpoint.endsWith("/settings/client_access_policy")) body = { clients: { "monkeyai-web": true } }
+      else if (endpoint.endsWith("/settings/member_resource_policy")) body = {
+        value: Object.fromEntries(["model", "kb", "skill", "expert", "connector", "rule"]
+          .map((kind) => [kind, { write: "allow", share: "allow" }])),
+      }
       else if (endpoint.endsWith("/methods")) body = { password_enabled: true, email_code_enabled: true, email_code_auto_registration_enabled: false }
       else if (endpoint.endsWith("/providers")) body = { providers: [] }
       else if (endpoint.endsWith("/users")) body = { users: [user] }
@@ -61,7 +88,7 @@ async function fixture(language, width, authenticated = true) {
       return route.fulfill({ json: body })
     }
     let file = path.resolve(dist, "." + endpoint)
-    assert.ok(file.startsWith(dist), "静态资源路径必须位于构建目录内")
+    assert.ok(file === dist || file.startsWith(dist + path.sep), "静态资源路径必须位于构建目录内")
     if (!(await stat(file).catch(() => null))?.isFile()) file = path.join(dist, "index.html")
     return route.fulfill({ contentType: types[path.extname(file)] || "application/octet-stream", body: await readFile(file) })
   })
@@ -96,7 +123,106 @@ async function switchLanguage(page, from, language) {
   assert.equal(await page.evaluate((key) => localStorage.getItem(key), LANGUAGE_STORAGE_KEY), language.value)
 }
 
+async function checkEntryLanguage() {
+  const entryDictionaries = { "en-US": enUS, "zh-CN": zhCN, "fr-FR": frFR }
+  const option = (value) => LANGUAGE_OPTIONS.find((language) => language.value === value)
+  const languageToggle = Object.values(entryDictionaries)
+    .map(({ language }) => 'header button[aria-label=' + JSON.stringify(language.change) + ']')
+    .join(", ")
+
+  async function observe(page, id, screen, language, route, stored = language) {
+    const dictionary = entryDictionaries[language]
+    const controls = {
+      landing: [page.locator('header a[href="/login"]'), dictionary.login.submit, "text"],
+      login: [page.locator('form button[type="submit"]'), dictionary.login.submit, "text"],
+      chooser: [page.locator('a[href="/admin/"]'), dictionary.app.openTeamConsole, "aria-label"],
+      console: [page.locator(languageToggle), dictionary.language.change, "aria-label"],
+    }
+    const [control, expected, labelType] = controls[screen]
+    // Locate the first usable control without filtering by the expected language.
+    await control.waitFor({ state: "visible" })
+    assert.ok(await control.isEnabled(), id)
+    const label = labelType === "text" ? await control.innerText() : await control.getAttribute(labelType)
+    assert.equal(label, expected, id)
+    assert.equal(await page.locator("html").getAttribute("lang"), language, id)
+    await page.waitForURL(origin + route)
+    assert.equal(page.url(), origin + route, id)
+    if (screen === "console") {
+      const breadcrumb = await page.locator('[data-slot="breadcrumb-page"]').innerText()
+      assert.equal(breadcrumb, route === dashboard ? dictionary.pages.overview.title : dictionary.pages.security.title, id)
+    }
+    assert.equal(await page.evaluate((key) => localStorage.getItem(key), LANGUAGE_STORAGE_KEY), stored, id)
+    if (process.env.SCREENSHOT_DIR) {
+      await page.screenshot({ path: path.join(process.env.SCREENSHOT_DIR, "entry-" + id + ".png"), animations: "disabled" })
+    }
+    console.log("PASS entry " + id + ": " + screen + " / " + language + " / " + JSON.stringify(label) + " / " + route)
+    return control
+  }
+
+  async function scenario({ locale = "zh-CN", authenticated = false, ...options }, exercise) {
+    const { context, page, errors } = await fixture(locale, 1440, authenticated, options)
+    try {
+      assert.equal(await page.evaluate(() => navigator.language), locale)
+      await exercise(page)
+      assert.deepEqual(errors, [], "entry-language browser errors")
+    } catch (error) {
+      console.error("Entry fixture failure", { url: page.url(), errors, text: (await page.locator("body").innerText()).slice(0, 1200) })
+      throw error
+    } finally { await context.close() }
+  }
+
+  const entry = "/?lang=en-US"
+  const dashboard = "/admin/statistics/overview"
+  await scenario({ storedLanguage: null, allowPasswordLogin: true }, async (page) => {
+    await page.goto(origin + entry)
+    await (await observe(page, "01-fresh-landing", "landing", "en-US", "/")).click()
+    await observe(page, "02-signed-out-login", "login", "en-US", "/login")
+    await page.reload()
+    const submit = await observe(page, "03-login-reloaded", "login", "en-US", "/login")
+    await page.getByLabel(enUS.login.email, { exact: true }).fill("admin@example.com")
+    await page.getByLabel(enUS.login.password, { exact: true }).fill("fixture-password")
+    await submit.click()
+    await (await observe(page, "04-after-sign-in", "chooser", "en-US", "/login")).click()
+    await observe(page, "05-after-sign-in-console", "console", "en-US", dashboard)
+  })
+  await scenario({ authenticated: true }, async (page) => {
+    await page.goto(origin + entry)
+    await (await observe(page, "06-signed-in-saved-chinese", "landing", "en-US", "/")).click()
+    await (await observe(page, "07-signed-in-chooser", "chooser", "en-US", "/login")).click()
+    await observe(page, "08-signed-in-console", "console", "en-US", dashboard)
+  })
+  await scenario({}, async (page) => {
+    await page.goto(origin + "/admin/settings/security?lang=en-US")
+    await observe(page, "09-protected-route-redirect", "login", "en-US", "/login")
+  })
+  await scenario({ storedLanguage: null }, async (page) => {
+    await page.goto(origin + "/login")
+    await observe(page, "10-no-param-browser-chinese", "login", "zh-CN", "/login", null)
+  })
+  await scenario({ locale: "en-US", storedLanguage: "zh-CN" }, async (page) => {
+    await page.goto(origin + "/login")
+    await observe(page, "11-no-param-saved-chinese", "login", "zh-CN", "/login")
+    const invalid = "/login?lang=en-INVALID&source=github#login"
+    await page.goto(origin + invalid)
+    await observe(page, "12-invalid-param", "login", "zh-CN", invalid)
+  })
+  await scenario({ authenticated: true }, async (page) => {
+    const preserved = "/admin/settings/security?source=github&tag=a&tag=b#settings"
+    await page.goto(origin + preserved.replace("&tag=a", "&lang=en-US&tag=a"))
+    await observe(page, "13-preserved-url", "console", "en-US", preserved)
+    await switchLanguage(page, enUS, option("zh-CN"))
+    await observe(page, "14-manual-chinese", "console", "zh-CN", preserved)
+    await page.reload()
+    await observe(page, "15-manual-chinese-reloaded", "console", "zh-CN", preserved)
+    await switchLanguage(page, zhCN, option("fr-FR"))
+    await observe(page, "16-manual-french", "console", "fr-FR", preserved)
+    await page.reload()
+    await observe(page, "17-manual-french-reloaded", "console", "fr-FR", preserved)
+  })
+}
+
 try {
+  await checkEntryLanguage()
   for (const width of widths) {
     for (const language of languages) {
       const dictionary = dictionaries[language.value]

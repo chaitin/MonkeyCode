@@ -1,5 +1,7 @@
 # MonkeyAI
 
+[English](./README.en.md)
+
 ## Docker Compose 启动
 
 复制环境变量示例并至少修改数据库密码和初始管理员密码：

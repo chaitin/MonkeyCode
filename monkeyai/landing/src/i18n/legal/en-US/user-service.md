@@ -1,4 +1,4 @@
-Welcome to MonkeyAI. This open-source messaging tool connects messages, knowledge and tasks so agents can participate in collaboration and carry work forward. If you need help, consult these questions or contact us. We will do our best to troubleshoot and resolve your issue.
+Welcome to MonkeyAI. This open-source AI workspace for teams connects messages, knowledge and tasks so agents can participate in collaboration and carry work forward. If you need help, consult these questions or contact us. We will do our best to troubleshoot and resolve your issue.
 
 ## 1. Contact us
 
@@ -43,5 +43,5 @@ For a more stable experience, use a supported version of iOS or iPadOS and updat
 - App: MonkeyAI
 - Developer/operator: Beijing Chaitin Technology Co., Ltd. (北京长亭科技有限公司)
 - Support: [changzhi.li@chaitin.com](mailto:changzhi.li@chaitin.com)
-- Official website: <https://jiying.chat/>
+- Official website: <https://work.baizhi.cloud/en/>
 - Last updated: August 2026.

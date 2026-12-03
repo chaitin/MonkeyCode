@@ -1,6 +1,6 @@
 Entrée en vigueur et dernière mise à jour : 4 septembre 2026.
 
-Cette politique couvre le site, la démonstration officielle en ligne et les clients associés de MonkeyAI exploités par Beijing Chaitin Technology Co., Ltd. Cette messagerie libre relie messages, connaissances et tâches, intègre les agents aux activités des équipes et peut être déployée sur l’infrastructure de l’entreprise.
+Cette politique couvre le site, la démonstration officielle en ligne et les clients associés de MonkeyAI exploités par Beijing Chaitin Technology Co., Ltd. Cet espace de travail IA open source pour les équipes relie messages, connaissances et tâches, intègre les agents aux activités des équipes et peut être déployée sur l’infrastructure de l’entreprise.
 
 ## 1. Informations recueillies
 Pour fournir et maintenir ces services, nous limitons la collecte aux informations nécessaires :

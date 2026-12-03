@@ -1,0 +1,126 @@
+---
+import EnglishLegalPage from './EnglishLegalPage.astro';
+
+const sections = [
+  ['contact', 'Contact us'],
+  ['faq', 'Frequently asked questions'],
+  ['account-data', 'Accounts and data'],
+  ['requirements', 'System requirements'],
+  ['developer', 'Developer information'],
+];
+const site = import.meta.env.BASE_URL + 'en/';
+---
+
+<EnglishLegalPage
+  title="Service Agreement"
+  description="Find support for MonkeyAI, including answers to common questions, contact details, account and data information, and system requirements."
+  sections={sections}
+>
+  <Fragment slot="lead">
+    <p class="legal-lead">Welcome to MonkeyAI.</p>
+    <p class="legal-lead">MonkeyAI is an open-source AI workspace for teams. It brings messages, knowledge, and tasks together. It integrates AI agents into your workflows so they can collaborate with your team and help move work forward. If you run into a problem, check the answers below or contact us for help.</p>
+  </Fragment>
+
+  <section id="contact" class="user-service-contact">
+    <h2>1. Contact us</h2>
+    <p><strong>Support email</strong> <a class="user-service-email" href="mailto:changzhi.li@chaitin.com">changzhi.li@chaitin.com</a></p>
+    <p><strong>Support hours</strong> 09:00–18:00 (UTC+8) on business days in China.</p>
+    <p><strong>Typical response time</strong> 1–3 business days.</p>
+    <p>When contacting us, describe the issue and include your app version, device model, and operating system version. Please keep passwords, verification codes, and other sensitive information out of your email. We’ll do our best to help.</p>
+  </section>
+
+  <section id="faq">
+    <h2>2. Frequently asked questions</h2>
+    <div class="legal-faq">
+      <article class="legal-faq-item">
+        <h3>1. How do I create an account or sign in?</h3>
+        <ul>
+          <li>Open MonkeyAI and follow the prompts on the sign-in screen to create an account or sign in to an existing one.</li>
+          <li>If you have trouble signing in, check your network connection and sign-in details, then try again. If the issue persists, email our support team.</li>
+        </ul>
+      </article>
+      <article class="legal-faq-item">
+        <h3>2. How do I send an image?</h3>
+        <ul>
+          <li>Open a conversation, tap the image button, choose an image from your photo library, and send it.</li>
+          <li>MonkeyAI accesses your photo library only when you choose an image. You can change photo access at any time in your device settings.</li>
+        </ul>
+      </article>
+      <article class="legal-faq-item">
+        <h3>3. Why does MonkeyAI need access to my photos?</h3>
+        <ul>
+          <li>Photo access lets you choose images and send them in AI conversations. For example, you can upload a screenshot for the AI to identify and analyze.</li>
+          <li>MonkeyAI does not select or upload other photos from your library unless you take that action.</li>
+        </ul>
+      </article>
+      <article class="legal-faq-item">
+        <h3>4. How do I use the camera?</h3>
+        <ul>
+          <li>Choose the camera option on a screen that supports taking photos, then grant camera access when your device prompts you.</li>
+          <li>Camera access lets you take and send photos, such as a picture of a document or an object for an AI conversation to analyze.</li>
+        </ul>
+      </article>
+      <article class="legal-faq-item">
+        <h3>5. How do I manage notifications?</h3>
+        <p>On your iPhone or iPad, go to the following settings.</p>
+        <p class="user-service-indent user-service-path">Settings → Notifications → MonkeyAI</p>
+        <p>Turn notifications on or off and choose how they appear.</p>
+      </article>
+      <article class="legal-faq-item">
+        <h3>6. How do I sign out?</h3>
+        <p>Open MonkeyAI and go to the following menu.</p>
+        <p class="user-service-indent user-service-path">Me → Account Management → Sign Out</p>
+        <p>Your account and account data remain available when you sign in again.</p>
+      </article>
+      <article class="legal-faq-item">
+        <h3>7. How do I permanently delete my account?</h3>
+        <p>Open MonkeyAI and go to the following menu.</p>
+        <p class="user-service-indent user-service-path">Me → Account Management → Delete Account</p>
+        <p>Read the account deletion notice and confirm to start permanent deletion. Once your account is deleted, your profile and related user data are permanently removed. You may need to verify your identity again to prevent accidental deletion. Signing out keeps your account and data available. Deleting your account permanently removes both.</p>
+      </article>
+      <article class="legal-faq-item">
+        <h3>8. What should I do if the app isn’t working?</h3>
+        <p>Try these steps.</p>
+        <ul>
+          <li>Check your device’s network connection.</li>
+          <li>Close the app completely and reopen it.</li>
+          <li>Make sure you’ve installed the latest version.</li>
+          <li>Restart your device and try again.</li>
+          <li>If the issue persists, email our support team.</li>
+        </ul>
+        <p>When reporting an issue, please include the following.</p>
+        <ul>
+          <li>When the issue occurred</li>
+          <li>A description of the issue and the steps that led to it</li>
+          <li>Your MonkeyAI version</li>
+          <li>Your device model</li>
+          <li>Your iOS or iPadOS version</li>
+          <li>Screenshots with passwords, verification codes, and other sensitive information removed</li>
+        </ul>
+      </article>
+    </div>
+  </section>
+
+  <section id="account-data">
+    <h2>3. Accounts and data</h2>
+    <p>MonkeyAI takes your privacy and data security seriously. For details on how we collect, use, store, and delete personal information, see our Privacy Policy.</p>
+    <ul class="user-service-policy-links">
+      <li><a href={site + 'privacy-policy/'}>Privacy Policy</a></li>
+      <li><a href={site + 'user-agreement/'}>Terms of Service</a></li>
+    </ul>
+  </section>
+
+  <section id="requirements">
+    <h2>4. System requirements</h2>
+    <p>For a more reliable experience, use a supported version of iOS or iPadOS and keep MonkeyAI up to date.</p>
+  </section>
+
+  <section id="developer">
+    <h2>5. Developer information</h2>
+    <p><strong>App name</strong> MonkeyAI</p>
+    <p><strong>Developer and operator</strong> Beijing Chaitin Technology Co., Ltd.</p>
+    <p><strong>Support email</strong> <a class="user-service-email" href="mailto:changzhi.li@chaitin.com">changzhi.li@chaitin.com</a></p>
+    <p><strong>Official website</strong> <a href="https://work.baizhi.cloud/en/" target="_blank" rel="noopener noreferrer">https://work.baizhi.cloud/en/</a></p>
+    <p><strong>Last updated</strong> August 2026</p>
+  </section>
+</EnglishLegalPage>

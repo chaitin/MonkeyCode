@@ -1,6 +1,7 @@
 ---
 import { pageCopy } from '../i18n/page';
-const { t, copy } = pageCopy(Astro.params.lang);
+const { t, copy, isGlobal, links } = pageCopy(Astro.params.lang);
+import { communityCopy, faqAnswerParts } from '../i18n/landing-content';
 import { Icon } from 'astro-icon/components';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import StudioHero from './StudioHero.astro';
@@ -10,7 +11,7 @@ import ClientsSection from './ClientsSection.astro';
 import PricingSection from './PricingSection.astro';
 import { ActionButton } from './ActionButton';
 import { OnlineExperienceButton } from './OnlineExperienceButton';
-import { WeChatCommunityButton } from './WeChatCommunityButton';
+import { CommunityButton } from './CommunityButton';
 import { FaqAccordion } from './FaqQuestion';
 import { TextCascade } from './motion/text-cascade';
 import SectionTitle from './SectionTitle.astro';
@@ -23,9 +24,11 @@ import { homePath, pageLanguage } from '../i18n/languages';
 const language = pageLanguage(Astro.params.lang);
 const pageUrl = new URL(homePath(import.meta.env.BASE_URL, language), siteOrigin).href;
 const logoUrl = new URL(`${import.meta.env.BASE_URL}monkeyai-logo.png`, siteOrigin).href;
+const community = communityCopy(t, isGlobal);
+const gettingStartedLink = { href: links.gettingStarted, label: t("查看产品文档") };
 const schema = [
   { '@context': 'https://schema.org', '@type': 'Organization', name: t("百智办公"), url: pageUrl, logo: logoUrl },
-  { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: t("百智办公"), applicationCategory: 'BusinessApplication', operatingSystem: 'Web, macOS, Windows, Linux, iOS, Android', description, url: pageUrl },
+  { '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: t("百智办公"), applicationCategory: 'BusinessApplication', operatingSystem: isGlobal ? 'macOS, Windows, Linux, iOS, Android' : 'Web, macOS, Windows, Linux, iOS, Android', description, url: pageUrl },
 ];
 const teamBenefits = [
   ['hugeicons:share-01', t("团队资源共享"), t("在团队内共享大模型、知识库、技能、专家、MCP 和规则等资源。")],
@@ -33,20 +36,24 @@ const teamBenefits = [
   ['hugeicons:security-check', t("权限控制与使用审计"), t("完整控制资源权限，记录并审计资源使用情况。")],
   ['hugeicons:chart-line', t("团队使用统计"), t("查看团队的资源使用情况和统计数据。")],
 ];
+const comparisonProducts = isGlobal
+  ? ['Claude Cowork', 'Glean', 'Codex']
+  : ['WorkBuddy', t("豆包工作"), 'Codex'];
 const comparisonRows = [
-  [t("团队管控"), true, true, false, false],
-  [t("代码开源"), true, false, false, false],
-  [t("私有化部署"), true, false, false, false],
-  [t("知识库"), true, true, true, false],
-  [t("技能"), true, true, true, true],
-  [t("连接器"), true, true, true, true],
-  [t("专家"), true, true, true, false],
-  [t("规则"), true, false, false, false],
-  [t("生图"), true, true, true, true],
-  [t("云电脑"), true, false, true, false],
-  [t("兼容 Win7"), true, false, false, false],
-];
-const faqs = [
+  // Shared ratings: MonkeyAI, Codex | WorkBuddy, Doubao Work | Claude Cowork, Glean
+  [t("团队管控"), true, false, [true, false], [false, false]],
+  [t("代码开源"), true, false, [false, false], [false, false]],
+  [t("私有化部署"), true, false, [false, false], [false, false]],
+  [t("知识库"), true, false, [true, true], [true, true]],
+  [t("技能"), true, true, [true, true], [true, true]],
+  [t("连接器"), true, true, [true, true], [true, true]],
+  [t("专家"), true, false, [true, true], [false, true]],
+  [t("规则"), true, false, [false, false], [false, false]],
+  [t("生图"), true, true, [true, true], [false, true]],
+  [t("云电脑"), true, false, [false, true], [false, false]],
+  [t("兼容 Win7"), true, false, [false, false], [false, false]],
+] as const;
+const faqs: [question: string, answer: string][] = [
   [t("百智办公和普通 AI 聊天工具有什么不同？"), t("百智办公不止回答问题，还能围绕需求执行任务、交付成果。你可以让 AI 制作 PPT、处理表格、编写代码或开展设计工作，并通过企业管理面板统一管理团队资源、权限和使用情况。")],
   [t("不会编程，也能使用百智办公吗？"), t("可以。日常办公和创作任务可以用自然语言描述，例如“把这些资料整理成汇报 PPT”或“分析这份表格”。提供相关文件、说明目标和交付要求即可；涉及专业判断或重要数据时，仍建议人工核对成果。")],
   [t("团队可以共享哪些 AI 资源？"), t("团队可以共享大模型、知识库、技能、专家、连接器（MCP）和规则。管理员可以控制资源访问权限，查看使用审计、使用统计，并进行资源使用与计费管理。")],
@@ -56,6 +63,9 @@ const faqs = [
   [t("免费版和付费版应该怎么选？"), t("可以先体验产品，再根据团队的使用规模、管理和服务需求选择方案。具体版本权益、使用额度及价格以正式公布的信息为准；如需确认适合团队的方案，可以通过“咨询购买”联系咨询。")],
   [t("如何开始使用？需要先安装吗？"), t("点击“在线体验”可选择两种方式：下载客户端并连接演示服务器，或直接在浏览器中查看演示管理后台。如需连接自己的团队服务，可按帮助文档完成部署，并在客户端下载区域选择已提供的平台版本。")],
 ];
+const faqItems = faqs.map(([question, answer], index) => ({
+  id: `faq-${index}`, question, answer: faqAnswerParts(answer, language.code),
+}));
 ---
 
 <BaseLayout title={title} description={description} schema={schema} isHome bodyClass="page-studio">
@@ -67,7 +77,7 @@ const faqs = [
         <p class="studio-hero-description">{t("百智办公是一款面向团队的开源 AI 办公工作台。用自然语言提出需求，让 AI 完成办公、编程与设计任务，直接交付工作成果。支持团队资源共享、统一管控与私有化部署。")}</p>
         <div class="studio-actions">
           <ActionButton client:load href="#deployment" label={t("独立部署")} icon="server" size="lg" />
-          <WeChatCommunityButton messages={copy('community')} client:load />
+          <CommunityButton {...community} client:load />
         </div>
       </div>
       <StudioHero />
@@ -76,13 +86,13 @@ const faqs = [
     <DeploymentSection />
 
     <section class="studio-section studio-container" id="solution" aria-labelledby="solution-title">
-      <div class="studio-section-heading"><span class="studio-eyebrow"><i></i>{t("三大场景")} <span>{t("工作场景")}</span></span><SectionTitle id="solution-title">{t("办公、编程、设计，")}<span>{t("让 AI 直接交付工作成果")}</span></SectionTitle><p>{t("办公、编程、设计，一个工作台覆盖多种工作模式。")}<br class="studio-mobile-break" />{t("只要说出需求，AI 就会开始执行任务，并交付完整成果。")}</p></div>
+      <div class="studio-section-heading"><span class="studio-eyebrow"><i></i>{!isGlobal && t("三大场景")} <span>{isGlobal ? 'WORK SCENARIOS' : t("工作场景")}</span></span><SectionTitle id="solution-title">{t("办公、编程、设计，")}<span>{t("让 AI 直接交付工作成果")}</span></SectionTitle><p>{t("办公、编程、设计，一个工作台覆盖多种工作模式。")}<br class="studio-mobile-break" />{isGlobal && ' '}{t("只要说出需求，AI 就会开始执行任务，并交付完整成果。")}</p></div>
       <StudioWorkspace />
     </section>
 
     <section class="studio-section-band" id="why" aria-labelledby="advantages-title">
       <div class="studio-container">
-      <div class="studio-section-heading"><span class="studio-eyebrow"><i></i>{t("四大优势")} <span>{t("为团队打造")}</span></span><SectionTitle id="advantages-title">{t("企业级管理，")}<span>{t("让团队协作有章可循")}</span></SectionTitle><p>{t("完善的企业管理面板，覆盖资源共享、计费管理、权限审计与使用统计。")}</p></div>
+      <div class="studio-section-heading"><span class="studio-eyebrow"><i></i>{!isGlobal && t("四大优势")} <span>{isGlobal ? 'BUILT FOR TEAMS' : t("为团队打造")}</span></span><SectionTitle id="advantages-title">{t("企业级管理，")}<span>{t("让团队协作有章可循")}</span></SectionTitle><p>{t("完善的企业管理面板，覆盖资源共享、计费管理、权限审计与使用统计。")}</p></div>
       <div class="studio-capabilities" aria-label={t("为什么选择百智办公")}>{teamBenefits.map(([icon, heading, body]) => <article><Icon name={icon} size={23} aria-hidden="true" /><h3>{heading}</h3><p>{body}</p></article>)}</div>
       </div>
     </section>
@@ -91,8 +101,40 @@ const faqs = [
 
     <section class="studio-section-band" id="capabilities" aria-labelledby="capability-title">
       <div class="studio-container">
-      <div class="studio-section-heading"><span class="studio-eyebrow"><i></i>{t("产品对比")} <span>{t("功能差异")}</span></span><SectionTitle id="capability-title">{t("WorkBuddy 的")}<span>{t("企业级开源平替")}</span></SectionTitle><p>{t("从团队协作到部署方式，找到适合你的工作空间。")}</p></div>
-      <div class="studio-comparison" role="region" aria-label={t("产品能力对比，可横向滚动")} tabindex="0"><table><thead><tr><th scope="col">{t("比较维度")}</th><th scope="col" class="studio-highlight">{t("百智办公")}</th>{['WorkBuddy', t("豆包工作"), 'Codex'].map((product) => <th scope="col">{product}</th>)}</tr></thead><tbody>{comparisonRows.map(([dimension, ...support]) => <tr><th scope="row">{dimension}</th>{support.map((supported, index) => <td class:list={[index === 0 && 'studio-highlight', supported === false && 'studio-unsupported']}>{supported === null ? <span>{t("待确认")}</span> : <><span class="sr-only">{supported ? t("支持") : t("不支持")}</span><Icon name={supported ? 'hugeicons:tick-02' : 'hugeicons:cancel-01'} size={17} aria-hidden="true" /></>}</td>)}</tr>)}</tbody></table></div>
+        <div class="studio-section-heading">
+          <span class="studio-eyebrow"><i></i>{!isGlobal && t("产品对比")} <span>{isGlobal ? 'THE DIFFERENCE' : t("功能差异")}</span></span>
+          {isGlobal ? (
+            <SectionTitle id="capability-title">{t("企业级替代方案")}<span>{t("，配备开源团队服务器")}</span></SectionTitle>
+          ) : (
+            <SectionTitle id="capability-title">{t("WorkBuddy 的")}<span>{t("企业级开源平替")}</span></SectionTitle>
+          )}
+          <p>{t("从团队协作到部署方式，找到适合你的工作空间。")}</p>
+        </div>
+        {isGlobal && <p class="studio-compare-scroll-hint">{t("横向滑动查看全部产品。")}</p>}
+        <div class="studio-comparison" role="region" aria-label={t("产品能力对比，可横向滚动")} tabindex="0">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">{t("比较维度")}</th>
+                <th scope="col" class="studio-highlight">{t("百智办公")}</th>
+                {comparisonProducts.map(product => <th scope="col">{product}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {comparisonRows.map(([dimension, monkeyAI, codex, defaultCompetitors, globalCompetitors]) => (
+                <tr>
+                  <th scope="row">{dimension}</th>
+                  {[monkeyAI, ...(isGlobal ? globalCompetitors : defaultCompetitors), codex].map((supported, index) => (
+                    <td class:list={[index === 0 && 'studio-highlight', !supported && 'studio-unsupported']}>
+                      <span class="sr-only">{supported ? t("支持") : t("不支持")}</span>
+                      <Icon name={supported ? 'hugeicons:tick-02' : 'hugeicons:cancel-01'} size={17} aria-hidden="true" />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </section>
 
@@ -100,14 +142,14 @@ const faqs = [
 
     <section class="studio-section-band" id="faq" aria-labelledby="faq-title">
       <div class="studio-container studio-faq">
-      <div class="studio-section-heading"><span class="studio-eyebrow"><i></i>{t("常见问题")} <span>{t("常见问答")}</span></span><SectionTitle id="faq-title">{t("你可能还想了解")}</SectionTitle><p>{t("关于产品、部署和 AI 协作。")}</p><a class="studio-resource-link studio-text-action" href="https://work.docs.baizhi.cloud" target="_blank" rel="noopener noreferrer"><span>{t("查看产品文档")}</span><Icon name="hugeicons:arrow-up-right-01" size={20} aria-hidden="true" /></a></div>
-      <FaqAccordion client:visible items={faqs.map(([question, answer], index) => ({ id: `faq-${index}`, question, answer }))} />
+      <div class="studio-section-heading"><span class="studio-eyebrow"><i></i>{!isGlobal && t("常见问题")} <span>{isGlobal ? 'FAQ' : t("常见问答")}</span></span><SectionTitle id="faq-title">{t("你可能还想了解")}</SectionTitle><p>{t("关于产品、部署和 AI 协作。")}</p><a class="studio-resource-link studio-text-action" href={gettingStartedLink.href} target="_blank" rel="noopener noreferrer"><span>{gettingStartedLink.label}</span><Icon name="hugeicons:arrow-up-right-01" size={20} aria-hidden="true" /></a></div>
+      <FaqAccordion client:visible items={faqItems} />
       </div>
     </section>
 
     <section class="studio-start studio-container" id="get-started" aria-labelledby="start-title">
       <div><SectionTitle id="start-title">{t("现在开始使用")}<span>{t("百智办公")}</span></SectionTitle><p>{t("在线体验百智办公，或在自己的环境中部署。")}</p></div>
-      <div class="studio-actions"><OnlineExperienceButton messages={copy('experience', 'clipboard')} home={homePath(import.meta.env.BASE_URL, language)} client:load size="lg" /><ActionButton client:load href="#deployment" label={t("独立部署")} icon="server" variant="outline" size="lg" /></div>
+      <div class="studio-actions"><OnlineExperienceButton messages={copy('experience', 'clipboard')} home={homePath(import.meta.env.BASE_URL, language)} demoAdmin={links.demoAdmin} client:load size="lg" /><ActionButton client:load href="#deployment" label={t("独立部署")} icon="server" variant="outline" size="lg" /></div>
     </section>
   </main>
 </BaseLayout>

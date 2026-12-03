@@ -1,6 +1,6 @@
 Stand und Inkrafttreten: 4. September 2026.
 
-Willkommen bei MonkeyAI. Beijing Chaitin Technology Co., Ltd. entwickelt und veröffentlicht diesen quelloffenen Team-Messenger. Er verknüpft Nachrichten, Wissen und Aufgaben und integriert KI-Agenten in die Zusammenarbeit. Sie können die offizielle Online-Demo und zugehörige Clients nutzen oder das Produkt selbst betreiben. Bitte lesen Sie diese Vereinbarung vor der Nutzung.
+Willkommen bei MonkeyAI. Beijing Chaitin Technology Co., Ltd. entwickelt und veröffentlicht diesen quelloffenen KI-Arbeitsbereich für Teams. Er verknüpft Nachrichten, Wissen und Aufgaben und integriert KI-Agenten in die Zusammenarbeit. Sie können die offizielle Online-Demo und zugehörige Clients nutzen oder das Produkt selbst betreiben. Bitte lesen Sie diese Vereinbarung vor der Nutzung.
 
 ## 1. Annahme und Geltungsbereich
 

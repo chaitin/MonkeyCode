@@ -17,7 +17,7 @@ Der Nettobetrag muss **1.500 Yuan** betragen, nicht 1.900. Ändern Sie die Ersta
 
 ## Kann jemand anderes den Bericht übernehmen?
 
-[Unser Funktionsvergleich](../../#capability-title) führt für beide Produkte Teamverwaltung, Wissensdatenbanken, Skills und Konnektoren auf. Lassen Sie einen Kollegen die Vorlage mit seinem eigenen Konto öffnen. Kann er den Bericht mit den anonymisierten Dateien ohne erneute Zusendung des Prompts erstellen? Sieht er ausschließlich die freigegebenen Unterlagen?
+Sehen Sie sich die [Teamfunktionen von MonkeyAI](../../#advantages-title) an und testen Sie die Übergabe in beiden Tools. Lassen Sie einen Kollegen die Vorlage mit seinem eigenen Konto öffnen. Kann er den Bericht mit den anonymisierten Dateien ohne erneute Zusendung des Prompts erstellen? Sieht er ausschließlich die freigegebenen Unterlagen?
 
 In MonkeyAI können Teams Modelle, Wissensdatenbanken und Regeln teilen. Administratoren können Berechtigungen vergeben und Nutzungsprotokolle einsehen. Liegen Vorlagen und Wissen bereits in WorkBuddy, testen Sie die Übergabe zuerst dort. Bestehen beide den Test, vergleichen Sie die Kosten für Datenumzug, neue Berechtigungen und Schulungen.
 

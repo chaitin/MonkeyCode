@@ -1,4 +1,4 @@
-Bienvenue sur MonkeyAI. Cette messagerie libre relie messages, connaissances et tâches pour permettre aux agents de participer à la collaboration et à l’exécution du travail. En cas de problème, consultez les réponses ci-dessous ou contactez-nous ; nous ferons de notre mieux pour le diagnostiquer et le résoudre.
+Bienvenue sur MonkeyAI. Cet espace de travail IA open source pour les équipes relie messages, connaissances et tâches pour permettre aux agents de participer à la collaboration et à l’exécution du travail. En cas de problème, consultez les réponses ci-dessous ou contactez-nous ; nous ferons de notre mieux pour le diagnostiquer et le résoudre.
 
 ## 1. Nous contacter
 Écrivez à [changzhi.li@chaitin.com](mailto:changzhi.li@chaitin.com). Assistance les jours ouvrés de 09:00 à 18:00 (heure de Pékin) ; réponse habituelle sous 1 à 3 jours ouvrés. Décrivez le problème et indiquez la version de l’application, le modèle d’appareil et la version du système. N’envoyez par courriel ni mot de passe, ni code de vérification, ni autre donnée sensible.
@@ -38,5 +38,5 @@ Pour plus de stabilité, utilisez une version prise en charge d’iOS ou d’iPa
 - Application : MonkeyAI
 - Développeur et exploitant : Beijing Chaitin Technology Co., Ltd. (北京长亭科技有限公司)
 - Assistance : [changzhi.li@chaitin.com](mailto:changzhi.li@chaitin.com)
-- Site officiel : <https://jiying.chat/>
+- Site officiel : <https://work.baizhi.cloud/en/>
 - Dernière mise à jour : août 2026.

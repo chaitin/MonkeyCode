@@ -23,4 +23,4 @@ summary: "가상의 구매 계약서로 파일 저장 위치, 모델이 받는 �
 
 계약서를 볼 권한이 없는 테스트 계정으로도 질문해 원문이나 발췌문을 받지 못하는지 확인합니다. 두 계정의 결과, 사용한 모델과 외부 서비스, 확인하지 못한 항목을 함께 기록하세요. 모델을 바꾸거나 커넥터를 추가하면 다시 검증해야 합니다.
 
-시험 도입은 [MonkeyAI 배포 문서](https://work.docs.baizhi.cloud)에서 시작하세요. 작업 방식 자체를 바꾸는 게 목적이라면 [티켓 두 건으로 평가하는 WorkBuddy 오픈 소스 대안](../workbuddy-open-source-alternative/)을, 전체적인 제품 비교는 [MonkeyAI와 WorkBuddy 비교](../monkeyai-vs-workbuddy/)를 참고하세요.
+시험 도입은 [MonkeyAI 자체 호스팅 안내](../../#deployment)에서 시작하세요. 작업 방식 자체를 바꾸는 게 목적이라면 [티켓 두 건으로 평가하는 WorkBuddy 오픈 소스 대안](../workbuddy-open-source-alternative/)을, 전체적인 제품 비교는 [MonkeyAI와 WorkBuddy 비교](../monkeyai-vs-workbuddy/)를 참고하세요.

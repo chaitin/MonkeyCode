@@ -12,12 +12,17 @@ Erstellen Sie für den Test mit MonkeyAI einen zweiseitigen Mustervertrag mit de
 
 ## Den Weg der Klausel verfolgen
 
-- **Speicher:** Ermitteln Sie, wo PDF, extrahierter Text und Sicherungen liegen. Prüfen Sie mit einem unberechtigten Testkonto, ob ihm sowohl der Vertrag als auch der Entwurf verborgen bleiben.
-- **Modell und Hilfsdienste:** Sehen Sie nach, welcher Endpunkt den Vertragstext tatsächlich erhält. Berücksichtigen Sie gegebenenfalls Texterkennung und Dienste, die Suchvektoren erstellen.
-- **Konnektoren und Protokolle:** Halten Sie Ziel und übermittelte Felder fest. Prüfen Sie, ob Protokolle Vertragspassagen enthalten, wer sie lesen und wer eine Sicherung wiederherstellen darf.
+| Prüfpunkt | Was Sie festhalten sollten |
+| --- | --- |
+| Dateispeicher | Wo liegen Originaldatei, extrahierter Text und Sicherungen? Welche Konten haben jeweils Lesezugriff? |
+| Modellanfrage | Welcher Endpunkt hat die Anfrage verarbeitet? Hat er nur die Frage, eine Vertragspassage oder den gesamten Anhang erhalten? Berücksichtigen Sie auch Dienste für Texterkennung und Embeddings. |
+| Werkzeugaufrufe | Deaktivieren Sie unnötige Konnektoren. Schalten Sie die übrigen nach Bedarf zu und notieren Sie pro Aufruf das Ziel und die übermittelten Felder. Eine richtige Antwort allein belegt nicht, dass die Daten im Netzwerk geblieben sind. |
+| Protokolle und Wiederherstellung | Enthalten die Protokolle Vertragstext? Wer darf sie lesen? Gelten nach der Wiederherstellung einer Sicherung in einer isolierten Umgebung dieselben Zugriffsrechte? |
+
+Wiederholen Sie die Anfrage mit einem Testkonto ohne Zugriff auf den Vertrag. Die Antwort darf auch keine Auszüge daraus enthalten.
 
 ## Erst mit, dann ohne Internet testen
 
 Führen Sie die Aufgabe zunächst mit der vorgesehenen Konfiguration aus. Lassen Sie anschließend in einer freigegebenen Testumgebung den ausgehenden Internetzugang sperren und stellen Sie dieselbe Frage. Bei einem externen Modell kann eine klare Fehlermeldung ohne Ausweichen auf einen anderen Anbieter richtig sein. Offlinefähigkeit belegt sie nicht: Dafür muss der korrekte Entwurf allein mit internen Diensten entstehen. Wiederholen Sie den Versuch nach einem Modell- oder Konnektorwechsel.
 
-Weiterführend: [Bereitstellungsanleitung](https://work.docs.baizhi.cloud), [WorkBuddy-Alternative mit offenem Quellcode](../workbuddy-open-source-alternative/) und [MonkeyAI im Vergleich mit WorkBuddy](../monkeyai-vs-workbuddy/).
+Weiterführend: [Hinweise zum Selbsthosting von MonkeyAI](../../#deployment), [WorkBuddy-Alternative mit offenem Quellcode](../workbuddy-open-source-alternative/) und [MonkeyAI im Vergleich mit WorkBuddy](../monkeyai-vs-workbuddy/).

@@ -1,6 +1,6 @@
 ---
 import { pageCopy } from '../i18n/page';
-const { t } = pageCopy(Astro.params.lang);
+const { t, links, isGlobal } = pageCopy(Astro.params.lang);
 import SectionTitle from './SectionTitle.astro';
 import PricingInfo from './PricingInfo';
 
@@ -17,7 +17,7 @@ const rows = [
 
 <section class="studio-section studio-container" id="pricing" aria-labelledby="pricing-title">
   <div class="studio-section-heading">
-    <span class="studio-eyebrow"><i></i>{t("版本与价格")} <span>{t("方案定价")}</span></span>
+    <span class="studio-eyebrow"><i></i>{!isGlobal && t("版本与价格")} <span>{isGlobal ? 'PLANS & PRICING' : t("方案定价")}</span></span>
     <SectionTitle id="pricing-title">{t("选择适合团队的")}<span>{t("协作方案")}</span></SectionTitle>
     <p>{t("从免费版开始了解，按需选择付费方案。")}</p>
   </div>
@@ -30,11 +30,11 @@ const rows = [
           <th scope="col">{t("方案对比")}</th>
           <th scope="col" class="free-plan">
             <span class="plan-name">{t("免费版")}</span>
-            <span class="plan-price">¥0</span>
+            <span class="plan-price">{isGlobal ? '$0' : '¥0'}</span>
           </th>
           <th scope="col">
             <span class="plan-name">{t("付费版")}</span>
-            <a class="consult-button" href="https://baizhi.cloud/consult" target="_blank" rel="noopener noreferrer">{t("咨询购买")}<span class="sr-only">{t("（在新窗口打开）")}</span></a>
+            <a class="consult-button" href={links.consult} target="_blank" rel="noopener noreferrer">{t("咨询购买")}<span class="sr-only">{isGlobal && " "}{t("（在新窗口打开）")}</span></a>
           </th>
         </tr>
       </thead>
@@ -61,10 +61,6 @@ const rows = [
   th, td { width: 33.333%; padding: 22px 28px; border-bottom: 1px solid var(--studio-line, #303036); }
   thead th { vertical-align: top; padding-top: 32px; padding-bottom: 32px; }
   tbody th { font-weight: var(--weight-heading); }
-  .pricing-feature { display: inline-flex; align-items: center; gap: .35rem; }
-  :global(.pricing-info-trigger) { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--studio-muted, #62666d); cursor: help; }
-  :global(.pricing-info-trigger:focus-visible) { outline: 2px solid currentColor; outline-offset: 2px; }
-  :global(.pricing-info-tooltip) { z-index: 50; max-inline-size: min(18rem, calc(100vw - 2rem)); padding: .5rem .75rem; border-radius: .5rem; background: var(--studio-text, #262629); color: var(--studio-surface, #fff); font-size: .875rem; line-height: 1.45; overflow-wrap: anywhere; }
   td, .pricing-note { color: var(--studio-muted); line-height: var(--leading-body); }
   td { font-size: var(--type-body); }
   .pricing-note { font-size: var(--type-caption); }
@@ -78,4 +74,8 @@ const rows = [
   tbody tr:last-child > * { border-bottom: 0; }
   .pricing-note { margin-top: 18px; }
   @media (max-width: 640px) { th, td { padding: 18px; } }
+  .pricing-feature { display: inline-flex; align-items: center; gap: .35rem; }
+  :global(.pricing-info-trigger) { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--studio-muted, #62666d); cursor: help; }
+  :global(.pricing-info-trigger:focus-visible) { outline: 2px solid currentColor; outline-offset: 2px; }
+  :global(.pricing-info-tooltip) { z-index: 50; max-inline-size: min(18rem, calc(100vw - 2rem)); padding: .5rem .75rem; border-radius: .5rem; background: var(--studio-text, #262629); color: var(--studio-surface, #fff); font-size: .875rem; line-height: 1.45; overflow-wrap: anywhere; }
 </style>

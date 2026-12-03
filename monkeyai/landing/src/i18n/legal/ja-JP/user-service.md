@@ -1,4 +1,4 @@
-MonkeyAIへようこそ。メッセージ、知識、タスクをつなぎ、エージェントを共同作業やタスクの実行に参加させるオープンソースのメッセージングツールです。お困りの際は以下の案内を確認するか、サポートへご相談ください。原因の調査と解決をお手伝いします。
+MonkeyAIへようこそ。メッセージ、知識、タスクをつなぎ、エージェントを共同作業やタスクの実行に参加させるチーム向けのオープンソース AI ワークスペースです。お困りの際は以下の案内を確認するか、サポートへご相談ください。原因の調査と解決をお手伝いします。
 
 ## 1. お問い合わせ
 
@@ -48,4 +48,4 @@ iPhone・iPadの「設定 → 通知 → MonkeyAI」で通知のオン・オフ�
 
 ## 5. 開発者情報
 
-アプリ：MonkeyAI。開発・運営：北京長亭科技有限公司。サポート：[changzhi.li@chaitin.com](mailto:changzhi.li@chaitin.com)。公式サイト：[jiying.chat](https://jiying.chat/)。最終更新：2026年8月。
+アプリ：MonkeyAI。開発・運営：北京長亭科技有限公司。サポート：[changzhi.li@chaitin.com](mailto:changzhi.li@chaitin.com)。公式サイト：[work.baizhi.cloud/en/](https://work.baizhi.cloud/en/)。最終更新：2026年8月。

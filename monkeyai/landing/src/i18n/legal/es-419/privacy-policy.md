@@ -1,4 +1,4 @@
-Esta política se aplica al sitio web de MonkeyAI, a la demostración oficial en línea y a los clientes asociados, operados por Beijing Chaitin Technology Co., Ltd. MonkeyAI es una herramienta de mensajería instantánea de código abierto que conecta mensajes, conocimiento y tareas, incorpora agentes en los flujos de trabajo de los equipos y permite el despliegue en infraestructura propia.
+Esta política se aplica al sitio web de MonkeyAI, a la demostración oficial en línea y a los clientes asociados, operados por Beijing Chaitin Technology Co., Ltd. MonkeyAI es un espacio de trabajo de código abierto con IA para equipos que conecta mensajes, conocimiento y tareas, incorpora agentes en los flujos de trabajo de los equipos y permite el despliegue en infraestructura propia.
 
 Fecha de entrada en vigor y última actualización: 4 de septiembre de 2026.
 

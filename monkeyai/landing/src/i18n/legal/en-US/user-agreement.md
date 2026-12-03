@@ -1,6 +1,6 @@
 Effective and last updated: September 4, 2026.
 
-Welcome to MonkeyAI, an open-source team messaging tool developed by Beijing Chaitin Technology Co., Ltd. It connects messages, knowledge and tasks and integrates agents into team workflows. You may use the official demo, the clients or a deployment on your own infrastructure. Read this agreement before use.
+Welcome to MonkeyAI, an open-source AI workspace for teams developed by Beijing Chaitin Technology Co., Ltd. It connects messages, knowledge and tasks and integrates agents into team workflows. You may use the official demo, the clients or a deployment on your own infrastructure. Read this agreement before use.
 
 ## 1. Acceptance and scope
 

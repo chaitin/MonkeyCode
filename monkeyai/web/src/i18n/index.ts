@@ -42,10 +42,33 @@ function readStoredLanguage(): SupportedLanguage | null {
   }
 }
 
+function storeLanguage(language: SupportedLanguage) {
+  try {
+    localStorage.setItem(LANGUAGE_STORAGE_KEY, language)
+  } catch {
+    // The language can still change when storage is unavailable.
+  }
+}
+
+function consumeEntryLanguage(): SupportedLanguage | null {
+  const url = new URL(window.location.href)
+  const languages = url.searchParams.getAll("lang")
+  const language = languages[0] ?? null
+  if (languages.length !== 1 || !isSupportedLanguage(language)) return null
+
+  // Persist before the router starts; consume the override so reloads honor manual choices.
+  storeLanguage(language)
+  url.searchParams.delete("lang")
+  window.history.replaceState(window.history.state, "", url)
+  return language
+}
+
 const browserLanguages =
   navigator.languages.length > 0 ? navigator.languages : [navigator.language]
 const initialLanguage =
-  readStoredLanguage() ?? detectBrowserLanguage(browserLanguages)
+  consumeEntryLanguage() ??
+  readStoredLanguage() ??
+  detectBrowserLanguage(browserLanguages)
 
 void i18n.use(initReactI18next).init({
   resources: {
@@ -80,11 +103,7 @@ applyDocumentLanguage(initialLanguage)
 i18n.on("languageChanged", applyDocumentLanguage)
 
 export async function changeLanguage(language: SupportedLanguage) {
-  try {
-    localStorage.setItem(LANGUAGE_STORAGE_KEY, language)
-  } catch {
-    // The language can still change when storage is unavailable.
-  }
+  storeLanguage(language)
   await i18n.changeLanguage(language)
 }
 

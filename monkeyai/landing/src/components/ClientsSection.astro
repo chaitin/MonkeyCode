@@ -1,33 +1,37 @@
 ---
 import { pageCopy } from '../i18n/page';
-const { t, copy } = pageCopy(Astro.params.lang);
+import { iosStoreLink } from '../i18n/landing-content';
+const { t, copy, links, isGlobal } = pageCopy(Astro.params.lang);
 import hugeicons from '@iconify-json/hugeicons/icons.json';
 import downloads from '../../public/downloads.json';
 import { ClientPlatforms } from './ClientPlatformButton';
 import SectionTitle from './SectionTitle.astro';
 import '../styles/clients.css';
 
+const iosDownload = iosStoreLink(downloads.ios, isGlobal);
 const clients = [
-  { deviceLabel: 'Web', label: 'Web', icon: 'internet', description: t("浏览器中打开"), href: 'https://demo.work.baizhi.cloud/' },
+  { deviceLabel: 'Web', label: isGlobal ? t('网页门户') : 'Web', icon: 'internet', description: t("浏览器中打开"), href: links.webPortal, hoverLabel: isGlobal ? t('登录或下载') : t("打开") },
   { deviceLabel: 'Android', label: 'Android', icon: 'android', description: t("下载客户端"), href: downloads.android },
-  { deviceLabel: 'iOS', label: 'iOS', icon: 'apple-01', description: t("下载客户端"), href: downloads.ios },
+  { deviceLabel: 'iOS', label: 'iOS', icon: 'apple-01', description: t("下载客户端"), href: iosDownload },
   { deviceLabel: 'Windows', label: 'Windows', icon: 'windows-new', description: t("x64 下载"), href: downloads.windows },
   { deviceLabel: "Win7 兼容版", label: t("Win7 兼容版"), icon: 'windows-new', description: t("x64 下载"), href: downloads.windows7 },
   { deviceLabel: 'macOS ARM', label: 'macOS ARM', icon: 'apple-01', description: t("Apple Silicon 下载"), href: downloads.macos_arm64 },
   { deviceLabel: 'macOS Intel', label: 'macOS Intel', icon: 'apple-01', description: t("Intel 下载"), href: downloads.macos_x64 },
   { deviceLabel: 'Linux x64', label: 'Linux x64', icon: 'computer-terminal-01', description: t("x64 下载"), href: downloads.linux_x64, downloadOptions: [{ label: t("AppImage · 免安装"), href: downloads.linux_x64 }, { label: 'DEB · Debian / Ubuntu', href: downloads.linux_x64_deb }] },
   { deviceLabel: 'Linux ARM', label: 'Linux ARM', icon: 'computer-terminal-01', description: t("ARM64 下载"), href: downloads.linux_arm64, downloadOptions: [{ label: t("AppImage · 免安装"), href: downloads.linux_arm64 }, { label: 'DEB · Debian / Ubuntu', href: downloads.linux_arm64_deb }] },
-  { deviceLabel: "银河麒麟", label: t("银河麒麟"), icon: 'computer-terminal-01', description: t("麒麟应用市场"), href: '', hoverLabel: t("麒麟应用市场") },
-  { deviceLabel: "统信 UOS", label: t("统信 UOS"), icon: 'computer-terminal-01', description: t("Linux x64 下载"), href: downloads.linux_x64 },
-  { deviceLabel: "鸿蒙手机", label: t("鸿蒙手机"), icon: 'computer-terminal-01', description: t("敬请期待"), href: '' },
-  { deviceLabel: "鸿蒙桌面", label: t("鸿蒙桌面"), icon: 'computer-terminal-01', description: t("敬请期待"), href: '' },
+  ...(isGlobal ? [] : [
+    { deviceLabel: "银河麒麟", label: t("银河麒麟"), icon: 'computer-terminal-01', description: t("麒麟应用市场"), href: '', hoverLabel: t("麒麟应用市场") },
+    { deviceLabel: "统信 UOS", label: t("统信 UOS"), icon: 'computer-terminal-01', description: t("Linux x64 下载"), href: downloads.linux_x64 },
+    { deviceLabel: "鸿蒙手机", label: t("鸿蒙手机"), icon: 'computer-terminal-01', description: t("敬请期待"), href: '' },
+    { deviceLabel: "鸿蒙桌面", label: t("鸿蒙桌面"), icon: 'computer-terminal-01', description: t("敬请期待"), href: '' },
+  ] as const),
 ] as const;
 ---
 
 <section class="studio-section studio-clients" id="clients" aria-labelledby="clients-title" tabindex="-1">
   <div class="studio-container">
     <div class="studio-section-heading">
-      <span class="studio-eyebrow"><i></i>{t("全平台支持")} <span>{t("随处协作")}</span></span>
+      <span class="studio-eyebrow"><i></i>{!isGlobal && t("全平台支持")} <span>{isGlobal ? 'YOUR WORKSPACE, EVERYWHERE' : t("随处协作")}</span></span>
       <SectionTitle id="clients-title">{t("Web / 桌面 / 移动端，")}<span>{t("全平台支持")}</span></SectionTitle>
       <p>{t("不必为了协作更换设备。电脑、手机或浏览器，都能连接同一个团队。")}</p>
     </div>

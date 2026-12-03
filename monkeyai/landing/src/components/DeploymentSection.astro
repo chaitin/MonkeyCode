@@ -1,12 +1,15 @@
 ---
 import { pageCopy } from '../i18n/page';
-const { t, copy } = pageCopy(Astro.params.lang);
+const { t, copy, links, isGlobal } = pageCopy(Astro.params.lang);
 import { Icon } from 'astro-icon/components';
 import { CopyCommandButton } from './CopyCommandButton';
 import SectionTitle from './SectionTitle.astro';
 import '../styles/deployment.css';
 
 const command = 'bash -c "$(curl -kfsSL https://release.monkeycode-ai.com/public/monkeyai-install.sh)"';
+const [beforeSpec, afterSpec] = isGlobal
+  ? t("轻量部署规格：{spec}。").split("{spec}")
+  : [t("仅需") + " ", t("轻量配置")];
 const benefits = [
   ['hugeicons:security-check', t("数据由你管理"), t("将团队的消息、文档与项目保存在自己的服务器上，自主安排访问权限、数据备份与保留策略。")],
   ['hugeicons:server-stack-01', t("独立的运行环境"), t("在自己的基础设施中运行，按团队的节奏安排升级和维护，掌握服务的配置与运行状态。")],
@@ -17,9 +20,9 @@ const benefits = [
 <section class="studio-section-band studio-deploy" id="deployment" aria-labelledby="deployment-title">
   <div class="studio-container">
   <div class="studio-section-heading">
-    <span class="studio-eyebrow"><i></i>{t("独立部署")} <span>{t("自主托管")}</span></span>
+    <span class="studio-eyebrow"><i></i>{!isGlobal && t("独立部署")} <span>{isGlobal ? 'SELF-HOSTED' : t("自主托管")}</span></span>
     <SectionTitle id="deployment-title">{t("部署独立的")}<span>{t("百智办公服务器")}</span></SectionTitle>
-    <p>{t("一个命令，搭建属于自己团队的协作空间。")}<br class="studio-mobile-break" />{t("让数据、环境和扩展能力都由你掌握。")}</p>
+    <p>{t("一个命令，搭建属于自己团队的协作空间。")}<br class="studio-mobile-break" />{isGlobal && ' '}{t("让数据、环境和扩展能力都由你掌握。")}</p>
   </div>
 
   <div class="studio-install" data-install-terminal>
@@ -33,8 +36,8 @@ const benefits = [
       </div>
     </div>
     <div class="studio-deploy-requirements" aria-label={t("运行环境要求")}>
-      <p>{t("仅需")} <strong>{t("1 核 CPU + 1 GB 内存")}</strong>{t("轻量配置")}</p>
-      <a class="studio-resource-link" href="https://work.docs.baizhi.cloud" target="_blank" rel="noopener noreferrer"><span>{t("查看详细部署文档")}</span><Icon name="hugeicons:arrow-up-right-01" size={20} aria-hidden="true" /></a>
+      <p>{beforeSpec}<strong>{t("1 核 CPU + 1 GB 内存")}</strong>{afterSpec}</p>
+      <a class="studio-resource-link" href={links.gettingStarted} target="_blank" rel="noopener noreferrer"><span>{t("查看详细部署文档")}</span><Icon name="hugeicons:arrow-up-right-01" size={20} aria-hidden="true" /></a>
     </div>
   </div>
 

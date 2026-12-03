@@ -1,0 +1,85 @@
+---
+import EnglishLegalPage from './EnglishLegalPage.astro';
+
+const sections = [
+  ['acceptance', 'Acceptance and scope'],
+  ['service', 'Services we provide'],
+  ['account', 'Accounts and workspaces'],
+  ['rules', 'Acceptable use'],
+  ['content-safety', 'Content safety, reporting, and blocking'],
+  ['ai', 'Use of AI features'],
+  ['intellectual-property', 'Content and intellectual property'],
+  ['disclaimer', 'Disclaimers and limitations of liability'],
+  ['changes', 'Changes, termination, and dispute resolution'],
+  ['contact', 'Contact us'],
+];
+const privacyPolicy = import.meta.env.BASE_URL + 'en/privacy-policy/';
+---
+
+<EnglishLegalPage
+  title="Terms of Service"
+  description="Terms for using the MonkeyAI website, official demo, related client apps, and self-hosted deployments."
+  sections={sections}
+  effectiveDate="September 4, 2026"
+>
+  <p class="legal-lead" slot="lead">Welcome to MonkeyAI. Beijing Chaitin Technology Co., Ltd. develops MonkeyAI and makes it available as open-source software. MonkeyAI is an AI workspace for teams. It connects messages, knowledge, and tasks so AI agents can work within team workflows. You can use the official demo or related client apps, or deploy MonkeyAI on your own infrastructure. Please read these terms carefully before using MonkeyAI.</p>
+
+  <section id="acceptance">
+    <h2>1. Acceptance and scope</h2>
+    <p>By visiting the MonkeyAI website, using the official demo, creating an account, joining a workspace, downloading a client app, or deploying or using the MonkeyAI software, you confirm that you have read, understood, and agreed to these terms and the <a href={privacyPolicy}>MonkeyAI Privacy Policy</a>. If you do not agree to these terms, please stop using the applicable features.</p>
+    <p>If you use MonkeyAI on behalf of an organization, you confirm that the organization has authorized you to accept these terms on its behalf. Organization administrators may configure members, permissions, apps, and data access rules according to the organization’s needs.</p>
+  </section>
+
+  <section id="service">
+    <h2>2. Services we provide</h2>
+    <p>The MonkeyAI software and official demo offer features for team collaboration, including direct and group messaging, contacts, projects, tasks, real-time collaborative documents, file sharing, and AI assistance. They also support app integrations and extensions. Available features depend on the version, deployment configuration, and relevant product information. We may change, update, suspend, or discontinue some official demo features for operational, security, legal, or product development reasons. We will notify you where reasonably practicable.</p>
+  </section>
+
+  <section id="account">
+    <h2>3. Accounts and workspaces</h2>
+    <p>You must provide accurate, truthful, and complete information and keep it up to date. You must protect your account, password, sign-in credentials, and devices. You or your organization are responsible, as provided by law, for losses resulting from failure to safeguard them, unauthorized sharing, or allowing others to use your account.</p>
+    <p>Your organization’s administrators may invite or remove members, change permissions, disable accounts, and handle workspace data in accordance with your organization’s rules. You must follow the applicable rules of your organization.</p>
+  </section>
+
+  <section id="rules">
+    <h2>4. Acceptable use</h2>
+    <p>You may not use MonkeyAI to engage in or assist with unlawful or prohibited activities. You may not upload, publish, distribute, store, or process unlawful, harmful, infringing, fraudulent, harassing, discriminatory, hateful, sexually explicit, or violent content, malicious attacks, or content that violates another party’s privacy, trade secrets, or intellectual property rights.</p>
+    <p>You may not harass, threaten, bully, or impersonate other users, disrupt the service, attempt to bypass access controls, attack systems, scrape nonpublic data, distribute malicious code, sell or transfer accounts, or otherwise harm the legitimate rights and interests of MonkeyAI, other users, or third parties.</p>
+  </section>
+
+  <section id="content-safety">
+    <h2>5. Content safety, reporting, and blocking</h2>
+    <p><strong>We have zero tolerance for objectionable content and abusive users.</strong> In the official demo, we use content rules, automated filters, and human review to detect and address unlawful, harmful, harassing, hateful, sexually explicit, violent, fraudulent, or otherwise objectionable content. These measures cannot detect every violation.</p>
+    <p>In the client app, you can report messages you believe violate the rules and block the user who posted them. Blocking immediately removes that user’s related content from your message feed and submits the block and associated content to us as a safety report. To investigate a report, we may review the reported content, related accounts, the reason for the report, and activity records as necessary.</p>
+    <p>For the official demo, we review reports within 24 hours of receipt. Depending on the circumstances, we may remove content, restrict features, suspend or terminate an account, and report the matter to authorities as permitted by law. We may also restrict malicious or false reporting. For self-hosted deployments, the deployment operator or organization administrator handles reports, blocking, and any resulting action.</p>
+  </section>
+
+  <section id="ai">
+    <h2>6. Use of AI features</h2>
+    <p>The AI assistant is designed to help you. Its output may be incomplete, inaccurate, or unsuitable for your situation. Use your own judgment and take responsibility for decisions, actions, and consequences based on that output. Seek advice from a qualified professional for matters involving personal safety, health care, law, finance, significant business decisions, or other high-risk matters.</p>
+    <p>Submit content to AI features only if you have the legal rights and permissions required to do so. You may not use prompts, tool calls, or other means to direct the AI to bypass permissions, obtain information you are not authorized to access, or perform unlawful, prohibited, high-risk, or unconfirmed actions.</p>
+  </section>
+
+  <section id="intellectual-property">
+    <h2>7. Content and intellectual property</h2>
+    <p>You or your organization retain the rights you lawfully hold in your own content. For the official demo, you authorize us to process, store, transmit, display, and back up that content as necessary to provide messaging, collaboration, online documents, and AI assistance. In a self-hosted deployment, the deployment operator manages content under its applicable rules. You must ensure the content you provide does not infringe anyone else’s rights.</p>
+    <p>Intellectual property rights in the branding, interfaces, technical documentation, and other protected materials of the MonkeyAI software, website, and official demo belong to Beijing Chaitin Technology Co., Ltd. or the relevant rights holders. The accompanying open-source licenses govern the open-source components. These terms grant no rights beyond those licenses or applicable law.</p>
+  </section>
+
+  <section id="disclaimer">
+    <h2>8. Disclaimers and limitations of liability</h2>
+    <p>To the fullest extent permitted by law, we provide the official demo on an “as is” and “as available” basis. We make reasonable efforts to keep it available and secure. We do not guarantee uninterrupted, error-free, or virus-free operation, or suitability for your particular purpose. The operation of the open-source software and self-hosted deployments also depends on your environment, configuration, and third-party components.</p>
+    <p>To the extent permitted by law, we are not liable for losses resulting from events beyond our reasonable control, network or device failures, third-party services, actions by users or organization administrators, your failure to comply with these terms, or other causes not attributable to our intentional misconduct or gross negligence. Mandatory provisions of applicable law prevail.</p>
+  </section>
+
+  <section id="changes">
+    <h2>9. Changes, termination, and dispute resolution</h2>
+    <p>We may update these terms in response to legal requirements, product development, or operational needs. We publish updates on the website, in the official demo, or by other reasonable means. Your continued use of the relevant features after an update constitutes acceptance of the updated terms.</p>
+    <p>If you violate these terms or applicable law, or infringe another party’s rights while using the official demo, we may restrict features, suspend or terminate access, or remove unlawful content as appropriate. Self-hosted deployments are managed by their operators under their own rules. The parties should first try to resolve any dispute arising from these terms through good-faith discussions. If those discussions do not resolve the dispute, either party may bring proceedings before a People’s Court with jurisdiction under applicable law.</p>
+  </section>
+
+  <section id="contact">
+    <h2>10. Contact us</h2>
+    <p>If you have questions or suggestions about these terms, content safety, or the handling of reports, email <a href="mailto:changzhi.li@chaitin.com">changzhi.li@chaitin.com</a> or contact us through the <a href="https://www.chaitin.cn/en/" target="_blank" rel="noopener noreferrer">Chaitin Technology website</a> or the <a href="https://www.baizhi.cloud/" target="_blank" rel="noopener noreferrer">Baizhi Cloud</a>.</p>
+  </section>
+</EnglishLegalPage>

@@ -1,5 +1,8 @@
 ---
 import type { MarkdownInstance } from 'astro';
+import PrivacyPolicy from '../../components/legal/PrivacyPolicy.astro';
+import ServiceAgreement from '../../components/legal/ServiceAgreement.astro';
+import TermsOfService from '../../components/legal/TermsOfService.astro';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import LegalNav from '../../components/LegalNav.astro';
 import { ActionButton } from '../../components/ActionButton';
@@ -15,6 +18,8 @@ export function getStaticPaths() {
 const { lang, document } = Astro.params;
 const language = pageLanguage(lang);
 const { code } = language;
+const englishPages = { 'privacy-policy': PrivacyPolicy, 'user-agreement': TermsOfService, 'user-service': ServiceAgreement };
+const EnglishPage = englishPages[document as keyof typeof englishPages];
 const isService = document === 'user-service';
 const backHref = localizedPath(import.meta.env.BASE_URL, language, isService ? '/' : '/user-service/');
 const { t } = pageCopy(lang);
@@ -26,6 +31,7 @@ const title = t(Astro.props.label);
 const pathname = '/' + document + '/';
 const sections = doc.getHeadings().filter(heading => heading.depth === 2).map(({ slug, text }) => [slug, text]);
 ---
+{code === 'en-US' ? <EnglishPage /> : (
 <BaseLayout title={title + ' | ' + t('百智办公')} description={title + ' — ' + t('本译本仅供参考，不替代中文原文。')} pathname={pathname} type="article" bodyClass="page-legal">
   <main id="main-content" class="legal-page">
     <article class="container legal-content legal-document">
@@ -45,3 +51,4 @@ const sections = doc.getHeadings().filter(heading => heading.depth === 2).map(({
     </article>
   </main>
 </BaseLayout>
+)}

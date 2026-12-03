@@ -1,5 +1,7 @@
 # MonkeyAI Backend
 
+[English](./README.en.md)
+
 MonkeyAI 的统一 Go 后端，同时承接管理后台和 AI Work Agent 的请求。首期使用一个服务进程，两类调用方复用同一套业务逻辑和数据模型。
 
 ## 设计资源

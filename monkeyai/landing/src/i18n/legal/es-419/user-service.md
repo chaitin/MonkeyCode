@@ -1,4 +1,4 @@
-Te damos la bienvenida a MonkeyAI. Es una herramienta de mensajería instantánea de código abierto que conecta mensajes, conocimiento y tareas. Los agentes se integran en el flujo de trabajo como colaboradores digitales que participan en las tareas y ayudan a completarlas. Si tienes problemas, consulta estas preguntas frecuentes o contáctanos. Procuraremos ayudarte a identificar y resolver la causa.
+Te damos la bienvenida a MonkeyAI. Es un espacio de trabajo de código abierto con IA para equipos que conecta mensajes, conocimiento y tareas. Los agentes se integran en el flujo de trabajo como colaboradores digitales que participan en las tareas y ayudan a completarlas. Si tienes problemas, consulta estas preguntas frecuentes o contáctanos. Procuraremos ayudarte a identificar y resolver la causa.
 
 ## 1. Contacto
 
@@ -48,4 +48,4 @@ Para una experiencia más estable, usa una versión compatible de iOS o iPadOS y
 
 ## 5. Información del desarrollador
 
-Aplicación: MonkeyAI. Desarrollador y operador: Beijing Chaitin Technology Co., Ltd. Soporte: [changzhi.li@chaitin.com](mailto:changzhi.li@chaitin.com). Sitio oficial: [jiying.chat](https://jiying.chat/). Última actualización: agosto de 2026.
+Aplicación: MonkeyAI. Desarrollador y operador: Beijing Chaitin Technology Co., Ltd. Soporte: [changzhi.li@chaitin.com](mailto:changzhi.li@chaitin.com). Sitio oficial: [work.baizhi.cloud/en/](https://work.baizhi.cloud/en/). Última actualización: agosto de 2026.

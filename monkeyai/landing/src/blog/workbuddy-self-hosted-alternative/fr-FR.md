@@ -12,12 +12,17 @@ Créez un contrat fictif de deux pages, **PO-DEMO-27**. En page 2, écrivez : «
 
 ## Où chercher les traces du contrat ?
 
-- **Stockage :** repérez le PDF, le texte extrait et les sauvegardes. Essayez d’ouvrir le document et le brouillon avec un compte qui n’a pas accès aux dossiers des achats.
-- **Modèle :** identifiez le destinataire des requêtes et ce qu’elles contiennent. Si un autre service assure la reconnaissance de texte ou la création de vecteurs de recherche, vérifiez aussi ce qu’il reçoit.
-- **Connecteurs et journaux :** relevez les champs transmis, cherchez des extraits de la clause dans les journaux et vérifiez qui peut les consulter ou restaurer une sauvegarde.
+| Point à vérifier | Informations à relever |
+| --- | --- |
+| Stockage | Où sont conservés le fichier original, le texte extrait et les sauvegardes ? Quels comptes peuvent les consulter ? |
+| Traitement par le modèle | Quel service a traité la demande ? A-t-il reçu la question seule, un extrait ou la pièce jointe complète ? Vérifiez aussi les services de reconnaissance de texte et de vectorisation, le cas échéant. |
+| Appels aux outils | Désactivez les connecteurs superflus. Activez les autres au fur et à mesure et notez la destination et les champs transmis à chaque appel. Une réponse exacte ne suffit pas à prouver que les données sont restées sur le réseau. |
+| Journaux et restauration | Les journaux contiennent-ils des extraits du contrat ? Qui peut les lire ? Après restauration d’une sauvegarde dans un environnement isolé, les mêmes restrictions d’accès sont-elles toujours en vigueur ? |
+
+Refaites aussi la demande avec un compte de test qui n’a pas accès au contrat. Vérifiez que la réponse ne révèle aucun passage du document.
 
 ## Que se passe-t-il sans accès à Internet ?
 
 Effectuez un premier essai avec la configuration prévue pour l’équipe. Dans un environnement de test autorisé, faites ensuite bloquer les connexions sortantes vers Internet et soumettez la même demande. Si le modèle est externe, un message d’erreur explicite, sans renvoi vers un autre prestataire, peut être le résultat attendu. Ce n’est pas un succès hors ligne : pour valider cette exigence, il faut obtenir le bon brouillon avec les seules dépendances internes. Refaites l’essai après un changement de modèle ou de connecteur.
 
-Consultez le [guide de déploiement](https://work.docs.baizhi.cloud), puis, selon votre besoin, [l’évaluation de l’alternative open source à WorkBuddy](../workbuddy-open-source-alternative/) ou le [comparatif MonkeyAI et WorkBuddy](../monkeyai-vs-workbuddy/).
+Consultez la [présentation de l’auto-hébergement de MonkeyAI](../../#deployment), puis, selon votre besoin, [l’évaluation de l’alternative open source à WorkBuddy](../workbuddy-open-source-alternative/) ou le [comparatif MonkeyAI et WorkBuddy](../monkeyai-vs-workbuddy/).
