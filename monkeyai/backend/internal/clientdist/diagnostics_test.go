@@ -46,7 +46,7 @@ func TestProbeFailureIdentifiesTLSAndRange(t *testing.T) {
 			var logs bytes.Buffer
 			h := web.New(logging.New(&logs, slog.LevelWarn)).Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				logging.Bind(r.Context(), slog.String("phase", "lock_upload"))
-				e := probe(r.Context(), tc.origin+"/private-fixture/never-log-this", sample)
+				e := probe(r.Context(), tc.origin+"/private-fixture/never-log-this", sample, "")
 				respond(w, r, nil, e)
 			}))
 			r := httptest.NewRequest("POST", "/test", nil)

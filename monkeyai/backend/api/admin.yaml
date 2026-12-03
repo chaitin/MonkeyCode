@@ -479,7 +479,7 @@ paths:
   /api/admin/v1/settings/object-storage/test:
     post:
       summary: 测试当前存储的写入、匿名读取和分段下载
-      description: 后端直连 IP 的匿名下载检查不要求证书包含该 IP；仍验证证书链、有效期和服务端用途。发布前也执行此检查，不影响终端的 TLS 策略。
+      description: 后端直连 IP 的匿名下载检查不要求证书包含该 IP；仍验证证书链、有效期和服务端用途。Pro 后端对实例存储的同源直连下载另信任内置公开 CA，不影响第三方 OSS、域名匹配或终端的 TLS 策略。发布前也执行此检查。
       responses:
         '200': {description: 操作成功}
   /api/admin/v1/client-distribution/preview:

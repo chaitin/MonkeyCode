@@ -17,6 +17,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/resource"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/logging"
+	"golang.org/x/net/idna"
 	"io"
 	"log/slog"
 	"net"
@@ -25,6 +26,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -67,9 +69,41 @@ type store struct {
 	api                  *s3.Client
 	bucket, prefix, root string
 	instance             bool
+	probeCA              string
 }
 
 const publicBucket = "monkeyai-client-downloads"
+
+func sameDownloadOrigin(public, root string) bool {
+	endpoint := func(raw string) string {
+		u, err := url.Parse(raw)
+		if err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() == "" {
+			return ""
+		}
+		port := "443"
+		if rawPort := u.Port(); rawPort != "" {
+			n, err := strconv.ParseUint(rawPort, 10, 16)
+			if err != nil {
+				return ""
+			}
+			port = strconv.FormatUint(n, 10)
+		}
+		host := u.Hostname()
+		if ip, err := netip.ParseAddr(host); err == nil {
+			host = ip.String()
+		} else if strings.ContainsFunc(host, func(c rune) bool { return c >= 128 }) {
+			host, err = idna.Lookup.ToASCII(host)
+			if err != nil {
+				return ""
+			}
+		} else {
+			host = strings.ToLower(host)
+		}
+		return net.JoinHostPort(host, port)
+	}
+	origin := endpoint(public)
+	return origin != "" && origin == endpoint(root)
+}
 
 func newStore(d Destination, secret string, public string) (*store, error) {
 	if err := d.validate(); err != nil {
@@ -104,7 +138,11 @@ func newStore(d Destination, secret string, public string) (*store, error) {
 		o.UsePathStyle = style
 		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
 	})
-	return &store{c, d.Bucket, d.Prefix, d.Root, instance}, nil
+	s := &store{api: c, bucket: d.Bucket, prefix: d.Prefix, root: d.Root, instance: instance}
+	if instance && sameDownloadOrigin(public, d.Root) {
+		s.probeCA = os.Getenv("MONKEYAI_INSTANCE_DOWNLOAD_CA")
+	}
+	return s, nil
 }
 func (s *store) prepare(ctx context.Context) error {
 	if !s.instance {
@@ -184,13 +222,14 @@ func (s *store) probe(ctx context.Context) (result error) {
 			result = storageFailure(ctx, "cleanup_probe", "client_storage_cleanup", err, 0)
 		}
 	}()
-	return probe(ctx, s.root+key, sample)
+	return probe(ctx, s.root+key, sample, s.probeCA)
 }
 
-// 代理和自定义握手保留原策略；仅为直连 IP 的匿名请求创建独立传输。
-func ipProbeTransport(r *http.Request) (*http.Transport, error) {
+// 仅为直连匿名探测创建传输；代理、自定义握手与带凭据的写入不使用实例 CA。
+func probeTransport(r *http.Request, caFile string) (*http.Transport, error) {
 	base, ok := http.DefaultTransport.(*http.Transport)
-	if _, err := netip.ParseAddr(r.URL.Hostname()); !ok || err != nil {
+	_, ipErr := netip.ParseAddr(r.URL.Hostname())
+	if !ok || ipErr != nil && caFile == "" {
 		return nil, nil
 	}
 	tr := base.Clone()
@@ -200,7 +239,7 @@ func ipProbeTransport(r *http.Request) (*http.Transport, error) {
 		tr.TLSClientConfig = cfg
 	}
 	if cfg.InsecureSkipVerify || len(cfg.Certificates) != 0 || cfg.GetClientCertificate != nil {
-		return nil, errors.New("匿名 IP 探测需要无客户端凭据且启用证书验证的传输")
+		return nil, errors.New("匿名探测需要无客户端凭据且启用证书验证的传输")
 	}
 	if tr.DialTLSContext != nil || tr.DialTLS != nil || cfg.VerifyConnection != nil || cfg.VerifyPeerCertificate != nil || cfg.ServerName != "" {
 		return nil, nil
@@ -212,7 +251,27 @@ func ipProbeTransport(r *http.Request) (*http.Transport, error) {
 		}
 		tr.Proxy = nil
 	}
+	if caFile != "" {
+		data, err := os.ReadFile(caFile)
+		if err != nil {
+			return nil, err
+		}
+		if cfg.RootCAs == nil {
+			cfg.RootCAs, err = x509.SystemCertPool()
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			cfg.RootCAs = cfg.RootCAs.Clone()
+		}
+		if !cfg.RootCAs.AppendCertsFromPEM(data) {
+			return nil, errors.New("实例下载 CA 不是有效的 PEM 证书")
+		}
+	}
 	cfg.ClientSessionCache = nil
+	if ipErr != nil {
+		return tr, nil
+	}
 	cfg.InsecureSkipVerify = true // 仅省略 IP 名称，证书链在握手内验证。
 	cfg.VerifyConnection = func(cs tls.ConnectionState) error {
 		if len(cs.PeerCertificates) == 0 {
@@ -230,7 +289,7 @@ func ipProbeTransport(r *http.Request) (*http.Transport, error) {
 	}
 	return tr, nil
 }
-func probe(ctx context.Context, address string, sample []byte) error {
+func probe(ctx context.Context, address string, sample []byte, caFile string) error {
 	if !validEndpoint(address, true) {
 		return storageFailure(ctx, "download_config", "client_storage_config", nil, 0)
 	}
@@ -246,7 +305,7 @@ func probe(ctx context.Context, address string, sample []byte) error {
 			return storageFailure(ctx, phase, "client_storage_config", err, 0)
 		}
 		if method == "HEAD" {
-			tr, err := ipProbeTransport(r)
+			tr, err := probeTransport(r, caFile)
 			if err != nil {
 				return storageFailure(ctx, phase, "client_storage_config", err, 0)
 			}
