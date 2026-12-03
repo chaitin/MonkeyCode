@@ -467,6 +467,9 @@ export const jaJP = {
     "videoUnavailable": "動画機能を利用できません。プロバイダーとモデルを確認してください"
   },
   importUi: {
+    clientFiles: "クライアント用の単一 ZIP（最大 6 GiB）は自動判別され、プレビュー後に公開を確認します。",
+    clientTooLarge: "クライアント ZIP は 6 GiB 以下にしてください。",
+    invalidManifest: "マニフェストを読み込めません。ZIP を確認してください。",
     ignoredStatic: "静的リソースを無視",
     historyFailed: "履歴を取得できません",
     pendingFailed: "未完了のアップロードを取得できません",

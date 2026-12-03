@@ -186,6 +186,9 @@ export const zhCN = {
     "videoUnavailable": "视频能力不可用，请检查供应商和型号"
   },
   importUi: {
+    clientFiles: "自动识别客户端单 ZIP（上限 6 GiB）；预览后需单独确认发布。",
+    clientTooLarge: "客户端 ZIP 不能超过 6 GiB。",
+    invalidManifest: "无法读取资源包清单，请检查 ZIP 文件。",
     ignoredStatic: "忽略静态资源",
     historyFailed: "读取记录失败",
     pendingFailed: "读取未完成任务失败",

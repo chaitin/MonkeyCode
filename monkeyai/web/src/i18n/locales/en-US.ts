@@ -186,6 +186,9 @@ export const enUS = {
     "videoUnavailable": "Video capabilities unavailable. Check the provider and model."
   },
   importUi: {
+    clientFiles: "Client ZIPs are detected automatically (up to 6 GiB, single file). Preview before confirming publication.",
+    clientTooLarge: "Client ZIPs cannot exceed 6 GiB.",
+    invalidManifest: "Cannot read the package manifest. Check the ZIP file.",
     ignoredStatic: "Ignored static resources",
     historyFailed: "Could not load history",
     pendingFailed: "Could not load unfinished uploads",
