@@ -1,0 +1,2 @@
+-- No-op: original NULL values cannot be distinguished from existing 'md' values.
+-- Restore from a pre-migration backup if the backfill must be reversed.
