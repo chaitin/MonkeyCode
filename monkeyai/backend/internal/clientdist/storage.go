@@ -5,8 +5,6 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -62,7 +60,6 @@ type store struct {
 	api                  *s3.Client
 	bucket, prefix, root string
 	instance             bool
-	probeCA              string
 }
 
 const publicBucket = "monkeyai-client-downloads"
@@ -100,11 +97,7 @@ func newStore(d Destination, secret string, public string) (*store, error) {
 		o.UsePathStyle = style
 		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
 	})
-	s := &store{api: c, bucket: d.Bucket, prefix: d.Prefix, root: d.Root, instance: instance}
-	if instance && d.Root == strings.TrimRight(public, "/")+"/client-objects/" {
-		s.probeCA = os.Getenv("MONKEYAI_INSTANCE_DOWNLOAD_CA")
-	}
-	return s, nil
+	return &store{c, d.Bucket, d.Prefix, d.Root, instance}, nil
 }
 func (s *store) prepare(ctx context.Context) error {
 	if !s.instance {
@@ -148,26 +141,10 @@ func (s *store) probe(ctx context.Context) (result error) {
 		defer cancel()
 		result = errors.Join(result, s.remove(clean, key))
 	}()
-	return probe(ctx, s.root+key, sample, s.probeCA)
+	return probe(ctx, s.root+key, sample)
 }
-func probe(ctx context.Context, address string, sample []byte, caFile string) error {
+func probe(ctx context.Context, address string, sample []byte) error {
 	c := http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	if caFile != "" {
-		pem, err := os.ReadFile(caFile)
-		if err != nil {
-			return err
-		}
-		roots, err := x509.SystemCertPool()
-		if err != nil {
-			return err
-		}
-		if !roots.AppendCertsFromPEM(pem) {
-			return errors.New("实例下载 CA 格式无效")
-		}
-		tr := &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}}
-		defer tr.CloseIdleConnections()
-		c.Transport = tr
-	}
 	for _, method := range []string{"HEAD", "GET", "range"} {
 		verb := method
 		if verb == "range" {
