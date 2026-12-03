@@ -1,16 +1,48 @@
 @import "@fontsource-variable/jetbrains-mono";
 @import "@fontsource-variable/noto-sans-sc";
 @import "@fontsource-variable/noto-sans-arabic";
+@import "misans/lib/Normal/MiSansVF.min.css";
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* 保持 body 和 Portal 定位层使用视口坐标，只缩放应用及浮层内容。 */
+#root,
+body > :not(#root) :is(
+  [data-slot="popover-content"],
+  [data-slot="tooltip-content"],
+  [data-slot="dropdown-menu-content"],
+  [data-slot="dropdown-menu-sub-content"],
+  [data-slot="select-content"],
+  [data-slot="dialog-content"]
+) {
+  zoom: var(--workspace-scale, 1);
+}
 
 @layer components {
   .account-user-link:is(:enabled, :any-link):hover,
   .account-user-link:is(:enabled, :any-link):focus-visible {
     @apply text-blue-600 dark:text-blue-400;
   }
+}
+
+.ui-fade-only {
+  transition: opacity 120ms ease-out;
+}
+.ui-fade-only[data-starting-style],
+.ui-fade-only[data-ending-style] {
+  opacity: 0;
+}
+
+/* A sidebar action dialog can mount already open, without a starting-style frame. */
+@starting-style {
+  .ui-fade-only[data-open] {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-fade-only { transition: none; }
 }
 
 @keyframes marquee {
@@ -56,6 +88,7 @@
     "JetBrains Mono Variable", "Noto Sans SC Variable", sans-serif;
   --font-mono: "JetBrains Mono Variable", "Noto Sans SC Variable", sans-serif;
   --font-sans: "JetBrains Mono Variable", "Noto Sans SC Variable", sans-serif;
+  --device-permission-font: "MiSans VF", "Noto Sans SC Variable", system-ui, sans-serif;
   --secondary-hover-rgb: 231 231 231;
   --ecosystem-ring: rgb(167 167 167);
   --radar-surface: rgb(251 251 251);

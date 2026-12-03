@@ -1,8 +1,11 @@
 /* eslint-disable react-refresh/only-export-components */
 import * as React from "react"
 
-export type Theme = "dark" | "light" | "system"
-type ResolvedTheme = "dark" | "light"
+import { isTheme, resolveTheme, type Theme } from "@/lib/themes"
+import "./named-themes.css"
+import { useAccentPreference } from "@/lib/accent"
+import { initInterfaceSize } from "@/lib/interface-size"
+import "./accent.css"
 
 type ThemeProviderProps = {
   children: React.ReactNode
@@ -12,32 +15,16 @@ type ThemeProviderProps = {
 }
 
 type ThemeProviderState = {
+  accentPreference: ReturnType<typeof useAccentPreference>
   theme: Theme
   setTheme: (theme: Theme) => void
 }
 
 const COLOR_SCHEME_QUERY = "(prefers-color-scheme: dark)"
-const THEME_VALUES: Theme[] = ["dark", "light", "system"]
 
 const ThemeProviderContext = React.createContext<
   ThemeProviderState | undefined
 >(undefined)
-
-function isTheme(value: string | null): value is Theme {
-  if (value === null) {
-    return false
-  }
-
-  return THEME_VALUES.includes(value as Theme)
-}
-
-function getSystemTheme(): ResolvedTheme {
-  if (window.matchMedia(COLOR_SCHEME_QUERY).matches) {
-    return "dark"
-  }
-
-  return "light"
-}
 
 function disableTransitionsTemporarily() {
   const style = document.createElement("style")
@@ -65,6 +52,8 @@ export function ThemeProvider({
   disableTransitionOnChange = true,
   ...props
 }: ThemeProviderProps) {
+  const accentPreference = useAccentPreference()
+  React.useLayoutEffect(initInterfaceSize, [])
   const [theme, setThemeState] = React.useState<Theme>(() => {
     const storedTheme = localStorage.getItem(storageKey)
     if (isTheme(storedTheme)) {
@@ -85,14 +74,15 @@ export function ThemeProvider({
   const applyTheme = React.useCallback(
     (nextTheme: Theme) => {
       const root = document.documentElement
-      const resolvedTheme =
-        nextTheme === "system" ? getSystemTheme() : nextTheme
+      const { mode, named } = resolveTheme(nextTheme, window.matchMedia(COLOR_SCHEME_QUERY).matches)
       const restoreTransitions = disableTransitionOnChange
         ? disableTransitionsTemporarily()
         : null
 
       root.classList.remove("light", "dark")
-      root.classList.add(resolvedTheme)
+      root.classList.add(mode)
+      if (named) root.dataset.theme = named
+      else delete root.dataset.theme
 
       if (restoreTransitions) {
         restoreTransitions()
@@ -101,7 +91,7 @@ export function ThemeProvider({
     [disableTransitionOnChange]
   )
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     applyTheme(theme)
 
     if (theme !== "system") {
@@ -148,9 +138,10 @@ export function ThemeProvider({
   const value = React.useMemo(
     () => ({
       theme,
+      accentPreference,
       setTheme,
     }),
-    [theme, setTheme]
+    [theme, setTheme, accentPreference]
   )
 
   return (

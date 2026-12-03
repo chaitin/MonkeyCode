@@ -1,0 +1,59 @@
+/* 桌面端 emboss.css 的纸面、外壳与控件色，转换为 Tailwind 使用的 sRGB 通道。 */
+:root[data-theme="century-blue"] {
+  color-scheme: light;
+  -webkit-font-smoothing: antialiased;
+  --theme-paper-rgb: 249 250 251;
+  --theme-shell-rgb: 232 236 240;
+  --theme-control-rgb: 236 239 243;
+  --theme-ink-rgb: 56 56 56;
+  --muted-foreground-rgb: 88 88 88;
+  --secondary-hover-rgb: 225 229 234;
+  --border-rgb: 186 190 195;
+  --radius: 1rem;
+  --settings-overlay: oklch(0.16 0.01 250 / 0.42);
+  --settings-edge: oklch(0.52 0.016 250);
+  --settings-shadow: none;
+}
+
+:root[data-theme="textured-gray"] {
+  color-scheme: dark;
+  --theme-paper-rgb: 55 57 62;
+  --theme-shell-rgb: 44 46 50;
+  --theme-control-rgb: 63 65 69;
+  --theme-ink-rgb: 226 229 233;
+  --muted-foreground-rgb: 161 165 171;
+  --secondary-hover-rgb: 79 83 89;
+  --border-rgb: 74 77 83;
+  --settings-overlay: oklch(0.08 0.008 264 / 0.58);
+  --settings-edge: oklch(0.62 0.012 264 / 0.55);
+  --settings-shadow: inset 1px 1px 0 oklch(0.62 0.012 264 / 0.75), inset -1px -1px 0 oklch(0.08 0.01 264 / 0.7), -4px -4px 7px oklch(0.52 0.012 264 / 0.85), 4px 4px 8px oklch(0.08 0.01 264 / 0.5), 0 20px 48px oklch(0.02 0.008 264 / 0.5);
+  --theme-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)' opacity='0.2'/%3E%3C/svg%3E");
+}
+
+:root:is([data-theme="century-blue"], [data-theme="textured-gray"]) {
+  --background-rgb: var(--theme-paper-rgb);
+  --card-rgb: var(--theme-paper-rgb);
+  --popover-rgb: var(--theme-paper-rgb);
+  --foreground-rgb: var(--theme-ink-rgb);
+  --card-foreground-rgb: var(--theme-ink-rgb);
+  --popover-foreground-rgb: var(--theme-ink-rgb);
+  --secondary-foreground-rgb: var(--theme-ink-rgb);
+  --accent-foreground-rgb: var(--theme-ink-rgb);
+  --secondary-rgb: var(--theme-control-rgb);
+  --accent-rgb: var(--theme-control-rgb);
+  --muted-rgb: var(--theme-control-rgb);
+  --sidebar-rgb: var(--theme-shell-rgb);
+  --sidebar-foreground-rgb: var(--theme-ink-rgb);
+  --sidebar-accent-rgb: var(--theme-control-rgb);
+  --sidebar-accent-foreground-rgb: var(--theme-ink-rgb);
+  --border-alpha: 1;
+  --border: rgb(var(--border-rgb));
+  --input-rgb: var(--border-rgb);
+  --input-alpha: 1;
+  --input: var(--border);
+}
+
+:root[data-theme] :is(.workspace-device-shell, .dw-topbar, .dw-rail) {
+  background-color: rgb(var(--theme-shell-rgb));
+  background-image: var(--theme-grain, none);
+}
