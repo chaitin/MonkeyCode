@@ -120,7 +120,7 @@ export function NavMain({
                     {item.items.map((subItem) => (
                       <SidebarMenuSubItem key={subItem.title}>
                         <SidebarMenuSubButton
-                          className="min-h-10 translate-x-0 py-1 text-sidebar-foreground/65 hover:bg-sidebar-foreground/[0.03] hover:text-sidebar-foreground/85 data-active:bg-sidebar-accent data-active:font-medium data-active:text-foreground data-active:hover:bg-sidebar-accent data-active:hover:text-foreground [&>svg]:text-sidebar-foreground/40 data-active:[&>svg]:text-foreground [[dir=rtl]_&]:translate-x-0"
+                          className="h-10 translate-x-0 text-sidebar-foreground/65 hover:bg-sidebar-foreground/[0.03] hover:text-sidebar-foreground/85 data-active:bg-sidebar-accent data-active:font-medium data-active:text-foreground data-active:hover:bg-sidebar-accent data-active:hover:text-foreground [&>svg]:text-sidebar-foreground/40 data-active:[&>svg]:text-foreground [[dir=rtl]_&]:translate-x-0"
                           isActive={isActiveSubItem(subItem.url)}
                           size="md"
                           render={
