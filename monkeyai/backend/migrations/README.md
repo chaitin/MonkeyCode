@@ -1,5 +1,9 @@
 # 数据库迁移
 
+迁移 69 增加客户端包分发，70 将分发存储配置移到系统设置；升级与回退均保留现有知识库并发设置。
+
+若测试实例曾运行本 PR 变基前的分发迁移（旧编号 66、67），同一编号在主线上代表不同结构。先备份并核对实际表结构，再制定迁移方案；不要直接运行新版迁移或用 `migrate force` 跳过版本。
+
 迁移 66 为 admin_api_tokens，67 为 kb_concurrency_settings，68 为 kb_models。68 仅负责知识库视觉模型表和 WebP 文件类型约束。升级和回退见 `../../design/knowledge-base-models.md`。
 
 版本 `64` 为已启用推理且未显式配置思考深度的文本模型补齐六档，默认中等。未开启推理、其他类型、已有配置均不修改。回退保留 JSON 属性，旧版本可忽略它。
@@ -22,7 +26,7 @@ migrate -path migrations -database "$MONKEYAI_DATABASE_URL" up
 migrate -path migrations -database "$MONKEYAI_DATABASE_URL" version
 ```
 
-成功后 `schema_migrations` 应为 `version=68, dirty=false`，再次 `up` 返回 `no change`。可丢弃测试库执行 `down -all` 后再 `up`，应能完整重建。
+成功后 `schema_migrations` 应为 `version=70, dirty=false`，再次 `up` 返回 `no change`。可丢弃测试库执行 `down -all` 后再 `up`，应能完整重建。
 
 版本 61 新增专家与知识库的绑定。先迁移再启动新后端。回退会删除绑定并取消由专家继承的只读访问，不删除知识库、内容或已有直接授权。
 
