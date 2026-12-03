@@ -71,13 +71,14 @@ export function DatePickerField({
   const language = locale.split("-")[0]
   const calendarLocale = DATE_LOCALES[locale] ?? DATE_LOCALES[language] ?? enUS
   const formatter = useMemo(
-    () => new Intl.DateTimeFormat(locale, { dateStyle: "medium" }),
+    () => new Intl.DateTimeFormat(locale, { year: "numeric", month: "numeric", day: "numeric" }),
     [locale]
   )
-  const displayText = value ? formatter.format(value) : placeholder
+  const text = value ? formatter.format(value) : placeholder
+  const displayText = language === "zh" ? spaceMixedDateText(text) : text
 
   return (
-    <Field className={cn("sm:w-48", className)}>
+    <Field className={cn("min-w-0 max-w-full sm:w-48", className)}>
       <FieldLabel htmlFor={id} className="sr-only">
         {label}
       </FieldLabel>
@@ -87,6 +88,7 @@ export function DatePickerField({
             <Button
               id={id}
               type="button"
+              title={displayText}
               aria-invalid={errorId ? true : undefined}
               aria-describedby={errorId}
               variant="outline"
@@ -97,7 +99,7 @@ export function DatePickerField({
             />
           }
         >
-          {language === "zh" ? spaceMixedDateText(displayText) : displayText}
+          <span className="min-w-0 truncate">{displayText}</span>
         </PopoverTrigger>
         <PopoverContent className="w-auto p-0" align="start">
           <Calendar
