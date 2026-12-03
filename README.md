@@ -178,8 +178,6 @@ Yes. You can inspect, modify, and build on the source code. Use, modification, a
 - [Web admin console source code](./monkeyai/web/)
 - [Website source code](./monkeyai/landing/)
 
-For the original MonkeyCode project, read the overview in [English](./README.monkeycode.md) or [Chinese](./readme.cn.md).
-
 ## License
 
 MonkeyAI is open source under the [GNU Affero General Public License v3.0](./LICENSE).
