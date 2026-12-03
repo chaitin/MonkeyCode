@@ -696,7 +696,37 @@ paths:
         '200': {description: 会话标题及来源、轮次正文与截断标记、轮次标题及来源，以及工具、技能、资源、调用与子会话统计}
         '404': {$ref: '#/components/responses/ResourceError404'}
         '410': {description: 会话统计数据已清除}
+  /api/admin/v1/statistics/groups:
+    get:
+      summary: 列出当前管理员可见的有效分组，按名称排序
+      responses:
+        '200': {description: items 数组，每项包含 id 和 name。}
+  /api/admin/v1/statistics/member-candidates:
+    get:
+      summary: 在统计可见成员中按姓名、邮箱或 ID 查询候选
+      parameters:
+        - {$ref: '#/components/parameters/StatisticsGroup'}
+        - {name: q, in: query, schema: {type: string}}
+        - {name: id, in: query, schema: {type: string, format: uuid}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 50}}
+      responses:
+        '200': {description: 返回可见成员候选 items 和 has_next。}
+  /api/admin/v1/statistics/session-reporting/resources/panel:
+    parameters:
+      - {name: block, in: query, schema: {type: string, enum: [activity, items]}, description: 仅返回指定区块；不传时返回原完整统计。}
+      - {$ref: '#/components/parameters/StatisticsGroup'}
+    get:
+      summary: 按成员可见范围查看资源实际使用和同轮采用率
+      parameters:
+        - {name: kind, in: query, schema: {type: string, enum: [skill, expert, connector, knowledge_base, rule], default: skill}}
+        - {name: days, in: query, description: 1 表示滚动近 24 小时并按上海整点聚合；其他选项按上海自然日聚合。, schema: {type: integer, enum: [1, 7, 30, 90], default: 30}}
+        - {name: user, in: query, description: 按成员姓名、邮箱或 ID 收窄全页。, schema: {type: string}}
+        - {name: resource, in: query, description: 只收窄趋势和工具下钻，不改变区间卡片。, schema: {type: string}}
+      responses:
+        '200': {description: 未切读返回 enabled=false；summary 为本期汇总，previous_summary 为向前平移所选天数至同一时刻的汇总，无上期数据时为 null。summary_observed 标记本期是否有统计依据。趋势与明细仅涵盖本期。}
   /api/admin/v1/statistics/session-reporting/resources:
+    parameters:
+      - {$ref: '#/components/parameters/StatisticsGroup'}
     get:
       summary: 按用户查询资源开启、使用、调用和失败指标
       description: |
@@ -1712,10 +1742,13 @@ paths:
         "500":
           $ref: "#/components/responses/ResourceError500"
   /api/admin/v1/statistics/models/overview:
+    parameters:
+      - {name: block, in: query, schema: {type: string, enum: [usage, quality, distribution]}, description: 仅返回指定区块；不传时返回原完整统计。}
+      - {$ref: '#/components/parameters/StatisticsGroup'}
     get:
       summary: 模型运行统计、24 小时消息模型分布与近 90 天趋势
       description: |
-        全局管理员可查全量；分组主管仅统计当前管辖组及下级组的员工。调用按调用人、积分按流水所属员工、消息按会话所有者过滤。不接收查询参数。调用及 Token 按完成时间统计，积分按账本发生时间统计；每日为北京时间（Asia/Shanghai）自然日，今天仅统计到 generated_at。Token 和 TPM 仅累计用量明确的调用：优先采用 billing_transactions.usage.known，缺失时以 model_calls.error_code 为空判断；输入包含缓存输入。调用次数、成功率和耗时仍统计全部已完成调用。首字耗时只使用新采集到首个实际输出片段的流式调用，历史与非流式调用无值。
+        全局管理员可查全量；分组主管仅统计当前管辖组及下级组的员工。调用按调用人、积分按流水所属员工、消息按会话所有者过滤。可使用 scope_group_id 进一步限定统计范围。调用及 Token 按完成时间统计，积分按账本发生时间统计；每日为北京时间（Asia/Shanghai）自然日，今天仅统计到 generated_at。Token 和 TPM 仅累计用量明确的调用：优先采用 billing_transactions.usage.known，缺失时以 model_calls.error_code 为空判断；输入包含缓存输入。调用次数、成功率和耗时仍统计全部已完成调用。首字耗时只使用新采集到首个实际输出片段的流式调用，历史与非流式调用无值。
         message_distribution 与其他字段来自同一只读快照及 generated_at。分布按消息 started_at 统计滚动 24 小时，与会话分析一致：仅统计已上报、非占位、未删除、未清理且已开始的根会话消息，不包含子会话；包含所有消息结果。按模型 UUID 汇总，保留停用或软删除模型的历史名称，缺失模型归入未知项。只返回模型 ID、名称和消息数，不返回配置、密钥、用户资料或消息正文。
       responses:
         "200":
@@ -1779,10 +1812,13 @@ paths:
         "500":
           $ref: "#/components/responses/ResourceError500"
   /api/admin/v1/statistics/session-reporting/sessions/overview:
+    parameters:
+      - {name: block, in: query, schema: {type: string, enum: [activity, messages]}, description: 仅返回指定区块；不传时返回原完整统计。}
+      - {$ref: '#/components/parameters/StatisticsGroup'}
     get:
       summary: 会话分析页面的数量、趋势、模型使用、消息结果与分布统计
       description: |
-        全局管理员统计全量，分组主管仅统计当前管辖员工的会话（含下级组）。不接收查询参数。全部统计来自同一只读快照及同一 generated_at。
+        全局管理员统计全量，分组主管仅统计当前管辖员工的会话（含下级组）。可使用 scope_group_id 进一步限定统计范围。全部统计来自同一只读快照及同一 generated_at。
         沿用会话历史和消息历史口径：仅统计已启用上报、非占位、未删除、未清理且 started_at 早于 generated_at 的根会话；不包含子会话。保留停用成员的历史会话；仅超管可见已删除用户的会话。消息为 session_turns 中的一条已上报轮次，不是模型调用或输入、输出分别计数。
         会话总量和消息总数覆盖全部历史，未来消息不计入。新增会话按 sessions.started_at，活跃会话按消息 started_at 去重。24 小时窗口为 [generated_at - 24 小时, generated_at)，消息数、结果、耗时、每会话消息数及模型使用均使用此窗口。耗时为 ended_at - started_at，包含所有结果；每会话消息数只统计窗口内有消息的会话，跨模型消息合并到所属根会话。P10/P90 使用最近秩法，即排序后取 ceil(N * p) 项；无样本时平均值和百分位返回 null。
         days 为近 90 个北京时间（Asia/Shanghai）自然日，含当天部分数据，升序补零。models 按消息数降序、模型 UUID 升序，未知模型排在同数量已知模型之后；包含已停用、已删除模型的历史用量，model_id 缺失时归入 id/name 为 null 的未知模型。仅返回模型 ID、名称与数量，不返回配置、密钥、消息正文或用户资料。
@@ -1805,9 +1841,14 @@ paths:
         "500":
           $ref: "#/components/responses/ResourceError500"
   /api/admin/v1/statistics/session-reporting/members/overview:
+    parameters:
+      - {name: block, in: query, schema: {type: string, enum: [activity, depth]}, description: 仅返回指定区块；不传时返回原完整统计。}
+      - {$ref: '#/components/parameters/StatisticsGroup'}
     get:
       summary: 成员总数、7 天和 24 小时活跃成员及近 90 天趋势
-      description: 全局管理员统计全量，分组主管仅统计当前管辖员工（含下级组），包括排行榜和每日趋势。固定窗口，不接收查询参数。全部统计只包含当前未软删除的成员，包含管理员和停用成员。活跃指时间范围内存在 session_turns 记录的去重任务所属成员，轮次完成上报后才可统计，与总览活跃口径一致。滚动窗口为左闭右开，7 天严格按 168 小时计算，上一周期为紧邻的同长度窗口。每日趋势按北京时间（Asia/Shanghai）自然日，包含当天部分数据；全部数据来自同一只读快照和同一 generated_at。
+      description: 仅统计权限内未软删除的成员。显式选择时间时，趋势、新增、窗口去重活跃人数、使用程度和消息排行联动；近 24 小时按上海整点统计，其余按上海自然日统计。无参数保留原概览口径。
+      parameters:
+        - {name: days, in: query, schema: {type: integer, enum: [1, 7, 30, 90]}, description: 1 表示滚动近 24 小时。}
       responses:
         "200":
           description: 同时提供三张数字卡片和新增、活跃两张趋势图所需数据。
@@ -1829,15 +1870,21 @@ paths:
         "500":
           $ref: "#/components/responses/ResourceError500"
   /api/admin/v1/statistics/session-reporting/members/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/StatisticsGroup'}
     get:
       summary: 按用户 ID 查询成员使用情况分析
       description: |
-        全局管理员可查全量，分组主管仅可查询当前管辖组及下级组的成员。不接收查询参数。组外、不存在或已软删除的成员均返回 404；范围内停用成员仍可查询。
+        全局管理员可查全量，分组主管仅可查询当前管辖组及下级组的成员。可使用 scope_group_id 进一步限定统计范围。组外、不存在或已软删除的成员均返回 404；范围内停用成员仍可查询。
         使用同一只读数据库快照和 generated_at 返回成员基本信息、当前分组、近 30 个北京时间自然日（含当天）的任务数、对话数、积分净消耗、本人创建的资源数量、近一年每日对话次数及最近 10 条任务。
         任务和对话沿用任务历史、对话历史口径：只统计已上报、非占位、未删除且未清理的根会话；对话按轮次开始时间，包含空正文及失败轮次，不包含子会话。近 30 天任务数按创建时间统计。积分取同一时间范围用户所有类别的 charge/refund 净额（扣费减退款），以十进制字符串返回，不计额度发放或手动调整，可为负数。
         创建资源统计全部历史未删除资源，包含停用资源及系统/个人资源，不统计授权资源，资源包导入不视为本人创作。专家按 created_by_user_id，其余资源按作为作者持久化的 owner_user_id；大模型包含文本、图片、视频类型。知识库尚无服务端存储，knowledge_bases 固定返回 null。
         activity 从一年前的次日到今天（含首尾，365 或 366 天），按北京时间补零并升序排列；当天仅统计至 generated_at。最近任务按创建时间、ID 倒序，最多 10 条；未核验的对话数量为 null。
       parameters:
+        - name: token_days
+          in: query
+          description: 仅控制 Token 趋势。1 表示滚动近 24 小时，按上海整点分桶；其余按上海自然日分桶。
+          schema: {type: integer, enum: [1, 7, 30, 90], default: 30}
         - name: id
           in: path
           required: true
@@ -5994,6 +6041,8 @@ paths:
         '502':
           $ref: '#/components/responses/ResourceError502'
   /api/admin/v1/endpoints:
+    parameters:
+      - {$ref: '#/components/parameters/StatisticsGroup'}
     get:
       summary: 查询所有用户的客户端设备登记记录
       description: 全局管理员可读全量，主管仅可读当前管辖组及下级组的未删除员工数据。一行对应 (user_id,machine_id) 的一条设备登记记录，字段为当前登记值。以 endpoints 为主表关联 users，不依赖会话或轮次上报。默认无时间限制，包含已撤销登记；仅全局管理员可见已删除用户的记录；按最近活动降序（空值最后）、创建时间降序、ID 降序分页。最近活动为设备记录中 last_seen_at 与 last_reported_at 较新的时间，不能据此推断实时在线。每次读取 page_size+1 判断 has_next，不执行列表总数
@@ -6101,6 +6150,8 @@ paths:
         '503':
           description: 设备清单暂不可用
   /api/admin/v1/endpoints/overview:
+    parameters:
+      - {$ref: '#/components/parameters/StatisticsGroup'}
     get:
       summary: 统计客户端设备登记记录及其分布
       description: 全局管理员可读全量，主管仅可读当前管辖组及下级组的未删除员工数据。筛选口径与设备列表一致；没有可见设备时所有分布为空。total 按 (user_id,machine_id) 记录计数，users 按 user_id 去重；三个分布均按设备登记记录计数，不是会话数，也不是按物理设备去重的安装量。不接受分页参数。
@@ -7797,6 +7848,11 @@ components:
       name: X-MK-API-TOKEN
       description: HTTP 和 HTTPS 均可使用；在请求头直接传递原始密钥，不加 Bearer。HTTP 不加密传输，跨不可信网络请使用 HTTPS。每次请求按创建者当前身份和权限鉴权；无有效身份返回 401，权限不足返回 403。
   parameters:
+    StatisticsGroup:
+      name: scope_group_id
+      in: query
+      schema: {type: string, format: uuid}
+      description: 按有效分组及其下级组的当前成员去重统计。不传时使用调用方原有权限范围；无权、已删除和不存在的组返回 404，空组不回退为全量。
     ResourceID:
       name: id
       in: path
@@ -8510,12 +8566,41 @@ components:
     StatisticsModelsOverview:
       type: object
       description: 模型调用与积分通过事务内维护的小时汇总统计；完整小时读取汇总，滚动窗口边界和最近 30 分钟耗时读取明细。北京时间日界、用量明确判定与截尾平均规则保持一致。
-      required: [timezone, generated_at, last_24h, previous_24h, last_30m, message_distribution, days]
+      required: [timezone, generated_at, last_24h, previous_24h, last_30m, message_distribution, days, hours]
       properties:
         timezone: {type: string, const: Asia/Shanghai}
         generated_at: {type: string, format: date-time}
         message_distribution:
           $ref: "#/components/schemas/StatisticsModelMessageDistribution"
+        message_distributions:
+          type: object
+          description: 键 1、7、30、90 对应所选用量窗口，各窗口按根会话的实际消息数统计。
+          additionalProperties:
+            $ref: "#/components/schemas/StatisticsModelMessageDistribution"
+        previous_usage:
+          type: object
+          description: 按时间筛选键 1、7、30、90 返回前一等长窗口的调用数、输入输出 Token 和净积分；缺少对应来源记录时为 null。
+          additionalProperties:
+            type: object
+            properties:
+              model_calls: {type: [integer, 'null']}
+              input_tokens: {type: [integer, 'null']}
+              output_tokens: {type: [integer, 'null']}
+              credits: {type: [string, 'null']}
+        hours:
+          type: array
+          minItems: 24
+          maxItems: 25
+          description: 滚动近 24 小时按上海整点分桶，首尾小时只计入窗口内的数据。
+          items:
+            type: object
+            required: [date, model_calls, input_tokens, output_tokens, credits]
+            properties:
+              date: {type: string, description: 上海时间 YYYY-MM-DD HH:00}
+              model_calls: {type: integer}
+              input_tokens: {type: integer}
+              output_tokens: {type: integer}
+              credits: {type: string}
         last_24h:
           type: object
           description: 按完成时间统计 [generated_at - 24 小时, generated_at) 内的非运行中调用。
@@ -8560,7 +8645,7 @@ components:
       type: object
       required: [from, until, total_messages, models]
       properties:
-        from: {type: string, format: date-time, description: generated_at 减去 24 小时，包含。}
+        from: {type: string, format: date-time, description: 对应时间窗口的起点，包含。}
         until: {type: string, format: date-time, description: 与 generated_at 相同，不包含。}
         total_messages: {type: integer, minimum: 0, description: 窗口内有效根会话的全部上报消息数，与 models 消息数合计相等；不等同于模型调用次数。}
         models:
@@ -8580,6 +8665,15 @@ components:
         timezone: {type: string, const: Asia/Shanghai}
         generated_at: {type: string, format: date-time}
         total_sessions: {type: integer, minimum: 0, description: 当前有效根会话总量。}
+        previous_activity:
+          type: object
+          description: 按 1、7、30、90 天返回上期同一时刻的可见根会话统计。上期截止前没有可见会话时为 null。
+          additionalProperties:
+            type: [object, "null"]
+            properties:
+              new_sessions: {type: integer, minimum: 0}
+              active_sessions: {type: integer, minimum: 0, description: 上期有消息的去重会话数。}
+              messages: {type: integer, minimum: 0}
         new_sessions_24h: {type: integer, minimum: 0, description: 滚动 24 小时内创建的有效根会话数。}
         active_sessions_24h: {type: integer, minimum: 0, description: 滚动 24 小时内有消息的去重有效根会话数，也是每会话消息数的样本量。}
         total_messages: {type: integer, minimum: 0, description: 有效根会话全部历史上报消息数，不含未来消息。}
@@ -8700,7 +8794,7 @@ components:
               active_members: {type: integer, minimum: 0, description: 当日有上报轮次的去重未删除成员数。}
     StatisticsMemberAnalysis:
       type: object
-      required: [timezone, generated_at, member, summary, created_resources, activity, recent_tasks]
+      required: [timezone, generated_at, member, summary, created_resources, activity, recent_tasks, token_trend]
       properties:
         timezone: {type: string, const: Asia/Shanghai}
         generated_at: {type: string, format: date-time}
@@ -8730,6 +8824,16 @@ components:
             tasks: {type: integer, minimum: 0}
             conversations: {type: integer, minimum: 0}
             credits: {type: string, pattern: '^-?[0-9]+(\.[0-9]+)?$', description: 所有类别扣费减退款的净积分消耗。}
+        token_trend:
+          type: array
+          description: 所选成员已完成且用量已知的模型调用，按完成时间统计；按时间升序，无用量的时间桶补零。
+          items:
+            type: object
+            required: [date, input_tokens, output_tokens]
+            properties:
+              date: {type: string, description: 上海日期或日期和整点时间。}
+              input_tokens: {type: integer, minimum: 0}
+              output_tokens: {type: integer, minimum: 0}
         created_resources:
           type: object
           required: [models, knowledge_bases, skills, experts, connectors, rules]

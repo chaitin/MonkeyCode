@@ -78,8 +78,18 @@ func TestModelMessageDistributionScopeAndBoundaries(t *testing.T) {
 		}
 	}
 	call(t, s, user, model, "failed", now.Add(-time.Minute), now.Add(-time.Second), 10, 0, 1, 1)
+	for i, days := range []int{5, 15, 60, 91} {
+		conversationTurn(t, s, session, 10+i, now.AddDate(0, 0, -days), "complete", nil, nil, nil)
+	}
 	out := request(t, s, "/statistics/models/overview", 200)
 	distribution := out["message_distribution"].(map[string]any)
+	ranges := out["message_distributions"].(map[string]any)
+	if !reflect.DeepEqual(ranges["1"], distribution) {
+		t.Fatal("近 24 小时的兼容字段不一致")
+	}
+	for k, n := range map[string]float64{"7": 8, "30": 9, "90": 10} {
+		number(t, ranges[k].(map[string]any), "total_messages", n)
+	}
 	number(t, distribution, "total_messages", 6)
 	number(t, out["last_24h"].(map[string]any), "model_calls", 1)
 	models := distribution["models"].([]any)

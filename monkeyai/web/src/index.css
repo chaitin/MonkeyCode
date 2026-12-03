@@ -21,6 +21,27 @@ body > :not(#root) :is(
 }
 
 @layer components {
+  [data-statistics-page] [data-slot="card"] {
+    border: 0.5px solid rgb(var(--foreground-rgb) / 7%);
+    border-radius: var(--radius-2xl);
+    background-color: var(--card);
+    box-shadow: none;
+  }
+
+  [data-statistics-page] [data-slot="card"] > [data-slot="card-content"].border {
+    border: 0;
+  }
+
+  [data-statistics-page] .tabular-nums,
+  [data-statistics-page] .recharts-cartesian-axis-tick-value {
+    font-weight: 300;
+  }
+
+  [data-statistics-page] .tabular-nums.font-medium { font-weight: 400; }
+  [data-statistics-page] .tabular-nums.font-semibold { font-weight: 500; }
+  [data-statistics-page] .tabular-nums.font-bold { font-weight: 600; }
+  [data-statistics-page] .tabular-nums .tabular-nums { font-weight: inherit; }
+
   .account-user-link:is(:enabled, :any-link):hover,
   .account-user-link:is(:enabled, :any-link):focus-visible {
     @apply text-blue-600 dark:text-blue-400;
@@ -51,13 +72,48 @@ body > :not(#root) :is(
   }
 }
 
+@keyframes statistics-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-statistics-page] [data-slot="card"] {
+    animation: statistics-enter 260ms ease-out backwards;
+  }
+  [data-statistics-page] .grid > [data-slot="card"]:nth-child(2) { animation-delay: 40ms; }
+  [data-statistics-page] .grid > [data-slot="card"]:nth-child(n+3) { animation-delay: 80ms; }
+  .usage-overview > .grid > [data-slot="card"] { animation-delay: 50ms; }
+  .usage-overview > .grid:last-child > [data-slot="card"] { animation-delay: 90ms; }
+}
+
 @keyframes marquee-vertical {
   to {
     transform: translateY(calc(-100% - var(--gap)));
   }
 }
 
+:root, .dark {
+  --stat-input: var(--stat-primary);
+  --stat-output: var(--stat-secondary);
+  --stat-new: var(--stat-secondary);
+  --stat-active: var(--stat-primary);
+  --stat-volume: var(--stat-primary);
+  --stat-credits: var(--stat-secondary);
+}
+
 :root {
+  --stat-primary: #0f766e;
+  --stat-secondary: #14b8a6;
+  --stat-model-blue: theme(colors.sky.600);
+  --stat-model-violet: theme(colors.violet.500);
+  --stat-model-amber: theme(colors.amber.600);
+  --stat-model-rose: theme(colors.rose.500);
+  --stat-rank-gold: theme(colors.amber.400);
+  --stat-category-3: theme(colors.teal.900);
+  --stat-category-4: theme(colors.teal.300);
+  --stat-category-5: theme(colors.teal.600);
+  --stat-category-6: theme(colors.teal.200);
   --spacing: 0.25rem;
   --color-yellow-500: rgb(240 177 0);
   --color-emerald-500: rgb(0 188 125);
@@ -162,6 +218,17 @@ body > :not(#root) :is(
 }
 
 .dark {
+  --stat-primary: theme(colors.teal.400);
+  --stat-secondary: theme(colors.teal.200);
+  --stat-model-blue: theme(colors.sky.400);
+  --stat-model-violet: theme(colors.violet.400);
+  --stat-model-amber: theme(colors.amber.400);
+  --stat-model-rose: theme(colors.rose.400);
+  --stat-rank-gold: theme(colors.amber.300);
+  --stat-category-3: theme(colors.teal.600);
+  --stat-category-4: theme(colors.teal.300);
+  --stat-category-5: theme(colors.teal.500);
+  --stat-category-6: theme(colors.teal.100);
   --secondary-hover-rgb: 47 47 47;
   --ecosystem-ring: rgb(235 235 235 / 0.343);
   --radar-surface: rgb(21 21 21);

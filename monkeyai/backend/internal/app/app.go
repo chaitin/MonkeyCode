@@ -64,26 +64,27 @@ import (
 )
 
 type App struct {
-	role            config.Role
-	servers         []*http.Server
-	database        *pgxpool.Pool
-	shutdownTimeout time.Duration
-	billing         *billing.Service
-	sessions        *sessionreporting.Service
-	proxy           *proxy.Proxy
-	images          *imagegen.Service
-	videos          *videogen.Service
-	inputs          *imagegen.Inputs
-	runtimeKeys     *apikey.Service
-	relay           *relay.Service
-	relayStateDir   string
-	relayClient     *relay.Control
-	endpoints       *endpoint.Service
-	feedback        *feedback.Service
-	connectors      *mcp.Service
-	knowledgeBases  *kb.Service
-	resourceImports *resourceimport.Service
-	modules         []extension.Module
+	initialAdminEmail string
+	role              config.Role
+	servers           []*http.Server
+	database          *pgxpool.Pool
+	shutdownTimeout   time.Duration
+	billing           *billing.Service
+	sessions          *sessionreporting.Service
+	proxy             *proxy.Proxy
+	images            *imagegen.Service
+	videos            *videogen.Service
+	inputs            *imagegen.Inputs
+	runtimeKeys       *apikey.Service
+	relay             *relay.Service
+	relayStateDir     string
+	relayClient       *relay.Control
+	endpoints         *endpoint.Service
+	feedback          *feedback.Service
+	connectors        *mcp.Service
+	knowledgeBases    *kb.Service
+	resourceImports   *resourceimport.Service
+	modules           []extension.Module
 }
 
 type MemberWriters func(*pgxpool.Pool) (member.UserWriter, member.GroupWriter, error)
@@ -138,7 +139,8 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger, factory
 	}
 
 	return &App{
-		role: cfg.Role,
+		initialAdminEmail: cfg.InitialAdminEmail,
+		role:              cfg.Role,
 		servers: []*http.Server{
 			{
 				Addr:              cfg.Addr,
@@ -332,7 +334,9 @@ func newApplicationHandlerWithMembers(ctx context.Context, logger *slog.Logger, 
 	groupService.RegisterSharedAdminReads(shared.Get)
 	settings.RegisterAdmin(admin)
 	charges.RegisterAdmin(admin, scopedGet)
-	stats.NewService(pool).RegisterAdmin(admin, scopedGet)
+	reports := stats.NewService(pool)
+	reports.RegisterAdmin(admin, scopedGet)
+	reports.GroupReads(scopedGet)("/statistics/member-candidates", identities.ScopedCandidates)
 	keys.RegisterAdmin(admin)
 	models.RegisterAdmin(admin)
 	store.RegisterAdmin(admin)
@@ -374,7 +378,7 @@ func newApplicationHandlerWithMembers(ctx context.Context, logger *slog.Logger, 
 	resourceImports.WithDesignCatalog(designs).WithKnowledgeCatalog(knowledgeBases)
 	endpoints := endpoint.NewService(endpointStore, endpointAuth{identities}, logger, cfg.PublicURL).WithMaxConnections(cfg.EndpointMaxConnections)
 	endpoints.RegisterAgent(agent)
-	endpoints.RegisterMemberReads(scopedGet)
+	endpoints.RegisterMemberReads(reports.GroupReads(scopedGet))
 	identities.RegisterAgent(agent)
 	group.NewService(pool).RegisterAgent(interactive)
 	keys.RegisterAgent(agent.With(identity.RequireGatewayKeys))
@@ -570,6 +574,7 @@ func (a *App) Run(ctx context.Context) error {
 	workerCtx, stopWorker := context.WithCancel(context.Background())
 	var workers sync.WaitGroup
 	start := func(run func(context.Context)) { workers.Go(func() { run(workerCtx) }) }
+	start(func(ctx context.Context) { a.sessions.ReportWriter(ctx, string(a.role)) })
 	if a.role != config.RoleControl {
 		start(a.connectors.RunCredentials)
 		if a.relay != nil {
@@ -578,7 +583,7 @@ func (a *App) Run(ctx context.Context) error {
 		}
 	}
 	if a.role != config.RoleProxy {
-		start(a.sessions.Run)
+		start(func(ctx context.Context) { a.sessions.Run(ctx, a.initialAdminEmail, a.role == "") })
 		start(a.endpoints.Observe)
 		start(a.billing.Run)
 		start(a.images.Run)

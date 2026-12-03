@@ -268,15 +268,18 @@ func (s *Service) AgentConfig(ctx context.Context) (Config, error) {
 		}
 		if record.Key == "session_reporting" {
 			var setting struct {
-				Enabled bool `json:"enabled"`
+				Enabled      bool   `json:"enabled"`
+				Level        string `json:"level"`
+				FactsVersion int    `json:"facts_version"`
 			}
 			if err := json.Unmarshal(value, &setting); err != nil {
 				return Config{}, fmt.Errorf("读取会话上报设置: %w", err)
 			}
-			value, err = json.Marshal(struct {
-				Enabled bool   `json:"enabled"`
-				Level   string `json:"level"`
-			}{setting.Enabled, "stats"})
+			if setting.Level != "full" {
+				setting.Level = "stats"
+			}
+			setting.FactsVersion = 2
+			value, err = json.Marshal(setting)
 			if err != nil {
 				return Config{}, err
 			}
@@ -288,7 +291,7 @@ func (s *Service) AgentConfig(ctx context.Context) (Config, error) {
 		}
 	}
 	if !seenSessionReporting {
-		config.Settings["session_reporting"] = append(json.RawMessage(nil), defaultSessionReporting...)
+		config.Settings["session_reporting"] = json.RawMessage(`{"enabled":true,"level":"stats","facts_version":2}`)
 	}
 	branding, err := s.brandingValue(ctx)
 	if err != nil {

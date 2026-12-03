@@ -1,3 +1,26 @@
+-- name: UsageCatalogItem :one
+SELECT jsonb_build_object('id',id,'ownership_type',ownership_type,'owner_user_id',owner_user_id,'enabled',enabled) FROM knowledge_bases WHERE sqlc.arg(kind)::text='knowledge_base' AND id=sqlc.arg(id)::uuid
+UNION ALL SELECT jsonb_build_object('id',id,'ownership_type',ownership_type,'owner_user_id',owner_user_id,'enabled',enabled) FROM rules WHERE sqlc.arg(kind)::text='rule' AND id=sqlc.arg(id)::uuid AND deleted_at IS NULL;
+
+-- name: SaveActualUsage :exec
+INSERT INTO session_turn_resource_usage(session_id,turn_index,resource_type,resource_id,use_count) VALUES(sqlc.arg(session_id)::uuid,sqlc.arg(turn_index)::integer,sqlc.arg(kind)::text,sqlc.arg(resource_id)::uuid,sqlc.arg(uses)::integer);
+
+-- name: RenewReportingLease :exec
+INSERT INTO reporting_writer_leases(plane,expires_at) VALUES($1,clock_timestamp()+interval '2 minutes')
+ON CONFLICT(plane) DO UPDATE SET expires_at=excluded.expires_at;
+
+-- name: BackfillReportingFacts :one
+SELECT reporting_advance(100,sqlc.arg(initial_admin)::text,sqlc.arg(standalone)::boolean)::integer AS advanced;
+
+-- name: ResolveReportedExpert :one
+SELECT coalesce(reporting_catalog_resource('expert',$1::text)::text,'')::text AS id;
+
+-- name: SaveTurnContent :exec
+INSERT INTO session_turn_content(session_id,turn_index,input_text,input_text_truncated,title,title_source) VALUES($1,$2,$3,$4,$5,$6);
+
+-- name: ProjectTurnSkills :exec
+SELECT reporting_project_skills($1::uuid,$2::integer);
+
 -- name: GetSession :one
 SELECT jsonb_build_object(
  'id',id,'owner_user_id',owner_user_id,'group_id',group_id,'parent_session_id',parent_session_id,
@@ -26,7 +49,7 @@ SELECT jsonb_build_object(
 
 -- name: GetParent :one
 SELECT jsonb_build_object('owner',owner_user_id,'parent',parent_session_id,'purged',purged_at,'deleted',deleted_at) AS data
-FROM sessions WHERE id = $1::uuid;
+FROM sessions WHERE id = $1::uuid FOR NO KEY UPDATE;
 
 -- name: TakeReportingRateLimit :one
 INSERT INTO session_reporting_rate_limits (user_id, kind, bucket_start, request_count)
@@ -90,6 +113,7 @@ WHERE id=(sqlc.arg(payload)::jsonb->>'id')::uuid;
 
 -- name: SaveSession :exec
 UPDATE sessions SET
+ machine_id=CASE WHEN device_id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN device_id::uuid END,
  title=COALESCE(sqlc.arg(payload)::jsonb->>'title',title),
  title_source=COALESCE(sqlc.arg(payload)::jsonb->>'title_source',title_source),
  session_type=sqlc.arg(payload)::jsonb->>'session_type',
@@ -134,7 +158,7 @@ SELECT items FROM session_resource_snapshots WHERE session_id=$1::uuid AND snaps
 
 -- name: SaveSnapshotItem :exec
 INSERT INTO session_resource_snapshot_items
-SELECT (jsonb_populate_record(NULL::session_resource_snapshot_items,sqlc.arg(payload)::jsonb)).*
+SELECT (jsonb_populate_record(NULL::session_resource_snapshot_items,sqlc.arg(payload)::jsonb || jsonb_build_object('catalog_resource_id',reporting_catalog_resource(sqlc.arg(payload)::jsonb->>'kind',sqlc.arg(payload)::jsonb->>'resource_id')))).*
 ON CONFLICT (session_id,snapshot_id,resource_id) DO NOTHING;
 
 -- name: HasSnapshot :one
@@ -181,6 +205,12 @@ SELECT jsonb_build_object(
  'image_calls',(SELECT count(*) FROM image_calls WHERE session_id=$1::uuid)
 ) AS data;
 
+-- name: LockPurgeActor :one
+SELECT id FROM users WHERE id=$1::uuid FOR KEY SHARE;
+
+-- name: LockPurgeTarget :one
+SELECT parent_session_id FROM sessions WHERE id=$1::uuid FOR UPDATE;
+
 -- name: LockFamily :many
 SELECT id::text FROM sessions WHERE id=$1::uuid OR parent_session_id=$1::uuid ORDER BY id FOR UPDATE;
 
@@ -197,6 +227,9 @@ DELETE FROM session_skill_events WHERE session_id=ANY($1::uuid[]);
 -- name: DeleteTurns :exec
 DELETE FROM session_turns t USING unnest($1::uuid[]) sid, LATERAL session_turn_times(sid) AS k(turn_index,started_at)
 WHERE t.session_id=sid AND t.turn_index=k.turn_index AND t.started_at=k.started_at;
+-- name: DeleteObservedLegacyTurns :exec
+SELECT reporting_purge_legacy($1::uuid[]);
+
 -- name: DeleteSnapshotItems :exec
 DELETE FROM session_resource_snapshot_items WHERE session_id=ANY($1::uuid[]);
 -- name: DeleteSnapshots :exec

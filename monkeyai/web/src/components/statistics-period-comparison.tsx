@@ -59,9 +59,9 @@ export function StatisticsPeriodComparison({
         className={cn(
           "ms-auto shrink-0 cursor-default whitespace-nowrap text-sm font-medium tabular-nums",
           comparison.direction === "up"
-            ? "text-green-600 dark:text-green-400"
+            ? "text-[var(--success)]"
             : comparison.direction === "down"
-              ? "text-red-600 dark:text-red-400"
+              ? "text-[var(--destructive)]"
               : "text-muted-foreground"
         )}
         aria-label={description}

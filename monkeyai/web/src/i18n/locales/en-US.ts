@@ -1899,7 +1899,7 @@ export const enUS = {
         },
       },
       resourceAnalysis: {
-        title: "AI usage",
+        title: "Resources",
         description: "Resource availability and usage.",
       },
       clientAnalysis: {

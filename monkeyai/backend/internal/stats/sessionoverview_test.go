@@ -59,6 +59,27 @@ func TestSessionOverviewEmpty(t *testing.T) {
 	}
 }
 
+func TestSessionOverviewPreviousActivity(t *testing.T) {
+	s, user, _ := fixture(t)
+	now := s.now()
+	id := resource.ID()
+	until := now.AddDate(0, 0, -30)
+	conversationSession(t, s, user, id, "上期会话", until.AddDate(0, 0, -2))
+	for i, at := range []time.Time{until.AddDate(0, 0, -1), until.Add(-time.Second), until} {
+		conversationTurn(t, s, id, i+1, at, "complete", nil, 0, 0)
+	}
+	previous := request(t, s, sessionOverviewPath+"?block=activity", 200)["previous_activity"].(map[string]any)
+	month := previous["30"].(map[string]any)
+	number(t, month, "new_sessions", 1)
+	number(t, month, "active_sessions", 1)
+	number(t, month, "messages", 2)
+	if previous["90"] != nil {
+		t.Fatal("没有历史基线时不应返回零")
+	}
+	day := previous["1"].(map[string]any)
+	number(t, day, "messages", 0)
+}
+
 func TestSessionOverviewDistributionsAndModels(t *testing.T) {
 	s, user, model := fixture(t)
 	now := s.now()
@@ -163,6 +184,18 @@ func TestSessionOverviewScopeAndBoundaries(t *testing.T) {
 	}
 	recent := out["last_24h"].(map[string]any)
 	number(t, recent, "messages", 4)
+	for _, k := range []string{"7", "30", "90"} {
+		number(t, out["active_by_range"].(map[string]any), k, 1)
+	}
+	var messages, created float64
+	for _, raw := range out["hours"].([]any) {
+		row := raw.(map[string]any)
+		messages += row["messages"].(float64)
+		created += row["new_sessions"].(float64)
+	}
+	if messages != 4 || created != 2 {
+		t.Fatalf("滚动小时桶合计错误：消息 %v，新建会话 %v", messages, created)
+	}
 	for _, key := range []string{"average", "p10", "p90"} {
 		number(t, recent["messages_per_session"].(map[string]any), key, 4)
 	}

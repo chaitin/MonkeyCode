@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/identity"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/resource"
@@ -44,7 +45,8 @@ func (s *Service) putSession(w http.ResponseWriter, r *http.Request) {
 		resource.Fail(r.Context(), w, err)
 		return
 	}
-	if err := s.checkReporting(r.Context()); err != nil {
+	content, err := s.reportingContent(r.Context())
+	if err != nil {
 		resource.Fail(r.Context(), w, err)
 		return
 	}
@@ -99,10 +101,6 @@ func (s *Service) putSession(w http.ResponseWriter, r *http.Request) {
 		resource.Fail(r.Context(), w, err)
 		return
 	}
-	if err := validateSessionTimes(in, row); err != nil {
-		resource.Fail(r.Context(), w, err)
-		return
-	}
 	stateChanged, stateHash, err := validateState(in, row)
 	if err != nil {
 		resource.Fail(r.Context(), w, err)
@@ -123,6 +121,10 @@ func (s *Service) putSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if stateChanged {
+		if err := validateSessionTimes(in, row); err != nil {
+			resource.Fail(r.Context(), w, err)
+			return
+		}
 		payload, err := json.Marshal(resource.Object{
 			"id": id, "state_seq": *in.StateSeq,
 			"state_hash": hex.EncodeToString(stateHash), "received_at": now,
@@ -135,23 +137,26 @@ func (s *Service) putSession(w http.ResponseWriter, r *http.Request) {
 			resource.Fail(r.Context(), w, err)
 			return
 		}
-	}
-	payload, err := json.Marshal(resource.Object{
-		"id": id, "session_type": *in.SessionType, "client_type": in.Client.Type,
-		"client_version": in.Client.Version, "engine_version": in.Client.EngineVersion,
-		"runtime_version": in.Client.RuntimeVersion, "title": optionalString(in.Title),
-		"title_source": optionalString(in.TitleSource), "expert_id": optionalString(in.ExpertID),
-		"model_id": optionalString(in.ModelID), "mode": optionalString(in.Mode),
-		"workspace_kind": optionalString(in.WorkspaceKind), "started_at": in.StartedAt.Time,
-		"client_deleted_at": optionalTime(in.ClientDeletedAt), "received_at": now,
-	})
-	if err != nil {
-		resource.Fail(r.Context(), w, err)
-		return
-	}
-	if err := q.SaveSession(r.Context(), payload); err != nil {
-		resource.Fail(r.Context(), w, err)
-		return
+		if !content {
+			in.Title, in.TitleSource = nil, nil
+		}
+		payload, err = json.Marshal(resource.Object{
+			"id": id, "session_type": *in.SessionType, "client_type": in.Client.Type,
+			"client_version": in.Client.Version, "engine_version": in.Client.EngineVersion,
+			"runtime_version": in.Client.RuntimeVersion, "title": optionalString(in.Title),
+			"title_source": optionalString(in.TitleSource), "expert_id": optionalString(in.ExpertID),
+			"model_id": optionalString(in.ModelID), "mode": optionalString(in.Mode),
+			"workspace_kind": optionalString(in.WorkspaceKind), "started_at": in.StartedAt.Time.Round(time.Microsecond),
+			"client_deleted_at": optionalTime(in.ClientDeletedAt), "received_at": now,
+		})
+		if err != nil {
+			resource.Fail(r.Context(), w, err)
+			return
+		}
+		if err := q.SaveSession(r.Context(), payload); err != nil {
+			resource.Fail(r.Context(), w, err)
+			return
+		}
 	}
 	row, err = readSession(r.Context(), tx, id, true)
 	if err != nil {
@@ -213,7 +218,7 @@ func validateSessionInput(in sessionInput) error {
 func validateSessionTimes(in sessionInput, row sessionRow) error {
 	started := row.StartedAt
 	if in.StartedAt != nil {
-		started = in.StartedAt.Time
+		started = in.StartedAt.Time.Round(time.Microsecond)
 		if !row.Placeholder && started.Before(row.StartedAt) {
 			return sessionFailure(http.StatusBadRequest, "time_order", "started_at 不能早于已记录时间")
 		}
@@ -281,6 +286,12 @@ func contains(values []string, value string) bool {
 }
 
 func turnHash(in turnInput, facts int32) ([]byte, error) {
+	if facts < 2 {
+		in.UsageCoverage = nil
+		in.ResourceUsage = nil
+		in.ExpertID = nil
+		in.CoveredTypes = nil
+	}
 	data, err := json.Marshal(struct {
 		FactsVersion int32     `json:"facts_version"`
 		Turn         turnInput `json:"turn"`

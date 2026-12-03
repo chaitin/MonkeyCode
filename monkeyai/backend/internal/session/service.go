@@ -57,24 +57,25 @@ func (s *Service) WithReportingSettings(settings ReportingSettings) *Service {
 	return s
 }
 
-func (s *Service) checkReporting(ctx context.Context) error {
+func (s *Service) reportingContent(ctx context.Context) (bool, error) {
 	if s.settings == nil {
-		return nil
+		return false, nil
 	}
 	value, err := s.settings.GetValue(ctx, "session_reporting")
 	if err != nil {
-		return err
+		return false, err
 	}
 	var config struct {
-		Enabled bool `json:"enabled"`
+		Enabled bool   `json:"enabled"`
+		Level   string `json:"level"`
 	}
 	if err := json.Unmarshal(value, &config); err != nil {
-		return err
+		return false, err
 	}
 	if !config.Enabled {
-		return ErrReportingDisabled
+		return false, ErrReportingDisabled
 	}
-	return nil
+	return config.Level == "full", nil
 }
 
 func (s *Service) canPurge(ctx context.Context) bool {
@@ -291,7 +292,7 @@ func validText(value string, limit int, required bool) bool {
 
 // ResolveSession 校验会话归属，并在合法会话尚不存在时原子创建占位会话。
 func (s *Service) ResolveSession(ctx context.Context, userID, sessionID, parentID, groupID string) (Session, error) {
-	if err := s.checkReporting(ctx); err != nil {
+	if _, err := s.reportingContent(ctx); err != nil {
 		return Session{}, err
 	}
 	if !validUUID(userID) || !validUUID(sessionID) || (parentID != "" && !validUUID(parentID)) || (groupID != "" && !validUUID(groupID)) {
@@ -306,22 +307,17 @@ func (s *Service) ResolveSession(ctx context.Context, userID, sessionID, parentI
 		return Session{}, invalidSession("会话不能引用自身为父会话")
 	}
 	if parentID != "" {
-		data, lookupErr := sqlc.New(tx).GetParent(ctx, parentID)
+		// 此处仅处理网关的可选父标识；占位限额的用户锁取得后，ensureLocked 再锁父行复查。
+		parent, lookupErr := readSession(ctx, tx, parentID, false)
 		if errors.Is(lookupErr, pgx.ErrNoRows) {
 			parentID = ""
 		} else if lookupErr != nil {
 			return Session{}, lookupErr
 		} else {
-			var parent struct {
-				Owner   string     `json:"owner"`
-				Parent  *string    `json:"parent"`
-				Purged  *time.Time `json:"purged"`
-				Deleted *time.Time `json:"deleted"`
+			if parent.OwnerUserID == userID && (parent.PurgedAt != nil || parent.DeletedAt != nil) {
+				return Session{}, sessionFailure(http.StatusGone, "session_not_registered", "父会话已删除")
 			}
-			if err := json.Unmarshal(data, &parent); err != nil {
-				return Session{}, err
-			}
-			if parent.Owner != userID || parent.Parent != nil || parent.Purged != nil || parent.Deleted != nil {
+			if parent.OwnerUserID != userID || parent.ParentSessionID != nil {
 				parentID = ""
 			}
 		}

@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import { StatSkeleton } from "@/components/statistics-skeleton"
 import {
-  FilterHorizontalIcon,
-  Loading03Icon,
-  Search02Icon,
-} from "@hugeicons/core-free-icons"
+  StatisticsGroupSelect,
+  useGroupPath,
+} from "@/components/statistics-group"
+import { useEffect, useRef, useState, type FormEvent } from "react"
+import { FilterHorizontalIcon, Search02Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { addDays } from "date-fns"
 import { useTranslation } from "react-i18next"
 import { TablePagination } from "@/components/table-pagination"
-import { TableLoading } from "@/components/table-loading"
 import { TableLoadError } from "@/components/table-load-error"
 
 import { useAppToast } from "@/components/animated-toast-provider"
@@ -117,7 +117,9 @@ export function ResourceAnalysisPage() {
     new Set([...knownKinds, ...(kind ? [kind] : [])])
   )
 
-  const path = `${reportPaths.resources}${reportQuery(filters, cursors[active])}&limit=${pageSize}`
+  const path = useGroupPath(
+    `${reportPaths.resources}${reportQuery(filters, cursors[active])}&limit=${pageSize}`
+  )
 
   useEffect(() => {
     const controller = new AbortController()
@@ -268,10 +270,10 @@ export function ResourceAnalysisPage() {
             successRate === null
               ? "text-muted-foreground"
               : successRate >= 95
-                ? "text-green-600 dark:text-green-400"
+                ? "text-[var(--success)]"
                 : successRate >= 60
-                  ? "text-yellow-600 dark:text-yellow-400"
-                  : "text-red-600 dark:text-red-400"
+                  ? "text-[var(--warning)]"
+                  : "text-[var(--destructive)]"
           }
         >
           <ReportNumber value={successRate} suffix="%" />
@@ -289,6 +291,7 @@ export function ResourceAnalysisPage() {
             onSubmit={applySearch}
             className="flex flex-wrap items-center gap-2 px-[var(--card-spacing)]"
           >
+            <StatisticsGroupSelect />
             {showDateRange && (
               <>
                 <DatePickerField
@@ -391,15 +394,7 @@ export function ResourceAnalysisPage() {
               </DropdownMenuOptionsContent>
             </DropdownMenu>
             <Button type="submit" disabled={loading || searching}>
-              <HugeiconsIcon
-                icon={searching ? Loading03Icon : Search02Icon}
-                data-icon="inline-start"
-                className={
-                  searching
-                    ? "animate-spin motion-reduce:animate-none"
-                    : undefined
-                }
-              />
+              <HugeiconsIcon icon={Search02Icon} data-icon="inline-start" />
               {t("pages.operationLogs.filters.search")}
             </Button>
             <DropdownMenu>
@@ -486,7 +481,7 @@ export function ResourceAnalysisPage() {
                       className="h-full text-center text-muted-foreground"
                     >
                       {loading || searching ? (
-                        <TableLoading />
+                        <StatSkeleton shape="rows" className="px-4" />
                       ) : error ? (
                         <TableLoadError
                           error={error}
