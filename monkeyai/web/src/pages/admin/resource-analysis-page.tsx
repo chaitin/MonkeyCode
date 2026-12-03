@@ -284,7 +284,7 @@ export function ResourceAnalysisPage() {
   }
 
   return (
-    <section className="flex h-[calc(100vh-4rem)] min-h-0 flex-none flex-col overflow-hidden p-4 pt-px md:h-[calc(100vh-5rem)]">
+    <section className="flex h-[calc(100vh-4rem)] w-full min-w-0 min-h-0 flex-none flex-col overflow-hidden p-4 pt-px sm:px-6 md:h-[calc(100vh-5rem)]">
       <Card className="min-h-0 flex-1">
         <CardContent className="min-h-0 flex-1 gap-4 px-0">
           <form

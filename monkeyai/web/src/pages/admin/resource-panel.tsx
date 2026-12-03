@@ -245,7 +245,7 @@ export function ResourcePanel() {
     { key: "uses", icon: AiChat02Icon, title: "总" + units[kind] },
   ] as const
   return (
-    <section className="mx-auto flex w-full min-w-0 max-w-[1600px] flex-1 flex-col gap-4 px-4 py-5 text-foreground sm:px-6">
+    <section className="flex w-full min-w-0 flex-1 flex-col gap-4 px-4 py-5 text-foreground sm:px-6">
       <h1 className="sr-only">资源</h1>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Tabs

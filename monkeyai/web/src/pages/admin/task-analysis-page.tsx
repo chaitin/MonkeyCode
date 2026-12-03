@@ -98,7 +98,7 @@ const summaryGrid =
 function SessionBlocks() {
   const [days, setDays] = useState(30)
   return (
-    <section className="mx-auto flex w-full min-w-0 max-w-[1600px] flex-1 flex-col gap-5 px-4 py-5 sm:px-6">
+    <section className="flex w-full min-w-0 flex-1 flex-col gap-5 px-4 py-5 sm:px-6">
       <header className="flex items-center justify-between gap-3">
         <h1 className="text-base font-semibold">会话概览</h1>
         <StatisticsTimeRange days={days} onChange={setDays} />

@@ -357,7 +357,7 @@ export function ClientAnalysisPage() {
   }
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col gap-4 p-4 pt-px lg:h-[calc(100vh-5rem)] lg:flex-none lg:overflow-hidden">
+    <section className="flex w-full min-w-0 min-h-0 flex-1 flex-col gap-4 p-4 pt-px sm:px-6 lg:h-[calc(100vh-5rem)] lg:flex-none lg:overflow-hidden">
       <ClientDistributionCards
         data={overview}
         loading={overviewLoading}

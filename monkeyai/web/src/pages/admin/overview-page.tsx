@@ -104,7 +104,7 @@ function TrendGroup({
           <HugeiconsIcon icon={ArrowRight01Icon} size={16} aria-hidden="true" />
         </Link>
       </CardHeader>
-      <CardContent className="gap-4 px-5 lg:grow">
+      <CardContent className="gap-4 px-5">
         {error ? (
           <TableLoadError error={error} onRetry={reload} />
         ) : (
@@ -116,7 +116,7 @@ function TrendGroup({
             }
           >
             {lead}
-            <div className={lead ? "min-w-0 space-y-4" : "flex min-w-0 flex-col gap-4 lg:grow"}>
+            <div className={lead ? "min-w-0 space-y-4" : "flex min-w-0 flex-col gap-4"}>
               <ul
                 aria-label="图例"
                 className="flex min-w-0 flex-wrap items-baseline gap-x-5 gap-y-2"
@@ -165,7 +165,7 @@ function TrendGroup({
                 <StatisticsBarChart
                   data={rows}
                   series={series}
-                  className={lead ? "h-48 lg:h-60" : "h-40 lg:h-36 lg:min-h-36 lg:grow"}
+                  className={lead ? "h-48 lg:h-60" : "h-40 lg:h-[clamp(9rem,17vh,13rem)]"}
                   rightAxis={axes}
                   formatTick={format}
                   formatValue={format}
@@ -204,7 +204,7 @@ export function OverviewPage() {
   const calls = sum(m, "model_calls")
   const credits = sum(m, "credits")
   return (
-    <section className="usage-overview mx-auto flex w-full min-w-0 max-w-[1600px] flex-col gap-5 px-4 py-5 sm:px-6 lg:grow">
+    <section className="usage-overview flex w-full min-w-0 flex-col gap-5 px-4 py-5 sm:px-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold">使用概览</h1>
@@ -314,7 +314,7 @@ export function OverviewPage() {
           },
         ]}
       />
-      <div className="grid min-w-0 items-stretch gap-4 lg:grow lg:grid-cols-2">
+      <div className="grid min-w-0 items-stretch gap-4 lg:grid-cols-2">
         <TrendGroup
           title="成员活动"
           to={CONSOLE_ROUTES.memberAnalysis}

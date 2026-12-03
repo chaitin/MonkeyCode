@@ -479,7 +479,7 @@ export function MemberAnalysisPage({
       className={cn(
         "flex min-w-0 flex-col gap-5",
         !overviewOnly &&
-          "mx-auto w-full max-w-[1600px] flex-1 px-4 py-5 sm:px-6"
+          "w-full flex-1 px-4 py-5 sm:px-6"
       )}
       aria-label={t(`${key}.title`)}
     >
