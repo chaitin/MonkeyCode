@@ -103,7 +103,7 @@ const hasValidGaId = /^G-[A-Z0-9]+$/.test(gaId);
   </head>
   <body class:list={['site-theme', bodyClass]}>
     <a class="skip-link" href="#main-content">{t("跳到主要内容")}</a>
-    <SiteTopbar pathname={pathname} isHome={isHome} />
+    <SiteTopbar pathname={pathname} />
     <slot />
     {showFooter && <SiteFooter />}
     {language.code === 'zh-CN' && <script is:inline defer src="https://work.docs.baizhi.cloud/widget-bot.js"></script>}

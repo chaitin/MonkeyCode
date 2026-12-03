@@ -1,15 +1,8 @@
 ---
 import SiteHeader from './SiteHeader.astro';
-import { PromotionBanner } from './PromotionBanner';
-import { pageCopy } from '../i18n/page';
-import '../styles/promotion.css';
-
-const { copy, isGlobal, links } = pageCopy(Astro.params.lang);
-const showGlobalPromotion = Astro.props.isHome && isGlobal && import.meta.env.PUBLIC_ENGLISH_PROMOTION_PREVIEW === '1';
 ---
 
 <div class="site-topbar" data-site-topbar>
-  {showGlobalPromotion && <PromotionBanner messages={copy('globalPromotion')} previewConsultHref={links.consult} client:load />}
   <SiteHeader pathname={Astro.props.pathname} />
 </div>
 

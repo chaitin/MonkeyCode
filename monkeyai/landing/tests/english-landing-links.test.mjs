@@ -72,7 +72,7 @@ test('international editions share Global resources and pass the selected langua
     assert.deepEqual(targets, expected, code);
     assert.equal(catalog['百智办公'], 'MonkeyAI');
     assert.ok(catalog['加入我们的 Discord'].includes('Discord'));
-    assert.equal(catalog['此券由 {cloud} 发放，满 US$400 减 US$200。'].split('{cloud}').length, 2);
+    assert.doesNotMatch(Object.keys(catalog).join('\n'), /US\$(?:200|400)/, code);
   }
 });
 
