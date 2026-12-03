@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
@@ -19,6 +21,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path"
@@ -170,7 +173,7 @@ func (s *store) probe(ctx context.Context) (result error) {
 		return storageFailure(ctx, "prepare_bucket", "client_storage_bucket", err, 0)
 	}
 	key := resource.ID() + "/probe"
-	sample := []byte("client-update")
+	sample := []byte(rand.Text())
 	if err := s.put(ctx, key, bytes.NewReader(sample), int64(len(sample)), "no-store"); err != nil {
 		return storageFailure(ctx, "write_probe", "client_storage_write", err, 0)
 	}
@@ -183,7 +186,54 @@ func (s *store) probe(ctx context.Context) (result error) {
 	}()
 	return probe(ctx, s.root+key, sample)
 }
+
+// 代理和自定义握手保留原策略；仅为直连 IP 的匿名请求创建独立传输。
+func ipProbeTransport(r *http.Request) (*http.Transport, error) {
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if _, err := netip.ParseAddr(r.URL.Hostname()); !ok || err != nil {
+		return nil, nil
+	}
+	tr := base.Clone()
+	cfg := tr.TLSClientConfig
+	if cfg == nil {
+		cfg = &tls.Config{}
+		tr.TLSClientConfig = cfg
+	}
+	if cfg.InsecureSkipVerify || len(cfg.Certificates) != 0 || cfg.GetClientCertificate != nil {
+		return nil, errors.New("匿名 IP 探测需要无客户端凭据且启用证书验证的传输")
+	}
+	if tr.DialTLSContext != nil || tr.DialTLS != nil || cfg.VerifyConnection != nil || cfg.VerifyPeerCertificate != nil || cfg.ServerName != "" {
+		return nil, nil
+	}
+	if tr.Proxy != nil {
+		proxy, err := tr.Proxy(r)
+		if err != nil || proxy != nil {
+			return nil, err
+		}
+		tr.Proxy = nil
+	}
+	cfg.ClientSessionCache = nil
+	cfg.InsecureSkipVerify = true // 仅省略 IP 名称，证书链在握手内验证。
+	cfg.VerifyConnection = func(cs tls.ConnectionState) error {
+		if len(cs.PeerCertificates) == 0 {
+			return errors.New("下载端点未提供证书")
+		}
+		opts := x509.VerifyOptions{Roots: cfg.RootCAs, Intermediates: x509.NewCertPool(), KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+		if cfg.Time != nil {
+			opts.CurrentTime = cfg.Time()
+		}
+		for _, cert := range cs.PeerCertificates[1:] {
+			opts.Intermediates.AddCert(cert)
+		}
+		_, err := cs.PeerCertificates[0].Verify(opts)
+		return err
+	}
+	return tr, nil
+}
 func probe(ctx context.Context, address string, sample []byte) error {
+	if !validEndpoint(address, true) {
+		return storageFailure(ctx, "download_config", "client_storage_config", nil, 0)
+	}
 	c := http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for _, method := range []string{"HEAD", "GET", "range"} {
 		phase := "download_" + strings.ToLower(method)
@@ -194,6 +244,16 @@ func probe(ctx context.Context, address string, sample []byte) error {
 		r, err := http.NewRequestWithContext(ctx, verb, address, nil)
 		if err != nil {
 			return storageFailure(ctx, phase, "client_storage_config", err, 0)
+		}
+		if method == "HEAD" {
+			tr, err := ipProbeTransport(r)
+			if err != nil {
+				return storageFailure(ctx, phase, "client_storage_config", err, 0)
+			}
+			if tr != nil {
+				defer tr.CloseIdleConnections()
+				c.Transport = tr
+			}
 		}
 		status := 200
 		n := int64(len(sample))

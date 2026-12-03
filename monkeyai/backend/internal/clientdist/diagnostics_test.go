@@ -35,12 +35,18 @@ func TestProbeFailureIdentifiesTLSAndRange(t *testing.T) {
 	for _, tc := range []struct {
 		origin, code, phase, locale, want string
 		status                            float64
-	}{{"https://192.0.2.17", "client_storage_tls_name", "download_head", "zh-CN", "不匹配", 0}, {"https://192.0.2.17", "client_storage_tls_name", "download_head", "en-US", "does not match", 0}, {up.URL, "client_storage_range", "download_range", "zh-CN", "Range", 200}} {
+	}{
+		{"https://wrong.example.invalid", "client_storage_tls_name", "download_head", "zh-CN", "不匹配", 0},
+		{"https://wrong.example.invalid", "client_storage_tls_name", "download_head", "en-US", "does not match", 0},
+		{"https://192.0.2.17", "client_storage_range", "download_range", "zh-CN", "Range", 200},
+		{"https://[fe80::1%25eth0]", "client_storage_range", "download_range", "zh-CN", "Range", 200},
+		{up.URL, "client_storage_range", "download_range", "zh-CN", "Range", 200},
+	} {
 		t.Run(tc.code+tc.locale, func(t *testing.T) {
 			var logs bytes.Buffer
 			h := web.New(logging.New(&logs, slog.LevelWarn)).Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				logging.Bind(r.Context(), slog.String("phase", "lock_upload"))
-				e := probe(r.Context(), tc.origin+"/private-fixture?token=never-log-this", sample)
+				e := probe(r.Context(), tc.origin+"/private-fixture/never-log-this", sample)
 				respond(w, r, nil, e)
 			}))
 			r := httptest.NewRequest("POST", "/test", nil)
