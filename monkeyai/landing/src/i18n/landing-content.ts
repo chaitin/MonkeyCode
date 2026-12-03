@@ -11,6 +11,10 @@ export function isGlobalLocale(locale: Locale) {
   return locale !== 'zh-CN' && locale !== 'zh-TW';
 }
 
+export function iosStoreLink(url: string, isGlobal: boolean) {
+  return isGlobal ? url.replace('/cn/app/', '/us/app/') : url;
+}
+
 export function landingLinks(locale: Locale) {
   if (isGlobalLocale(locale)) {
     return {

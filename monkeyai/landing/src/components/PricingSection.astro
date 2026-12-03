@@ -34,7 +34,7 @@ const rows = [
           </th>
           <th scope="col">
             <span class="plan-name">{t("付费版")}</span>
-            <a class="consult-button" href={links.consult} target="_blank" rel="noopener noreferrer">{t("咨询购买")}<span class="sr-only"> {t("（在新窗口打开）")}</span></a>
+            <a class="consult-button" href={links.consult} target="_blank" rel="noopener noreferrer">{t("咨询购买")}<span class="sr-only">{isGlobal && " "}{t("（在新窗口打开）")}</span></a>
           </th>
         </tr>
       </thead>

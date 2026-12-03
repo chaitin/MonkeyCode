@@ -2,7 +2,7 @@ import { languages } from '../src/i18n/languages.ts';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { communityCopy, demoServerURL, faqAnswerParts, landingLinks } from '../src/i18n/landing-content.ts';
+import { communityCopy, demoServerURL, faqAnswerParts, iosStoreLink, isGlobalLocale, landingLinks } from '../src/i18n/landing-content.ts';
 
 test('English routes onboarding and demos without exposing generic Chinese docs', () => {
   const links = landingLinks('en-US');
@@ -96,4 +96,13 @@ test('all international FAQ sales links use the localized button label', async (
       .filter(part => typeof part !== 'string' && part.href === landingLinks(code).consult);
     assert.deepEqual(sales.map(part => part.label), [data['咨询购买']], code);
   }
+});
+
+test('both Chinese editions retain the configured App Store link and international pages use the US store', () => {
+  const original = 'https://apps.apple.com/cn/app/example/id123';
+  for (const { code } of languages) {
+    const region = code === 'zh-CN' || code === 'zh-TW' ? 'cn' : 'us';
+    assert.equal(iosStoreLink(original, isGlobalLocale(code)), `https://apps.apple.com/${region}/app/example/id123`, code);
+  }
+  assert.equal(iosStoreLink('', true), '');
 });

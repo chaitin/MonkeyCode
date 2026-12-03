@@ -1,5 +1,6 @@
 ---
 import { pageCopy } from '../i18n/page';
+import { iosStoreLink } from '../i18n/landing-content';
 const { t, copy, links, isGlobal } = pageCopy(Astro.params.lang);
 import hugeicons from '@iconify-json/hugeicons/icons.json';
 import downloads from '../../public/downloads.json';
@@ -7,7 +8,7 @@ import { ClientPlatforms } from './ClientPlatformButton';
 import SectionTitle from './SectionTitle.astro';
 import '../styles/clients.css';
 
-const iosDownload = isGlobal ? downloads.ios.replace('/cn/app/', '/us/app/') : downloads.ios;
+const iosDownload = iosStoreLink(downloads.ios, isGlobal);
 const clients = [
   { deviceLabel: 'Web', label: isGlobal ? t('网页门户') : 'Web', icon: 'internet', description: t("浏览器中打开"), href: links.webPortal, hoverLabel: isGlobal ? t('登录或下载') : t("打开") },
   { deviceLabel: 'Android', label: 'Android', icon: 'android', description: t("下载客户端"), href: downloads.android },
