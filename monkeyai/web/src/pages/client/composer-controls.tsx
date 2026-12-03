@@ -12,7 +12,7 @@ import {
   FlashIcon,
   ShieldPlusIcon,
 } from "@hugeicons/core-free-icons"
-import { ChevronDown, Folder, Sparkles } from "lucide-react"
+import { ChevronDown, Folder, Plus, Sparkles } from "lucide-react"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -48,15 +48,26 @@ const help: Record<string, string> = {
 export function WorkspaceControl({
   projects,
   project,
+  folder,
+  loading,
+  error,
   disabled,
   onProject,
+  onCreate,
+  onPickFolder,
 }: {
   projects: Project[]
   project: string
+  folder: string
+  loading: boolean
+  error: string
   disabled: boolean
   onProject: (v: string) => void
+  onCreate?: () => void
+  onPickFolder?: () => void
 }) {
   const active = projects.find((p) => p.id === project)
+  const label = active?.name || (project ? "项目不可用" : folder.split(/[\\/]/).filter(Boolean).at(-1) || folder || "选择项目")
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger
@@ -64,10 +75,10 @@ export function WorkspaceControl({
         className="dc-chip dc-workspace"
         disabled={disabled}
         aria-label="选择工作区"
-        title={active?.cwd ?? "选择工作区"}
+        title={active?.cwd || folder || "选择项目"}
       >
         <Folder size={14} />
-        <span>{active?.name ?? (project ? "项目不可用" : "选择项目")}</span>
+        <span>{label}</span>
         <ChevronDown size={12} />
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -76,8 +87,8 @@ export function WorkspaceControl({
         sideOffset={7}
         className="dc-menu dc-project-options"
       >
-        <DropdownMenuRadioGroup value={project} onValueChange={onProject}>
-          <DropdownMenuRadioItem value="" closeOnClick>
+        <DropdownMenuRadioGroup value={project || (folder ? "" : "__no_project__")} onValueChange={(id) => onProject(id === "__no_project__" ? "" : id)}>
+          <DropdownMenuRadioItem value="__no_project__" closeOnClick>
             不关联项目
           </DropdownMenuRadioItem>
           <DropdownMenuSeparator />
@@ -88,7 +99,6 @@ export function WorkspaceControl({
                 key={p.id}
                 value={p.id}
                 closeOnClick
-                disabled={p.missing}
                 title={p.cwd}
               >
                 <span className="truncate">
@@ -97,11 +107,13 @@ export function WorkspaceControl({
                 </span>
               </DropdownMenuRadioItem>
             ))}
-            {!projects.length && (
-              <DropdownMenuItem disabled>暂无可选择的项目</DropdownMenuItem>
-            )}
+            {!projects.length && loading && <DropdownMenuItem disabled>正在读取项目…</DropdownMenuItem>}
+            {error && <p role="alert" className="px-2 text-xs text-destructive">{error}</p>}
+            <DropdownMenuItem disabled={!onCreate} onClick={onCreate}><Plus size={15} />创建项目</DropdownMenuItem>
           </DropdownMenuGroup>
         </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem disabled={!onPickFolder} onClick={onPickFolder}><Folder size={15} />选择其他文件夹…</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -147,10 +159,11 @@ export function PermissionControl({
           <HugeiconsIcon
             icon={modeIcon(mode)}
             size={16}
+            className="composer-permission-icon size-4"
             strokeWidth={1.6}
             aria-hidden="true"
           />
-          <span>{name}</span>
+          <span className="dc-mode-label">{name}</span>
         </TooltipTrigger>
         <TooltipContent
           side="top"
@@ -166,6 +179,7 @@ export function PermissionControl({
                     <HugeiconsIcon
                       icon={modeIcon(id)}
                       size={14}
+                      className="size-3.5"
                       strokeWidth={1.6}
                       aria-hidden="true"
                     />
@@ -202,6 +216,7 @@ export function PermissionControl({
         <HugeiconsIcon
           icon={modeIcon(mode)}
           size={14}
+          className="composer-permission-icon size-3.5"
           strokeWidth={1.6}
           aria-hidden="true"
         />
@@ -209,6 +224,7 @@ export function PermissionControl({
         <HugeiconsIcon
           icon={ArrowDown01Icon}
           size={11}
+          className="size-[11px]"
           strokeWidth={1.8}
           aria-hidden="true"
         />
@@ -239,6 +255,7 @@ export function PermissionControl({
                 <HugeiconsIcon
                   icon={modeIcon(id)}
                   size={15}
+                  className="size-[15px]"
                   strokeWidth={1.6}
                   aria-hidden="true"
                 />

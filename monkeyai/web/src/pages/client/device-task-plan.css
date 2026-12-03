@@ -1,15 +1,6 @@
-.dc-plan-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
-  min-width: 0;
-  margin-bottom: 6px;
-}
 .dc-plan {
   min-width: 0;
-  flex: 1;
-  font: 400 12px/18px var(--font-sans, system-ui, sans-serif);
-  letter-spacing: normal;
+  line-height: 18px;
 }
 .dc-plan-trigger {
   display: flex;
@@ -36,11 +27,11 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-weight: 500;
+  font-weight: 380;
 }
 .dc-plan[data-complete] .dc-plan-label {
   flex: initial;
-  font-weight: 400;
+  font-weight: 330;
 }
 .dc-plan-count,
 .dc-plan-chevron {
@@ -85,7 +76,7 @@
   color: var(--muted-foreground);
 }
 .dc-plan-steps [data-status="in_progress"] {
-  font-weight: 500;
+  font-weight: 380;
 }
 .dc-plan-marker {
   display: grid;
@@ -101,15 +92,44 @@
   border: 1.5px solid var(--color-blue-500, #2b7fff);
   border-radius: 50%;
 }
-.dc-plan-row .dc-stop-link {
-  flex: none;
-  height: 22px;
-  margin-top: 2px;
-  padding-inline: 6px;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 400;
+.dc-background-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding-inline: 4px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font: 330 0.75rem/1 var(--device-permission-font);
+}
+.dc-background-menu[data-slot="popover-content"] {
+  width: min(440px, calc(100vw - 2rem));
+  max-height: min(60svh, 560px, var(--available-height));
+  padding: 6px;
+  gap: 6px;
+  overflow-y: auto;
+  font-family: var(--device-permission-font);
+  font-weight: 330;
+}
+.dc-background-menu h3 {
+  padding: 4px 8px;
+  font-size: 0.75rem;
+  font-weight: 380;
   color: var(--muted-foreground);
+}
+.dc-background-menu li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+}
+.dc-background-menu li > svg { flex: none; }
+.dc-background-menu li > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 @media (prefers-reduced-motion: reduce) {
   .dc-plan-chevron {

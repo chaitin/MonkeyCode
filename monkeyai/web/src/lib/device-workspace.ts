@@ -1,9 +1,13 @@
 import type { DeviceChannel } from "./device-connection"
 import type { UploadedFile } from "./device-uploads"
+import { deliveredFiles, type ChatFile } from "./device-chat-files.ts"
 import {
+  canvasParts,
+  messageQuoteParts,
   quoteFromMessage,
   sourceText,
   validQuotes,
+  type ChatReference,
   type MessageQuote,
 } from "./device-message-quotes.ts"
 import {
@@ -13,6 +17,7 @@ import {
 } from "./device-composer-options.ts"
 import { modelState, type Selection } from "./device-models.ts"
 import { readTurn, type Turn } from "./device-turn.ts"
+import type { RunningTask } from "./device-composer-state"
 
 export type Project = {
   id: string
@@ -32,8 +37,9 @@ export type Session = {
   status: string
   readAt: string
   agentsRunning: boolean
+  processesRunning?: boolean
   goalStatus: string
-  pendingInteraction: boolean
+  pendingInteraction?: "permission" | "question"
   revision?: number
   expertId: string
   userTitle: boolean
@@ -41,10 +47,11 @@ export type Session = {
 export type ChatPart =
   | {
       type:
-        "text" | "thought" | "file" | "error" | "history_notice" | "compaction"
+        "text" | "thought" | "error" | "history_notice" | "compaction"
       text: string
       raw?: string
     }
+  | { type: "file"; text: string; file: ChatFile }
   | {
       type: "tool_call"
       id: string
@@ -57,10 +64,14 @@ export type ChatPart =
       truncated: boolean
     }
 export type Message = {
+  queueMessageId?: string
+  turnId?: string
+  delivered?: ChatFile[]
   text: string
   id: string
   role: "user" | "assistant"
   parts: ChatPart[]
+  references?: ChatReference[]
   quoteSource?: MessageQuote
   hasFiles: boolean
   recallText?: string
@@ -88,6 +99,7 @@ export type PlanStep = {
 }
 export type SessionSnapshot = {
   plan: PlanStep[]
+  runningTasks?: RunningTask[]
   turn: Turn
   config: ComposerConfig
 }
@@ -151,6 +163,15 @@ const actionLabels: Record<string, string> = {
   StructuredOutput: "整理结果",
   ExecuteCode: "运行程序",
 }
+export function deviceToolAction(name: string, input?: unknown): string | undefined {
+  if (!Object.hasOwn(actionLabels, name)) return
+  const action = actionLabels[name]
+  if (record(input) && input.run_in_background === true) {
+    if (action === "执行命令") return "后台运行命令"
+    if (action === "委派任务") return "后台委派任务"
+  }
+  return action
+}
 export function replyActivity(status: string, last?: Message): string {
   if (status !== "running") return ""
   const parts =
@@ -164,15 +185,7 @@ export function replyActivity(status: string, last?: Message): string {
     }
   }
   if (tool?.type === "tool_call") {
-    let action = Object.hasOwn(actionLabels, tool.name)
-      ? actionLabels[tool.name]
-      : "调用工具"
-    if (
-      record(tool.input) &&
-      tool.input.run_in_background === true &&
-      (action === "执行命令" || action === "委派任务")
-    )
-      action = action === "执行命令" ? "后台运行命令" : "后台委派任务"
+    const action = deviceToolAction(tool.name, tool.input) ?? "调用工具"
     return "正在" + action + "…"
   }
   const tail = parts.at(-1)
@@ -200,6 +213,24 @@ function readPlan(value: unknown): PlanStep[] {
   }
   return steps
 }
+function readProject(x: unknown): Project {
+  if (!record(x) || !str(x.id) || !str(x.cwd))
+    throw new Error("设备项目信息不完整。")
+  return { id: str(x.id), name: str(x.name) || str(x.cwd), cwd: str(x.cwd), missing: x.missing === true }
+}
+
+export async function createDeviceProject(ch: DeviceChannel, name: string, cwd: string) {
+  if (!ch.canWrite) throw new Error("当前设备连接为只读。")
+  return readProject(await ch.request("_monkeyai/projects/create", { name, cwd }))
+}
+
+export function pendingInteractionNotice(reported: Session["pendingInteraction"], delivered: Session["pendingInteraction"]) {
+  if (delivered || !reported) return
+  return reported === "permission"
+    ? "网页尚未收到确认卡片，请在设备客户端打开此会话处理。"
+    : "网页尚未收到问题卡片，请在设备客户端打开此会话回答。"
+}
+
 export async function directory(ch: DeviceChannel) {
   const [p, s] = await Promise.all([
     ch.request("_monkeyai/projects/list"),
@@ -207,16 +238,7 @@ export async function directory(ch: DeviceChannel) {
   ])
   if (!Array.isArray(p) || !record(s) || !Array.isArray(s.sessions))
     throw new Error("设备返回的项目或会话列表无效。")
-  const projects: Project[] = p.map((x) => {
-    if (!record(x) || !str(x.id) || !str(x.cwd))
-      throw new Error("设备项目信息不完整。")
-    return {
-      id: str(x.id),
-      name: str(x.name) || str(x.cwd),
-      cwd: str(x.cwd),
-      missing: x.missing === true,
-    }
-  })
+  const projects = p.map(readProject)
   const sessions: Session[] = s.sessions.flatMap((x) => {
     if (!record(x) || !str(x.sessionId)) throw new Error("设备会话信息不完整。")
     const meta = record(x._meta) ? x._meta : {}
@@ -238,11 +260,15 @@ export async function directory(ch: DeviceChannel) {
             status: str(meta.status),
             readAt: str(meta.readAt),
             agentsRunning: meta.agentsRunning === true,
+            processesRunning: typeof meta.processesRunning === "boolean" ? meta.processesRunning : undefined,
             goalStatus:
               record(meta.goalSummary) && meta.goalSummary.is_current === true
                 ? str(meta.goalSummary.status)
                 : "",
-            pendingInteraction: !!meta.pendingInteraction,
+            pendingInteraction:
+              meta.pendingInteraction === "permission" || meta.pendingInteraction === "question"
+                ? meta.pendingInteraction
+                : undefined,
             expertId: str(meta.expertId),
             userTitle: meta.titleSource === "user",
             projectId: str(meta.projectId),
@@ -266,6 +292,7 @@ export async function readHistory(
   )
     throw new Error("设备返回的会话消息无效。")
   const tools = record(page.toolCalls) ? page.toolCalls : {}
+  const byTurn = deliveredFiles(page.deliveries)
   const messages: Message[] = page.messages.map((m) => {
     if (
       !record(m) ||
@@ -298,8 +325,10 @@ export async function readHistory(
           text: str(part.reason) || "执行出错",
           raw: str(part.rawError),
         })
-      else if (type === "file")
-        parts.push({ type, text: str(part.name) || "附件" })
+      else if (type === "file") {
+        const title = str(part.name) || "附件", target = str(part.uri)
+        parts.push({ type, text: title, file: { id: target, title, target, fileRef: part.fileRef } })
+      }
       else if (type === "compaction")
         parts.push({ type, text: str(part.text) || "上下文压缩记录" })
       else if (type === "history_notice" && m.role === "assistant") continue
@@ -315,8 +344,17 @@ export async function readHistory(
         : undefined
     const source = m.parts.filter(record)
     const hasFiles = source.some((p) => p.type === "file")
+    const references = m.role === "user" ? [
+      ...messageQuoteParts(m),
+      ...canvasParts(source.filter(p => p.type === "canvas_node"),
+        new Set(source.flatMap(p => p.type === "file" && typeof p.canvasNodeId === "string" ? [p.canvasNodeId] : []))),
+    ] : []
+    const turnId = str(m.turnId), delivered = byTurn.get(turnId)
     return {
+      ...(turnId ? { turnId } : {}),
+      ...(m.role === "assistant" && delivered ? { delivered: [...delivered.values()] } : {}),
       quoteSource: quoteFromMessage(id, m, source),
+      ...(references.length ? { references } : {}),
       text: parts
         .flatMap((p) =>
           p.type === "tool_call"
@@ -336,6 +374,7 @@ export async function readHistory(
           : undefined,
       id: str(m.id),
       role: m.role,
+      queueMessageId: str(m.queueMessageId) || undefined,
       parts,
       steer: record(m.origin) && m.origin.type === "steer",
       at: timestamp(m.at),
@@ -348,6 +387,10 @@ export async function readHistory(
     updatedAt: str(page.session.updatedAt),
     older: str(page.olderCursor) || null,
     plan: readPlan(page.session.plan),
+    runningTasks: Array.isArray(page.session.tasks) ? page.session.tasks.flatMap((t): RunningTask[] =>
+      record(t) && t.status === "running" && (t.type === "agent" || t.type === "process") && typeof t.id === "string"
+        ? [{ id: t.id, type: t.type, subject: str(t.subject) }] : []
+    ) : undefined,
     turn: {
       ...readTurn(page.session, page.eventSeq),
       modelState: modelState(page.session),
@@ -418,11 +461,13 @@ export async function createSession(
   ch: DeviceChannel,
   project?: Project,
   choice?: ComposerChoice,
-  selection?: Selection
+  selection?: Selection,
+  folder = ""
 ) {
   if (!ch.canWrite) throw new Error("需要会话控制授权。")
+  if (project?.missing) throw new Error("项目目录不可用，请选择其他工作区。")
   const value = await ch.request("session/new", {
-    cwd: project?.cwd || "",
+    cwd: project?.cwd ?? folder,
     mcpServers: [],
     _meta: {
       operationId: crypto.randomUUID(),
@@ -474,6 +519,7 @@ export async function sendMessage(
   })
   if (!record(result) || result.sessionId !== sessionId)
     throw new Error("设备未确认接收，请先核对会话记录。")
+  return typeof result.eventSeq === "number" && Number.isSafeInteger(result.eventSeq) ? result.eventSeq : null
 }
 export type QueueState =
   | "pending"

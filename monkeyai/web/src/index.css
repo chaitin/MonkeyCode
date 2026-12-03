@@ -1,6 +1,7 @@
 @import "@fontsource-variable/jetbrains-mono";
 @import "@fontsource-variable/noto-sans-sc";
 @import "@fontsource-variable/noto-sans-arabic";
+@import "misans/lib/Normal/MiSansVF.min.css";
 
 @tailwind base;
 @tailwind components;
@@ -87,6 +88,7 @@ body > :not(#root) :is(
     "JetBrains Mono Variable", "Noto Sans SC Variable", sans-serif;
   --font-mono: "JetBrains Mono Variable", "Noto Sans SC Variable", sans-serif;
   --font-sans: "JetBrains Mono Variable", "Noto Sans SC Variable", sans-serif;
+  --device-permission-font: "MiSans VF", "Noto Sans SC Variable", system-ui, sans-serif;
   --secondary-hover-rgb: 231 231 231;
   --ecosystem-ring: rgb(167 167 167);
   --radar-surface: rgb(251 251 251);

@@ -34,16 +34,8 @@
   align-content: flex-start;
   gap: 6px;
   min-width: 0;
-  padding: 16px calc(var(--composer-inset) + 2.5rem) 8px var(--composer-inset);
   max-height: min(30dvh, 200px);
   overflow: auto;
-}
-.dw-composer .dc-editor:has(.dq-quotes) > textarea {
-  padding-top: 0;
-  min-height: calc(3.2em + 8px);
-}
-.dw-composer[data-expanded] .dc-editor:has(.dq-quotes) > textarea {
-  min-height: 0;
 }
 .dq-quote {
   display: flex;

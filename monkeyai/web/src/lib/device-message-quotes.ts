@@ -7,6 +7,27 @@ export type MessageQuote = {
 }
 const record = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v)
+export type ChatReference =
+  | { kind: "quote"; title: string; source?: MessageQuote; excerpt: boolean }
+  | { kind: "canvas"; title: string }
+
+export function messageQuoteParts(m: Record<string, unknown>): ChatReference[] {
+  const values = Array.isArray(m.quotes) ? m.quotes : m.quote ? [m.quote] : []
+  return values.filter(record).map(q => {
+    const title = (typeof q.text === "string" && q.text) || "消息引用"
+    const source: MessageQuote | undefined = typeof q.sessionId === "string" && typeof q.messageId === "string" &&
+      (q.role === "user" || q.role === "assistant") && typeof q.at === "number"
+        ? { sessionId: q.sessionId, messageId: q.messageId, role: q.role, at: q.at, text: title }
+        : undefined
+    return { kind: "quote", title, source, excerpt: !!q.selection }
+  })
+}
+
+export function canvasParts(nodes: unknown[], represented: ReadonlySet<string>): ChatReference[] {
+  return nodes.filter(record).flatMap(n => typeof n.id === "string" && represented.has(n.id) ? [] : [
+    { kind: "canvas", title: (typeof n.title === "string" && n.title) || "画布节点" },
+  ])
+}
 const validId = (v: unknown): v is string =>
   typeof v === "string" &&
   v.length > 0 &&

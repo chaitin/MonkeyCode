@@ -5,8 +5,9 @@
   border-bottom: 1px solid
     color-mix(in oklch, var(--foreground) 7%, transparent);
   color: var(--foreground);
+  font-family: var(--device-permission-font);
   font-size: 12px;
-  font-weight: 400;
+  font-weight: 330;
   cursor: default;
 }
 .dq-header {
@@ -29,7 +30,7 @@
   color: var(--muted-foreground);
   font: inherit;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 380;
   cursor: pointer;
 }
 .dq-title:hover {
@@ -59,7 +60,7 @@
 .dq-resume {
   height: 21px;
   padding-inline: 5px;
-  font-weight: 400;
+  font-weight: 330;
   color: var(--muted-foreground);
 }
 .dq-list {
@@ -115,7 +116,24 @@
 }
 .dq-content > .dq-state {
   flex-shrink: 0;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+.dq-files {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 6px;
+  min-width: 0;
+  max-height: 66px;
+  padding: 2px;
+  overflow: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+}
+.dq-files > * {
+  flex: 0 1 180px;
+  min-width: 0;
+  max-width: 100%;
 }
 .dq-text {
   flex: 0 1 auto;
@@ -174,39 +192,10 @@
 .dq-title[aria-expanded="false"] svg {
   transform: rotate(-90deg);
 }
-.dq-actions button {
-  display: grid;
-  place-items: center;
-  border-radius: 5px;
-}
-.dq-actions button:hover:not(:disabled) {
-  background: var(--muted);
-}
 .dq-messages button:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
-.dq-messages button:disabled {
+.dq-grip:disabled {
   cursor: default;
-  opacity: 0.35;
-}
-.dq-editor {
-  padding: 4px 16px;
-}
-.dw-frame .dq-editor textarea {
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 6px 8px;
-  font-size: 13px;
-  min-height: 48px;
-}
-.dq-warning button {
-  text-decoration: underline;
-}
-@media (hover: none) {
-  .dq-actions button,
-  .dq-grip {
-    min-width: 30px;
-    min-height: 32px;
-  }
 }

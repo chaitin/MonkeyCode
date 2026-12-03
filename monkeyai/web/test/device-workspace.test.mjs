@@ -6,7 +6,26 @@ import {
   restoreDeviceGrant,
   saveDeviceGrant,
 } from "../src/lib/workspace-oauth.ts"
-import { refreshedRead, sendMessage } from "../src/lib/device-workspace.ts"
+import { directory, pendingInteractionNotice, refreshedRead, sendMessage } from "../src/lib/device-workspace.ts"
+
+test("会话只有待处理摘要时提示去客户端处理，收到真实卡片或设备清除状态后不再提示", async () => {
+  const reported = ["permission", "question", null, undefined, "unknown", false]
+  const { sessions } = await directory({
+    request: async (method) => method === "_monkeyai/projects/list" ? [] : {
+      sessions: reported.map((pendingInteraction, i) => ({
+        sessionId: String(i), _meta: { pendingInteraction },
+      })),
+    },
+  })
+  const kinds = sessions.map((s) => s.pendingInteraction)
+  assert.deepEqual(kinds, ["permission", "question", undefined, undefined, undefined, undefined])
+  assert.match(pendingInteractionNotice(kinds[0]), /未收到确认卡片/)
+  assert.match(pendingInteractionNotice(kinds[1]), /未收到问题卡片/)
+  assert.equal(pendingInteractionNotice(kinds[2]), undefined)
+  for (const card of ["permission", "question"]) {
+    for (const kind of kinds) assert.equal(pendingInteractionNotice(kind, card), undefined)
+  }
+})
 
 test("授权只按实际授予的 scope 恢复；只读用户不会发出写请求", async (t) => {
   const origin = "http://localhost:5173",

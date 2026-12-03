@@ -16,25 +16,29 @@ export function ComposerQuote({
   disabled,
   onRemove,
   onViewSource,
+  excerpt = false,
 }: {
   quote: MessageQuote
-  disabled: boolean
-  onRemove: () => void
-  onViewSource: () => void
+  disabled?: boolean
+  onRemove?: () => void
+  onViewSource?: () => void
+  excerpt?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const display = useMemo(
     () =>
-      parseUserMarkdown(quote.text)
-        .map((b) =>
-          b.type === "code"
-            ? b.text
-            : b.type === "heading"
-              ? b.children.map(inlineText).join("")
-              : b.lines.map((l) => l.map(inlineText).join("")).join("\n")
-        )
-        .join("\n") || quote.text,
-    [quote.text]
+      excerpt
+        ? quote.text
+        : parseUserMarkdown(quote.text)
+            .map((b) =>
+              b.type === "code"
+                ? b.text
+                : b.type === "heading"
+                  ? b.children.map(inlineText).join("")
+                  : b.lines.map((l) => l.map(inlineText).join("")).join("\n")
+            )
+            .join("\n") || quote.text,
+    [quote.text, excerpt]
   )
   const chars = Array.from(display.replace(/\s+/gu, " ").trim())
   const date = new Date(quote.at)
@@ -67,15 +71,17 @@ export function ComposerQuote({
             {chars.length > 100 ? "…" : ""}
           </span>
         </PopoverTrigger>
-        <button
-          type="button"
-          className="dq-quote-remove"
-          disabled={disabled}
-          aria-label="移除引用"
-          onClick={onRemove}
-        >
-          ×
-        </button>
+        {onRemove && (
+          <button
+            type="button"
+            className="dq-quote-remove"
+            disabled={disabled}
+            aria-label="移除引用"
+            onClick={onRemove}
+          >
+            ×
+          </button>
+        )}
       </div>
       <PopoverContent
         side="top"
@@ -96,15 +102,17 @@ export function ComposerQuote({
               })}
             </time>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              setOpen(false)
-              onViewSource()
-            }}
-          >
-            跳转原文
-          </button>
+          {onViewSource && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false)
+                onViewSource()
+              }}
+            >
+              跳转原文
+            </button>
+          )}
         </div>
         <div className="dq-quote-text" tabIndex={0}>
           {display}

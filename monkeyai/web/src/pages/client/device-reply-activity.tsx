@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useReducer } from "react"
 import type { Message } from "@/lib/device-workspace"
+import { inputStageLabels, type InputStage } from "@/lib/device-composer-state"
 
 function duration(ms: number) {
   const total = Math.max(1, Math.round(ms / 1000)),
@@ -13,12 +14,18 @@ function duration(ms: number) {
 export function DeviceReplyActivity({
   label,
   last,
+  awaiting,
+  detail,
+  stage,
 }: {
   label: string
   last?: Message
+  awaiting?: "permission" | "question"
+  detail?: string
+  stage?: InputStage
 }) {
   const message =
-    last?.role === "assistant" && last.endedAt === undefined ? last : undefined
+    !stage && last?.role === "assistant" && last.endedAt === undefined ? last : undefined
   const busy =
     message?.parts.some(
       (p) =>
@@ -30,8 +37,8 @@ export function DeviceReplyActivity({
   // 设备时间只与设备起点相减；快照到达后的增量用本机时钟。
   const seen = useMemo(() => ({ at, id, local: performance.now() }), [at, id])
   const quiet = useMemo(
-    () => ({ seen, busy, local: performance.now() }),
-    [seen, busy]
+    () => ({ seen, busy, awaiting, stage, local: performance.now() }),
+    [seen, busy, awaiting, stage]
   )
   const [, tick] = useReducer((n) => n + 1, 0)
   useEffect(() => {
@@ -39,8 +46,8 @@ export function DeviceReplyActivity({
     return () => clearInterval(timer)
   }, [])
   const now = performance.now(),
-    stalled = !busy && now - quiet.local >= 20000
-  const verb = stalled ? "等待模型响应…" : label
+    stalled = !stage && !awaiting && !busy && now - quiet.local >= 20000
+  const verb = stage ? inputStageLabels[stage] : awaiting === "permission" ? "等待你的授权" : awaiting === "question" ? "等待你的回答" : stalled ? "等待模型响应…" : label
   const elapsed =
     at !== undefined && message?.startedAt !== undefined
       ? duration(
@@ -49,8 +56,9 @@ export function DeviceReplyActivity({
       : undefined
   return (
     <div
-      className="dc-activity"
+      className={detail ? "dc-activity dc-activity-with-detail" : "dc-activity"}
       data-stalled={stalled || undefined}
+      data-paused={awaiting ? "" : undefined}
       role="status"
       aria-live="off"
     >
@@ -72,6 +80,7 @@ export function DeviceReplyActivity({
         </span>
         {elapsed && <span className="dc-activity-time">{elapsed}</span>}
       </span>
+      {detail && <p className="dc-activity-detail">{detail}</p>}
     </div>
   )
 }

@@ -1,5 +1,6 @@
 import { validMachineId, type DeviceGrant } from "./workspace-oauth"
 import { deviceQuoteLimit } from "./device-message-quotes"
+import { createDeviceInteractions } from "./device-interactions"
 import {
   uploadFile,
   uploadLimits,
@@ -134,6 +135,8 @@ type SessionListener = (
   params: Record<string, unknown>
 ) => void
 export interface DeviceChannel {
+  interactions: Pick<ReturnType<typeof createDeviceInteractions>,
+    "current" | "subscribe" | "reported" | "revision" | "applyList" | "watchSession">
   models(): Promise<ChatModel[]>
   canWrite: boolean
   quoteLimit?: number
@@ -146,12 +149,14 @@ export interface DeviceChannel {
   ): Promise<UploadedFile>
   queue(sessionId: string): Promise<unknown>
   canBrowseFolders: boolean
+  download?(sessionId: string, path: string): Promise<Blob>
+  canCreateFolders: boolean
   request(method: string, params?: Record<string, unknown>): Promise<unknown>
   history(sessionId: string, cursor?: string): Promise<unknown>
   listen(listener: SessionListener): () => void
 }
 
-function supportsFolders(result: Record<string, unknown>): boolean {
+function folderSupport(result: Record<string, unknown>) {
   const record = (v: unknown): v is Record<string, unknown> =>
     !!v && typeof v === "object"
   const caps = result.agentCapabilities
@@ -160,7 +165,7 @@ function supportsFolders(result: Record<string, unknown>): boolean {
     record(caps._meta) &&
     record(caps._meta.directories) &&
     caps._meta.directories.version === 1
-  )
+  ) ? caps._meta.directories : undefined
 }
 
 export function connectWorkspaceDevice(
@@ -186,6 +191,7 @@ export function connectWorkspaceDevice(
     clearTimeout(timer)
     clearTimeout(renewal)
     listeners.clear()
+    interactions.clear()
     for (const p of pending.values())
       p.reject(new Error("设备连接已中断，请先核对会话记录。"))
     pending.clear()
@@ -231,15 +237,15 @@ export function connectWorkspaceDevice(
         pending.delete(id)
       }
     })
-  async function readSession(method: string, params: Record<string, unknown>) {
+  async function readDevice(route: "session" | "interaction", method: string, params: Record<string, unknown>, readSignal = signal) {
     const response = await fetch(
-      "/api/v1/endpoints/" + machine + "/proxy/read/session",
+      "/api/v1/endpoints/" + machine + "/proxy/read/" + route,
       {
         method: "POST",
         credentials: "omit",
         cache: "no-store",
         redirect: "error",
-        signal,
+        signal: readSignal,
         headers: {
           Authorization: "Bearer " + ticket,
           "Content-Type": "application/json",
@@ -252,13 +258,24 @@ export function connectWorkspaceDevice(
       throw new Error(
         "会话读取未获许可。请检查设备授权，以及服务端是否允许当前工作台来源。"
       )
+    if (route === "interaction" && ["interaction_not_found", "already_resolved"].includes(body?.error?.code))
+      throw new Error(body.error.code)
     if (!response.ok || body?.error)
-      throw new Error(body?.error?.message || "无法读取会话消息。")
+      throw new Error(body?.error?.message || (route === "interaction" ? "未能读取交互请求。" : "无法读取会话消息。"))
     if (body?.target?.machineId !== machine || body.target.userId !== user)
       throw new Error("设备返回的会话与当前目标不符。")
     return body.result
   }
+  const interactions = createDeviceInteractions({
+    read: (reference, readSignal) => readDevice("interaction", "_monkeyai/session/interaction/get", reference, readSignal),
+    request,
+    reply(id, result) {
+      if (signal.aborted || socket?.readyState !== WebSocket.OPEN) throw new Error("设备连接已中断。")
+      socket.send(JSON.stringify({ jsonrpc: "2.0", id, result }))
+    },
+  })
   const channel: DeviceChannel = {
+    interactions,
     async models() {
       const models: ChatModel[] = []
       for (let page = 1, seen = 0; ; page++) {
@@ -305,6 +322,7 @@ export function connectWorkspaceDevice(
     },
     canWrite: grant.canControlSessions === true,
     canBrowseFolders: false,
+    canCreateFolders: false,
     fileGrant: grant.canUploadFiles === true,
     async upload(sessionId, file, progress) {
       if (
@@ -363,13 +381,13 @@ export function connectWorkspaceDevice(
       }
     },
     queue(sessionId) {
-      return readSession("_monkeyai/session/queue", {
+      return readDevice("session", "_monkeyai/session/queue", {
         sessionId,
         action: "get",
       })
     },
     async history(sessionId, cursor) {
-      const page = await readSession("_monkeyai/session/messages", {
+      const page = await readDevice("session", "_monkeyai/session/messages", {
         sessionId,
         limit: 30,
         ...(cursor ? { cursor, direction: "older" } : {}),
@@ -415,8 +433,9 @@ export function connectWorkspaceDevice(
         }
         if (msg?.jsonrpc !== "2.0") return
         if (typeof msg.method === "string") {
-          // 本页不处理工具审批或宿主能力请求，绝不默认放行。
-          if (msg.id != null)
+          if (msg.id != null) {
+            if (channel.canWrite && interactions.receive(msg.id, msg.method, msg.params)) return
+            // 只读连接、未识别或格式无效的请求一律不放行。
             ws.send(
               JSON.stringify({
                 jsonrpc: "2.0",
@@ -424,9 +443,12 @@ export function connectWorkspaceDevice(
                 error: { code: -32601, message: "Method not supported" },
               })
             )
-          else if (typeof msg.params?.sessionId === "string")
+          } else if (typeof msg.params?.sessionId === "string") {
+            if (msg.method === "_monkeyai/session/state") interactions.observeState(msg.params)
+            if (msg.method === "_monkeyai/session/request_cancelled") interactions.cancel(msg.params)
             for (const fn of listeners)
               fn(msg.method, msg.params.sessionId, msg.params)
+          }
           return
         }
         const p = pending.get(msg.id)
@@ -453,6 +475,7 @@ export function connectWorkspaceDevice(
               historyHTTP: true,
               messageSnapshots: true,
               historyRefresh: true,
+              ...(channel.canWrite && { interactionReplies: true, interactionHTTP: true }),
             },
           },
           clientInfo: { name: "monkeyai-web", version: "0.0.1" },
@@ -466,11 +489,30 @@ export function connectWorkspaceDevice(
               result.protocolVersion !== 1
             )
               return fail("设备协议版本不兼容。")
+            const folders = folderSupport(result)
             channel.canBrowseFolders =
               channel.canWrite &&
               grant.canReadFiles === true &&
-              supportsFolders(result)
+              !!folders
+            channel.canCreateFolders = channel.canBrowseFolders && grant.canUploadFiles === true && folders?.canCreate === true
             channel.quoteLimit = deviceQuoteLimit(result)
+            const caps = "agentCapabilities" in result && result.agentCapabilities
+            const links = isRecord(caps) && isRecord(caps._meta) && caps._meta.fileLinks
+            if (channel.canWrite && grant.canReadFiles && isRecord(links) && links.version === 1 && Array.isArray(links.purposes) && links.purposes.includes("download")) {
+              channel.download = async (sessionId, path) => {
+                const parts = path.split("/")
+                if (parts.some(p => !p || p === "." || p === "..") || /[\\\p{Cc}]/u.test(path) || /^[a-z]:/i.test(path)) throw new Error("请输入工作区内的相对文件路径。")
+                const link = await request("_monkeyai/workspace/link", { sessionId, path, purpose: "download" })
+                if (!isRecord(link) || !isRecord(link.fileRef) || link.fileRef.userId !== user || link.fileRef.machineId !== machine || link.fileRef.sessionId !== sessionId || link.fileRef.path !== path || typeof link.url !== "string") throw new Error("文件下载凭据与当前会话不匹配。")
+                const segments = new URL(link.url).pathname.split("/")
+                const token = segments[segments.length - parts.length - 1]
+                if (!/^fg1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{86}$/.test(token)) throw new Error("设备返回了无效的文件凭据。")
+                // 只提取签名凭据，绝不向设备回传的 URL 发送连接票据。
+                const response = await fetch("/api/v1/endpoints/" + machine + "/proxy/files/" + token + "/" + parts.map(encodeURIComponent).join("/"), { signal, credentials: "omit", redirect: "error", cache: "no-store", headers: { Authorization: "Bearer " + ticket } })
+                if (!response.ok) throw new Error(response.status === 404 ? "文件不存在或已移动。" : "下载失败（HTTP " + response.status + "）。")
+                return response.blob()
+              }
+            }
             channel.uploads = uploadLimits(result)
             connected = true
             clearTimeout(timer)

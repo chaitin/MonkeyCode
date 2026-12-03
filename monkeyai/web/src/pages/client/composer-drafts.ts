@@ -32,6 +32,7 @@ type Draft = {
   receiptState?: QueueState
   pendingQuotes?: MessageQuote[]
   destination?: string
+  folder?: string
 }
 // 二进制内容只留在当前页。刷新后保留文件占位，要求重选，不能无附件误发。
 function metadata(value: unknown): DraftFile[] | undefined {
@@ -61,7 +62,8 @@ export function composerDrafts() {
         const session = kind === "session" ? id : ""
         return {
           text: value.text,
-          destination: value.destination,
+          destination: typeof value.destination === "string" ? value.destination : undefined,
+          folder: typeof value.folder === "string" ? value.folder : undefined,
           pending: value.pending,
           pendingOperation: value.pendingOperation,
           receiptState: value.receiptState,
@@ -142,6 +144,10 @@ export function composerDrafts() {
     },
     read,
     update,
+    openProject(key: string) {
+      // 侧栏显式指定项目时，保留原稿，但不沿用曾在输入框里改选的目录。
+      update(key, { destination: undefined, folder: undefined })
+    },
     begin(
       key: string,
       text: string,

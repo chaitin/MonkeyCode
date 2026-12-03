@@ -19,6 +19,7 @@ import {
   Folder01Icon,
   Folder02Icon,
   FolderOpenIcon,
+  FolderAddIcon,
   MoreHorizontalIcon,
   MessageAdd02Icon,
   NoteEditIcon,
@@ -83,6 +84,7 @@ function Entry({
 export function DeviceNavigation({
   remoteConnection,
   onNewSession,
+  onCreateProject,
   compact,
   onToggle,
   projects,
@@ -106,6 +108,7 @@ export function DeviceNavigation({
 }: {
   remoteConnection: ReactNode
   onNewSession: (project?: string) => void
+  onCreateProject: () => void
   compact: boolean
   onToggle: () => void
   projects: Project[]
@@ -163,6 +166,7 @@ export function DeviceNavigation({
     </Button>
   )
   const [opened, setOpened] = useState<Record<string, boolean>>({})
+  const [projectMenu, setProjectMenu] = useState<{ id: string; point?: DOMRect } | null>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const opener = useRef<HTMLElement | null>(null)
   const [dialog, setDialog] = useState<{
@@ -278,7 +282,8 @@ export function DeviceNavigation({
         [(target?.archivedAt ? "a:" : "p:") + (target?.projectId || p || "")]:
           true,
       }))
-    onSelect(id, p)
+    if (!id && p) onNewSession(p)
+    else onSelect(id, p)
   }
   useEffect(() => {
     const el = scroll.current?.querySelector<HTMLElement>(
@@ -410,6 +415,11 @@ export function DeviceNavigation({
             aria-expanded={expanded}
             aria-label={p.name}
             title={p.missing ? "项目目录不可用：" + p.cwd : p.cwd}
+            onContextMenu={archive ? undefined : (event) => {
+              event.preventDefault()
+              opener.current = event.currentTarget
+              setProjectMenu({ id: p.id, point: new DOMRect(event.clientX, event.clientY, 0, 0) })
+            }}
             onClick={() => toggle(key, expanded)}
           >
             <HugeiconsIcon
@@ -424,7 +434,12 @@ export function DeviceNavigation({
             <span>{p.name}</span>
           </button>
           {!archive && (
-            <DropdownMenu>
+            <DropdownMenu
+              open={projectMenu?.id === p.id}
+              onOpenChange={(open) => setProjectMenu((previous) =>
+                open ? { id: p.id } : previous?.id === p.id ? null : previous
+              )}
+            >
               <DropdownMenuTrigger
                 aria-label={p.name + "的项目操作"}
                 onFocus={(e) => {
@@ -443,12 +458,15 @@ export function DeviceNavigation({
                 className="dw-sidebar-popup"
                 side="right"
                 align="start"
+                anchor={projectMenu?.id === p.id && projectMenu.point
+                  ? { getBoundingClientRect: () => projectMenu.point! }
+                  : undefined}
               >
                 {note()}
                 <Entry
                   icon={NoteEditIcon}
-                  label={p.missing ? "新建任务（目录不可用）" : "新建任务"}
-                  disabled={busy || p.missing}
+                  label="新建任务"
+                  disabled={busy}
                   onClick={() => select("", p.id)}
                 />
                 <Entry
@@ -536,7 +554,7 @@ export function DeviceNavigation({
           aria-label="新建会话"
           title="新建会话"
           aria-current={compact && !session ? "page" : undefined}
-          disabled={busy || context?.missing}
+          disabled={busy}
           onClick={() => onNewSession(context?.id)}
         >
           <HugeiconsIcon
@@ -577,14 +595,23 @@ export function DeviceNavigation({
               </section>
             )}
             <section aria-label="项目">
-              <h3>项目</h3>
+              <h3 className="relative">项目
+                <DropdownMenu>
+                  <DropdownMenuTrigger className="dw-item-action" aria-label="项目选项" title="项目选项">
+                    <HugeiconsIcon icon={MoreHorizontalIcon} size={16} aria-hidden="true" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent className="dw-sidebar-popup" side="right" align="start">
+                    <Entry icon={FolderAddIcon} label="创建项目" disabled={blocked} onClick={onCreateProject} />
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </h3>
               {projects.map((p) =>
                 folder(
                   p,
                   regular.filter((s) => s.projectId === p.id)
                 )
               )}
-              {!projects.length && <p className="dw-empty">暂无项目</p>}
+              {!projects.length && <button type="button" className="dw-row" disabled={blocked} onClick={onCreateProject}>创建第一个项目</button>}
             </section>
             {Array.from(new Set(loose.map((s) => timeGroup(s)))).map(
               (group) => (

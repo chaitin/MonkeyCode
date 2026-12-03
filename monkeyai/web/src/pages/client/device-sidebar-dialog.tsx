@@ -236,7 +236,6 @@ export function SidebarDialog({
       }}
     >
       <DialogContent
-        fadeOnly
         className="sm:max-w-md"
         showCloseButton={false}
         initialFocus={destructive || browsing ? cancel : input}

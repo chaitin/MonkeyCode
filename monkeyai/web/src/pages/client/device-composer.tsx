@@ -6,18 +6,21 @@ import {
   useState,
   useSyncExternalStore,
   type RefObject,
+  type ReactNode,
 } from "react"
-import { ArrowUp, LoaderCircle, Square } from "lucide-react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { Maximize01Icon, Minimize01Icon } from "@hugeicons/core-free-icons"
+import { ArrowUp02Icon, Cancel01Icon, Maximize01Icon, Minimize01Icon, StopIcon, Tick02Icon } from "@hugeicons/core-free-icons"
 import "./device-composer.css"
 import { Button } from "@/components/ui/button"
-import type { PlanStep, Project } from "@/lib/device-workspace"
+import { Spinner } from "@/components/ui/spinner"
+import type { PlanStep } from "@/lib/device-workspace"
 import type { DeviceChannel } from "@/lib/device-connection"
-import { DeviceQueue, type QueueDispatch } from "./device-queue"
+import { DeviceQueue, type QueueActions, type QueueDispatch, type QueueEdit } from "./device-queue"
+import type { ChatArrival } from "./device-queue-row"
 import { DeviceTaskPlan } from "./device-task-plan"
 import { ComposerQuote } from "./composer-quotes"
 import { ComposerFile } from "./composer-file"
+import type { ChatFileActions } from "./device-chat-files"
 import type { DraftFile } from "@/lib/device-uploads"
 import type { MessageQuote } from "@/lib/device-message-quotes"
 import { DeviceModelPicker } from "./device-model-picker"
@@ -30,19 +33,20 @@ import { useDeviceModelCatalog } from "./use-device-model-catalog"
 import {
   ComposerTools,
   PermissionControl,
-  WorkspaceControl,
 } from "./composer-controls"
 import type { ComposerChoice } from "@/lib/device-composer-options"
-import { stopTarget, stopTurn, type Turn } from "@/lib/device-turn"
+import { pauseTurnGoal, stopTarget, stopTurn, type Turn } from "@/lib/device-turn"
+import { activityLabels, composerActivity, type Awaiting, type SubmissionPhase } from "@/lib/device-composer-state"
 
 type StopAttempt = {
   channel: DeviceChannel
   id: string
+  goal: boolean
   result: "waiting" | "unknown" | Awaited<ReturnType<typeof stopTurn>>
 }
 const stopFeedback = {
   waiting: "正在请求设备停止所选轮次…",
-  stopped: "设备已确认停止所选轮次。",
+  stopped: "",
   expired: "所选轮次已不再运行，未停止其他轮次。",
   notStopped: "设备匹配到所选轮次，但未确认停止。",
   unknown: "停止结果未确认，请核对会话状态。",
@@ -56,12 +60,27 @@ function watchTouch(callback: () => void) {
 }
 const touchInput = () => matchMedia(touchQuery).matches
 
+export type ComposerTranscript = {
+  inputHistory?: readonly string[]
+  replyActive?: boolean
+  hasInputStage?: boolean
+  submittingInChat?: boolean
+  toolProgress?: string
+  awaiting?: Awaiting
+}
+
 export function DeviceComposer({
   focusRequest,
   session,
   inputHistory,
+  replyActive,
+  hasInputStage,
+  submittingInChat,
+  toolProgress,
+  awaiting,
   project,
-  projects,
+  projectUnavailable,
+  workspaceControl,
   controlsChannel,
   choice,
   knownExperts,
@@ -81,21 +100,30 @@ export function DeviceComposer({
   onViewSource,
   onRemoveQuote,
   onDraft,
-  onProject,
   onSend,
   disabled,
   sending,
+  submission,
+  uploadDetail,
+  compacting,
+  onCompact,
+  expertSwitchPending,
   pending,
   notice,
   queueChannel,
+  arrivals,
+  dispatch,
+  onDispatch,
+  fileActions,
   turn,
   plan,
-}: {
+  background,
+}: ComposerTranscript & {
   focusRequest: number
   session: string
-  inputHistory?: readonly string[]
   project: string
-  projects: Project[]
+  projectUnavailable: boolean
+  workspaceControl: ReactNode
   controlsChannel?: DeviceChannel
   choice?: ComposerChoice
   knownExperts: string[]
@@ -115,15 +143,24 @@ export function DeviceComposer({
   onViewSource: (q: MessageQuote) => void
   onRemoveQuote: (id: string) => void
   onDraft: (text: string) => void
-  onProject: (id: string) => void
   onSend: (selection?: Selection) => void
   disabled: boolean
   sending: boolean
+  submission?: SubmissionPhase
+  uploadDetail?: string
+  compacting: boolean
+  onCompact: () => void
+  expertSwitchPending: boolean
   pending?: string
   notice: string
   queueChannel?: DeviceChannel
+  arrivals: readonly ChatArrival[]
+  dispatch?: QueueDispatch
+  onDispatch: (value: QueueDispatch | undefined) => void
+  fileActions?: ChatFileActions
   turn?: Turn
   plan?: PlanStep[]
+  background?: ReactNode
 }) {
   const hint = useId()
   const picker = useRef<HTMLInputElement>(null)
@@ -138,13 +175,24 @@ export function DeviceComposer({
     setExpanded(value)
     input.current?.focus({ preventScroll: true })
   }
-  const queue = useRef<{ next(): void }>(null)
-  const [dispatch, setDispatch] = useState<QueueDispatch>()
+  const queue = useRef<QueueActions>(null)
+  const [edit, setEdit] = useState<QueueEdit>()
+  const inputText = edit?.text ?? draft
+  const hasEditorHeader = !!edit || !!quotes.length || !!files.length
   const queueState =
     dispatch?.channel === queueChannel && dispatch?.session === session
       ? dispatch
       : undefined
   const activeDispatch = queueState?.submitting ? queueState : undefined
+  const [modelBusy, setModelBusy] = useState(false)
+  const inputBlocked = !!awaiting || expertSwitchPending
+  const canSend = !inputBlocked && !modelBusy && !configuring && !queueState?.editingBusy && (edit ? !!queueState?.canSaveEdit : !disabled)
+  function submit() {
+    if (!canSend || composing.current) return
+    if (edit) queue.current?.save()
+    else onSend(selection)
+  }
+  const running = turn?.status === "running" || !!activeDispatch
   const recallEnabled = !!(
     queueChannel?.canWrite &&
     inputHistory?.length &&
@@ -155,6 +203,7 @@ export function DeviceComposer({
     pending === undefined &&
     !files.length &&
     !configuring &&
+    !inputBlocked && !modelBusy && !edit && !queueState.editingBusy &&
     !quotes.length
   )
   const [browsing, setBrowsing] = useState<{
@@ -171,7 +220,6 @@ export function DeviceComposer({
     setBrowsing(null)
   const [attempt, setAttempt] = useState<StopAttempt>()
   const stopLock = useRef(false)
-  const [modelBusy, setModelBusy] = useState(false)
   const catalog = useDeviceModelCatalog(controlsChannel)
   const [modelDraft, setModelDraft] = useState<NewModelDraft>({})
   const selection = session
@@ -197,19 +245,23 @@ export function DeviceComposer({
     activeDispatch?.preparation
   )
   const sameChannel = attempt && attempt.channel === queueChannel
+  const goal = queueChannel?.canWrite && running ? turn?.goalPause : undefined
+  const targetId = goal ? "goal:" + goal.id + ":" + goal.generation : target?.id
+  const canStop = !!targetId && running
   const waiting = sameChannel && attempt.result === "waiting"
+  if (sameChannel && !waiting && targetId && attempt.id !== targetId) setAttempt(undefined)
   const handled =
     sameChannel &&
-    attempt.id === target?.id &&
+    attempt.id === targetId &&
     (attempt.result === "stopped" || attempt.result === "expired")
-  const stopDisabled = !!waiting || !!handled || sending
+  const stopDisabled = !!waiting || !!handled || expertSwitchPending
   async function stop() {
-    if (!target || !queueChannel || stopDisabled || stopLock.current) return
+    if (!targetId || !canStop || !queueChannel || (!goal && !target) || stopDisabled || stopLock.current) return
     stopLock.current = true
-    const selected = { channel: queueChannel, id: target.id }
+    const selected = { channel: queueChannel, id: targetId, goal: !!goal }
     setAttempt({ ...selected, result: "waiting" })
     try {
-      const result = await stopTurn(queueChannel, session, target)
+      const result = goal ? await pauseTurnGoal(queueChannel, session, goal) : await stopTurn(queueChannel, session, target!)
       setAttempt({ ...selected, result })
     } catch {
       setAttempt({ ...selected, result: "unknown" })
@@ -217,11 +269,11 @@ export function DeviceComposer({
       stopLock.current = false
     }
   }
-  const feedback =
-    attempt &&
-    (attempt.result === "waiting" && !sameChannel
-      ? stopFeedback.unknown
-      : stopFeedback[attempt.result])
+  const feedback = attempt && (!targetId || attempt.id === targetId) && (
+    attempt.goal ? attempt.result === "unknown" || (attempt.result === "waiting" && !sameChannel)
+      ? "未确认目标暂停，请核对目标状态。" : ""
+    : attempt.result === "waiting" && !sameChannel ? stopFeedback.unknown : stopFeedback[attempt.result]
+  )
   const compositionEnd = useRef(-Infinity)
   useLayoutEffect(() => {
     const el = input.current
@@ -229,23 +281,32 @@ export function DeviceComposer({
       el.style.height = "auto"
       if (!expanded) el.style.height = el.scrollHeight + "px"
     }
-  }, [draft, expanded, input, quotes.length])
+  }, [inputText, expanded, input, hasEditorHeader])
   useEffect(() => {
     if (!mobile) input.current?.focus({ preventScroll: true })
-  }, [session, project, mobile, focusRequest, input])
-  const selected = projects.find((p) => p.id === project)
+  }, [session, project, mobile, focusRequest, input, edit?.id])
   const hasPlan = !!plan?.length
-  const running = turn?.status === "running" || !!activeDispatch
-  const planActivity = activeDispatch
-    ? activeDispatch.preparing
-      ? "正在准备会话…"
-      : "正在发送…"
-    : turn?.status === "error"
-      ? "执行出错"
-      : turn?.status === "interrupted"
-        ? "本轮已中断"
-        : undefined
-  const showStopLink = !!target && hasInput
+  const activity = composerActivity({ awaiting, dispatch: activeDispatch, submission, status: turn?.status, compacting, configuring: configuring || modelBusy })
+  const activityLabel = activity && activityLabels[activity]
+  const backgroundSlot = !running && background
+  const suppressActivity = hasInputStage || (activity === "running" && replyActive) ||
+    (submittingInChat && (activity === "uploading" || activity === "submitting" || activity === "preparing" || activity === "running"))
+  const toolSummary = !!toolProgress && !suppressActivity
+  const label = suppressActivity ? undefined : toolSummary && (!activity || activity === "running") ? toolProgress : activityLabel
+  const staticDot = toolSummary ? !running || activity !== "running" : !!awaiting || activity === "error" || activity === "interrupted"
+  const showStop = canStop && !hasInput && !edit
+  const showStopLink = canStop && !goal && !showStop
+  const stopLabel = goal ? "暂停目标" : "停止"
+  const stopTitle = stopLabel + (expanded ? "" : " · Esc")
+  const sendLabel = edit ? "保存" : !session ? "开始" : running ? "加入待发送" : "发送"
+  const canSendNext = running && !edit && !inputBlocked && !sending && !modelBusy && !configuring && !waiting && pending === undefined && !hasInput && !quotes.length && queueState?.canSendNext
+  const keyboardHint = inputBlocked ? (awaiting ? activityLabels[awaiting === "permission" ? "awaitingApproval" : "awaitingInput"] : "专家切换待确认")
+    : edit ? (mobile ? "点勾号保存修改" : "Enter 保存修改 · Esc 取消")
+    : mobile ? (showStop ? "点按钮" + stopLabel : "换行后，点箭头发送。")
+    : recallEnabled && !draft ? "↑ 浏览输入历史 · Enter 发送"
+    : canSendNext ? "Enter 插队发送下一条待发送消息"
+    : running ? "Enter 加入待发送" + (canStop ? " · Esc " + stopLabel : "")
+    : "Enter 发送 · Shift Enter 换行"
   const noticeLine = notice && (
     <p role="status" className="dw-feedback">
       {notice}
@@ -261,24 +322,17 @@ export function DeviceComposer({
   )
   const footer = (
     <div className={session ? "dc-composer-footer" : "dc-composer-footer dc-environment"}>
-      {!session && (
-        <WorkspaceControl
-          project={project}
-          projects={projects}
-          disabled={sending}
-          onProject={onProject}
-        />
-      )}
+      {!session && workspaceControl}
       <p
         id={hint}
         className="dw-footnote"
         data-browsing={!!browsing || undefined}
         data-warning={
-          (!session && !!project && (!selected || selected.missing)) ||
+          (!session && projectUnavailable) ||
           undefined
         }
       >
-        {!session && project && (!selected || selected.missing)
+        {!session && projectUnavailable
           ? "项目目录不可用，请选择其他工作区。"
           : browsing
             ? "历史 " +
@@ -289,50 +343,43 @@ export function DeviceComposer({
               (browsing.index ? "更新" : "返回空草稿")
             : expanded
               ? "Esc 收起输入框"
-              : mobile
-                ? "换行后，点箭头发送。"
-                : recallEnabled && !draft
-                  ? "↑ 浏览输入历史 · Enter 发送"
-                  : turn?.status === "running" && hasInput
-                    ? target
-                      ? "Enter 加入待发送 · Esc 停止"
-                      : "Enter 加入待发送"
-                    : "Enter 发送 · Shift + Enter 换行"}
+              : keyboardHint}
       </p>
       {!session && permission}
     </div>
   )
   return (
     <>
-      {(hasPlan || showStopLink) && (
-        <div
-          className={hasPlan ? "dc-plan-row" : "dc-composer-activity"}
-          inert={expanded}
-        >
-          {hasPlan ? (
-            <DeviceTaskPlan
-              key={running ? "running" : "rest"}
-              plan={plan}
-              running={running}
-              activity={planActivity}
-            />
-          ) : (
-            <span>
-              {target?.field === "preparationId" ? "正在准备" : "运行中"}
-            </span>
-          )}
+      {(backgroundSlot || hasPlan || label || showStopLink) && (
+        <div className="dc-composer-status" inert={expanded}>
+          <div className="dc-composer-status-content">
+            {backgroundSlot || (hasPlan ? (
+              <DeviceTaskPlan
+                key={running ? "running" : "rest"}
+                plan={plan}
+                running={running}
+                activity={activity === "running" || activity === "configuring" ? undefined : activityLabel}
+              />
+            ) : label && (
+              <div className="dc-composer-activity" data-activity={activity} data-tool-summary={toolSummary || undefined} role="status" aria-live="polite" aria-atomic="true">
+                {staticDot && <span className={toolSummary ? "dc-plan-dot" : "dc-composer-dot"} aria-hidden="true" />}
+                <span className={!toolSummary && !staticDot && activity !== "running" ? "dc-activity-verb" : undefined} title={activity === "uploading" ? uploadDetail || label : label}>
+                  {label}
+                </span>
+              </div>
+            ))}
+          </div>
           {showStopLink && (
             <Button
               type="button"
               variant="ghost"
-              size="sm"
+              size="xs"
               className="dc-stop-link"
               disabled={stopDisabled}
-              aria-label="停止当前轮"
-              title={expanded ? "停止当前轮" : "停止当前轮 · Esc"}
+              title={stopTitle}
               onClick={() => void stop()}
             >
-              <Square size={12} />
+              <HugeiconsIcon icon={StopIcon} size={12} aria-hidden="true" />
               停止
             </Button>
           )}
@@ -393,7 +440,7 @@ export function DeviceComposer({
           if (e.dataTransfer.types.includes("Files")) {
             e.preventDefault()
             e.dataTransfer.dropEffect =
-              attachmentIssue || sending || pending !== undefined
+              edit || attachmentIssue || sending || pending !== undefined
                 ? "none"
                 : "copy"
           }
@@ -408,14 +455,15 @@ export function DeviceComposer({
           e.preventDefault()
           dragDepth.current = 0
           setDragging(false)
-          onFiles(Array.from(e.dataTransfer.files))
+          if (!edit) onFiles(Array.from(e.dataTransfer.files))
         }}
         onSubmit={(e) => {
           e.preventDefault()
-          if (!disabled && !modelBusy && !composing.current) onSend(selection)
+          submit()
         }}
       >
         {session && noticeLine}
+        {expertSwitchPending && <p role="status" className="dw-feedback">上次专家切换的结果尚未确认。确认状态前暂停发送。</p>}
         <div className="dw-frame">
           <input
             type="file"
@@ -432,16 +480,22 @@ export function DeviceComposer({
             <DeviceQueue
               key={session}
               ref={queue}
+              edit={edit}
+              onEdit={setEdit}
               channel={queueChannel}
+              arrivals={arrivals}
               session={session}
-              blocked={sending || pending !== undefined}
-              onDispatch={setDispatch}
+              blocked={sending || pending !== undefined || expertSwitchPending}
+              running={running}
+              fileActions={fileActions}
+              onViewSource={(q) => { setExpanded(false); onViewSource(q) }}
+              onDispatch={onDispatch}
             />
           )}
-          <div className="dc-editor">
+          <div className="dc-editor" data-with-header={hasEditorHeader || undefined}>
             {dragging && (
               <div className="dc-file-drop" aria-hidden="true">
-                {attachmentIssue || "松开以添加附件"}
+                {edit ? "编辑待发送文字时不能添加附件" : attachmentIssue || "松开以添加附件"}
               </div>
             )}
             <Button
@@ -462,7 +516,15 @@ export function DeviceComposer({
                 aria-hidden="true"
               />
             </Button>
-            {(quotes.length > 0 || files.length > 0) && (
+            {edit && <div className="dc-editing" role="status">
+              <span>编辑待发送消息</span>
+              <Button type="button" size="icon-xs" variant="ghost" aria-label="取消编辑" title="取消编辑"
+                disabled={!queueChannel?.canWrite || sending || pending !== undefined || expertSwitchPending || queueState?.editLocked}
+                onClick={() => queue.current?.cancel()}>
+                <HugeiconsIcon icon={Cancel01Icon} size={13} aria-hidden="true" />
+              </Button>
+            </div>}
+            {!edit && (quotes.length > 0 || files.length > 0) && (
               <div className="dq-quotes" aria-label="已添加的附件与引用">
                 {files.map((f) => (
                   <ComposerFile
@@ -499,16 +561,16 @@ export function DeviceComposer({
             <textarea
               ref={input}
               rows={2}
-              aria-label="任务内容"
+              aria-label={edit ? "编辑待发送消息" : "任务内容"}
               aria-describedby={hint}
               placeholder={session ? "继续这条会话…" : "描述你想完成的任务…"}
-              value={draft}
-              readOnly={sending && (!session || !!files.length)}
+              value={inputText}
+              readOnly={queueState?.editingBusy || (sending && (!session || !!files.length))}
               onPaste={(e) => {
                 const pasted = Array.from(e.clipboardData.files)
                 if (pasted.length) {
                   e.preventDefault()
-                  onFiles(pasted)
+                  if (!edit) onFiles(pasted)
                 }
               }}
               enterKeyHint={mobile ? "enter" : undefined}
@@ -523,7 +585,8 @@ export function DeviceComposer({
               onBlur={() => setBrowsing(null)}
               onChange={(e) => {
                 setBrowsing(null)
-                onDraft(e.target.value)
+                if (edit) setEdit({ ...edit, text: e.target.value })
+                else onDraft(e.target.value)
               }}
               onKeyDown={(e) => {
                 if (
@@ -576,29 +639,31 @@ export function DeviceComposer({
                   onDraft(index < 0 ? "" : entries[index])
                   return
                 }
+                if (e.key === "Escape" && dragging) {
+                  e.preventDefault()
+                  if (!e.repeat) { dragDepth.current = 0; setDragging(false) }
+                  return
+                }
                 if (e.key === "Escape" && expanded) {
                   e.preventDefault()
                   if (!e.repeat) toggleExpanded(false)
                   return
                 }
-                if (e.key === "Escape" && target) {
+                if (e.key === "Escape" && edit) {
+                  e.preventDefault()
+                  if (!e.repeat) queue.current?.cancel()
+                  return
+                }
+                if (e.key === "Escape" && canStop && !stopDisabled) {
                   e.preventDefault()
                   if (!e.repeat) void stop()
                   return
                 }
                 if (!mobile && e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault()
-                  if (modelBusy) return
-                  if (!disabled && !e.repeat) onSend(selection)
-                  else if (
-                    !e.repeat &&
-                    !hasInput &&
-                    turn?.status === "running" &&
-                    !waiting &&
-                    !sending &&
-                    pending === undefined
-                  )
-                    queue.current?.next()
+                  if (e.repeat) return
+                  if (canSendNext) queue.current?.next()
+                  else submit()
                 }
               }}
             />
@@ -611,9 +676,9 @@ export function DeviceComposer({
               knownExperts={knownExperts}
               disabled={optionsDisabled || modelBusy}
               configuring={configuring}
-              running={turn?.status === "running"}
+              running={running || !!awaiting}
               onExpert={(expertId) => onOption({ expertId })}
-              showMention={!!session || (!!selected && !selected.missing)}
+              showMention={!!session || (!!project && !projectUnavailable)}
               fileHint={
                 onAuthorizeFiles
                   ? "添加附件（需授权）"
@@ -622,7 +687,7 @@ export function DeviceComposer({
                     : undefined
               }
               pickFiles={
-                sending || pending !== undefined
+                edit || sending || pending !== undefined
                   ? undefined
                   : (onAuthorizeFiles ??
                     (attachmentIssue
@@ -648,44 +713,42 @@ export function DeviceComposer({
                           pending !== undefined ||
                           target
                         ? "readonly"
-                        : false
+                        : inputBlocked ? "readonly" : false
                   }
                   onBusy={setModelBusy}
+                  onCompact={onCompact}
                   onConfirmed={onModelConfirmed}
                 />
               )}
-              {target && !hasInput && (
+              {showStop && (
                 <Button
-                  key={target.field + target.id}
+                  key={targetId}
                   type="button"
-                  size="icon"
+                  size="icon-sm"
                   variant="default"
                   className="dw-turn-action rounded-full"
                   disabled={stopDisabled}
-                  aria-label="停止当前轮"
-                  title="停止当前轮（Esc）"
+                  aria-label={stopLabel}
+                  aria-busy={!!waiting}
+                  title={stopTitle}
                   onClick={() => void stop()}
                 >
-                  {waiting ? (
-                    <LoaderCircle className="animate-spin motion-reduce:animate-none" />
-                  ) : (
-                    <Square size={14} fill="currentColor" />
-                  )}
+                  <span className="dc-stop-icon" aria-hidden="true" />
                 </Button>
               )}
-              {(!target || hasInput) && (
+              {!showStop && (
                 <Button
                   type="submit"
-                  size="icon"
+                  size="icon-sm"
                   className="dw-turn-action rounded-full"
-                  disabled={disabled || modelBusy}
-                  aria-label="发送"
-                  title={sending ? "正在提交…" : "发送任务"}
+                  disabled={!canSend}
+                  aria-label={sendLabel}
+                  title={mobile ? sendLabel : sendLabel + " · Enter"}
                 >
-                  {sending ? (
-                    <LoaderCircle className="animate-spin motion-reduce:animate-none" />
+                  {session && (submission || compacting || configuring || modelBusy || queueState?.editingBusy) ? (
+                    <Spinner />
                   ) : (
-                    <ArrowUp />
+                    <HugeiconsIcon icon={edit ? Tick02Icon : ArrowUp02Icon} size={19} strokeWidth={2} aria-hidden="true" />
                   )}
                 </Button>
               )}

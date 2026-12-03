@@ -1,4 +1,3 @@
-@import "misans/lib/Normal/MiSansVF.min.css";
 
 [data-workspace-settings] {
   font-family: "MiSans VF", "Noto Sans SC Variable", system-ui, sans-serif;
@@ -7,26 +6,11 @@
   --font-weight-medium: 380;
   --font-weight-semibold: 450;
   font-weight: var(--font-weight-normal);
-  /* 用布局居中，让浮层从第一帧起就不依赖位移或缩放。 */
-  inset: 0;
-  margin: auto;
-  translate: none;
-  transform: none;
-  transition: none;
 }
 
 /* 百分比跟随固定定位的可用高度；只抵消外框和上下留白的缩放。 */
-.workspace-settings-panel {
+.workspace-settings-panel[data-workspace-settings] {
   height: min(calc(48rem / var(--workspace-scale, 1)), calc(100% - 2rem / var(--workspace-scale, 1)));
-}
-
-@keyframes workspace-settings-reveal {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
 }
 
 .workspace-theme-group {
@@ -66,25 +50,4 @@ html[data-theme-reveal]::view-transition-new(root) {
 }
 @media (prefers-reduced-motion: reduce) {
   html[data-theme-reveal]::view-transition-new(root) { animation: none; }
-}
-
-[data-workspace-settings][data-open] {
-  animation: workspace-settings-reveal 200ms ease-out backwards;
-}
-@keyframes workspace-settings-dismiss {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
-[data-workspace-settings][data-closed] {
-  animation: workspace-settings-dismiss 160ms ease-in both;
-}
-@media (prefers-reduced-motion: reduce) {
-  [data-workspace-settings][data-open],
-  [data-workspace-settings][data-closed] {
-    animation: none;
-  }
 }

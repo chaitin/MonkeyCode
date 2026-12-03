@@ -10,7 +10,7 @@ import {
   CloudError,
   type Environment,
 } from "@/lib/workspace-cloud"
-import { LaptopIcon } from "@hugeicons/core-free-icons"
+import { CloudIcon, LaptopIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { BrandLogo } from "@/components/brand-logo"
 import { Button } from "@/components/ui/button"
@@ -111,8 +111,7 @@ function Workspace({ user }: { user: string }) {
     rows !== null &&
     clouds !== null &&
     !error &&
-    !cloudIssue &&
-    !list.rows.length
+    !cloudIssue
   const failures =
     clouds?.filter((c) => c.creationFailed && !dismissed.has(c.id)) ?? []
   function dismissFailures() {
@@ -226,9 +225,7 @@ function Workspace({ user }: { user: string }) {
           setCloudIssue(null)
           const directory = workspaceDeviceList(devices, result)
           if (directory.applying) delay = 3000
-          if (directory.rows.length) {
-            setForm(false)
-          } else if (resumeForm.current) {
+          if (resumeForm.current) {
             resumeForm.current = false
             setForm(true)
           }
@@ -295,8 +292,8 @@ function Workspace({ user }: { user: string }) {
     )
   return (
     <main className="workspace-device-shell fixed inset-0 grid grid-rows-[minmax(0,1fr)] place-items-center overflow-hidden bg-muted p-4">
-      <Card className="max-h-full w-full min-w-0 max-w-lg overflow-y-auto overscroll-contain p-0">
-        <CardContent className="min-w-0 gap-6 p-6 sm:p-8">
+      <Card className="max-h-full w-full min-w-0 max-w-lg py-6 sm:py-8">
+        <CardContent className="min-h-0 min-w-0 gap-6 overflow-y-auto overscroll-contain px-6 sm:px-8 [scrollbar-width:thin] [scrollbar-color:color-mix(in_oklab,var(--foreground)_22%,transparent)_transparent]">
           <header className="flex flex-col items-center gap-2 text-center">
             <BrandLogo
               alt={branding.product_name}
@@ -345,50 +342,6 @@ function Workspace({ user }: { user: string }) {
                 </p>
               )}
               {error && !list.rows.length && <p>未能确认设备列表，请重试。</p>}
-              {cloudIssue === "error" && !!list.rows.length && (
-                <p role="status" className="text-sm text-muted-foreground">
-                  暂时无法更新云电脑状态，请重试。
-                </p>
-              )}
-              {rows !== null && !list.rows.length && !error && (
-                <Item variant="outline" className="flex-nowrap">
-                  <ItemMedia variant="icon" aria-hidden="true">
-                    <HugeiconsIcon icon={LaptopIcon} />
-                  </ItemMedia>
-                  <ItemContent className="min-w-0">
-                    <h2 className="text-sm font-medium">暂无设备</h2>
-                    <ItemDescription className="line-clamp-none">
-                      {cloudIssue === "auth"
-                        ? "查看云电脑需要重新授权。"
-                        : cloudIssue === "unsupported"
-                          ? "当前服务器未开通云电脑，请联系管理员。"
-                          : cloudIssue === "error"
-                            ? "未能确认云电脑状态，请重试。"
-                            : clouds === null
-                              ? "正在确认云电脑状态…"
-                              : "当前账号还没有设备。申请一台云电脑，即可从浏览器开始使用。"}
-                    </ItemDescription>
-                  </ItemContent>
-                  {cloudIssue === "auth" ? (
-                    <Button
-                      size="sm"
-                      onClick={() => void authorize(undefined, true)}
-                    >
-                      重新授权
-                    </Button>
-                  ) : (
-                    canApply && (
-                      <Button
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => setForm(true)}
-                      >
-                        申请云电脑
-                      </Button>
-                    )
-                  )}
-                </Item>
-              )}
               {failures.length > 0 && (
                 <Dialog
                   open
@@ -432,13 +385,13 @@ function Workspace({ user }: { user: string }) {
                   close={() => setForm(false)}
                   authorize={() => void authorize(undefined, true)}
                   accepted={(env) => {
-                    setClouds([env])
+                    setClouds((previous) => [...(previous ?? []).filter((c) => c.id !== env.id), env])
                     setForm(false)
                     setRevision((n) => n + 1)
                   }}
                 />
               )}
-              {!!list.rows.length && (
+              {(list.rows.length > 0 || (rows !== null && !error)) && (
                 <ItemGroup aria-label="我的设备">
                   {list.rows.map((d) => (
                     <Item
@@ -510,6 +463,28 @@ function Workspace({ user }: { user: string }) {
                         )}
                     </Item>
                   ))}
+                  {rows !== null && !error && (
+                    <Item role="listitem" variant="outline" className="flex-nowrap border-dashed">
+                      <ItemMedia variant="icon" aria-hidden="true">
+                        <HugeiconsIcon icon={CloudIcon} />
+                      </ItemMedia>
+                      <ItemContent className="min-w-0">
+                        <ItemTitle>云电脑</ItemTitle>
+                        <ItemDescription className="line-clamp-none">
+                          {cloudIssue === "auth" ? "申请云电脑需要重新授权。"
+                            : cloudIssue === "unsupported" ? "当前服务器未开通云电脑，请联系管理员。"
+                            : cloudIssue === "error" ? "未能确认云电脑状态，请重试。"
+                            : clouds === null ? "正在确认云电脑状态…"
+                            : "在浏览器中使用一台新的云电脑。"}
+                        </ItemDescription>
+                      </ItemContent>
+                      {cloudIssue === "auth" ? (
+                        <Button size="sm" disabled={busy} onClick={() => void authorize(undefined, true)}>重新授权</Button>
+                      ) : canApply && (
+                        <Button size="sm" onClick={() => setForm(true)}>申请云电脑</Button>
+                      )}
+                    </Item>
+                  )}
                 </ItemGroup>
               )}
               <div className="flex items-center justify-between gap-2">

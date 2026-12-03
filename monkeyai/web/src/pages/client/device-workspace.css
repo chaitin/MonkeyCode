@@ -59,6 +59,70 @@
 .dw-rail[data-compact] {
   width: var(--dw-compact-width);
 }
+
+/* 文件工具独立于会话滚动；宽屏并排，窄屏逐层进入目录和文件。 */
+.df-panel {
+  display: flex;
+  flex: 0 1 clamp(390px, 43vw, 820px);
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin: 6px 6px 6px 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: var(--background);
+}
+.df-panel:focus { outline: none; }
+.df-panel[hidden] { display: none; }
+.df-title, .df-toolbar, .df-row, .df-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.df-title, .df-toolbar { flex-shrink: 0; min-width: 0; padding: 0 12px; }
+.df-title { height: 48px; padding: 0 8px 0 12px; gap: 6px; background: var(--background); border-bottom: 1px solid var(--border); }
+.df-file-tool { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 28px; min-width: 28px; padding: 0 6.5px; border-radius: 10px; color: var(--foreground); font-size: 12px; font-weight: 400; line-height: 1; cursor: pointer; }
+.df-file-tool[aria-pressed="true"] { background: var(--muted); background: color-mix(in oklab, var(--foreground) 12%, var(--background)); }
+.df-file-tool:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.df-chat-restore { display: none; flex: none; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--background); background: color-mix(in oklab, var(--foreground) 6%, var(--background)); color: var(--muted-foreground); font-size: 12px; cursor: pointer; }
+.df-chat-restore:hover { color: var(--foreground); }
+.df-chat-restore:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.df-toolbar { height: 48px; font-size: 13px; }
+.df-toolbar strong, .df-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.df-toolbar strong { font-weight: 500; }
+.df-body, .df-tree, .df-reader { display: flex; min-height: 0; min-width: 0; }
+.df-body, .df-reader { flex: 1; }
+.df-tree, .df-reader { flex-direction: column; }
+.df-tree { flex: 0 0 clamp(164px, 38%, 270px); border-right: 1px solid var(--border); }
+.df-search { margin: 0 12px 10px; padding: 0 8px; height: 28px; flex-shrink: 0; border: 1px solid var(--border); border-radius: 7px; color: var(--muted-foreground); }
+.df-search:focus-within { outline: 2px solid var(--ring); }
+.df-search input { width: 100%; min-width: 0; background: transparent; outline: 0; color: var(--foreground); font-size: 12px; }
+.df-scroll { flex: 1; min-height: 0; padding: 0 6px 10px; overflow: auto; }
+.df-rows { margin: 0; padding: 0; list-style: none; }
+.df-row { width: 100%; min-width: 0; height: 30px; padding: 0 8px; border-radius: 5px; text-align: left; font-size: 12px; }
+.df-row svg, .df-search svg { flex: none; color: var(--muted-foreground); }
+.df-row[aria-current], .df-row:not(:disabled):hover { background: var(--accent); }
+.df-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.df-row:disabled { opacity: .5; }
+.df-branch { padding-left: 14px; }
+.df-note { padding: 8px; font-size: 12px; color: var(--muted-foreground); }
+.df-reader .df-toolbar { border-bottom: 1px solid var(--border); }
+.df-back { display: none; }
+.df-detail { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 0; padding: 16px; overflow: auto; color: var(--muted-foreground); text-align: center; font-size: 13px; overflow-wrap: anywhere; }
+.df-detail strong { color: var(--foreground); font-weight: 500; }
+.df-detail small { font-size: 12px; }
+@media (max-width: 1050px) {
+  .dw-body[data-files-open] > .dw-main { display: none; }
+  .dw-body[data-files-open] .df-chat-restore { display: inline-flex; }
+  .df-panel { flex: 1; margin: 6px; }
+}
+@media (max-width: 600px) {
+  .df-body[data-browse="true"] > .df-reader,
+  .df-body[data-browse="false"] > .df-tree { display: none; }
+  .df-tree { flex: 1; border: 0; }
+  .df-back { display: inline-flex; }
+}
 @media (prefers-reduced-motion: no-preference) {
   .dw-rail {
     transition: width 200ms linear;
@@ -388,7 +452,7 @@
 }
 .dw-reply {
   flex: none;
-  padding: 8px 0 max(8px, env(safe-area-inset-bottom));
+  padding: 8px 0 max(16px, env(safe-area-inset-bottom));
 }
 .dw-frame {
   border: 1px solid var(--border);

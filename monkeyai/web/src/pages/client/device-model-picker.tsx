@@ -136,6 +136,7 @@ export function DeviceModelPicker({
   blocked,
   onBusy,
   onConfirmed,
+  onCompact,
 }: {
   channel: DeviceChannel
   catalog: ReturnType<typeof useDeviceModelCatalog>
@@ -146,6 +147,7 @@ export function DeviceModelPicker({
   blocked: false | "running" | "readonly"
   onBusy: (b: boolean) => void
   onConfirmed: (next: ModelState) => void
+  onCompact: () => void
 }) {
   const [open, show] = useState(false),
     [query, search] = useState(""),
@@ -512,9 +514,10 @@ export function DeviceModelPicker({
                   </span>
                   <button
                     type="button"
-                    disabled
-                    title="上下文压缩暂未接入"
-                    aria-label="压缩上下文（暂未接入）"
+                    disabled={disabled}
+                    title={blocked === "running" ? "任务执行中不能压缩上下文，请先停止" : "压缩上下文"}
+                    aria-label="压缩上下文"
+                    onClick={() => { show(false); onCompact() }}
                   >
                     压缩
                   </button>

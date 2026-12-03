@@ -126,6 +126,7 @@ export async function applySidebarAction(
 export type FolderPage = {
   path: string
   parent: string | null
+  roots: { name: string; path: string; home: boolean }[]
   entries: { name: string; path: string }[]
   nextOffset: number | null
   revision: string
@@ -156,7 +157,8 @@ export async function readSidebarFolder(
     (v.parent !== null && typeof v.parent !== "string") ||
     typeof v.revision !== "string" ||
     !v.revision ||
-    (offset && revision !== v.revision) ||
+    (offset && (revision !== v.revision || path !== v.path)) ||
+    (v.roots !== undefined && !Array.isArray(v.roots)) ||
     !Array.isArray(v.entries) ||
     (v.nextOffset !== null &&
       (typeof v.nextOffset !== "number" ||
@@ -167,6 +169,17 @@ export async function readSidebarFolder(
   return {
     path: v.path,
     parent: v.parent,
+    roots: (v.roots ?? []).map((root: unknown) => {
+      if (
+        !object(root) ||
+        typeof root.name !== "string" ||
+        !root.name ||
+        typeof root.path !== "string" ||
+        !root.path
+      )
+        throw new Error("设备根目录无效。")
+      return { name: root.name, path: root.path, home: root.home === true }
+    }),
     revision: v.revision,
     nextOffset: v.nextOffset,
     entries: v.entries.map((e) => {
@@ -180,4 +193,34 @@ export async function readSidebarFolder(
       return { name: e.name, path: e.path }
     }),
   }
+}
+
+export async function createDeviceFolder(
+  ch: DeviceChannel,
+  user: string,
+  machine: string,
+  path: string,
+  name: string
+) {
+  if (!ch.canCreateFolders)
+    throw new Error("当前设备连接不支持新建文件夹或未获写入授权。")
+  if (
+    !path ||
+    !name.trim() ||
+    name === "." ||
+    name === ".." ||
+    /[\\/\0\r\n]/.test(name)
+  )
+    throw new Error("请输入单个文件夹名称，不要包含路径。")
+  const v = await ch.request("_monkeyai/directories/create", { path, name })
+  if (
+    !object(v) ||
+    !object(v.target) ||
+    v.target.userId !== user ||
+    v.target.machineId !== machine ||
+    typeof v.path !== "string" ||
+    !/^(?:\/|[a-z]:[\\/]|\\\\[^\\/]+\\[^\\/]+)/i.test(v.path)
+  )
+    throw new Error("设备未确认新文件夹，请刷新目录核对。")
+  return v.path
 }

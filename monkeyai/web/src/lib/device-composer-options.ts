@@ -1,12 +1,13 @@
 import type { DeviceChannel } from "./device-connection"
 
 export type ComposerChoice = { mode: string; expertId: string }
-export type ComposerConfig = ComposerChoice & { revision?: number }
+export type ComposerConfig = ComposerChoice & { revision?: number; pendingExpertSwitch?: boolean }
 export function observedConfig(
   session: Record<string, unknown>
 ): ComposerConfig {
   const rev = session.configurationRevision
   return {
+    ...(session.pendingExpertSwitch ? { pendingExpertSwitch: true } : {}),
     mode: typeof session.mode === "string" ? session.mode : "",
     expertId: typeof session.expertId === "string" ? session.expertId : "",
     revision:

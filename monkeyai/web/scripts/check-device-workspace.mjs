@@ -29,6 +29,7 @@ try {
   let wrongTarget = false,
     writable = true
   let signedIn = false
+  let devices = []
   const account = {
     id: user,
     name: "测试账号",
@@ -51,7 +52,8 @@ try {
       result = account
     } else if (path === "/api/v1/me") result = account
     else if (path === "/api/v1/endpoints")
-      result = { page: 1, items: [], total: 0 }
+      result = { page: 1, items: devices, total: devices.length }
+    else if (path === "/api/v1/environments") result = { page: 1, items: [] }
     else if (path.endsWith("/connections")) {
       const { scopes } = req.postDataJSON()
       assert.deepEqual(
@@ -117,9 +119,13 @@ try {
     state: requests[1].get("state"),
   })
   await page.goto(callback.href)
-  await page.getByText("暂无设备", { exact: true }).waitFor()
+  const apply = page.getByRole("listitem").last().getByRole("button", { name: "申请云电脑" })
+  await apply.waitFor()
+  devices = [{ machine_id: machine, display_name: "离线测试设备", status: "offline" }]
   await page.reload()
-  await page.getByText("暂无设备", { exact: true }).waitFor()
+  await page.getByText("离线测试设备").waitFor()
+  await apply.click()
+  await page.getByRole("dialog", { name: "申请云电脑" }).waitFor()
   assert.equal(requests.length, 2)
 
   await page.addInitScript(

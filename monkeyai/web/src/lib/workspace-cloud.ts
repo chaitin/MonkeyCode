@@ -10,15 +10,44 @@ export type Environment = {
   desired: string
   generation: number
   observed_generation: number
-  spec?: { runtime_package?: { architecture?: string } }
+  spec?: { runtime_package?: { architecture?: string }; resource?: { cpu_millis: number; memory_bytes: number } }
+  runtime_version?: string
   creationFailed?: boolean
   billing_stop_reason?: string
+  billing?: { state: string; hourly_credits: string }
 }
 export type Specification = {
   id: string
   version: number
   cpu_millis: number
   memory_bytes: number
+}
+
+export function environmentState(env: Environment) {
+  if (env.observed_generation === env.generation && (env.phase === env.desired || env.phase === "failed")) return env.phase
+  return env.desired === "running" ? "starting" : env.desired === "stopped" ? "stopping" : "deleting"
+}
+
+export type CloudMenuAction = "details" | "runtime" | "stop" | "delete"
+export type PowerAction = "start" | "stop"
+
+export function canPowerChange(env: Environment, action: PowerAction) {
+  const state = environmentState(env)
+  return action === "start" ? state === "stopped" : env.desired === "running" || (env.desired === "stopped" && state === "failed")
+}
+
+export function cloudMenuItems(env: Environment, canChange: boolean) {
+  const state = environmentState(env)
+  const removed = env.desired === "deleted"
+  const items: { action: CloudMenuAction; disabled: boolean }[] = []
+  if (state === "deleted") return items
+  items.push({ action: "details", disabled: false })
+  if (!removed) {
+    items.push({ action: "runtime", disabled: false })
+    if (state !== "stopped") items.push({ action: "stop", disabled: !canChange || !canPowerChange(env, "stop") })
+  }
+  if (!removed || state === "failed") items.push({ action: "delete", disabled: !canChange })
+  return items
 }
 type Image = {
   id: string
@@ -46,6 +75,9 @@ export type Application = {
 }
 
 const messages: Record<string, string> = {
+  generation_conflict: "云电脑状态已变化，请关闭窗口，核对最新状态后重新操作。",
+  environment_must_stop: "请等待宿主确认停止后再启动。",
+  idempotency_conflict: "操作请求与已有记录冲突，请刷新确认设备状态。",
   insufficient_credits:
     "积分不足，无法预付一小时。请联系管理员补充积分后重试。",
   specification_changed: "规格已变更，请重新选择。",
@@ -78,7 +110,7 @@ async function request(
   token: string,
   path: string,
   signal?: AbortSignal,
-  body?: Application
+  body?: Application | { generation: number; request_key: string }
 ) {
   const r = await fetch("/api/v1/" + path, {
     signal,
@@ -96,6 +128,22 @@ async function request(
     throw new CloudError(r.status, e?.error?.code || e?.code || "")
   }
   return r.json()
+}
+
+export async function changeEnvironmentPower(token: string, env: Environment, action: PowerAction): Promise<Environment> {
+  if (!canPowerChange(env, action)) throw new Error("云电脑状态已变化，请刷新后重新确认。")
+  const result = await request(token, "environments/" + encodeURIComponent(env.id) + "/" + action, undefined, {
+    // 接受变更后代次递增；同一代的同一操作在回执丢失、重开页面后仍以原键重试。
+    generation: env.generation, request_key: "web-" + action + "-" + env.id + "-" + env.generation,
+  })
+  const updated = result?.environment
+  const op = result?.operation
+  if (!updated || updated.id !== env.id || !Number.isSafeInteger(updated.generation) || updated.generation < env.generation ||
+    typeof updated.phase !== "string" || !Number.isSafeInteger(updated.observed_generation) || !op?.id || op.environment_id !== env.id ||
+    op.desired !== (action === "start" ? "running" : "stopped")) {
+    throw new Error("未能确认启停回执，请刷新设备状态。")
+  }
+  return updated
 }
 async function items<T extends { id: string }>(
   token: string,
@@ -119,6 +167,19 @@ async function items<T extends { id: string }>(
     if (!paged || data.items.length < 100) return [...result.values()]
   }
 }
+type CloudOperation = { id: string; desired: string; kind?: string; status: string; created_at: string; target_version?: string }
+export async function cloudOperations(token: string, id: string, page: number, signal: AbortSignal): Promise<CloudOperation[]> {
+  const data = await request(token, "environments/" + encodeURIComponent(id) + "/operations?page=" + page + "&page_size=20", signal)
+  if (data.page !== page || !Array.isArray(data.items)) throw new Error("无法读取操作记录，请重试。")
+  return data.items
+}
+
+export function cloudRuntime(token: string, id: string, signal: AbortSignal): Promise<{
+  current_version: string; latest_version: string; update_available: boolean; can_update: boolean; reason?: string; operation?: CloudOperation
+}> {
+  return request(token, "environments/" + encodeURIComponent(id) + "/runtime", signal)
+}
+
 export async function environments(
   token: string,
   signal: AbortSignal,

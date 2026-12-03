@@ -9,6 +9,7 @@ const MAX_AGE = 10 * 60 * 1000
 export type DeviceGrant = {
   token: string
   expiresAt: number
+  canManageEnvironments?: boolean
   canReadSessions?: true
   canControlSessions?: true
   canReadFiles?: true
@@ -47,6 +48,7 @@ export function saveDeviceGrant(
   {
     token,
     expiresAt,
+    canManageEnvironments,
     canReadSessions,
     canControlSessions,
     canReadFiles,
@@ -60,6 +62,7 @@ export function saveDeviceGrant(
         user,
         token,
         expiresAt,
+        canManageEnvironments,
         canReadSessions,
         canControlSessions,
         canReadFiles,
@@ -87,6 +90,7 @@ export function restoreDeviceGrant(user: string | null): DeviceGrant | null {
       return {
         token: saved.token,
         expiresAt: saved.expiresAt,
+        ...(typeof saved.canManageEnvironments === "boolean" ? { canManageEnvironments: saved.canManageEnvironments } : {}),
         ...(saved.canReadSessions === true
           ? { canReadSessions: true as const }
           : {}),
@@ -214,6 +218,7 @@ export async function completeDeviceAuthorization(
   return {
     token: token.access_token,
     expiresAt: Date.now() + token.expires_in * 1000,
+    canManageEnvironments: scopes.includes("environment:manage"),
     ...(canRead ? { canReadSessions: true as const } : {}),
     ...(canRead && scopes.includes("session:control")
       ? { canControlSessions: true as const }

@@ -100,6 +100,8 @@ export function CloudApplication({
   const key = "monkeyai.web.cloud-application:" + user
   const nameInput = useRef<HTMLInputElement>(null)
   const nameErrorId = useId()
+  const [open, setOpen] = useState(true)
+  const acceptedEnvironment = useRef<Environment | null>(null)
   const [pending, setPending] = useState<Application | null>(() => {
     const raw = localStorage.getItem(key)
     return raw ? JSON.parse(raw) : null
@@ -171,7 +173,7 @@ export function CloudApplication({
   }
   async function submit() {
     if (
-      lock.current ||
+      !open || lock.current ||
       (!pending && !(spec && image && host && validName && price !== null))
     )
       return
@@ -199,7 +201,8 @@ export function CloudApplication({
       submitted = body
       const env = await createEnvironment(token, body)
       localStorage.removeItem(key)
-      accepted(env)
+      acceptedEnvironment.current = env
+      setOpen(false)
     } catch (e) {
       if (
         e instanceof CloudError &&
@@ -226,16 +229,20 @@ export function CloudApplication({
   }
   return (
     <Dialog
-      open
+      open={open}
       onOpenChange={(v) => {
-        if (!v && !busy) close()
+        if (!v && !lock.current) setOpen(false)
+      }}
+      onOpenChangeComplete={(v) => {
+        if (v) return
+        if (acceptedEnvironment.current) accepted(acceptedEnvironment.current)
+        else close()
       }}
     >
       <DialogContent
         closeLabel="关闭"
         showCloseButton={!busy}
         initialFocus={pending ? undefined : nameInput}
-        style={{ animation: "none" }}
         className="max-h-[85vh] grid-cols-[minmax(0,1fr)] overflow-y-auto overscroll-contain shadow-lg sm:max-w-md"
       >
         <DialogHeader className="min-w-0 pe-8">
@@ -362,7 +369,7 @@ export function CloudApplication({
               type="button"
               variant="outline"
               disabled={busy}
-              onClick={close}
+              onClick={() => setOpen(false)}
             >
               取消
             </Button>

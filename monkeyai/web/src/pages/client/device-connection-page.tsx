@@ -10,7 +10,7 @@ import { useLocation, useNavigate } from "react-router-dom"
 import { QueueRecovery } from "./queue-recovery"
 import { MessageSquare } from "lucide-react"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { SidebarLeftIcon } from "@hugeicons/core-free-icons"
+import { Folder01Icon, SidebarLeftIcon } from "@hugeicons/core-free-icons"
 import { Button } from "@/components/ui/button"
 import {
   connectWorkspaceDevice,
@@ -18,6 +18,7 @@ import {
   type DeviceChannel,
 } from "@/lib/device-connection"
 import {
+  createDeviceProject,
   createSession,
   readHistory,
   directory,
@@ -31,6 +32,9 @@ import {
   validMachineId,
 } from "@/lib/workspace-oauth"
 import { DeviceConversation } from "./device-conversation"
+import { DeviceFilesPanel } from "./device-files-panel"
+import { resolveChatFile, saveDeviceBlob, type ChatFile, type FilePanelRequest } from "@/lib/device-chat-files"
+import type { ChatFileActions } from "./device-chat-files"
 import { DeviceNavigation } from "./device-navigation"
 import {
   SidebarRemoteConnection,
@@ -39,10 +43,17 @@ import {
 import { sidebarCompletions } from "@/lib/device-sidebar-completions"
 import {
   applySidebarAction,
+  createDeviceFolder,
   readSidebarFolder,
   type SidebarAction,
 } from "@/lib/device-sidebar-actions"
-import { DeviceComposer } from "./device-composer"
+import { DeviceComposer, type ComposerTranscript } from "./device-composer"
+import { DeviceBackgroundMenu } from "./device-task-plan"
+import { backgroundActivity, type SubmissionPhase } from "@/lib/device-composer-state"
+import type { QueueDispatch } from "./device-queue"
+import { readQueueRow, reconcileChatArrival, type ChatArrival } from "./device-queue-row"
+import { WorkspaceControl } from "./composer-controls"
+import { DeviceProjectDialog } from "./device-project-dialog"
 import {
   configureComposer,
   type ComposerChoice,
@@ -115,6 +126,29 @@ export function DeviceConnectionPage({
     ids: Set<string>
   }>()
   const current = useRef<DeviceChannel | undefined>(undefined)
+  const [queueDispatch, setQueueDispatch] = useState<QueueDispatch>()
+  const [arrivals, setArrivals] = useState<(ChatArrival & { channel: DeviceChannel; session: string })[]>([])
+  const localArrivals = useMemo(() => arrivals.filter(a => a.channel === channel && a.session === session), [arrivals, channel, session])
+  const settleArrivals = useCallback((ch: DeviceChannel, sid: string, ids: readonly string[]) => {
+    setArrivals(prev => {
+      const next = prev.filter(a => a.channel !== ch || a.session !== sid || !ids.includes(a.id))
+      return next.length === prev.length ? prev : next
+    })
+  }, [])
+  const updateQueue = useCallback((value: QueueDispatch | undefined) => {
+    setQueueDispatch(value)
+    if (!value) return
+    setArrivals(prev => {
+      let changed = false
+      const next = prev.flatMap(a => {
+        if (a.channel !== value.channel || a.session !== value.session) return [a]
+        const updated = reconcileChatArrival(a, value)
+        if (updated !== a) changed = true
+        return updated ? [updated] : []
+      })
+      return changed ? next : prev
+    })
+  }, [])
   const [ready, setReady] = useState<
     SessionSnapshot & {
       ch: DeviceChannel
@@ -125,7 +159,7 @@ export function DeviceConnectionPage({
     (
       ch: DeviceChannel,
       id: string,
-      { turn, config, plan }: SessionSnapshot,
+      { turn, config, plan, runningTasks }: SessionSnapshot,
       updatedAt: string
     ) => {
       if (ch !== notices.ch) return
@@ -152,6 +186,7 @@ export function DeviceConnectionPage({
             ? { ...turn, modelState: prior.turn.modelState }
             : turn,
         plan,
+        runningTasks,
         config:
           prior?.ch === ch &&
           prior.id === id &&
@@ -179,6 +214,7 @@ export function DeviceConnectionPage({
     files = [],
     pending,
     destination = project,
+    folder = "",
   } = drafts.read(key)
   const editor = useRef<HTMLTextAreaElement>(null)
   const transcript = useRef<HTMLDivElement>(null)
@@ -186,13 +222,22 @@ export function DeviceConnectionPage({
     drafts.update(key, change)
     redraw((n) => n + 1)
   }
-  const [menu, setMenu] = useState(false),
-    [sending, setSending] = useState(false)
+  const [menu, setMenu] = useState(false)
+  const [submission, setSubmission] = useState<{
+    key: string; session: string; phase: SubmissionPhase | "compacting"; detail?: string
+  }>()
+  const sending = !!submission
+  const localAction = submission?.key === key ? submission : undefined
   const lock = useRef(false)
   const menuRequest = useRef<DeviceChannel | null>(null)
   const [menuBusy, setMenuBusy] = useState(false)
   const [menuError, setMenuError] = useState("")
   const [menuNotice, setMenuNotice] = useState("")
+  const [projectDialog, setProjectDialog] = useState<{
+    source: "sidebar" | "composer" | "folder"
+    channel: DeviceChannel
+    key: string
+  } | null>(null)
   const activePage = useRef({ session, project })
   useEffect(() => {
     activePage.current = { session, project }
@@ -271,7 +316,11 @@ export function DeviceConnectionPage({
       }
     }
   }
-  const [notice, setNotice] = useState("")
+  const [feedback, setFeedback] = useState<{ key: string; text: string }>()
+  const notice = feedback?.key === key ? feedback.text : ""
+  function setNotice(text: string, forKey = key) {
+    setFeedback({ key: forKey, text })
+  }
   const selectedProject = index?.projects.find((p) => p.id === destination)
   const [newOptions, setNewOptions] = useState<{
     key: string
@@ -333,24 +382,30 @@ export function DeviceConnectionPage({
     row.scrollIntoView({ block: "center" })
     row.focus({ preventScroll: true })
   }
+  const selectedSession = index?.sessions.find((s) => s.id === session)
   const revisionSeen =
     config?.revision ??
-    (index?.sessions.find((s) => s.id === session)?.revision === 0
+    (selectedSession?.revision === 0
       ? 0
       : undefined)
-  async function changeOption(change: { mode: string } | { expertId: string }) {
+  async function changeOption(change: { mode: string } | { expertId: string }, fromApproval = false) {
     if (
       lock.current ||
       configRequest.current ||
       !channel?.canWrite ||
       current.current !== channel
-    )
+    ) {
+      if (fromApproval) throw new Error("当前无法更改会话设置。")
       return
+    }
     if (!session) {
       setNewOptions({ key, value: { ...newChoice, ...change } })
       return
     }
-    if (!liveReady || revisionSeen === undefined) return
+    if (!liveReady || revisionSeen === undefined) {
+      if (fromApproval) throw new Error("尚未同步会话设置。")
+      return
+    }
     const request = Symbol()
     configRequest.current = request
     const isCurrent = () =>
@@ -360,6 +415,7 @@ export function DeviceConnectionPage({
     try {
       await configureComposer(channel, session, revisionSeen, change)
     } catch (e) {
+      if (fromApproval) throw e
       if (isCurrent()) setNotice(reason(e))
     } finally {
       try {
@@ -393,6 +449,7 @@ export function DeviceConnectionPage({
   function select(id: string, p = "") {
     setMenu(false)
     if (id && id === session) return
+    if (!id) drafts.openProject(draftKey(user, machine, "", p))
     configRequest.current = null
     setConfiguring(false)
     // 新建页的执行权限只针对本次任务，不带到下一个项目或下一次新建。
@@ -439,6 +496,7 @@ export function DeviceConnectionPage({
           /* 存储不可用。 */
         }
       }
+      if (current.current !== ch) setArrivals([])
       current.current = ch
       setChannel(ch)
       setStatus(s)
@@ -453,9 +511,11 @@ export function DeviceConnectionPage({
     const listing = refreshedRead(
       async () => {
         const started = notices.turns.version
-        return { started, value: await directory(channel) }
+        const reportsAt = channel.interactions.revision
+        return { started, reportsAt, value: await directory(channel) }
       },
-      ({ value, started }) => {
+      ({ value, started, reportsAt }) => {
+        channel.interactions.applyList(value.sessions, reportsAt)
         setIndex(value)
         try {
           const grant = restoreDeviceGrant(user)
@@ -484,6 +544,8 @@ export function DeviceConnectionPage({
     const off = channel.listen((method, id, params) => {
       if (method === "_monkeyai/session/state") {
         notices.turns.observe(id, params)
+      }
+      if (method === "_monkeyai/session/state" || method === "_monkeyai/session/request_cancelled") {
         listing.schedule()
       }
     })
@@ -511,6 +573,7 @@ export function DeviceConnectionPage({
   }
   const usable =
     !!channel?.canWrite &&
+    !config?.pendingExpertSwitch &&
     (session || !destination || !!selectedProject) &&
     (!session || (ready?.ch === channel && ready.id === session))
   const attachmentIssue = !channel?.canWrite
@@ -551,10 +614,43 @@ export function DeviceConnectionPage({
   const validInput =
     (draft.trim() || (files.length && !quotes.length)) &&
     (!files.length || (!attachmentIssue && files.every((f) => f.file)))
+  function awaitingChoice(ch: DeviceChannel, id: string) {
+    return id && (ch.interactions.current(id) || ch.interactions.reported(id))
+  }
+  async function compact(fromDraft = false) {
+    if (!channel || current.current !== channel || !liveReady || !usable || !session ||
+        pending !== undefined || awaitingChoice(channel, session) || lock.current || configRequest.current) return
+    if (liveReady.turn.status === "running" || (queueDispatch?.channel === channel && queueDispatch.session === session && queueDispatch.submitting)) {
+      setNotice("任务执行中不能压缩上下文，请先停止。")
+      return
+    }
+    lock.current = true
+    setSubmission({ key, session, phase: "compacting" })
+    setNotice("")
+    try {
+      const reply = await channel.request("_monkeyai/session/compact", { sessionId: session })
+      if (current.current !== channel || !reply || typeof reply !== "object" || !("skipped" in reply) || typeof reply.skipped !== "boolean")
+        throw new Error("未确认压缩结果，请核对会话记录。")
+      if (fromDraft && drafts.read(key).text === draft) update({ text: "" })
+      if (reply.skipped) setNotice("上下文未达到压缩阈值，无需压缩。")
+      if ("context" in reply && reply.context && typeof reply.context === "object" && "used" in reply.context && "window" in reply.context) {
+        const { used, window: size } = reply.context
+        if (typeof used === "number" && typeof size === "number" && Number.isFinite(used) && Number.isFinite(size))
+          setReady(prev => prev?.ch === channel && prev.id === session && prev.turn.modelState
+            ? { ...prev, turn: { ...prev.turn, modelState: { ...prev.turn.modelState, context: { used, size } } } } : prev)
+      }
+    } catch (e) {
+      setNotice(reason(e))
+    } finally {
+      lock.current = false
+      setSubmission(undefined)
+    }
+  }
   async function send(selection?: import("@/lib/device-models").Selection) {
     if (
       !channel ||
       current.current !== channel ||
+      awaitingChoice(channel, session) ||
       pending !== undefined ||
       quotes.length > quoteLimit ||
       !usable ||
@@ -564,52 +660,64 @@ export function DeviceConnectionPage({
       (!session && selectedProject?.missing)
     )
       return
+    if (session && draft.trim() === "/compact" && !files.length) {
+      if (quotes.length) setNotice("引用消息不能与内置命令一起发送。")
+      else await compact(true)
+      return
+    }
     lock.current = true
-    setSending(true)
+    setSubmission({ key, session, phase: session ? "submitting" : "creating" })
     setNotice("")
     let id = session
     let target = key
     let queueAttempted = false
+    let operationId: string | undefined
     const uploaded: UploadedFile[] = []
     try {
       if (!id) {
-        id = await createSession(channel, selectedProject, newChoice, selection)
+        id = await createSession(channel, selectedProject, newChoice, selection, folder)
         target = draftKey(user, machine, id, "")
         drafts.update(target, { text: draft, files })
         drafts.update(key, {
           text: "",
           files: undefined,
           destination: undefined,
+          folder: undefined,
         })
         // 离开设备页后，迟到的建会话回执不能把用户导航回来。
         if (current.current === channel) select(id)
         refresh((n) => n + 1)
       }
+      if (current.current !== channel) throw new Error("连接已变更。")
+      operationId = crypto.randomUUID()
+      const queue = queueDispatch?.channel === channel && queueDispatch.session === id ? queueDispatch : undefined
+      const arrival = {
+        channel, session: id, id: operationId, at: Date.now(),
+        optimistic: !session || (liveReady?.turn.status !== "running" && !queue?.submitting && !queue?.hasMessages && !queue?.needsReview),
+        preview: readQueueRow({ id: operationId, text: draft.trim(), quotes, attachments: files.map(({ name }) => ({ name })) }, {}),
+      }
+      setArrivals(prev => [...prev, arrival])
       for (const [i, entry] of files.entries()) {
         if (!channel.upload || !entry.file || current.current !== channel)
           throw new Error("附件来源或连接已变更。")
         const progress = (n: number) =>
-          setNotice(
-            "正在上传附件 " +
-              (i + 1) +
-              "/" +
-              files.length +
-              " · " +
-              entry.name +
-              " · " +
-              (entry.size ? Math.floor((n * 100) / entry.size) : 100) +
-              "%"
-          )
+          setSubmission({
+            key: target,
+            session: id,
+            phase: i + 1 < files.length || n < entry.size ? "uploading" : "submitting",
+            detail: `正在上传附件 ${i + 1}/${files.length} · ${entry.name} · ${entry.size ? Math.floor((n * 100) / entry.size) : 100}%`,
+          })
         progress(0)
         uploaded.push(await channel.upload(id, entry.file, progress))
       }
       if (current.current !== channel) throw new Error("连接已变更。")
-      const operationId = crypto.randomUUID()
+      if (awaitingChoice(channel, id)) throw new Error("请先处理会话中的授权或提问。")
       drafts.begin(target, draft, quotes, files, operationId)
       redraw((n) => n + 1)
       if (current.current !== channel) throw new Error("连接已变更。")
       queueAttempted = true
-      await sendMessage(
+      setSubmission({ key: target, session: id, phase: "submitting" })
+      const receiptSeq = await sendMessage(
         channel,
         id,
         draft.trim(),
@@ -618,14 +726,15 @@ export function DeviceConnectionPage({
         operationId
       )
       if (current.current !== channel) throw new Error("连接已变更。")
+      setArrivals(prev => prev.map(a => a.id === operationId ? { ...a, receiptSeq } : a))
       drafts.settle(target, true)
       for (const { uploadId } of uploaded)
         void channel
           .request("_monkeyai/uploads/cancel", { sessionId: id, uploadId })
           .catch(() => {})
-      setNotice("设备已接收任务。")
       refresh((n) => n + 1)
     } catch (e) {
+      if (operationId) setArrivals(prev => prev.filter(a => a.id !== operationId))
       if (queueAttempted) drafts.settle(target, false)
       else
         for (const { uploadId } of uploaded)
@@ -638,22 +747,76 @@ export function DeviceConnectionPage({
             ? " 消息未发送，附件和草稿已保留。"
             : id
               ? " 请核对会话记录；不会自动重发。"
-              : " 未确认会话是否创建，原文已保留。")
+              : " 未确认会话是否创建，原文已保留。"), target
       )
     } finally {
       lock.current = false
-      setSending(false)
+      setSubmission(undefined)
     }
   }
   const title =
-    index?.sessions.find((s) => s.id === session)?.title ||
+    selectedSession?.title ||
     (session ? "当前会话" : "新会话")
   const isMobile = useIsMobile()
   const focusAfterDrawer = useRef(false)
   const [focusRequest, focusComposer] = useState(0)
   const directoryCache = useRef<DeviceDirectorySnapshot | null>(null)
   const [collapsed, setCollapsed] = useState(false)
+  const [filesView, setFilesView] = useState<{ key: string; open: boolean; target?: FilePanelRequest }>({ key: "", open: false })
+  const fileNavigation = useRef(0)
+  const filesMounted = !!session && filesView.key === key && !!channel?.download
+  const filesOpen = filesMounted && filesView.open
+  const filesTrigger = useRef<HTMLButtonElement>(null)
+  const taskMenu = useRef<{ open(): void }>(null)
+  const background = liveReady && backgroundActivity(liveReady.runningTasks, selectedSession)
+  function showFiles(target?: FilePanelRequest) {
+    fileNavigation.current++
+    setFilesView({ key, open: true, target })
+  }
+  function requireSource() {
+    if (!channel || current.current !== channel || activePage.current.session !== session) throw new Error("会话已切换，请重新选择文件。")
+  }
+  const thumbnail = useCallback(async (file: ChatFile) => {
+    if (!channel || current.current !== channel || activePage.current.session !== session) return
+    const path = await resolveChatFile(channel, session, file)
+    if (current.current !== channel || activePage.current.session !== session) return
+    const image = await channel.request("_monkeyai/workspace/read", { sessionId: session, path })
+    if (current.current === channel && activePage.current.session === session && image && typeof image === "object" && "kind" in image && image.kind === "image" && "imageUrl" in image && typeof image.imageUrl === "string" && /^data:image\/(?:png|jpeg|gif|webp|bmp|avif);base64,/i.test(image.imageUrl)) return image.imageUrl
+  }, [channel, session])
+  const fileActions: ChatFileActions | undefined = channel?.download ? {
+    thumbnail,
+    async open(file: ChatFile) {
+      requireSource()
+      const navigation = ++fileNavigation.current
+      const path = await resolveChatFile(channel, session, file)
+      requireSource()
+      if (navigation === fileNavigation.current) showFiles({ path })
+    },
+    async download(file: ChatFile) {
+      requireSource()
+      const path = await resolveChatFile(channel, session, file)
+      requireSource()
+      const blob = await channel.download!(session, path)
+      requireSource()
+      saveDeviceBlob(blob, path)
+    },
+    showAll(files) { requireSource(); showFiles({ files }) },
+  } : undefined
+  function returnToChat() {
+    fileNavigation.current++
+    setFilesView(view => ({ ...view, open: false }))
+    requestAnimationFrame(() => filesTrigger.current?.focus({ preventScroll: true }))
+  }
   const { branding } = useBranding()
+  function openProjectDialog(source: "sidebar" | "composer" | "folder") {
+    if (!channel?.canWrite || current.current !== channel || sending || menuBusy) return
+    setProjectDialog({ source, channel, key })
+  }
+  function startProjectDraft(id?: string) {
+    focusAfterDrawer.current = isMobile
+    select("", id)
+    focusComposer((n) => n + 1)
+  }
   const nav = (
     <DeviceNavigation
       remoteConnection={
@@ -667,11 +830,8 @@ export function DeviceConnectionPage({
           busy={sending || menuBusy}
         />
       }
-      onNewSession={(p) => {
-        focusAfterDrawer.current = isMobile
-        select("", p)
-        focusComposer((n) => n + 1)
-      }}
+      onNewSession={startProjectDraft}
+      onCreateProject={() => openProjectDialog("sidebar")}
       compact={!isMobile && collapsed}
       onToggle={() => (isMobile ? setMenu(false) : setCollapsed((v) => !v))}
       completed={badges && badges.ch === channel ? badges.ids : undefined}
@@ -700,17 +860,36 @@ export function DeviceConnectionPage({
       }}
     />
   )
-  const composer = (inputHistory?: readonly string[]) => (
+  const composer = (context?: ComposerTranscript) => (
     <DeviceComposer
+      {...context}
       focusRequest={focusRequest}
-      inputHistory={inputHistory}
       key={session}
       queueChannel={liveReady?.ch}
+      arrivals={localArrivals}
+      dispatch={queueDispatch}
+      onDispatch={updateQueue}
+      fileActions={fileActions}
       turn={liveReady?.turn}
       plan={liveReady?.plan}
+      background={background && <button type="button" className="dc-composer-activity dc-background-trigger" aria-haspopup="dialog"
+        aria-live="polite" title="查看正在跑的子代理与后台命令" onClick={() => taskMenu.current?.open()}>
+        <span className="dc-activity-verb">{background.label}</span>
+      </button>}
       session={session}
       project={destination}
-      projects={index?.projects || []}
+      projectUnavailable={!!destination && (!selectedProject || selectedProject.missing)}
+      workspaceControl={!session && <WorkspaceControl
+        project={destination}
+        folder={folder}
+        projects={index?.projects ?? []}
+        loading={!index && !listError}
+        error={listError}
+        disabled={sending}
+        onProject={(id) => update({ destination: id, folder: undefined })}
+        onCreate={channel?.canWrite && !menuBusy ? () => openProjectDialog("composer") : undefined}
+        onPickFolder={channel?.canBrowseFolders && !menuBusy ? () => openProjectDialog("folder") : undefined}
+      />}
       controlsChannel={session ? liveReady?.ch : channel}
       choice={session ? config : newChoice}
       knownExperts={Array.from(
@@ -721,7 +900,7 @@ export function DeviceConnectionPage({
         )
       )}
       optionsDisabled={
-        !channel?.canWrite ||
+        !channel?.canWrite || !!config?.pendingExpertSwitch ||
         sending ||
         (!!session && (!liveReady || revisionSeen === undefined))
       }
@@ -742,6 +921,11 @@ export function DeviceConnectionPage({
         )
       }
       sending={sending}
+      submission={localAction?.phase !== "compacting" ? localAction?.phase : undefined}
+      uploadDetail={localAction?.phase === "uploading" ? localAction.detail : undefined}
+      compacting={localAction?.phase === "compacting"}
+      onCompact={() => void compact()}
+      expertSwitchPending={!!config?.pendingExpertSwitch}
       notice={notice}
       draft={draft}
       files={files}
@@ -762,7 +946,6 @@ export function DeviceConnectionPage({
       }
       pending={sending ? undefined : pending}
       onDraft={(text) => update({ text })}
-      onProject={(destination) => update({ destination })}
       onSend={(selection) => void send(selection)}
       disabled={
         configuring ||
@@ -777,7 +960,43 @@ export function DeviceConnectionPage({
   )
   return (
     <main className="dw-shell">
-      <div className="dw-body">
+      {projectDialog && channel === projectDialog.channel && key === projectDialog.key && (
+        <DeviceProjectDialog
+          device={name}
+          pickOnly={projectDialog.source === "folder"}
+          initialFolder={selectedProject?.cwd ?? folder}
+          read={readFolder}
+          canBrowse={!!channel.canBrowseFolders}
+          createFolder={channel.canCreateFolders ? async (path, folderName) => {
+            if (current.current !== channel) throw new Error("设备连接已更换。")
+            const created = await createDeviceFolder(channel, user, machine, path, folderName)
+            if (current.current !== channel) throw new Error("设备连接已更换，请重新核对目录。")
+            return created
+          } : undefined}
+          onClose={() => setProjectDialog(null)}
+          onPick={(cwd) => {
+            const match = index?.projects.find((p) => p.cwd === cwd)
+            update({ destination: match?.id ?? "", folder: match ? undefined : cwd })
+          }}
+          onCreate={async (name, cwd) => {
+            if (current.current !== channel || !channel.canWrite) throw new Error("设备连接已更换。")
+            const created = await createDeviceProject(channel, name, cwd)
+            if (current.current !== channel) throw new Error("设备连接已更换，请重新核对项目列表。")
+            setIndex((prev) => ({
+              projects: [...(prev?.projects ?? []).filter((p) => p.id !== created.id), created],
+              sessions: prev?.sessions ?? [],
+            }))
+            refresh((n) => n + 1)
+            return created.id
+          }}
+          onCreated={(id) => {
+            if (activePage.current.session !== session || activePage.current.project !== project) return
+            if (projectDialog.source === "sidebar") startProjectDraft(id)
+            else update({ destination: id, folder: undefined })
+          }}
+        />
+      )}
+      <div className="dw-body" data-files-open={filesOpen || undefined}>
         {!isMobile && (
           <aside className="dw-rail" data-compact={collapsed || undefined}>
             {nav}
@@ -824,7 +1043,7 @@ export function DeviceConnectionPage({
             channel={channel}
             open={select}
             changed={() => redraw((n) => n + 1)}
-            submitting={sending ? session : undefined}
+            submitting={submission?.phase !== "compacting" ? submission?.session : undefined}
           />
           {(status.phase === "failed" || (channel && !channel.canWrite)) && (
             <div className="dw-banner" role="status">
@@ -864,9 +1083,25 @@ export function DeviceConnectionPage({
               <header className="dw-chat-header">
                 <MessageSquare size={16} />
                 <h2 title={title}>{title}</h2>
+                {background && <DeviceBackgroundMenu key={session} ref={taskMenu} activity={background} />}
+                {channel?.download && (
+                  <Button ref={filesTrigger} variant="ghost" size="sm" className={background ? undefined : "ml-auto"} aria-expanded={filesOpen}
+                    title="工作区文件" onClick={() => showFiles(filesView.key === key ? filesView.target : undefined)}>
+                    <HugeiconsIcon icon={Folder01Icon} size={15} aria-hidden="true" />文件
+                  </Button>
+                )}
               </header>
               <DeviceConversation
+                arrivals={localArrivals}
+                onSettled={settleArrivals}
+                uploadDetail={localAction?.phase === "uploading" ? localAction.detail : undefined}
+                queueDispatch={queueDispatch}
+                onViewSource={viewSource}
+                fileActions={fileActions}
                 renderComposer={composer}
+                cwd={selectedSession?.cwd}
+                onTrust={config?.mode && config.mode !== "bypassPermissions" ? () => changeOption({ mode: "bypassPermissions" }, true) : undefined}
+                trustDisabled={configuring || sending || revisionSeen === undefined}
                 transcript={transcript}
                 onQuote={
                   channel?.canWrite &&
@@ -920,6 +1155,11 @@ export function DeviceConnectionPage({
             </div>
           )}
         </section>
+        {filesMounted && channel?.download && (
+          <DeviceFilesPanel key={key} session={session} channel={channel}
+            target={filesView.target} onTarget={showFiles} fileActions={fileActions}
+            open={filesOpen} download={channel.download} onReturnToChat={returnToChat} />
+        )}
       </div>
     </main>
   )

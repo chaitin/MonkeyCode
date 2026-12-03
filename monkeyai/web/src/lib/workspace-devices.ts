@@ -4,6 +4,9 @@ export type WorkspaceDevice = {
   platform: string
   arch: string
   status: string
+  deployment_mode?: string
+  execution_supported?: boolean
+  remote_access_state?: string
 }
 
 const states: Record<string, string> = {

@@ -1,19 +1,25 @@
 import {
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type Ref,
 } from "react"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
+import { HugeiconsIcon } from "@hugeicons/react"
 import {
-  ArrowUpRight,
-  ChevronDown,
-  GripVertical,
-  Pencil,
-  Play,
-  X,
-} from "lucide-react"
+  ArrowDown01Icon,
+  ArrowUpRight01Icon,
+  BubbleChatIcon,
+  Cancel01Icon,
+  DragDropVerticalIcon,
+  Edit02Icon,
+  Layout01Icon,
+  PlayIcon,
+} from "@hugeicons/core-free-icons"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,58 +30,34 @@ import "./device-queue.css"
 import type { DeviceChannel } from "@/lib/device-connection"
 import type { Preparation } from "@/lib/device-turn"
 import { refreshedRead } from "@/lib/device-workspace"
+import { readDeviceQueue, nextQueueMessage, queueForChat, hasQueueReceipt, type ChatArrival } from "./device-queue-row"
+import { ChatFileCard, type ChatFileActions } from "./device-chat-files"
+import { ComposerQuote } from "./composer-quotes"
+import type { MessageQuote } from "@/lib/device-message-quotes"
 
 const object = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object"
-function snapshot(result: unknown, session: string) {
-  if (!object(result) || result.sessionId !== session || !object(result.queue))
-    throw new Error("设备未返回当前会话的队列。")
-  const q = result.queue
-  if (!Array.isArray(q.messages) || typeof q.paused !== "boolean")
-    throw new Error("设备返回的队列格式无效。")
-  const messages = q.messages.map((m: unknown) => {
-    if (!object(m) || typeof m.id !== "string" || typeof m.text !== "string")
-      throw new Error("待发消息格式无效。")
-    const restricted =
-      [m.attachments, m.quotes, m.canvasNodes].some(
-        (v) => v != null && (!Array.isArray(v) || v.length > 0)
-      ) || !!m.quote
-    return {
-      id: m.id,
-      text: m.text,
-      restricted,
-      editing: Array.isArray(q.editingIds) && q.editingIds.includes(m.id),
-      submitting: q.submittingId === m.id,
-      uncertain:
-        q.dispatchingId === m.id ||
-        (object(m.steer) && m.steer.state === "unconfirmed"),
-      steering: !!m.steer,
-    }
-  })
-  const preparation =
-    typeof q.preparationId === "string" &&
-    q.submittingId &&
-    typeof result.eventSeq === "number"
-      ? { id: q.preparationId, seq: result.eventSeq }
-      : undefined
-  return {
-    paused: q.paused,
-    submitting: !!q.submittingId,
-    preparing: q.preparing === true,
-    messages,
-    preparation,
-  }
-}
-type Queue = ReturnType<typeof snapshot>
+type Queue = ReturnType<typeof readDeviceQueue>
 export type QueueDispatch = {
   channel: DeviceChannel
   session: string
   submitting: boolean
+  submittingId?: string
   hasMessages: boolean
+  needsReview: boolean
+  waiting: string[]
+  drained: string[]
   preparing: boolean
+  inputStage?: Queue["inputStage"]
+  canSendNext: boolean
+  canSaveEdit: boolean
+  editingBusy: boolean
+  editLocked: boolean
+  previews: Queue["previews"]
   preparation?: Preparation
 }
-type Edit = { id: string; editId: string; text: string }
+export type QueueEdit = { id: string; editId: string; text: string }
+export type QueueActions = { next(): void; save(): void; cancel(): void }
 const reason = (e: unknown) =>
   e instanceof Error ? e.message : "设备未确认队列操作。"
 const method = "_monkeyai/session/queue"
@@ -84,64 +66,98 @@ export function DeviceQueue({
   channel,
   session,
   blocked,
+  running,
+  arrivals,
+  fileActions,
+  onViewSource,
   onDispatch,
+  edit,
+  onEdit,
   ref,
 }: {
   channel: DeviceChannel
   session: string
   blocked: boolean
+  running: boolean
+  arrivals: readonly ChatArrival[]
+  fileActions?: ChatFileActions
+  onViewSource: (quote: MessageQuote) => void
   onDispatch: (value: QueueDispatch | undefined) => void
-  ref: Ref<{ next(): void }>
+  edit?: QueueEdit
+  onEdit: (edit?: QueueEdit) => void
+  ref: Ref<QueueActions>
 }) {
-  const [queue, setQueue] = useState<Queue>()
+  const [snapshot, setSnapshot] = useState<{ channel: DeviceChannel; session: string; value: Queue; checked: string[] }>()
+  const scoped = snapshot?.channel === channel && snapshot.session === session ? snapshot : undefined
+  const view = useMemo(() => scoped && queueForChat(scoped.value, arrivals, scoped.checked), [scoped, arrivals])
+  const queue = view?.queue
+  const acknowledged = useRef<string[]>([])
+  useLayoutEffect(() => {
+    acknowledged.current = arrivals.filter(a => a.receiptSeq !== undefined).map(a => a.id)
+  }, [arrivals])
   const [collapsed, setCollapsed] = useState(false)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
-  const [edit, setEdit] = useState<Edit>()
-  const lease = useRef<Edit | undefined>(undefined)
-  const live = useRef(false),
+  const [refreshing, setRefreshing] = useState(false)
+  const lease = useRef<QueueEdit | undefined>(undefined)
+  const handled = useRef(new Set<string>())
+  const generation = useRef(0),
     lock = useRef(false),
     version = useRef(0)
   const reload = useRef<() => void>(() => {})
   useEffect(() => {
-    live.current = true
+    generation.current++
+    let latestSeq = -1
+    function accept(raw: unknown, checked?: string[]) {
+      const seq = object(raw) && typeof raw.eventSeq === "number" ? raw.eventSeq : undefined
+      if (seq !== undefined && seq < latestSeq) return
+      const value = readDeviceQueue(raw, session)
+      if (seq !== undefined) latestSeq = seq
+      for (const id of handled.current) {
+        if (!value.messages.some(m => m.id === id)) handled.current.delete(id)
+      }
+      setSnapshot(prior => ({ channel, session, value, checked: checked ?? (prior?.channel === channel && prior.session === session ? prior.checked : []) }))
+      setRefreshing(false)
+      setBusy(false)
+    }
     const reader = refreshedRead(
       async () => {
         const rev = version.current
-        return { rev, value: snapshot(await channel.queue(session), session) }
-      },
-      ({ rev, value }) => {
-        if (rev === version.current && !lock.current) {
-          setQueue(value)
-          onDispatch({
-            channel,
-            session,
-            submitting: value.submitting,
-            hasMessages: value.messages.length > 0,
-            preparing: value.preparing,
-            preparation: value.preparation
-              ? { channel, session, ...value.preparation }
-              : undefined,
-          })
+        return {
+          rev,
+          checked: acknowledged.current,
+          value: await channel.queue(session),
         }
       },
+      ({ rev, value, checked }) => {
+        if (rev === version.current && !lock.current) accept(value, checked)
+      },
       (e) => {
-        setQueue(undefined)
-        onDispatch(undefined)
+        setSnapshot(undefined)
+        setRefreshing(false)
+        setBusy(false)
         setError(reason(e))
       }
     )
     reload.current = reader.schedule
-    const off = channel.listen((m, id) => {
-      if (m === "_monkeyai/session/state" && id === session) reader.schedule()
+    const off = channel.listen((m, id, params) => {
+      if (m !== "_monkeyai/session/state" || id !== session) return
+      if (params.queue && Number.isSafeInteger(params.eventSeq) && !lock.current) {
+        try { accept(params); return } catch { /* 不完整的队列通知按修订重新读取。 */ }
+      }
+      reader.schedule()
     })
     void reader.run()
     return () => {
-      live.current = false
+      generation.current++
+      lock.current = false
       off()
       reader.stop()
+      onDispatch(undefined)
       if (lease.current) {
         const { id, editId } = lease.current
+        lease.current = undefined
+        onEdit(undefined)
         void channel
           .request(method, {
             sessionId: session,
@@ -152,15 +168,33 @@ export function DeviceQueue({
           .catch(() => {})
       }
     }
-  }, [channel, session, onDispatch])
-  const disabled = blocked || busy || !channel.canWrite
+  }, [channel, session, onDispatch, onEdit])
+  // 仅当手里的快照落后于这次直发回执时补读；不靠定时隐藏队列。
+  const toCheck = scoped && arrivals.filter(a => a.receiptSeq !== undefined && !hasQueueReceipt(scoped.value, a, scoped.checked)).map(a => a.id).join(",")
+  useEffect(() => {
+    if (toCheck) reload.current()
+  }, [toCheck])
+  const disabled = blocked || busy || refreshing || !channel.canWrite
+  const canSendNext = !disabled && !edit && !!nextQueueMessage(queue, handled.current)
+  const canSaveEdit = !disabled && !!edit?.text.trim() && !!queue?.messages.some(m => m.id === edit.id && m.editing && !m.restricted)
+  const editingBusy = busy && !!lease.current
+  useLayoutEffect(() => {
+    onDispatch(queue && view ? {
+      waiting: view.waiting, drained: view.drained,
+      channel, session, submitting: queue.submitting, submittingId: queue.submittingId, preparing: queue.preparing,
+      inputStage: queue.inputStage, previews: queue.previews, canSendNext, canSaveEdit, editingBusy, editLocked: disabled,
+      hasMessages: !!(queue.messages.length || queue.previews.length), needsReview: queue.needsReview,
+      preparation: queue.preparation ? { channel, session, ...queue.preparation } : undefined,
+    } : undefined)
+  }, [queue, view, channel, session, canSendNext, canSaveEdit, editingBusy, disabled, onDispatch])
   async function act(
     action: string,
     fields: Record<string, unknown> = {},
-    start?: Edit
+    start?: QueueEdit
   ) {
     if (disabled || lock.current) return
     lock.current = true
+    const gen = generation.current
     version.current++
     setBusy(true)
     setError("")
@@ -176,75 +210,96 @@ export function DeviceQueue({
       })
       if (!object(reply) || reply.sessionId !== session)
         throw new Error("设备未确认当前会话的队列操作。")
-      if (!live.current) return
-      if (start) setEdit(start)
+      if (gen !== generation.current) return
+      if (action === "sendNow" && typeof fields.id === "string")
+        handled.current.add(fields.id)
+      if (start) onEdit(start)
       if (action === "endEdit" || action === "update") {
         lease.current = undefined
-        setEdit(undefined)
+        onEdit(undefined)
       }
     } catch (e) {
-      if (live.current) {
+      if (gen === generation.current) {
         setError(reason(e) + " 请核对最新队列。")
         // 开始编辑的回执可能丢失，保留原令牌供用户释放，不重放写入。
-        if (start) setEdit(start)
+        if (start) onEdit(start)
       }
     } finally {
-      if (live.current) {
+      if (gen === generation.current) {
         version.current++
         lock.current = false
         setBusy(false)
-        setQueue(undefined)
+        setRefreshing(true)
         reload.current()
       }
     }
   }
-  const eligible = (m: Queue["messages"][number]) =>
-    !m.restricted && !m.editing && !m.submitting && !m.steering && !m.uncertain
   useImperativeHandle(ref, () => ({
     next() {
-      if (!queue || queue.paused || queue.submitting || edit) return
-      const first = queue.messages.find(eligible)
+      if (edit || disabled || lock.current) return
+      const first = nextQueueMessage(queue, handled.current)
       if (first) void act("sendNow", { id: first.id })
     },
+    save() {
+      if (canSaveEdit && edit) void act("update", { id: edit.id, editId: edit.editId, text: edit.text })
+    },
+    cancel() {
+      if (edit) void act("endEdit", { id: edit.id, editId: edit.editId })
+    },
   }))
-  if (!error && !edit && !queue?.messages.length) return null
+  if (!error && !queue?.messages.length && !queue?.needsReview)
+    return null
+  const needsReview = queue?.needsReview
   return (
-    <section aria-label="待发队列" className="dq-messages">
-      <div className="dq-header">
-        <button
-          type="button"
-          className="dq-title"
-          aria-expanded={!collapsed}
-          onClick={() => setCollapsed((v) => !v)}
-        >
-          待发送{" "}
-          <span className="dq-count">{queue?.messages.length ?? "—"}</span>
-          <ChevronDown size={11} />
-        </button>
-        {queue?.paused && (
-          <>
-            {" "}
-            <span className="dq-state">已暂停</span>
-            <Button
-              size="sm"
-              variant="ghost"
-              type="button"
-              className="dq-resume"
-              disabled={
-                disabled || !!edit || queue.messages.some((m) => m.uncertain)
-              }
-              onClick={() => void act("resume")}
-            >
-              <Play size={12} />
-              恢复
-            </Button>
-          </>
-        )}
-      </div>
-      {error && (
-        <p role="alert" className="dq-warning">
-          {error}{" "}
+    <section aria-label="待发送" className="dq-messages">
+      {!!queue?.messages.length && (
+        <div className="dq-header">
           <button
+            type="button"
+            className="dq-title"
+            aria-expanded={!collapsed}
+            onClick={() => setCollapsed((v) => !v)}
+          >
+            待发送<span className="dq-count">{queue.messages.length}</span>
+            <HugeiconsIcon
+              icon={ArrowDown01Icon}
+              size={11}
+              className={collapsed ? "-rotate-90" : undefined}
+              aria-hidden="true"
+            />
+          </button>
+          {queue?.paused && (
+            <>
+              <span className="dq-state" role="status">
+                已暂停
+              </span>
+              <Button
+                size="xs"
+                variant="ghost"
+                type="button"
+                className="dq-resume"
+                disabled={disabled || !!edit || needsReview}
+                onClick={() => void act("resume")}
+              >
+                <HugeiconsIcon
+                  icon={PlayIcon}
+                  size={12}
+                  className="size-3"
+                  aria-hidden="true"
+                />
+                恢复
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+      {error && (
+        <div role="alert" className="dq-warning">
+          {error}{" "}
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={busy}
             type="button"
             onClick={() => {
               setError("")
@@ -252,88 +307,117 @@ export function DeviceQueue({
             }}
           >
             刷新队列
-          </button>
-        </p>
-      )}
-      {edit && (
-        <div className="dq-editor">
-          <textarea
-            aria-label="编辑待发正文"
-            className="w-full rounded border p-1"
-            value={edit.text}
-            onChange={(e) => setEdit({ ...edit, text: e.target.value })}
-          />
-          <Button
-            type="button"
-            size="sm"
-            disabled={
-              disabled ||
-              !edit.text.trim() ||
-              !queue?.messages.some(
-                (m) => m.id === edit.id && m.editing && !m.restricted
-              )
-            }
-            onClick={() =>
-              void act("update", {
-                id: edit.id,
-                editId: edit.editId,
-                text: edit.text,
-              })
-            }
-          >
-            保存修改
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={disabled}
-            onClick={() =>
-              void act("endEdit", { id: edit.id, editId: edit.editId })
-            }
-          >
-            取消编辑
           </Button>
         </div>
       )}
-      <ol className="dq-list" hidden={collapsed}>
-        {queue?.messages.map((m, i) => (
-          <QueueRow
-            key={m.id}
-            queue={queue}
-            i={i}
-            disabled={disabled || !!edit}
-            act={act}
-          />
-        ))}
-      </ol>
+      {needsReview && (
+        <p role="status" className="dq-warning">
+          上次提交未能确认结果，请先查看聊天记录，再删除或重发该条消息。
+        </p>
+      )}
+      {!collapsed && !!queue?.messages.length && (
+        <ol className="dq-list">
+          {queue?.messages.map((m, i) => (
+            <QueueRow
+              key={m.id}
+              queue={queue}
+              i={i}
+              running={running}
+              fileActions={fileActions}
+              session={session}
+              onViewSource={onViewSource}
+              disabled={disabled || !!edit}
+              act={act}
+            />
+          ))}
+        </ol>
+      )}
     </section>
+  )
+}
+
+export function QueueMessageParts({
+  parts,
+  session,
+  fileActions,
+  onViewSource,
+}: {
+  parts: Queue["messages"][number]["parts"]
+  session: string
+  fileActions?: ChatFileActions
+  onViewSource: (quote: MessageQuote) => void
+}) {
+  if (!parts.length) return null
+  return (
+        <div className="dq-files" role="group" aria-label="附件与引用">
+          {parts.map((p, index) => {
+            if (p.kind === "file")
+              return (
+                <ChatFileCard
+                  key={"file:" + p.file.id + index}
+                  file={p.file}
+                  actions={fileActions}
+                  userAttachment
+                />
+              )
+            if (p.kind === "quote" && p.source) {
+              const source = p.source
+              return (
+                <ComposerQuote
+                  key={"quote:" + source.messageId + index}
+                  quote={source}
+                  excerpt={p.excerpt}
+                  onViewSource={
+                    source.sessionId === session
+                      ? () => onViewSource(source)
+                      : undefined
+                  }
+                />
+              )
+            }
+            return (
+              <span key={p.kind + index} className="dq-quote" title={p.title}>
+                <span className="dq-quote-icon">
+                  <HugeiconsIcon
+                    icon={p.kind === "canvas" ? Layout01Icon : BubbleChatIcon}
+                    size={16}
+                    aria-hidden="true"
+                  />
+                </span>
+                <span className="dq-quote-title">{p.title}</span>
+              </span>
+            )
+          })}
+        </div>
   )
 }
 
 function QueueRow({
   queue,
   i,
+  running,
+  fileActions,
+  session,
+  onViewSource,
   disabled,
   act,
 }: {
   queue: Queue
   i: number
+  running: boolean
+  fileActions?: ChatFileActions
+  session: string
+  onViewSource: (quote: MessageQuote) => void
   disabled: boolean
   act: (
     action: string,
     fields: Record<string, unknown>,
-    start?: Edit
+    start?: QueueEdit
   ) => Promise<void>
 }) {
   const m = queue.messages[i]
-  const locked =
-    disabled ||
-    m.restricted ||
-    m.editing ||
-    m.submitting ||
-    (m.steering && !m.uncertain)
-  const movable = !locked && !m.uncertain
+  const actions = m.actions
+  const movable = !disabled && actions === "ready"
   const move = (down: boolean) => {
     if (!movable || (down ? i === queue.messages.length - 1 : i === 0)) return
     void act("move", {
@@ -343,21 +427,21 @@ function QueueRow({
         : queue.messages[i - 1].id,
     })
   }
-  const state = m.restricted
-    ? "含附件或引用，请在客户端操作"
-    : m.submitting
-      ? "正在提交…"
-      : m.editing
-        ? "编辑中"
-        : m.uncertain
-          ? "发送结果待确认，请先核对记录"
-          : m.steering
-            ? "已交付，等待接收"
-            : ""
-  const sendLabel = m.uncertain ? "核对后重发" : "立即发送"
+  const state = m.submitting
+    ? "正在提交…"
+    : actions === "recover"
+      ? "发送结果待确认"
+      : m.restricted && !m.editing
+        ? "请在客户端操作"
+        : m.steering
+          ? "已交付，等待接收"
+          : ""
+  const sendLabel =
+    actions === "recover" ? "核对后重发" : running ? "插入本轮" : "立即发送"
   return (
     <li
       className="dq-item"
+      tabIndex={0}
       onDragOver={(e) => {
         if (
           !disabled &&
@@ -368,16 +452,7 @@ function QueueRow({
       onDrop={(e) => {
         const id = e.dataTransfer.getData("application/x-dw-queue")
         const source = queue.messages.find((item) => item.id === id)
-        if (
-          disabled ||
-          !source ||
-          source.restricted ||
-          source.editing ||
-          source.submitting ||
-          source.uncertain ||
-          source.steering ||
-          id === m.id
-        )
+        if (disabled || !source || source.actions !== "ready" || id === m.id)
           return
         e.preventDefault()
         const rect = e.currentTarget.getBoundingClientRect()
@@ -392,7 +467,7 @@ function QueueRow({
         <DropdownMenuTrigger
           className="dq-grip"
           aria-label="调整顺序"
-          title="拖动排序，或按 Alt + ↑ / ↓"
+          title="拖动排序，或聚焦后按 Alt + ↑ / ↓"
           disabled={!movable || queue.messages.length < 2}
           draggable={movable && queue.messages.length > 1}
           onDragStart={(e) => {
@@ -406,7 +481,15 @@ function QueueRow({
             }
           }}
         >
-          <GripVertical size={13} />
+          {m.submitting ? (
+            <Spinner small />
+          ) : (
+            <HugeiconsIcon
+              icon={DragDropVerticalIcon}
+              size={13}
+              aria-hidden="true"
+            />
+          )}
         </DropdownMenuTrigger>
         <DropdownMenuContent>
           <DropdownMenuItem disabled={!i} onClick={() => move(false)}>
@@ -421,50 +504,90 @@ function QueueRow({
         </DropdownMenuContent>
       </DropdownMenu>
       <div className="dq-content">
-        <p className="dq-text" title={m.text}>
-          {m.text}
-        </p>
-        {state && <span className="dq-state">{state}</span>}
+        {m.text && <p className="dq-text" title={m.text}>{m.text}</p>}
+        <QueueMessageParts
+          parts={m.parts}
+          session={session}
+          fileActions={fileActions}
+          onViewSource={onViewSource}
+        />
+        {state && (
+          <span className="dq-state" role="status">
+            {state}
+          </span>
+        )}
       </div>
-      {!m.restricted && !m.editing && (
+      {m.editing && (
+        <span className="dq-state" role="status">
+          编辑中
+        </span>
+      )}
+      {actions !== "hidden" && (
         <div className="dq-actions">
-          <button
-            type="button"
-            className="dq-secondary-action"
-            title="编辑"
-            aria-label="编辑"
-            disabled={locked || m.uncertain}
-            onClick={() => {
-              const editId = crypto.randomUUID()
-              void act(
-                "beginEdit",
-                { id: m.id, editId },
-                { id: m.id, editId, text: m.text }
-              )
-            }}
-          >
-            <Pencil size={13} />
-          </button>
-          <button
+          {!m.restricted && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              type="button"
+              className="dq-secondary-action"
+              title="编辑"
+              aria-label="编辑"
+              disabled={!movable}
+              onClick={() => {
+                const editId = crypto.randomUUID()
+                void act(
+                  "beginEdit",
+                  { id: m.id, editId },
+                  { id: m.id, editId, text: m.text }
+                )
+              }}
+            >
+              <HugeiconsIcon
+                icon={Edit02Icon}
+                size={13}
+                className="size-[13px]"
+                aria-hidden="true"
+              />
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="icon-xs"
             type="button"
             className="dq-secondary-action"
             title="删除"
             aria-label="删除"
-            disabled={locked}
+            disabled={disabled || actions === "locked"}
             onClick={() => void act("remove", { id: m.id })}
           >
-            <X size={13} />
-          </button>
-          <button
+            <HugeiconsIcon
+              icon={Cancel01Icon}
+              size={13}
+              className="size-[13px]"
+              aria-hidden="true"
+            />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-xs"
             type="button"
             className="dq-send-now"
-            title={sendLabel}
+            title={
+              running && actions !== "recover"
+                ? "插入本轮：当前步骤完成后读取，不打断正在执行的操作"
+                : sendLabel
+            }
             aria-label={sendLabel}
-            disabled={locked || queue.submitting}
+            disabled={disabled || actions === "locked" || queue.submitting}
             onClick={() => void act("sendNow", { id: m.id })}
           >
-            <ArrowUpRight size={14} />
-          </button>
+            <HugeiconsIcon
+              icon={ArrowUpRight01Icon}
+              size={14}
+              className="size-3.5"
+              aria-hidden="true"
+            />
+          </Button>
         </div>
       )}
     </li>

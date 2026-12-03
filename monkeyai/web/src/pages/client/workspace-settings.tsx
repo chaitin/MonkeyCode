@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import {
   Coins01Icon,
+  Globe02Icon,
   PaintBoardIcon,
   RefreshIcon,
   Settings02Icon,
@@ -18,6 +19,7 @@ import {
 import "./workspace-settings.css"
 import { BalanceCard } from "./balance-card"
 import { AppearancePanel } from "./workspace-appearance"
+import { DeviceSettingsPanel } from "./workspace-device-settings"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -247,6 +249,7 @@ function BillingPanel() {
 
 const sections = [
   { id: "account", label: "账号", icon: UserIcon, Panel: AccountPanel },
+  { id: "devices", label: "设备", icon: Globe02Icon, Panel: DeviceSettingsPanel },
   { id: "billing", label: "积分", icon: Coins01Icon, Panel: BillingPanel },
   { id: "appearance", label: "外观", icon: PaintBoardIcon, Panel: AppearancePanel },
 ] as const
@@ -329,7 +332,7 @@ export function WorkspaceSettings({ iconOnly = false }: { iconOnly?: boolean }) 
               ? busy
                 ? "请稍候，正在结束当前网页登录会话。"
                 : "退出后，需要重新登录才能使用当前网页工作台。"
-              : "管理当前账号，查看积分余额与周期额度，调整工作台外观。"}
+              : "管理当前账号和设备，查看积分余额与周期额度，调整工作台外观。"}
           </DialogDescription>
         </DialogHeader>
         {confirm ? (
@@ -388,7 +391,7 @@ export function WorkspaceSettings({ iconOnly = false }: { iconOnly?: boolean }) 
               key={section.id}
               className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain p-5 [scrollbar-gutter:stable] sm:p-8"
             >
-              <section.Panel onLogout={() => setConfirm(true)} />
+              <section.Panel onLogout={() => setConfirm(true)} onClose={() => setOpen(false)} />
             </div>
           </div>
         )}
