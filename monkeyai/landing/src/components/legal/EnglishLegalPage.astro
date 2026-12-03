@@ -32,9 +32,11 @@ const backLabel = isServiceAgreement ? 'Back to homepage' : 'Back to Service Agr
               <ActionButton client:load href={backLink} label={backLabel} icon="arrow-left" variant="outline" />
             </div>
             <p>{t('本译本仅供参考，不替代中文原文。')} <a href={import.meta.env.BASE_URL + document + '/'} hreflang="zh-CN">{t('查看简体中文原文')}</a></p>
+          </header>
+          <div class="legal-intro">
             <slot name="lead" />
             {effectiveDate && <p class="legal-updated">Effective and last updated {effectiveDate}</p>}
-          </header>
+          </div>
           <div class="legal-sections">
             <slot />
           </div>
@@ -43,3 +45,7 @@ const backLabel = isServiceAgreement ? 'Back to homepage' : 'Back to Service Agr
     </article>
   </main>
 </BaseLayout>
+
+<style>
+  .legal-intro { margin-bottom: 34px; }
+</style>
