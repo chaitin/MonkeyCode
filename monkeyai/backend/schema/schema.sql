@@ -2328,3 +2328,72 @@ ALTER TABLE knowledge_base_documents DROP CONSTRAINT knowledge_base_documents_fi
 
 ALTER TABLE knowledge_base_documents ADD CONSTRAINT knowledge_base_documents_file_type_check
     CHECK (file_type IS NULL OR file_type IN ('txt','md','html','svg','csv','docx','xls','xlsx','pptx','pdf','jpg','png','webp'));
+
+ALTER TABLE sessions ADD COLUMN machine_id uuid;
+
+ALTER TABLE session_resource_snapshot_items ADD COLUMN catalog_resource_id uuid;
+
+ALTER TABLE session_turns ADD COLUMN expert_id uuid REFERENCES experts(id),
+    ADD COLUMN expert_known boolean,
+    ADD COLUMN snapshot_covered_types text[],
+    ADD COLUMN usage_covered_types text[] CHECK (usage_covered_types <@ ARRAY['rule','knowledge_base']::text[]),
+    ADD CHECK (expert_id IS NULL OR expert_known IS TRUE),
+    ADD CHECK (snapshot_covered_types <@ ARRAY['knowledge_base','skill','expert','connector','rule']::text[]);
+
+CREATE TABLE session_turn_content (
+    session_id           uuid NOT NULL,
+    turn_index           integer NOT NULL,
+    input_text           text CHECK (octet_length(input_text) <= 8192),
+    input_text_truncated boolean NOT NULL DEFAULT false,
+    title                text CHECK (octet_length(title) <= 512),
+    title_source         text,
+    PRIMARY KEY (session_id, turn_index),
+    FOREIGN KEY (session_id, turn_index) REFERENCES session_turns_keys(session_id, turn_index) ON DELETE CASCADE
+);
+
+CREATE TABLE session_turn_resource_usage (
+    session_id    uuid NOT NULL,
+    turn_index    integer NOT NULL,
+    resource_type text NOT NULL CHECK (resource_type IN ('knowledge_base', 'skill', 'rule')),
+    resource_id   uuid,
+    reported_key  text CHECK (btrim(reported_key) <> ''),
+    use_count     integer NOT NULL CHECK (use_count > 0),
+    failed_count  integer CHECK (failed_count BETWEEN 0 AND use_count),
+    UNIQUE NULLS NOT DISTINCT (session_id, turn_index, resource_type, resource_id, reported_key),
+    CHECK (resource_id IS NOT NULL OR resource_type = 'skill'),
+    CHECK (resource_id IS NULL OR reported_key IS NULL),
+    CHECK (resource_type <> 'skill' OR resource_id IS NOT NULL OR failed_count IS NOT NULL),
+    FOREIGN KEY (session_id, turn_index) REFERENCES session_turns_keys(session_id, turn_index) ON DELETE CASCADE,
+    CHECK (resource_type <> 'rule' OR (use_count = 1 AND failed_count IS NULL))
+);
+
+CREATE TABLE reporting_skill_keys (
+    resource_key text PRIMARY KEY CHECK (btrim(resource_key) <> ''),
+    skill_id uuid NOT NULL REFERENCES skills(id)
+);
+
+CREATE TABLE reporting_backfill (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    catalog_ready boolean NOT NULL DEFAULT false,
+    writers_ready boolean NOT NULL DEFAULT false,
+    paused boolean NOT NULL DEFAULT false,
+    phase text NOT NULL DEFAULT 'waiting' CHECK (phase IN ('waiting','backfill','complete')),
+    end_session uuid, cursor_session uuid, cursor_turn integer,
+    checked_turns bigint NOT NULL DEFAULT 0,
+    error_code text, error_at timestamptz,
+    failures integer NOT NULL DEFAULT 0,
+    retry_at timestamptz,
+    read_new boolean NOT NULL DEFAULT false CHECK (NOT read_new OR phase='complete')
+);
+
+CREATE TABLE reporting_writer_leases (
+    plane text PRIMARY KEY CHECK (plane IN ('control','proxy','standalone')),
+    expires_at timestamptz NOT NULL
+);
+
+CREATE TABLE reporting_backfill_issues (
+    session_id uuid NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    turn_index integer NOT NULL CHECK (turn_index >= 0),
+    reason text NOT NULL,
+    PRIMARY KEY(session_id,turn_index,reason)
+);

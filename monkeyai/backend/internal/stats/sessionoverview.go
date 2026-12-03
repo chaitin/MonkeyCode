@@ -13,6 +13,10 @@ import (
 
 // sessionOverview reads every panel from one snapshot and one server timestamp.
 func (s *Service) sessionOverview(w http.ResponseWriter, r *http.Request, scope memberscope.Scope) {
+	block, ok := readBlock(w, r, "activity", "messages")
+	if !ok {
+		return
+	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	if r.URL.RawQuery != "" {
 		resource.Fail(r.Context(), w, resource.Invalid("会话分析不支持查询参数"))
@@ -26,7 +30,7 @@ func (s *Service) sessionOverview(w http.ResponseWriter, r *http.Request, scope 
 		return
 	}
 	defer rollbackStats(ctx, tx, "session_overview")
-	out, err := resource.DecodeObject(sqlc.New(tx).ReportingSessionOverview(ctx, sqlc.ReportingSessionOverviewParams{At: s.now().UTC(), VisibleUsers: scope.IDs()}))
+	out, err := resource.DecodeObject(sqlc.New(tx).ReportingSessionOverview(ctx, sqlc.ReportingSessionOverviewParams{Block: block, At: s.now().UTC(), VisibleUsers: scope.IDs()}))
 	if err != nil {
 		resource.Fail(r.Context(), w, err)
 		return

@@ -57,7 +57,24 @@ func period(r *http.Request, now time.Time) (window, error) {
 	return window{from: now.Add(-duration), until: now}, nil
 }
 
+func readBlock(w http.ResponseWriter, r *http.Request, allowed ...string) (string, bool) {
+	q := r.URL.Query()
+	if !q.Has("block") {
+		return "", true
+	}
+	v := q.Get("block")
+	if len(q["block"]) != 1 || !oneOf(v, allowed...) {
+		resource.Fail(r.Context(), w, resource.Invalid("统计区块无效"))
+		return "", false
+	}
+	q.Del("block")
+	r.URL.RawQuery = q.Encode()
+	return v, true
+}
+
 func (s *Service) RegisterAdmin(r chi.Router, get memberscope.Get) {
+	get("/statistics/groups", s.groupOptions)
+	get = s.GroupReads(get)
 	r.Get("/statistics/realtime", s.read(realtime))
 	get("/statistics/session-reporting/sessions/overview", s.sessionOverview)
 	get("/statistics/session-reporting/members/overview", s.membersOverview)
@@ -66,6 +83,7 @@ func (s *Service) RegisterAdmin(r chi.Router, get memberscope.Get) {
 	get("/statistics/history", s.history)
 	get("/statistics/conversations", s.conversations)
 	r.Get("/statistics/session-reporting/sessions/{id}", s.reportingDetail)
+	get("/statistics/session-reporting/resources/panel", s.resourcePanel)
 	get("/statistics/session-reporting/resources", s.reportingResources)
 	r.Get("/statistics/session-reporting/clients", s.reportingClients)
 	r.Get("/statistics/session-reporting/clients/overview", s.reportingClientsOverview)

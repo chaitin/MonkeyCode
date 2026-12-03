@@ -94,7 +94,13 @@ func (s *Service) clearSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer rollback(r.Context(), tx)
-	row, err := readSession(r.Context(), tx, id, false)
+	q := sqlc.New(tx)
+	// 宿主鉴权先锁用户；审计外键也按用户、根会话的顺序取锁。
+	if _, err = q.LockPurgeActor(r.Context(), operator.ID); err != nil {
+		resource.Fail(r.Context(), w, err)
+		return
+	}
+	parentID, err := q.LockPurgeTarget(r.Context(), id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		resource.Fail(r.Context(), w, resource.NotFound)
 		return
@@ -103,12 +109,11 @@ func (s *Service) clearSession(w http.ResponseWriter, r *http.Request) {
 		resource.Fail(r.Context(), w, err)
 		return
 	}
-	if row.ParentSessionID != nil {
+	if parentID != nil {
 		resource.Fail(r.Context(), w, invalidSession("只能从顶层会话清除统计数据"))
 		return
 	}
 	rootID := id
-	q := sqlc.New(tx)
 	ids, err := q.LockFamily(r.Context(), rootID)
 	if err != nil {
 		resource.Fail(r.Context(), w, err)
@@ -120,7 +125,7 @@ func (s *Service) clearSession(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, erase := range []func(context.Context, []string) error{
 		q.DeleteModelCalls, q.DeleteMCPCalls, q.DeleteImageCalls,
-		q.DeleteTurnTools, q.DeleteSkillEvents, q.DeleteTurns,
+		q.DeleteTurnTools, q.DeleteSkillEvents, q.DeleteTurns, q.DeleteObservedLegacyTurns,
 		q.DeleteSnapshotItems, q.DeleteSnapshots, q.PurgeSessions,
 	} {
 		if err := erase(r.Context(), ids); err != nil {

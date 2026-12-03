@@ -1,7 +1,14 @@
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { NavLink, Outlet, useLocation, useMatch, useNavigate } from "react-router-dom"
+import {
+  NavLink,
+  Outlet,
+  useLocation,
+  useMatch,
+  useNavigate,
+} from "react-router-dom"
 
+import { StatisticsGroup } from "@/components/statistics-group"
 import { useAppToast } from "@/components/animated-toast-provider"
 import { LocalizedMessage } from "@/components/localized-message"
 import { uiError } from "@/lib/ui-message"
@@ -43,6 +50,15 @@ export function Dashboard() {
   )
 }
 
+const statisticsPages = new Set<string>([
+  CONSOLE_ROUTES.overview,
+  CONSOLE_ROUTES.realtimeStatus,
+  CONSOLE_ROUTES.memberAnalysis,
+  CONSOLE_ROUTES.taskAnalysis,
+  CONSOLE_ROUTES.resourceAnalysis,
+  CONSOLE_ROUTES.clientAnalysis,
+])
+
 function DashboardContent() {
   const { t } = useTranslation()
   const { showToast } = useAppToast()
@@ -55,6 +71,18 @@ function DashboardContent() {
   const kbId = useMatch(`${CONSOLE_ROUTES.kb}/:kbId/*`)?.params.kbId
   const [knowledgeBase, setKnowledgeBase] = useState<{ id: string; name: string } | null>(null)
   const kbName = knowledgeBase && knowledgeBase.id === kbId ? knowledgeBase.name : ""
+  const [group, setGroup] = useState("")
+  const isStats = statisticsPages.has(currentPage.path)
+  const changeGroup = (value: string) => {
+    setGroup(value)
+    const q = new URLSearchParams(location.search)
+    q.delete("user_id")
+    q.delete("page")
+    navigate(
+      { pathname: location.pathname, search: q.toString() },
+      { replace: true }
+    )
+  }
 
   useEffect(() => {
     if (!kbId) return
@@ -82,7 +110,12 @@ function DashboardContent() {
   return (
     <SidebarProvider>
       <AppSidebar onLogout={handleLogout} productName={productName} />
-      <SidebarInset className="min-w-0">
+      <SidebarInset
+        className="min-w-0"
+        data-statistics-page={
+          statisticsPages.has(currentPage.path) || undefined
+        }
+      >
         <header className="flex h-16 shrink-0 items-center gap-2">
           <div className="flex min-w-0 items-center gap-2 px-4">
             <SidebarTrigger className="-ms-1" />
@@ -123,7 +156,11 @@ function DashboardContent() {
                   </>
                 )}
                 <BreadcrumbItem>
-                  <BreadcrumbPage>{kbId ? kbName || t(currentPage.titleKey) : t(currentPage.titleKey)}</BreadcrumbPage>
+                  <BreadcrumbPage>
+                    {kbId
+                      ? kbName || t(currentPage.titleKey)
+                      : t(currentPage.titleKey)}
+                  </BreadcrumbPage>
                 </BreadcrumbItem>
               </BreadcrumbList>
             </Breadcrumb>
@@ -133,7 +170,19 @@ function DashboardContent() {
             <ThemeToggle variant="ghost" size="icon-sm" />
           </div>
         </header>
-        <Outlet />
+        <StatisticsGroup.Provider
+          value={isStats ? { value: group, onChange: changeGroup } : null}
+        >
+          <Outlet
+            key={
+              isStats &&
+              (currentPage.path === CONSOLE_ROUTES.resourceAnalysis ||
+                currentPage.path === CONSOLE_ROUTES.clientAnalysis)
+                ? group
+                : undefined
+            }
+          />
+        </StatisticsGroup.Provider>
       </SidebarInset>
     </SidebarProvider>
   )
