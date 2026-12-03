@@ -450,6 +450,53 @@ paths:
         '304': {description: 图片未改变}
         '404': {description: 用户或头像版本不存在, content: {text/plain: {schema: {type: string}}}}
         '503': {$ref: '#/components/responses/ProfileError', description: 头像存储不可用}
+  /downloads.json:
+    get:
+      summary: 匿名读取当前模式的下载页配置（不缓存）
+      security: []
+      responses:
+        '200': {description: 平台键到下载链接的映射，离线无发布时为空对象}
+  /api/admin/v1/client-distribution:
+    get:
+      summary: 读取模式、发布状态和系统存储类型，不返回 OSS 配置或凭据
+      responses:
+        '200': {description: 操作成功}
+  /api/admin/v1/client-distribution/mode:
+    patch:
+      summary: 仅修改客户端更新模式；提交 mode 与 revision
+      responses:
+        '200': {description: 已保存}
+        '412': {description: 配置已变化}
+  /api/admin/v1/settings/object-storage:
+    get:
+      summary: 读取全局对象存储 destination、has_secret、revision；不返回密钥
+      responses:
+        '200': {description: 系统对象存储配置}
+    put:
+      summary: 保存系统对象存储 destination、revision 及可选密钥 secret，不改变更新模式或活动版本
+      responses:
+        '200': {description: 操作成功}
+  /api/admin/v1/settings/object-storage/test:
+    post:
+      summary: 测试当前存储的写入、匿名读取和分段下载
+      description: 后端直连 IP 的匿名下载检查不要求证书包含该 IP；仍验证证书链、有效期和服务端用途。Pro 后端对实例存储的同源直连下载另信任内置公开 CA，不影响第三方 OSS、域名匹配或终端的 TLS 策略。发布前也执行此检查。
+      responses:
+        '200': {description: 操作成功}
+  /api/admin/v1/client-distribution/preview:
+    post:
+      summary: 按 upload_id 预览版本、平台和 OEM，返回 package_sha256、revision
+      responses:
+        '200': {description: 操作成功}
+  /api/admin/v1/client-distribution/publish:
+    post:
+      summary: 按 upload_id、package_sha256 和 revision 原子发布资源包
+      responses:
+        '200': {description: 操作成功}
+  /api/admin/v1/client-distribution/rollback:
+    post:
+      summary: 按 revision 切回上一发布版本
+      responses:
+        '200': {description: 操作成功}
   /api/admin/v1/resource-import-uploads:
     post:
       summary: 创建资源包上传会话
@@ -462,6 +509,7 @@ paths:
               type: object
               required: [files]
               properties:
+                purpose: {type: string, enum: [resources, client], default: resources, description: 客户端包只接收一个 ZIP，传输上限 6 GiB，展开上限 5 GiB；分块上传后调用客户端分发预览。}
                 files:
                   type: array
                   minItems: 1
@@ -818,8 +866,19 @@ paths:
                   - logo_url
                   - machine_code
                   - has_commercial_license
+                  - client_updates
                 additionalProperties: false
                 properties:
+                  client_updates:
+                    type: object
+                    required: [mode, feed_urls]
+                    additionalProperties: false
+                    properties:
+                      mode: {type: string, enum: [online, offline]}
+                      feed_urls:
+                        description: 离线无发布时为空对象，否则包含 desktop、mobile、runtime 三个 HTTPS 目录。
+                        type: object
+                        additionalProperties: {type: string, format: uri}
                   workspace_name:
                     type: string
                     description: 团队名称。
@@ -8093,11 +8152,12 @@ components:
       required: [name, size]
       properties:
         name: {type: string, description: ZIP 文件名或从 001 连续递增的分卷文件名}
-        size: {type: integer, format: int64, minimum: 1, maximum: 2147483648}
+        size: {type: integer, format: int64, minimum: 1, maximum: 6442450944}
     ResourceImportUpload:
       type: object
       required: [id, files, total_size, status, package_sha256, chunk_size, chunks, created_at, expires_at]
       properties:
+        purpose: {type: string, enum: [resources, client]}
         id: {type: string, format: uuid}
         files:
           type: array
@@ -8112,7 +8172,7 @@ components:
             type: object
             required: [index, size, sha256]
             properties:
-              index: {type: integer, minimum: 0, maximum: 31}
+              index: {type: integer, minimum: 0, maximum: 95}
               size: {type: integer, format: int64}
               sha256: {type: string}
         created_at: {type: string, format: date-time}

@@ -22,6 +22,7 @@ import (
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/apikey"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/audit"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/billing"
+	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/clientdist"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/config"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/database"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/designcatalog"
@@ -338,6 +339,9 @@ func newApplicationHandlerWithMembers(ctx context.Context, logger *slog.Logger, 
 	store.RegisterGrants(admin, map[string]*resource.CRUD{"rule": rules, "skill": skills.CRUD, "expert": experts.CRUD, "connector": connectors.Connectors, "kb": knowledgeBases.CRUD})
 	resourceImports := resourceimport.NewService(pool, storage)
 	resourceImports.RegisterAdmin(admin)
+	distribution := clientdist.New(pool, resourceImports, cfg.PublicURL, cfg.RuntimeStateDir)
+	distribution.RegisterAdmin(admin)
+	identities.WithClientUpdates(distribution.Updates)
 	rules.Register(admin)
 	skills.RegisterAdmin(admin)
 	connectors.RegisterAdmin(admin)
@@ -395,6 +399,7 @@ func newApplicationHandlerWithMembers(ctx context.Context, logger *slog.Logger, 
 
 	router.Use(web.New(logger).Middleware)
 	router.Use(relay.PreviewGuard(cfg.RuntimePreviewOriginTemplate))
+	distribution.RegisterPublic(router)
 	requireResource := func(next http.Handler) http.Handler {
 		return identities.RequireAgent(identity.RequireAccountResources(next))
 	}

@@ -36,6 +36,11 @@ type publicBranding struct {
 	HasCommercialLicense bool   `json:"has_commercial_license"`
 }
 
+func (s *Service) WithClientUpdates(read func(context.Context) (any, error)) *Service {
+	s.clientUpdates = read
+	return s
+}
+
 func (s *Service) branding(w http.ResponseWriter, r *http.Request) {
 	branding := publicBranding{
 		WorkspaceName: defaultWorkspaceName,
@@ -73,6 +78,18 @@ func (s *Service) branding(w http.ResponseWriter, r *http.Request) {
 		} else {
 			branding.HasCommercialLicense = licensed
 		}
+	}
+	if s.clientUpdates != nil {
+		updates, err := s.clientUpdates(r.Context())
+		if err != nil {
+			writeError(r.Context(), w, http.StatusServiceUnavailable, "service_unavailable", "读取更新源失败")
+			return
+		}
+		writeJSON(r.Context(), w, http.StatusOK, struct {
+			publicBranding
+			Updates any `json:"client_updates"`
+		}{branding, updates})
+		return
 	}
 	writeJSON(r.Context(), w, http.StatusOK, branding)
 }

@@ -6,6 +6,7 @@ import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 import { TABLE_DATE_TIME_OPTIONS } from "@/lib/date-time"
 import type { ImportResult } from "@/lib/design-import"
 import { uploadBase, type ResourceUpload } from "@/lib/resource-upload"
+import { ClientDistributionDialog } from "@/components/client-distribution-dialog"
 import { ResourceImportDialog } from "@/components/resource-import-dialog"
 import { TablePagination } from "@/components/table-pagination"
 import { TableLoading } from "@/components/table-loading"
@@ -57,7 +58,7 @@ export function ResourceImportsPage() {
   useEffect(() => {
     const controller = new AbortController()
     void api<{ items: ResourceUpload[] }>(uploadBase, { signal: controller.signal })
-      .then(({ items }) => { if (!controller.signal.aborted) { setPending(items); setPendingError("") } })
+      .then(({ items }) => { if (!controller.signal.aborted) { setPending(items.filter(item => item.purpose !== "client")); setPendingError("") } })
       .catch((reason: unknown) => { if (!controller.signal.aborted) setPendingError(uiError(reason, "importUi.pendingFailed")) })
     return () => controller.abort()
   }, [refresh])
@@ -108,6 +109,7 @@ export function ResourceImportsPage() {
               </DialogContent>
             </Dialog>
             <div className="ms-auto flex items-center gap-2">
+              <ClientDistributionDialog />
               <Button size="sm" variant="outline" disabled={historyLoading} onClick={() => setRefresh((value) => value + 1)}>{t("statistics.refresh")}</Button>
               <Button type="button" onClick={() => setDialog({ upload: null })}>{t("importUi.title")}</Button>
             </div>
