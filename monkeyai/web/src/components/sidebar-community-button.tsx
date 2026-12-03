@@ -3,7 +3,6 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { useEffect, useId, useRef, useState, type PointerEvent } from "react"
 import { useTranslation } from "react-i18next"
 
-import discordQRCode from "@/assets/discord-invite.png"
 import communityQRCode from "@/assets/wecom-community-qr.png"
 import {
   Popover,
@@ -13,54 +12,31 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+
+const communityButtonClassName =
+  "inline-flex h-8 w-full cursor-pointer items-center justify-center gap-1 rounded-md border border-sidebar-border bg-transparent px-2.5 text-sm text-sidebar-foreground outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
 
 export function SidebarCommunityButton() {
-  const { t, i18n } = useTranslation()
+  const { i18n } = useTranslation()
   const language = i18n.resolvedLanguage ?? i18n.language
-  if (language === "zh-CN" || language === "zh-TW") {
-    return <WeChatCommunityButton />
-  }
+
+  if (language.split("-")[0] === "zh") return <WeChatCommunityButton />
 
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <a
-            href="https://discord.gg/2pPmuyr4pP"
-            target="_blank"
-            rel="noopener noreferrer"
-          />
-        }
-        className="inline-flex min-h-8 w-full items-center justify-center gap-1 rounded-md border border-sidebar-border px-2.5 py-1 text-center text-sm text-sidebar-foreground outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring"
-      >
-        <HugeiconsIcon
-          icon={DiscordIcon}
-          className="size-4 shrink-0"
-          strokeWidth={2}
-          aria-hidden="true"
-        />
-        {t("navigation.community")}
-      </TooltipTrigger>
-      <TooltipContent
-        sideOffset={8}
-        className="w-60 max-w-[calc(100vw-2rem)] flex-col gap-3 bg-popover p-4 text-center text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 [&>[data-side]]:hidden"
-      >
-        <div className="flex flex-col gap-1">
-          <span className="font-medium">Discord</span>
-          <span className="text-muted-foreground">
-            {t("navigation.communityHint")}
-          </span>
-        </div>
-        <img
-          src={discordQRCode}
-          width={370}
-          height={370}
-          alt=""
-          className="block h-auto w-full rounded-sm bg-white"
-        />
-      </TooltipContent>
-    </Tooltip>
+    <a
+      href="https://discord.gg/2pPmuyr4pP"
+      target="_blank"
+      rel="noopener noreferrer"
+      className={communityButtonClassName}
+    >
+      <HugeiconsIcon
+        icon={DiscordIcon}
+        className="size-4 shrink-0"
+        strokeWidth={2}
+        aria-hidden="true"
+      />
+      Discord
+    </a>
   )
 }
 
@@ -106,7 +82,7 @@ function WeChatCommunityButton() {
         id={triggerId}
         onPointerEnter={handlePointerEnter}
         onPointerLeave={handlePointerLeave}
-        className="inline-flex h-8 w-full cursor-pointer items-center justify-center gap-1 rounded-md border border-sidebar-border bg-transparent px-2.5 text-sm text-sidebar-foreground outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+        className={communityButtonClassName}
       >
         <HugeiconsIcon
           icon={WechatIcon}
@@ -114,7 +90,7 @@ function WeChatCommunityButton() {
           strokeWidth={2}
           aria-hidden="true"
         />
-        {t("navigation.community")}
+        {t("navigation.wechatCommunity")}
       </PopoverTrigger>
       <PopoverContent
         side="top"
@@ -127,9 +103,9 @@ function WeChatCommunityButton() {
         className="w-60 max-w-[calc(100vw-2rem)] gap-3 text-center"
       >
         <PopoverHeader>
-          <PopoverTitle>{t("navigation.community")}</PopoverTitle>
+          <PopoverTitle>{t("navigation.wechatCommunity")}</PopoverTitle>
           <PopoverDescription>
-            {t("navigation.communityHint")}
+            {t("navigation.wechatCommunityHint")}
           </PopoverDescription>
         </PopoverHeader>
         <img
