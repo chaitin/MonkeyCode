@@ -86,6 +86,10 @@ type snapshotItem struct {
 }
 
 type turnInput struct {
+	UsageCoverage         []string          `json:"usage_covered_types,omitempty"`
+	ResourceUsage         []turnResource    `json:"resource_usage,omitempty"`
+	ExpertID              json.RawMessage   `json:"expert_id,omitempty"`
+	CoveredTypes          []string          `json:"snapshot_covered_types,omitempty"`
 	TurnIndex             int32             `json:"turn_index"`
 	FactsVersion          *int32            `json:"facts_version"`
 	InputSeq              int64             `json:"input_seq"`

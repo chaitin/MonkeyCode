@@ -1,4 +1,5 @@
 import { useRef } from "react"
+import { formatChartCount } from "@/lib/statistics"
 import { useNavigate } from "react-router-dom"
 import { useTranslation } from "react-i18next"
 import { format } from "date-fns"
@@ -34,12 +35,11 @@ export function MemberActivityHeatmap({
   const gridRef = useRef<HTMLDivElement>(null)
   const { start, end, cells, weekCount } = memberActivityYear(until)
   const counts = new Map(days.map((day) => [day.date, day.conversations]))
-  const number = new Intl.NumberFormat(i18n.language)
   const total = cells.reduce(
     (sum, date) => sum + (date ? (counts.get(date) ?? 0) : 0),
     0
   )
-  const title = t(`${key}.activity.total`, { count: number.format(total) })
+  const title = t(`${key}.activity.total`, { count: formatChartCount(total) })
   const fullDate = new Intl.DateTimeFormat(i18n.language, {
     year: "numeric",
     month: "long",
@@ -148,13 +148,13 @@ export function MemberActivityHeatmap({
                     .format(new Date(`${date}T12:00:00+08:00`))
                     .replace(/(\d)([年月日])/g, "$1 $2 ")
                     .trim(),
-                  count: number.format(count),
+                  count: formatChartCount(count),
                 })
                 return (
                   <Tooltip key={date}>
                     <TooltipTrigger
                       render={<button type="button" />}
-                      className="relative h-2.5 min-w-0 cursor-pointer overflow-hidden rounded-[2px] bg-muted outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1"
+                      className="relative h-2.5 min-w-0 cursor-pointer overflow-hidden rounded-[2px] bg-muted outline-none focus-visible:ring-2 focus-visible:ring-[var(--stat-active)] focus-visible:ring-offset-1"
                       data-date={date}
                       data-index={index}
                       data-conversations={count}
@@ -172,7 +172,7 @@ export function MemberActivityHeatmap({
                     >
                       <span
                         aria-hidden="true"
-                        className="absolute inset-0 bg-emerald-500"
+                        className="absolute inset-0 bg-[var(--stat-active)]"
                         style={{ opacity: memberActivityOpacity(count) }}
                       />
                     </TooltipTrigger>

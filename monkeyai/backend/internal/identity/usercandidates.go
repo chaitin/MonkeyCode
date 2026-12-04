@@ -32,6 +32,16 @@ func (s *Service) userCandidates(w http.ResponseWriter, r *http.Request, q url.V
 			return
 		}
 	}
+	s.writeCandidates(w, r, q, scope)
+}
+
+func (s *Service) ScopedCandidates(w http.ResponseWriter, r *http.Request, scope memberscope.Scope) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	s.writeCandidates(w, r, r.URL.Query(), scope)
+}
+
+func (s *Service) writeCandidates(w http.ResponseWriter, r *http.Request, q url.Values, scope memberscope.Scope) {
+	badRequest := func(message string) { writeError(r.Context(), w, http.StatusBadRequest, "invalid_input", message) }
 	includeDeleted := false
 	if q.Has("include_deleted") {
 		switch q.Get("include_deleted") {

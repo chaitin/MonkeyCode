@@ -1767,7 +1767,7 @@ export const zhCN = {
         },
       },
       resourceAnalysis: {
-        title: "AI 行为",
+        title: "资源",
         description: "查看资源开启与使用统计。",
       },
       clientAnalysis: {

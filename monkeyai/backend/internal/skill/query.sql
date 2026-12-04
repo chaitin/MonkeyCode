@@ -48,6 +48,7 @@ FROM
     skills t
 WHERE
     id = $1
+    AND t.origin <> 'builtin'
     AND deleted_at IS NULL;
 
 -- name: GetResource :one
@@ -57,6 +58,7 @@ FROM
     skills t
 WHERE
     id = $1
+    AND t.origin <> 'builtin'
     AND deleted_at IS NULL;
 
 -- name: LockResource :one
@@ -66,6 +68,7 @@ FROM
     skills t
 WHERE
     id = $1
+    AND t.origin <> 'builtin'
     AND deleted_at IS NULL
 FOR UPDATE;
 
@@ -76,6 +79,7 @@ FROM
     skills t
 WHERE
     deleted_at IS NULL
+    AND t.origin <> 'builtin'
 ORDER BY
     lower(name),
     id;
@@ -87,6 +91,7 @@ FROM
     skills t
 WHERE
     deleted_at IS NULL
+    AND t.origin <> 'builtin'
     AND (sqlc.arg(filter)::jsonb ->> 'ownership' = ''
         OR t.ownership_type = sqlc.arg(filter)::jsonb ->> 'ownership')
     AND (strpos(lower(name), lower(sqlc.arg(filter)::jsonb ->> 'search')) > 0

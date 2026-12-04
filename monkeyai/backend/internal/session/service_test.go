@@ -430,6 +430,7 @@ func TestTurnTextDatabase(t *testing.T) {
 	for _, tt := range []struct {
 		name      string
 		input     resource.Object
+		stats     bool
 		fields    resource.Object
 		wantText  *string
 		truncated bool
@@ -442,11 +443,17 @@ func TestTurnTextDatabase(t *testing.T) {
 			wantText: &text, truncated: true, wantTitle: stringPtr("本轮标题"), source: stringPtr("agent"),
 		},
 		{name: "旧客户端"},
+		{name: "统计策略仍接受旧客户端正文", stats: true, input: resource.Object{"text": "本轮不应保存", "text_truncated": true}, fields: resource.Object{"title": "本轮标题", "title_source": "agent"}},
 		{name: "显式空值", input: resource.Object{"text": nil}, fields: resource.Object{"title": nil, "title_source": nil}},
 		{name: "未截断正文", input: resource.Object{"text": "正文"}, wantText: stringPtr("正文")},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			s, identities, _, token := sessionDBFixture(t)
+			policy := &indexSettings{enabled: true, level: "full"}
+			if tt.stats {
+				policy.level = "stats"
+			}
+			s.WithReportingSettings(policy)
 			sessionID, machineID := resource.ID(), resource.ID()
 			router := chi.NewRouter()
 			router.Use(identities.RequireAgent)
@@ -515,6 +522,11 @@ func TestTurnTextDatabase(t *testing.T) {
 			if truncated != tt.truncated {
 				t.Fatalf("截断标记不一致: got=%v want=%v", truncated, tt.truncated)
 			}
+			var contents int
+			if err := s.pool.QueryRow(t.Context(), "SELECT count(*) FROM session_turn_content WHERE session_id=$1", sessionID).Scan(&contents); err != nil || (contents > 0) != (tt.wantTitle != nil || tt.wantText != nil) {
+				t.Fatalf("正文投影不一致：%d %v", contents, err)
+			}
+			policy.level = "full"
 			out = send(http.MethodPost, path+"?after_turn=1", batch)
 			if out["accepted"] != float64(0) || out["duplicates"] != float64(1) {
 				t.Fatalf("轮次重试不幂等: %v", out)
@@ -537,6 +549,7 @@ func testSessionReportingDatabase(t *testing.T, monthly bool) {
 	if monthly {
 		turnCutover(t, s)
 	}
+	s.WithReportingSettings(&indexSettings{enabled: true, level: "full"})
 	ctx := t.Context()
 	sessionID, machineID, otherMachine := resource.ID(), resource.ID(), resource.ID()
 	groupID := resource.ID()

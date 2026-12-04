@@ -122,6 +122,7 @@ SELECT jsonb_build_object(
 )
 FROM skills t
 WHERE t.deleted_at IS NULL
+    AND t.origin <> 'builtin'
     AND (sqlc.arg(all_resources)::boolean
         OR t.id::text = ANY(sqlc.arg(resource_ids)::text[]));
 
@@ -141,6 +142,7 @@ SELECT jsonb_build_object(
 )
 FROM experts t
 WHERE t.deleted_at IS NULL
+    AND t.origin <> 'builtin'
     AND (sqlc.arg(all_resources)::boolean
         OR t.id::text = ANY(sqlc.arg(resource_ids)::text[]));
 
@@ -234,6 +236,7 @@ WITH candidates AS (
     SELECT id, ownership_type, owner_user_id, name, description, name_i18n, description_i18n, enabled
     FROM skills
     WHERE sqlc.arg(resource_type)::text = 'skill' AND deleted_at IS NULL
+        AND origin <> 'builtin'
 ), matching AS (
     SELECT c.id
     FROM candidates c
@@ -275,6 +278,7 @@ WITH candidates AS (
     SELECT id, ownership_type, owner_user_id, name, description, name_i18n, description_i18n, enabled
     FROM experts
     WHERE sqlc.arg(resource_type)::text = 'expert' AND deleted_at IS NULL
+        AND origin <> 'builtin'
 ), matching AS (
     SELECT c.id
     FROM candidates c

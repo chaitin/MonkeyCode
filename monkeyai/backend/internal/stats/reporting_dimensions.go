@@ -75,8 +75,20 @@ func (s *Service) reportingResources(w http.ResponseWriter, r *http.Request, sco
 	}
 	s.reportingRead(false, 500, func(ctx context.Context, tx pgx.Tx, f reportingFilter) (resource.Object, error) {
 		f.userQuery, f.resourceKind = userQuery, kind
+		if f.groupID != "" && scope.Viewer() != "" {
+			var allowed bool
+			if err := tx.QueryRow(ctx, visibleGroups+` SELECT EXISTS(SELECT 1 FROM visible WHERE id=$3::uuid)`, false, scope.Viewer(), f.groupID).Scan(&allowed); err != nil {
+				return nil, err
+			}
+			if !allowed {
+				return nil, resource.NotFound
+			}
+		}
 		// Reject cursors issued before resources were grouped by user.
 		f.fingerprint += ":resource-users-v1"
+		if scope.Group() != "" {
+			f.fingerprint += ":" + scope.Group()
+		}
 		if viewer := scope.Viewer(); viewer != "" {
 			f.fingerprint += ":" + viewer
 		}

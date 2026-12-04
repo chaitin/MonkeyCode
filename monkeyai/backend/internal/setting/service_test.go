@@ -140,8 +140,8 @@ func TestSessionReportingSwitchRequiresExplicitBoolean(t *testing.T) {
 		t.Fatal(err)
 	}
 	config, err := service.AgentConfig(t.Context())
-	if err != nil || string(config.Settings["session_reporting"]) != `{"enabled":true,"level":"stats"}` {
-		t.Fatalf("一期只能向客户端下发 stats: %s %v", config.Settings["session_reporting"], err)
+	if err != nil || string(config.Settings["session_reporting"]) != `{"enabled":true,"level":"full","facts_version":2}` {
+		t.Fatalf("客户端应收到配置的采集级别: %s %v", config.Settings["session_reporting"], err)
 	}
 }
 

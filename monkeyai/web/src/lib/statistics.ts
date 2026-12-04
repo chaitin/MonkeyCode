@@ -1,3 +1,24 @@
+const units = ["", "K", "M", "B"]
+const chartNumbers = new Intl.NumberFormat(undefined, {maximumFractionDigits: 1})
+export const formatChartCount = (value: number) => formatStatCount(value, chartNumbers)
+export function statCountScale(value: number) {
+  let unit = 0
+  while (unit < units.length - 1 && Math.abs(value) >= 1000) {
+    value /= 1000
+    unit++
+  }
+  if (unit < 3 && Math.abs(value) >= 999.95) {
+    value /= 1000
+    unit++
+  }
+  return { divisor: 1000 ** unit, unit: units[unit] }
+}
+
+export function formatStatCount(value: number, formatter: Intl.NumberFormat) {
+  const scale = statCountScale(value)
+  return formatter.format(value / scale.divisor) + scale.unit
+}
+
 export type MessageModelUsage = {
   id: string | null
   name: string | null
@@ -29,6 +50,17 @@ export type ModelOverview = {
     model_success_rate: number | null
   }
   message_distribution: ModelMessageDistribution
+  message_distributions: Record<string, ModelMessageDistribution>
+  hours: ModelOverview["days"]
+  previous_usage: Record<
+    string,
+    {
+      model_calls: number | null
+      input_tokens: number | null
+      output_tokens: number | null
+      credits: string | null
+    }
+  >
   days: {
     date: string
     model_calls: number
@@ -48,6 +80,12 @@ export const sessionOutcomes = [
 export type SessionOutcome = (typeof sessionOutcomes)[number]
 
 export type SessionOverview = {
+  previous_activity: Record<
+    string,
+    { new_sessions: number; active_sessions: number; messages: number } | null
+  >
+  hours: SessionOverview["days"]
+  active_by_range: Record<string, number>
   timezone: "Asia/Shanghai"
   generated_at: string
   total_sessions: number
@@ -91,6 +129,13 @@ export type MemberMessageDepth = {
 }
 
 export type MemberOverview = {
+  previous_activity?: {
+    new_members: number | null
+    active_members: number | null
+    active_sessions: number | null
+    messages: number | null
+  }
+  selected_active: number
   message_depth: MemberMessageDepth
   total_members: number
   last_7d: { active_members: number }
@@ -103,6 +148,7 @@ export type MemberOverview = {
 }
 
 export type MemberAnalysis = {
+  token_trend: { date: string; input_tokens: number; output_tokens: number }[]
   timezone: "Asia/Shanghai"
   generated_at: string
   member: {

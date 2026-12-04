@@ -192,6 +192,7 @@ SELECT jsonb_build_object(
 )
 FROM experts t
 WHERE t.deleted_at IS NULL
+    AND t.origin <> 'builtin'
     AND ($2::boolean
         OR t.id::text = ANY($3::text[]))
 `
@@ -227,6 +228,7 @@ WITH candidates AS (
     SELECT id, ownership_type, owner_user_id, name, description, name_i18n, description_i18n, enabled
     FROM experts
     WHERE $3::text = 'expert' AND deleted_at IS NULL
+        AND origin <> 'builtin'
 ), matching AS (
     SELECT c.id
     FROM candidates c
@@ -534,6 +536,7 @@ SELECT jsonb_build_object(
 )
 FROM skills t
 WHERE t.deleted_at IS NULL
+    AND t.origin <> 'builtin'
     AND ($1::boolean
         OR t.id::text = ANY($2::text[]))
 `
@@ -568,6 +571,7 @@ WITH candidates AS (
     SELECT id, ownership_type, owner_user_id, name, description, name_i18n, description_i18n, enabled
     FROM skills
     WHERE $3::text = 'skill' AND deleted_at IS NULL
+        AND origin <> 'builtin'
 ), matching AS (
     SELECT c.id
     FROM candidates c

@@ -1,6 +1,7 @@
 import { createElement, useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
+import { useGroupPath } from "@/components/statistics-group"
 import { useAppToast } from "@/components/animated-toast-provider"
 import { LocalizedMessage } from "@/components/localized-message"
 import { api } from "@/lib/api"
@@ -8,11 +9,15 @@ import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 import { requestErrorToast } from "@/lib/request-error-toast"
 
 export function useStatistics<T>(
-  path: string,
+  basePath: string,
   interval = 0,
-  { retryAction = true }: { retryAction?: boolean } = {}
+  {
+    retryAction = true,
+    enabled = true,
+  }: { retryAction?: boolean; enabled?: boolean } = {}
 ) {
   const { t } = useTranslation()
+  const path = useGroupPath(basePath)
   const { showToast } = useAppToast()
   const [revision, setRevision] = useState(0)
   const [result, setResult] = useState<{
@@ -28,6 +33,7 @@ export function useStatistics<T>(
   }, [])
 
   useEffect(() => {
+    if (!enabled) return
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     async function load() {
@@ -68,7 +74,7 @@ export function useStatistics<T>(
       controller.abort()
       clearTimeout(timer)
     }
-  }, [path, revision, interval, reload, showToast, retryAction])
+  }, [path, revision, interval, reload, showToast, retryAction, enabled])
 
   const current =
     result?.path === path && result.revision === revision ? result : undefined

@@ -1,10 +1,7 @@
+import { StatSkeleton } from "@/components/statistics-skeleton"
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { useSearchParams } from "react-router-dom"
-import {
-  FilterHorizontalIcon,
-  Loading03Icon,
-  Search02Icon,
-} from "@hugeicons/core-free-icons"
+import { FilterHorizontalIcon, Search02Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { addDays } from "date-fns"
 import { useTranslation } from "react-i18next"
@@ -13,10 +10,13 @@ import { LocalizedMessage } from "@/components/localized-message"
 import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 import { requestErrorToast } from "@/lib/request-error-toast"
 import { AccountDialog } from "@/components/billing/account-dialog"
+import {
+  StatisticsGroupSelect,
+  useGroupPath,
+} from "@/components/statistics-group"
 import { ClientDistributionCards } from "@/components/client-distribution-cards"
 import { DatePickerField } from "@/components/date-picker-field"
 import { TablePagination } from "@/components/table-pagination"
-import { TableLoading } from "@/components/table-loading"
 import { TableLoadError } from "@/components/table-load-error"
 import { UserAvatar } from "@/components/user-avatar"
 import { Button } from "@/components/ui/button"
@@ -183,8 +183,10 @@ export function ClientAnalysisPage() {
     draft.until && !Number.isNaN(Date.parse(draft.until))
       ? startOfLocalDay(new Date(new Date(draft.until).getTime() - 1))
       : undefined
-  const path = `${devicePaths.list}?${query}&page=${page}&page_size=${pageSize}`
-  const overviewPath = `${devicePaths.overview}?${query}`
+  const path = useGroupPath(
+    `${devicePaths.list}?${query}&page=${page}&page_size=${pageSize}`
+  )
+  const overviewPath = useGroupPath(`${devicePaths.overview}?${query}`)
   const overviewKey = `${overviewPath}:${revision}:${overviewRetry}`
   const overviewLoading = overviewResponse?.key !== overviewKey
   const overview = overviewLoading ? undefined : overviewResponse.data
@@ -355,7 +357,7 @@ export function ClientAnalysisPage() {
   }
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col gap-4 p-4 pt-px lg:h-[calc(100vh-5rem)] lg:flex-none lg:overflow-hidden">
+    <section className="flex w-full min-w-0 min-h-0 flex-1 flex-col gap-4 p-4 pt-px sm:px-6 lg:h-[calc(100vh-5rem)] lg:flex-none lg:overflow-hidden">
       <ClientDistributionCards
         data={overview}
         loading={overviewLoading}
@@ -504,6 +506,7 @@ export function ClientAnalysisPage() {
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
+            <StatisticsGroupSelect />
             {visibleFields.has("last_active_at") && (
               <>
                 <DatePickerField
@@ -581,15 +584,7 @@ export function ClientAnalysisPage() {
               type="submit"
               disabled={loading || searchBusy || overviewLoading}
             >
-              <HugeiconsIcon
-                icon={searchBusy ? Loading03Icon : Search02Icon}
-                data-icon="inline-start"
-                className={
-                  searchBusy
-                    ? "animate-spin motion-reduce:animate-none"
-                    : undefined
-                }
-              />
+              <HugeiconsIcon icon={Search02Icon} data-icon="inline-start" />
               {t("pages.operationLogs.filters.search")}
             </Button>
             <DropdownMenu>
@@ -685,7 +680,7 @@ export function ClientAnalysisPage() {
                       className="h-full text-center text-muted-foreground"
                     >
                       {loading ? (
-                        <TableLoading />
+                        <StatSkeleton shape="rows" className="px-4" />
                       ) : error ? (
                         <TableLoadError
                           error={error}

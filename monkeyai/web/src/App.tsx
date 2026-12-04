@@ -42,7 +42,7 @@ import { RulesPage } from "@/pages/admin/rules-page"
 import { ResourceImportsPage } from "@/pages/admin/resource-imports-page"
 import { SkillsPage } from "@/pages/admin/skills-page"
 import { TaskHistoryPage } from "@/pages/admin/task-history-page"
-import { ResourceAnalysisPage } from "@/pages/admin/resource-analysis-page"
+import { ResourcePanel as ResourceAnalysisPage } from "@/pages/admin/resource-panel"
 import { SessionDetailPage } from "@/pages/admin/session-detail-page"
 import { ToolsPage } from "@/pages/admin/tools-page"
 
