@@ -1188,8 +1188,6 @@ export const zhCN = {
     light: "明亮模式",
     dark: "暗夜模式",
     system: "跟随系统",
-    "century-blue": "冰川蓝",
-    "textured-gray": "磨砂灰",
   },
   login: {
     sessionFailed: "无法确认登录状态，请重试。",

@@ -1176,8 +1176,6 @@ export const frFR = {
     light: "Clair",
     dark: "Sombre",
     system: "Système",
-    "century-blue": "Bleu glacier",
-    "textured-gray": "Gris givré",
   },
   login: {
     "codeSent": "Si cette adresse est admissible, un code sera envoyé. Consultez votre boîte de réception.",

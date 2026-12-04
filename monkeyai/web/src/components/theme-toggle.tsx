@@ -1,10 +1,13 @@
-import { MoonSlowWindIcon, Sun03Icon, SunMoonIcon } from "@hugeicons/core-free-icons"
+import {
+  MoonSlowWindIcon,
+  Sun03Icon,
+  SunMoonIcon,
+} from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import type { ComponentProps } from "react"
 import { useTranslation } from "react-i18next"
 
-import { useTheme } from "@/components/theme-provider"
-import { themes, type Theme } from "@/lib/themes"
+import { useTheme, type Theme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -15,11 +18,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 
-const themeIcons = {
-  light: Sun03Icon,
-  dark: MoonSlowWindIcon,
-  system: SunMoonIcon,
-} satisfies Record<Theme, typeof Sun03Icon>
+const themeOptions = [
+  { value: "light", labelKey: "theme.light", icon: Sun03Icon },
+  { value: "dark", labelKey: "theme.dark", icon: MoonSlowWindIcon },
+  { value: "system", labelKey: "theme.system", icon: SunMoonIcon },
+] satisfies Array<{
+  value: Theme
+  labelKey: "theme.light" | "theme.dark" | "theme.system"
+  icon: typeof Sun03Icon
+}>
 
 type ThemeToggleProps = Pick<ComponentProps<typeof Button>, "variant" | "size">
 
@@ -29,6 +36,8 @@ export function ThemeToggle({
 }: ThemeToggleProps = {}) {
   const { t } = useTranslation()
   const { theme, setTheme } = useTheme()
+  const currentTheme =
+    themeOptions.find((option) => option.value === theme) ?? themeOptions[2]
 
   return (
     <DropdownMenu>
@@ -38,12 +47,12 @@ export function ThemeToggle({
             variant={variant}
             size={size}
             aria-label={t("theme.change", {
-              theme: t(`theme.${theme}`),
+              theme: t(currentTheme.labelKey),
             })}
           />
         }
       >
-        <HugeiconsIcon icon={themeIcons[theme]} strokeWidth={2} />
+        <HugeiconsIcon icon={currentTheme.icon} strokeWidth={2} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-40">
         <DropdownMenuRadioGroup
@@ -51,14 +60,14 @@ export function ThemeToggle({
           onValueChange={(value: Theme) => setTheme(value)}
         >
           <DropdownMenuLabel>{t("theme.label")}</DropdownMenuLabel>
-          {themes.map((value) => (
+          {themeOptions.map((option) => (
             <DropdownMenuRadioItem
-              key={value}
-              value={value}
+              key={option.value}
+              value={option.value}
               closeOnClick
             >
-              <HugeiconsIcon icon={themeIcons[value]} strokeWidth={2} />
-              {t(`theme.${value}`)}
+              <HugeiconsIcon icon={option.icon} strokeWidth={2} />
+              {t(option.labelKey)}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

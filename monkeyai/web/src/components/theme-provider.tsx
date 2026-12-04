@@ -1,7 +1,8 @@
 /* eslint-disable react-refresh/only-export-components */
 import * as React from "react"
 
-import { isTheme, resolveTheme, type Theme } from "@/lib/themes"
+export type Theme = "dark" | "light" | "system"
+type ResolvedTheme = "dark" | "light"
 
 type ThemeProviderProps = {
   children: React.ReactNode
@@ -16,10 +17,27 @@ type ThemeProviderState = {
 }
 
 const COLOR_SCHEME_QUERY = "(prefers-color-scheme: dark)"
+const THEME_VALUES: Theme[] = ["dark", "light", "system"]
 
 const ThemeProviderContext = React.createContext<
   ThemeProviderState | undefined
 >(undefined)
+
+function isTheme(value: string | null): value is Theme {
+  if (value === null) {
+    return false
+  }
+
+  return THEME_VALUES.includes(value as Theme)
+}
+
+function getSystemTheme(): ResolvedTheme {
+  if (window.matchMedia(COLOR_SCHEME_QUERY).matches) {
+    return "dark"
+  }
+
+  return "light"
+}
 
 function disableTransitionsTemporarily() {
   const style = document.createElement("style")
@@ -67,14 +85,14 @@ export function ThemeProvider({
   const applyTheme = React.useCallback(
     (nextTheme: Theme) => {
       const root = document.documentElement
-      const mode = resolveTheme(nextTheme, window.matchMedia(COLOR_SCHEME_QUERY).matches)
+      const resolvedTheme =
+        nextTheme === "system" ? getSystemTheme() : nextTheme
       const restoreTransitions = disableTransitionOnChange
         ? disableTransitionsTemporarily()
         : null
 
       root.classList.remove("light", "dark")
-      root.classList.add(mode)
-      delete root.dataset.theme
+      root.classList.add(resolvedTheme)
 
       if (restoreTransitions) {
         restoreTransitions()
@@ -83,7 +101,7 @@ export function ThemeProvider({
     [disableTransitionOnChange]
   )
 
-  React.useLayoutEffect(() => {
+  React.useEffect(() => {
     applyTheme(theme)
 
     if (theme !== "system") {

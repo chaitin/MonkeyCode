@@ -22,7 +22,6 @@ image: image-admin image-backend image-migrate $(if $(filter true,$(LOCKED_COMPO
 
 image-admin:
 	docker buildx build \
-	  --build-context web-client=./web-client \
 	  --platform $(PLATFORM) \
 	  --tag $(ADMIN_IMAGE) \
 	  --build-arg NGINX_ACME_IMAGE=$(NGINX_ACME_IMAGE) \
@@ -80,7 +79,6 @@ image-nginx push-nginx:
 
 push-admin:
 	docker buildx build \
-	  --build-context web-client=./web-client \
 	  --platform $(PLATFORM) \
 	  --tag $(ADMIN_IMAGE) \
 	  --build-arg NGINX_ACME_IMAGE=$(NGINX_ACME_IMAGE) \
