@@ -1,8 +1,59 @@
 import { useEffect, useState } from "react"
-import { api } from "@/lib/api"
+import { useTranslation } from "react-i18next"
+import { useAppToast } from "@/components/animated-toast-provider"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  FieldSet,
+} from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
+import { Textarea } from "@/components/ui/textarea"
+import { api } from "@/lib/api"
+import { requestErrorToast } from "@/lib/request-error-toast"
+import { uiError, translateMessage, type UiMessage } from "@/lib/ui-message"
 
 const defaults = {
   url: "",
@@ -16,8 +67,24 @@ const defaults = {
   filter: "(&(objectClass=inetOrgPerson)(!(pwdAccountLockedTime=*)))",
   auto_register: false,
 }
-type Config = typeof defaults
-type State = { revision: number; enabled: boolean; config: Config }
+const templates = {
+  openldap: {
+    login_attribute: defaults.login_attribute,
+    id_attribute: defaults.id_attribute,
+    filter: defaults.filter,
+  },
+  ad: {
+    login_attribute: "sAMAccountName",
+    id_attribute: "objectGUID",
+    filter:
+      "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))",
+  },
+}
+const providers = [
+  { value: "openldap", label: "OpenLDAP" },
+  { value: "ad", label: "Active Directory" },
+]
+type State = { revision: number; enabled: boolean; config: typeof defaults }
 type Entry = { subject: string; name: string; email: string }
 type Match = {
   entry: Entry
@@ -27,266 +94,499 @@ type Match = {
   member_email: string
 }
 const endpoint = "/api/admin/v1/ldap"
-const fields: [Exclude<keyof Config, "auto_register" | "ca">, string][] = [
-  ["url", "目录地址（ldaps:// 或强制 StartTLS 的 ldap://）"],
-  ["base", "用户搜索基准 DN"],
-  ["bind_dn", "只读服务账号 DN"],
-  ["login_attribute", "登录名属性"],
-  ["id_attribute", "不可变 ID 属性"],
-  ["name_attribute", "姓名属性"],
-  ["email_attribute", "邮箱属性"],
-  ["filter", "准入条件（须排除停用账号）"],
-]
+const ns = "pages.otherSettings.ldap."
+const oauth = "pages.otherSettings.oauth."
+const post = <T,>(action: string, body: unknown) =>
+  api<T>(endpoint + "/" + action, {
+    method: "POST",
+    body: JSON.stringify(body),
+  })
+
 export function DirectorySettings() {
+  const { t } = useTranslation()
+  const { showToast } = useAppToast()
   const [state, setState] = useState<State | null>(null),
-    [cfg, setCfg] = useState<Config>(defaults),
-    [pass, setPass] = useState(""),
+    [error, setError] = useState<UiMessage | null>(null),
+    [reload, setReload] = useState(0)
+  const [panel, setPanel] = useState<"config" | "bind" | "disable" | null>(
+      null
+    ),
+    [busy, setBusy] = useState(false)
+  const [cfg, setCfg] = useState(defaults),
+    [password, setPassword] = useState(""),
     [sample, setSample] = useState(""),
     [replace, setReplace] = useState(false),
-    [email, setEmail] = useState(""),
+    [tested, setTested] = useState<Entry | null>(null)
+  const [email, setEmail] = useState(""),
     [login, setLogin] = useState(""),
-    [match, setMatch] = useState<Match | null>(null),
-    [message, setMessage] = useState(""),
-    [busy, setBusy] = useState(false)
-  const applyState = (s: State) => {
-    setState(s)
-    setCfg(s.revision ? s.config : defaults)
-    setMatch(null)
-    setPass("")
-    setReplace(false)
-  }
+    [match, setMatch] = useState<Match | null>(null)
   useEffect(() => {
     const controller = new AbortController()
-    void api<State>(endpoint, { signal: controller.signal })
-      .then(applyState)
-      .catch((e: Error) => {
-        if (e.name !== "AbortError") setMessage(e.message)
+    api<State>(endpoint, { signal: controller.signal })
+      .then(setState)
+      .catch((reason) => {
+        if (!controller.signal.aborted)
+          setError(uiError(reason, "webUi.requestFailed"))
       })
     return () => controller.abort()
-  }, [])
-  const send = async (action: string) => {
-    if (busy || !state) return
+  }, [reload])
+  function refresh() {
+    setState(null)
+    setError(null)
+    setReload((n) => n + 1)
+  }
+  function open(next: typeof panel) {
+    if (busy) return
+    setPanel(next)
+    setCfg(state?.revision ? state.config : defaults)
+    setPassword("")
+    setSample("")
+    setReplace(false)
+    setTested(null)
+    setMatch(null)
+    setEmail("")
+    setLogin("")
+  }
+  async function submit(
+    action: "test" | "save" | "disable" | "lookup" | "bind"
+  ) {
+    if (!state || busy || (action === "bind" && !match)) return
     setBusy(true)
-    setMessage("")
     try {
-      const binding = action === "lookup" || action === "bind"
-      const body = binding
-        ? {
-            revision: state.revision,
-            login,
-            email,
-            subject: match?.entry.subject,
-            memberID: match?.member_id,
-          }
-        : action === "disable"
-          ? { revision: state.revision }
-          : {
-              revision: state.revision,
-              config: cfg,
-              password: pass,
-              sample,
-              replace,
-            }
-      const result = await api<Entry | Match>(endpoint + "/" + action, {
-        method: "POST",
-        body: JSON.stringify(body),
+      const revision = state.revision
+      if (action === "test" || action === "save") {
+        const body = { revision, config: cfg, password, sample, replace }
+        if (action === "test") {
+          setTested(null)
+          setTested(await post<Entry>(action, body))
+          return
+        }
+        await post(action, body)
+      } else if (action === "disable") await post(action, { revision })
+      else if (action === "lookup") {
+        setMatch(null)
+        setMatch(await post<Match>(action, { revision, email, login }))
+        return
+      } else
+        await post(action, {
+          revision,
+          email,
+          login,
+          subject: match!.entry.subject,
+          memberID: match!.member_id,
+        })
+      showToast({
+        status: "success",
+        title: t(
+          ns +
+            ({ save: "saved", disable: "disabled", bind: "bound" } as const)[
+              action
+            ]
+        ),
       })
-      if (action === "lookup") {
-        setMatch(result as Match)
-        return
-      }
-      if (action === "test") {
-        const p = result as Entry
-        setMessage("试连成功：" + [p.name, p.email, p.subject].join(" · "))
-        return
-      }
-      applyState(await api<State>(endpoint))
-      setMessage(
-        action === "bind"
-          ? "已绑定，原成员须重新通过企业目录登录。"
-          : action === "disable"
-            ? "已停用目录，并撤销目录成员的会话和授权。"
-            : "配置已启用。"
-      )
-    } catch (e) {
+      setPanel(null)
+      setPassword("")
       setMatch(null)
-      setMessage((e as Error).message)
+      refresh()
+    } catch (reason) {
+      if (action === "bind") setMatch(null)
+      showToast(requestErrorToast(reason))
     } finally {
       setBusy(false)
     }
   }
+  const field = (
+    key:
+      | "url"
+      | "base"
+      | "bind_dn"
+      | "login_attribute"
+      | "id_attribute"
+      | "name_attribute"
+      | "email_attribute"
+      | "filter",
+    label: string,
+    placeholder?: string
+  ) => (
+    <Field key={key}>
+      <FieldLabel htmlFor={"ldap-" + key}>{label}</FieldLabel>
+      <Input
+        id={"ldap-" + key}
+        value={cfg[key]}
+        placeholder={placeholder}
+        required
+        onChange={(e) => {
+          setCfg({ ...cfg, [key]: e.target.value })
+          setTested(null)
+        }}
+      />
+    </Field>
+  )
+  const cancel = (
+    <DialogClose
+      render={<Button type="button" variant="outline" disabled={busy} />}
+    >
+      {t(oauth + "cancel")}
+    </DialogClose>
+  )
   return (
     <Card className="order-1">
       <CardHeader>
-        <CardTitle>企业目录认证（LDAP）</CardTitle>
+        <CardTitle>{t(ns + "title")}</CardTitle>
+        <CardDescription>{t(ns + "description")}</CardDescription>
+        <CardAction>
+          {state && (
+            <Badge variant={state.enabled ? "secondary" : "outline"}>
+              {t(oauth + (state.enabled ? "enabled" : "disabled"))}
+            </Badge>
+          )}
+        </CardAction>
       </CardHeader>
       <CardContent>
-        <details>
-          <summary>
-            配置目录及成员绑定 ·{" "}
-            {state ? (state.enabled ? "已启用" : "未启用") : "未加载"}
-          </summary>
-          <fieldset disabled={busy || !state} className="mt-4 grid gap-4">
-            <p>
-              先用样例账号测试搜索范围。服务账号只需读取权限，企业密码不会保存。
+        {!state ? (
+          error ? (
+            <Alert variant="destructive">
+              <AlertDescription>{translateMessage(t, error)}</AlertDescription>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={refresh}
+              >
+                {t("statistics.retry")}
+              </Button>
+            </Alert>
+          ) : (
+            <p role="status" className="text-sm text-muted-foreground">
+              {t("environmentAdmin.loading")}
             </p>
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                onClick={() =>
-                  setCfg({
-                    ...cfg,
-                    login_attribute: defaults.login_attribute,
-                    id_attribute: defaults.id_attribute,
-                    filter: defaults.filter,
-                  })
-                }
+          )
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            <Dialog
+              open={panel === "config"}
+              onOpenChange={(v) => open(v ? "config" : null)}
+            >
+              <DialogTrigger render={<Button variant="outline" />}>
+                {t("environmentAdmin.configure")}
+              </DialogTrigger>
+              <DialogContent
+                className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-lg"
+                showCloseButton={!busy}
               >
-                OpenLDAP 模板
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() =>
-                  setCfg({
-                    ...cfg,
-                    login_attribute: "sAMAccountName",
-                    id_attribute: "objectGUID",
-                    filter:
-                      "(&(objectCategory=person)(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))",
-                  })
-                }
-              >
-                Active Directory 模板
-              </Button>
-            </div>
-            {fields.map(([k, label]) => (
-              <label key={k}>
-                {label}
-                <Input
-                  value={cfg[k]}
-                  onChange={(e) => setCfg({ ...cfg, [k]: e.target.value })}
-                />
-              </label>
-            ))}
-            <label>
-              企业 CA（PEM，留空使用系统信任库）
-              <textarea
-                className="block w-full rounded border p-2"
-                value={cfg.ca}
-                onChange={(e) => setCfg({ ...cfg, ca: e.target.value })}
-              />
-            </label>
-            <label>
-              服务账号密码
-              <Input
-                type="password"
-                autoComplete="new-password"
-                placeholder="未变更时留空"
-                value={pass}
-                onChange={(e) => setPass(e.target.value)}
-              />
-            </label>
-            <label>
-              样例目录登录名
-              <Input
-                value={sample}
-                onChange={(e) => setSample(e.target.value)}
-              />
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={cfg.auto_register}
-                onChange={(e) =>
-                  setCfg({ ...cfg, auto_register: e.target.checked })
-                }
-              />{" "}
-              允许范围内的新员工首次登录占用席位并建号（同邮箱不自动关联）
-            </label>
-            {state && !state.enabled && state.revision > 0 && (
-              <label>
-                <input
-                  type="checkbox"
-                  checked={replace}
-                  onChange={(e) => setReplace(e.target.checked)}
-                />{" "}
-                替换为不同目录，不继承旧目录身份
-              </label>
-            )}
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={() => void send("test")}>
-                仅测试
-              </Button>
-              <Button onClick={() => void send("save")}>验证并启用</Button>
-              {state?.enabled && (
-                <Button
-                  variant="destructive"
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        "停用后，所有目录成员须重新登录。确定停用？"
-                      )
-                    )
-                      void send("disable")
+                <form
+                  className="flex flex-col gap-6"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    void submit("save")
                   }}
                 >
-                  停用目录
-                </Button>
-              )}
-            </div>
-            {state?.enabled && (
-              <>
-                <h3>将已有成员切换为目录认证</h3>
-                <label>
-                  本地成员邮箱
-                  <Input
-                    type="email"
-                    value={email}
-                    onChange={(e) => {
-                      setEmail(e.target.value)
-                      setMatch(null)
-                    }}
-                  />
-                </label>
-                <label>
-                  目录登录名
-                  <Input
-                    value={login}
-                    onChange={(e) => {
-                      setLogin(e.target.value)
-                      setMatch(null)
-                    }}
-                  />
-                </label>
-                <Button variant="outline" onClick={() => void send("lookup")}>
-                  核对双方身份
-                </Button>
-                {match && (
-                  <div className="space-y-3 rounded border p-3">
-                    <p>
-                      本地：{match.member_name} · {match.member_email} ·{" "}
-                      {match.member_role}
-                    </p>
-                    <p>
-                      目录：{match.entry.name} · {match.entry.email} ·{" "}
-                      {match.entry.subject}
-                    </p>
-                    <p>
-                      请用工号或人事记录确认是同一人。绑定会撤销原会话并关闭原登录方式，保留数据和权限。
-                    </p>
-                    <Button onClick={() => void send("bind")}>
-                      已核实为同一人，确认绑定
+                  <DialogHeader>
+                    <DialogTitle>{t(ns + "title")}</DialogTitle>
+                    <DialogDescription>
+                      {t(ns + "configHint")}
+                    </DialogDescription>
+                  </DialogHeader>
+                  <FieldSet disabled={busy}>
+                    <FieldGroup className="gap-4">
+                      <Field>
+                        <FieldLabel htmlFor="ldap-template">
+                          {t(ns + "template")}
+                        </FieldLabel>
+                        <Select
+                          items={providers}
+                          value={
+                            cfg.id_attribute.toLowerCase() === "objectguid"
+                              ? "ad"
+                              : "openldap"
+                          }
+                          disabled={busy}
+                          onValueChange={(v) => {
+                            if (v === "ad" || v === "openldap") {
+                              setCfg({ ...cfg, ...templates[v] })
+                              setTested(null)
+                            }
+                          }}
+                        >
+                          <SelectTrigger id="ldap-template">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {providers.map((p) => (
+                              <SelectItem key={p.value} value={p.value}>
+                                {p.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                      {field(
+                        "url",
+                        t(ns + "url"),
+                        "ldaps://ldap.example.org:636"
+                      )}
+                      {field("base", "Base DN", "ou=people,dc=example,dc=org")}
+                      {field(
+                        "bind_dn",
+                        "Bind DN",
+                        "cn=readonly,dc=example,dc=org"
+                      )}
+                      <Field>
+                        <FieldLabel htmlFor="ldap-secret">
+                          {t(ns + "password")}
+                        </FieldLabel>
+                        <Input
+                          id="ldap-secret"
+                          type="password"
+                          autoComplete="new-password"
+                          required={!state.revision || replace}
+                          placeholder={
+                            state.revision
+                              ? t(oauth + "secretUpdatePlaceholder")
+                              : undefined
+                          }
+                          value={password}
+                          onChange={(e) => {
+                            setPassword(e.target.value)
+                            setTested(null)
+                          }}
+                        />
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor="ldap-ca">
+                          {t(ns + "ca")}
+                        </FieldLabel>
+                        <Textarea
+                          id="ldap-ca"
+                          dir="ltr"
+                          aria-describedby="ldap-ca-hint"
+                          value={cfg.ca}
+                          onChange={(e) => {
+                            setCfg({ ...cfg, ca: e.target.value })
+                            setTested(null)
+                          }}
+                        />
+                        <FieldDescription id="ldap-ca-hint">
+                          {t(ns + "caHint")}
+                        </FieldDescription>
+                      </Field>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        {field("login_attribute", t(oauth + "usernameField"))}
+                        {field("id_attribute", t(oauth + "idField"))}
+                        {field("name_attribute", t(ns + "nameField"))}
+                        {field("email_attribute", t(oauth + "emailField"))}
+                      </div>
+                      {field("filter", t(ns + "filter"))}
+                      <Field>
+                        <FieldLabel htmlFor="ldap-sample">
+                          {t(ns + "sample")}
+                        </FieldLabel>
+                        <Input
+                          id="ldap-sample"
+                          required
+                          value={sample}
+                          onChange={(e) => {
+                            setSample(e.target.value)
+                            setTested(null)
+                          }}
+                        />
+                      </Field>
+                      <Field orientation="horizontal">
+                        <FieldContent>
+                          <FieldLabel htmlFor="ldap-auto">
+                            {t(
+                              "pages.otherSettings.loginMethods.autoRegisterMissingUsers"
+                            )}
+                          </FieldLabel>
+                          <FieldDescription id="ldap-auto-hint">
+                            {t(ns + "autoHint")}
+                          </FieldDescription>
+                        </FieldContent>
+                        <Switch
+                          id="ldap-auto"
+                          aria-describedby="ldap-auto-hint"
+                          disabled={busy}
+                          checked={cfg.auto_register}
+                          onCheckedChange={(v) =>
+                            setCfg({ ...cfg, auto_register: v })
+                          }
+                        />
+                      </Field>
+                      {!state.enabled && state.revision > 0 && (
+                        <Field orientation="horizontal">
+                          <FieldLabel htmlFor="ldap-replace">
+                            {t(ns + "replace")}
+                          </FieldLabel>
+                          <Switch
+                            id="ldap-replace"
+                            disabled={busy}
+                            checked={replace}
+                            onCheckedChange={(v) => {
+                              setReplace(v)
+                              setTested(null)
+                            }}
+                          />
+                        </Field>
+                      )}
+                    </FieldGroup>
+                  </FieldSet>
+                  {tested && (
+                    <Alert role="status">
+                      <AlertTitle>{t(ns + "tested")}</AlertTitle>
+                      <AlertDescription className="break-all">
+                        {[tested.name, tested.email, tested.subject].join(
+                          " · "
+                        )}
+                      </AlertDescription>
+                    </Alert>
+                  )}
+                  <DialogFooter>
+                    {cancel}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={(e) => {
+                        if (e.currentTarget.form?.reportValidity())
+                          void submit("test")
+                      }}
+                    >
+                      {t(ns + "test")}
                     </Button>
-                  </div>
-                )}
+                    <Button type="submit" disabled={busy}>
+                      {t(ns + "save")}
+                    </Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
+            {state.enabled && (
+              <>
+                <Dialog
+                  open={panel === "bind"}
+                  onOpenChange={(v) => open(v ? "bind" : null)}
+                >
+                  <DialogTrigger render={<Button variant="outline" />}>
+                    {t(ns + "bind")}
+                  </DialogTrigger>
+                  <DialogContent
+                    showCloseButton={!busy}
+                    className="max-h-[calc(100vh-2rem)] overflow-y-auto"
+                  >
+                    <form
+                      className="flex flex-col gap-6"
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        void submit("lookup")
+                      }}
+                    >
+                      <DialogHeader>
+                        <DialogTitle>{t(ns + "bind")}</DialogTitle>
+                        <DialogDescription>
+                          {t(ns + "bindHint")}
+                        </DialogDescription>
+                      </DialogHeader>
+                      <FieldGroup>
+                        <Field>
+                          <FieldLabel htmlFor="ldap-member">
+                            {t(ns + "memberEmail")}
+                          </FieldLabel>
+                          <Input
+                            id="ldap-member"
+                            type="email"
+                            required
+                            disabled={busy}
+                            value={email}
+                            onChange={(e) => {
+                              setEmail(e.target.value)
+                              setMatch(null)
+                            }}
+                          />
+                        </Field>
+                        <Field>
+                          <FieldLabel htmlFor="ldap-login">
+                            {t(ns + "login")}
+                          </FieldLabel>
+                          <Input
+                            id="ldap-login"
+                            required
+                            disabled={busy}
+                            value={login}
+                            onChange={(e) => {
+                              setLogin(e.target.value)
+                              setMatch(null)
+                            }}
+                          />
+                        </Field>
+                      </FieldGroup>
+                      {match && (
+                        <Alert role="status">
+                          <AlertTitle>{t(ns + "lookup")}</AlertTitle>
+                          <AlertDescription className="break-all">
+                            <p>
+                              {t(ns + "memberEmail")}：{match.member_name} ·{" "}
+                              {match.member_email} · {match.member_role}
+                            </p>
+                            <p>
+                              LDAP：{match.entry.name} · {match.entry.email} ·{" "}
+                              {match.entry.subject}
+                            </p>
+                          </AlertDescription>
+                        </Alert>
+                      )}
+                      <DialogFooter>
+                        {cancel}
+                        {match ? (
+                          <Button
+                            key="confirm"
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void submit("bind")}
+                          >
+                            {t(ns + "confirmBind")}
+                          </Button>
+                        ) : (
+                          <Button key="lookup" type="submit" disabled={busy}>
+                            {t(ns + "lookup")}
+                          </Button>
+                        )}
+                      </DialogFooter>
+                    </form>
+                  </DialogContent>
+                </Dialog>
+                <AlertDialog
+                  open={panel === "disable"}
+                  onOpenChange={(v) => open(v ? "disable" : null)}
+                >
+                  <AlertDialogTrigger render={<Button variant="outline" />}>
+                    {t(oauth + "disable")}
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>
+                        {t(oauth + "disableDialogTitle", { name: "LDAP" })}
+                      </AlertDialogTitle>
+                      <AlertDialogDescription>
+                        {t(ns + "disableHint")}
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel disabled={busy}>
+                        {t(oauth + "cancel")}
+                      </AlertDialogCancel>
+                      <AlertDialogAction
+                        variant="destructive"
+                        disabled={busy}
+                        onClick={() => void submit("disable")}
+                      >
+                        {t(oauth + "disable")}
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
               </>
             )}
-          </fieldset>
-        </details>
-        {message && (
-          <p role="status" className="mt-3">
-            {message}
-          </p>
+          </div>
         )}
       </CardContent>
     </Card>
