@@ -66,7 +66,7 @@ func (s *Service) readMCPImage(ctx context.Context, actor string, arguments map[
 	if err != nil {
 		return nil, err
 	}
-	data, mime, err := s.readAsset(ctx, book.String("id"), input.Name)
+	data, mime, err := s.readBookAsset(ctx, book, input.Name)
 	if err != nil {
 		return nil, err
 	}

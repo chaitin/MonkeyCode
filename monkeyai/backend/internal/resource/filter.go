@@ -31,7 +31,7 @@ func NewCatalogFilter(owner, query string) (CatalogFilter, error) {
 func (f CatalogFilter) Matches(ownership, ownerID, userID, name, description string) bool {
 	switch f.Owner {
 	case "team":
-		if ownership != "system" {
+		if ownership != "system" && ownership != "system_expert" {
 			return false
 		}
 	case "mine":
@@ -39,7 +39,7 @@ func (f CatalogFilter) Matches(ownership, ownerID, userID, name, description str
 			return false
 		}
 	case "shared":
-		if ownership != "user" || ownerID == "" || ownerID == userID {
+		if (ownership != "user" && ownership != "expert") || ownerID == "" || ownerID == userID {
 			return false
 		}
 	}

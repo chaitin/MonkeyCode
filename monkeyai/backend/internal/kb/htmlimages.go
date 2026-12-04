@@ -65,6 +65,10 @@ func (s *Service) describeLearningImages(ctx context.Context, document, book res
 			return "", resource.Invalid("知识库图片解析服务不可用")
 		}
 		actor := document.String("created_by_user_id")
+		// 快照中的内嵌图片已经在正文里，不再写入只读知识库。
+		if book.String("snapshot_expert_id") != "" {
+			return s.describeVisionImage(ctx, book.String("owner_user_id"), mime, data)
+		}
 		if _, err := s.storeContentImage(ctx, actor, document.String("kb_id"), book.String("ownership_type") == "system", func() ([]byte, error) { return data, nil }); err != nil {
 			return "", err
 		}

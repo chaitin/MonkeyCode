@@ -24,6 +24,7 @@ FROM
     rules t
 WHERE
     id = $1
+    AND snapshot_expert_id IS NULL
     AND deleted_at IS NULL
 FOR UPDATE;
 
@@ -45,6 +46,7 @@ FROM
     rules t
 WHERE
     deleted_at IS NULL
+    AND snapshot_expert_id IS NULL
     AND (sqlc.arg(filter)::jsonb ->> 'ownership' = ''
         OR t.ownership_type = sqlc.arg(filter)::jsonb ->> 'ownership')
     AND (strpos(lower(name), lower(sqlc.arg(filter)::jsonb ->> 'search')) > 0

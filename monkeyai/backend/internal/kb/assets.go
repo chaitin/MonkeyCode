@@ -59,7 +59,7 @@ func (s *Service) ServeAsset(w http.ResponseWriter, r *http.Request) {
 		s.writeOriginal(w, r, doc, true)
 		return
 	}
-	data, mime, err := s.readAsset(ctx, id, name)
+	data, mime, err := s.readBookAsset(ctx, book, name)
 	if err != nil {
 		resource.Fail(ctx, w, err)
 		return
@@ -71,6 +71,18 @@ func (s *Service) ServeAsset(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	_, _ = w.Write(data)
+}
+
+func (s *Service) readBookAsset(ctx context.Context, book resource.Object, name string) ([]byte, string, error) {
+	id := book.String("id")
+	if book.String("snapshot_expert_id") != "" {
+		namespace, err := sqlc.New(s.store.Pool).SnapshotAssetNamespace(ctx, sqlc.SnapshotAssetNamespaceParams{KbID: id, Name: name})
+		if err != nil {
+			return nil, "", err
+		}
+		id = namespace
+	}
+	return s.readAsset(ctx, id, name)
 }
 
 func (s *Service) readAsset(ctx context.Context, id, name string) ([]byte, string, error) {

@@ -121,6 +121,7 @@ FROM
     connectors t
 WHERE
     id = $1
+    AND snapshot_expert_id IS NULL
     AND deleted_at IS NULL
 FOR UPDATE
 `
@@ -139,6 +140,7 @@ FROM
     connectors t
 WHERE
     deleted_at IS NULL
+    AND snapshot_expert_id IS NULL
     AND ($1::jsonb ->> 'ownership' = ''
         OR t.ownership_type = $1::jsonb ->> 'ownership')
     AND (strpos(lower(name), lower($1::jsonb ->> 'search')) > 0
