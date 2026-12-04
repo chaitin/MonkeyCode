@@ -2875,7 +2875,12 @@ export const zhTW = {
     security: {
       adminTokens: {
         guideTitle: "如何自動化管理",
-        guideDescription: "使用指令碼或 AI 助理呼叫後台 API 前，請先閱讀 <guide>llms.txt</guide>。也可以把這份檔案傳給 AI 助理，告訴它你想完成什麼操作。",
+        guideDescription: "你可以使用 AI Agent 來自動化控制{{productName}}管理後台，參考以下提示詞",
+        agentPrompt: "閱讀 {{origin}}/llms.txt，嚴格參考檔案中的使用規範，幫我完成下面的任務。\n\nAPI Token: {{token}}\n任務：{{task}}",
+        agentPromptTask: "幫我查詢最近七天的使用者活躍情況",
+        copyPrompt: "複製提示詞",
+        promptCopied: "已複製提示詞",
+        promptCopyFailed: "複製失敗，請手動選取提示詞複製。",
         createdBy: "{{name}} 建立",
         expiresRelative: "{{relative}}到期",
         expiresToday: "今天到期",

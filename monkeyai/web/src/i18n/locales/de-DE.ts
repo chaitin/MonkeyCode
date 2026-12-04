@@ -2977,7 +2977,12 @@ export const deDE = {
     security: {
       adminTokens: {
         guideTitle: "Verwaltung automatisieren",
-        guideDescription: "Lesen Sie <guide>llms.txt</guide>, bevor Sie die Admin-API mit einem Skript oder KI-Assistenten aufrufen. Sie können die Datei auch Ihrem KI-Assistenten geben und beschreiben, was Sie tun möchten.",
+        guideDescription: "Sie können die {{productName}}-Verwaltung mit einem KI-Agenten automatisieren. Nutzen Sie dazu den Prompt unten.",
+        agentPrompt: "Lies {{origin}}/llms.txt und befolge die Nutzungsvorgaben in der Datei genau, um die folgende Aufgabe auszuführen.\n\nAPI Token: {{token}}\nAufgabe: {{task}}",
+        agentPromptTask: "Zeige mir die Nutzeraktivität der letzten sieben Tage",
+        copyPrompt: "Prompt kopieren",
+        promptCopied: "Prompt kopiert",
+        promptCopyFailed: "Kopieren fehlgeschlagen. Bitte den Prompt markieren und manuell kopieren.",
         createdBy: "Erstellt von {{name}}",
         expiresRelative: "Läuft {{relative}} ab",
         expiresToday: "Läuft heute ab",

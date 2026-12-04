@@ -2916,7 +2916,12 @@ export const ar = {
     security: {
       adminTokens: {
         guideTitle: "كيفية أتمتة الإدارة",
-        guideDescription: "قبل استدعاء واجهة الإدارة من برنامج نصي أو مساعد ذكاء اصطناعي، اقرأ ملف <guide>llms.txt</guide>. يمكنك أيضًا إرسال هذا الملف إلى مساعد الذكاء الاصطناعي وإخباره بما تريد فعله.",
+        guideDescription: "يمكنك أتمتة لوحة إدارة {{productName}} باستخدام وكيل ذكاء اصطناعي. استخدم الموجّه أدناه.",
+        agentPrompt: "اقرأ {{origin}}/llms.txt واتبع بدقة قواعد الاستخدام الواردة في الملف لإنجاز المهمة أدناه.\n\nAPI Token: {{token}}\nالمهمة: {{task}}",
+        agentPromptTask: "اعرض لي نشاط المستخدمين خلال آخر سبعة أيام",
+        copyPrompt: "نسخ الموجّه",
+        promptCopied: "تم نسخ الموجّه",
+        promptCopyFailed: "تعذّر نسخ الموجّه. حدّده وانسخه يدويًا.",
         createdBy: "أنشأه {{name}}",
         expiresRelative: "تنتهي الصلاحية {{relative}}",
         expiresToday: "تنتهي الصلاحية اليوم",

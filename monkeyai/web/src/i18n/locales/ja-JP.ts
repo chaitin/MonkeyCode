@@ -2936,7 +2936,12 @@ export const jaJP = {
     security: {
       adminTokens: {
         guideTitle: "管理を自動化するには",
-        guideDescription: "スクリプトや AI アシスタントから管理 API を呼び出す前に、<guide>llms.txt</guide> をお読みください。このファイルを AI アシスタントに渡して、行いたい操作を伝えることもできます。",
+        guideDescription: "AI エージェントを使って {{productName}} の管理コンソールを自動化できます。以下のプロンプトを参考にしてください。",
+        agentPrompt: "{{origin}}/llms.txt を読み、ファイル内の利用規範に厳密に従って、次のタスクを実行してください。\n\nAPI Token: {{token}}\nタスク：{{task}}",
+        agentPromptTask: "直近7日間のユーザーアクティビティを調べてください",
+        copyPrompt: "プロンプトをコピー",
+        promptCopied: "プロンプトをコピーしました",
+        promptCopyFailed: "コピーできませんでした。プロンプトを選択して手動でコピーしてください。",
         createdBy: "{{name}} が作成",
         expiresRelative: "{{relative}}に期限切れ",
         expiresToday: "本日で期限切れ",

@@ -3084,7 +3084,12 @@ export const enUS = {
     security: {
       adminTokens: {
         guideTitle: "How to automate",
-        guideDescription: "Before calling the admin API from a script or an AI assistant, read <guide>llms.txt</guide>. You can also share this file with your AI assistant and describe what you want to do.",
+        guideDescription: "You can use an AI agent to automate the {{productName}} admin console. Use the prompt below.",
+        agentPrompt: "Read {{origin}}/llms.txt and strictly follow the usage instructions in the file to complete the task below.\n\nAPI Token: {{token}}\nTask: {{task}}",
+        agentPromptTask: "Show me user activity over the last seven days",
+        copyPrompt: "Copy prompt",
+        promptCopied: "Prompt copied",
+        promptCopyFailed: "Couldn't copy the prompt. Select it and copy manually.",
         createdBy: "Created by {{name}}",
         expiresRelative: "Expires {{relative}}",
         expiresToday: "Expires today",

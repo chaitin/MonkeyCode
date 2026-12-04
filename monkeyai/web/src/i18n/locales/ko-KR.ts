@@ -2919,7 +2919,12 @@ export const koKR = {
     security: {
       adminTokens: {
         guideTitle: "관리 자동화 방법",
-        guideDescription: "스크립트나 AI 도우미로 관리 API를 호출하기 전에 <guide>llms.txt</guide>를 읽어 보세요. 이 파일을 AI 도우미에게 보내고 원하는 작업을 설명해도 됩니다.",
+        guideDescription: "AI 에이전트로 {{productName}} 관리 콘솔을 자동화할 수 있습니다. 아래 프롬프트를 참고하세요.",
+        agentPrompt: "{{origin}}/llms.txt를 읽고 파일의 사용 규정을 엄격히 준수하여 아래 작업을 수행하세요.\n\nAPI Token: {{token}}\n작업: {{task}}",
+        agentPromptTask: "최근 7일간의 사용자 활동 현황을 조회해 주세요",
+        copyPrompt: "프롬프트 복사",
+        promptCopied: "프롬프트를 복사했습니다",
+        promptCopyFailed: "복사하지 못했습니다. 프롬프트를 선택해 직접 복사하세요.",
         createdBy: "{{name}} 님이 생성",
         expiresRelative: "{{relative}} 만료",
         expiresToday: "오늘 만료",

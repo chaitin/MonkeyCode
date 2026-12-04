@@ -2961,7 +2961,12 @@ export const es419 = {
     security: {
       adminTokens: {
         guideTitle: "Cómo automatizar la administración",
-        guideDescription: "Antes de llamar a la API de administración desde un script o un asistente de IA, consulta <guide>llms.txt</guide>. También puedes enviarle este archivo a tu asistente de IA y explicarle qué quieres hacer.",
+        guideDescription: "Puedes automatizar la consola de administración de {{productName}} con un agente de IA. Usa el prompt de abajo.",
+        agentPrompt: "Lee {{origin}}/llms.txt y sigue estrictamente las normas de uso del archivo para completar la tarea siguiente.\n\nAPI Token: {{token}}\nTarea: {{task}}",
+        agentPromptTask: "Muéstrame la actividad de los usuarios de los últimos siete días",
+        copyPrompt: "Copiar prompt",
+        promptCopied: "Prompt copiado",
+        promptCopyFailed: "No se pudo copiar el prompt. Selecciónalo y cópialo manualmente.",
         createdBy: "Creado por {{name}}",
         expiresRelative: "Caduca {{relative}}",
         expiresToday: "Caduca hoy",

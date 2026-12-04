@@ -2943,7 +2943,12 @@ export const zhCN = {
     security: {
       adminTokens: {
         guideTitle: "如何自动化管理",
-        guideDescription: "使用脚本或 AI 助手调用后台 API 前，请先阅读 <guide>llms.txt</guide>。也可以把这份文件发给 AI 助手，告诉它你想完成什么操作。",
+        guideDescription: "你可以使用 AI Agent 来自动化控制{{productName}}管理后台，参考以下提示词",
+        agentPrompt: "阅读 {{origin}}/llms.txt，严格参考文件中的使用规范，帮我完成下面的任务。\n\nAPI Token: {{token}}\n任务：{{task}}",
+        agentPromptTask: "帮我查询最近七天的用户活跃情况",
+        copyPrompt: "复制提示词",
+        promptCopied: "提示词已复制",
+        promptCopyFailed: "复制失败，请手动选择提示词复制。",
         createdBy: "{{name}} 创建",
         expiresRelative: "{{relative}}到期",
         expiresToday: "今天到期",

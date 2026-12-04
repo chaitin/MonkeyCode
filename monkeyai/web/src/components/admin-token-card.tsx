@@ -1,14 +1,16 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react"
-import { Trans, useTranslation } from "react-i18next"
+import { useTranslation } from "react-i18next"
 import { addDays, differenceInCalendarDays, format, parseISO } from "date-fns"
 import { LocalizedMessage } from "@/components/localized-message"
 import { TableLoading } from "@/components/table-loading"
 import { api } from "@/lib/api"
 import { uiError } from "@/lib/ui-message"
+import { useBranding } from "@/hooks/use-branding"
 import {
   Add01Icon,
   BanIcon,
   CalendarAdd01Icon,
+  Copy01Icon,
   Delete02Icon,
   MoreHorizontalIcon,
   PlayIcon,
@@ -28,6 +30,7 @@ import {
 } from "@/components/ui/card"
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -84,10 +87,37 @@ function selectedDeadline(deadline: Date | undefined, base: Date) {
     : null
 }
 
+function highlightParts(text: string, values: string[]) {
+  const pattern = values
+    .filter(Boolean)
+    .map((value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("|")
+  if (!pattern) return text
+  return text.split(new RegExp("(" + pattern + ")")).map((part, index) =>
+    values.includes(part) ? (
+      <span key={index} className="text-yellow-600 dark:text-yellow-400">
+        {part}
+      </span>
+    ) : (
+      part
+    )
+  )
+}
+
 export function AdminTokenCard() {
   const { t, i18n } = useTranslation()
   const { showToast } = useAppToast()
-  const label = (key: string) => t("pages.security.adminTokens." + key)
+  const { branding } = useBranding()
+  const label = (key: string, values?: Record<string, string>) =>
+    t("pages.security.adminTokens." + key, values)
+  const origin = window.location.origin
+  const tokenPlaceholder = "<YOUR_API_TOKEN>"
+  const task = label("agentPromptTask")
+  const agentPrompt = label("agentPrompt", {
+    origin,
+    token: tokenPlaceholder,
+    task,
+  })
   const [rows, setRows] = useState<Row[] | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [refresh, setRefresh] = useState(0)
@@ -249,36 +279,54 @@ export function AdminTokenCard() {
     }
   }
 
+  async function copyPrompt() {
+    try {
+      await navigator.clipboard.writeText(agentPrompt)
+      showToast({ status: "success", title: label("promptCopied") })
+    } catch {
+      showToast({ status: "error", title: label("promptCopyFailed") })
+    }
+  }
+
   return (
     <Card id="admin-api-tokens" className="min-w-0">
       <CardHeader className="items-center max-sm:flex max-sm:flex-col max-sm:items-stretch">
         <CardTitle>API Token</CardTitle>
         <CardAction className="row-span-1 flex flex-wrap gap-2 self-center max-sm:self-start">
           <Dialog>
-            <DialogTrigger render={<Button variant="outline" size="sm" />}>
+            <DialogTrigger render={<Button variant="outline" />}>
               {label("guideTitle")}
             </DialogTrigger>
-            <DialogContent showCloseButton={false} aria-describedby={formId + "-guide"}>
+            <DialogContent
+              showCloseButton={false}
+              aria-describedby={formId + "-guide"}
+              className="max-h-[85vh] overflow-y-auto sm:max-w-lg"
+            >
               <DialogTitle>{label("guideTitle")}</DialogTitle>
               <p id={formId + "-guide"} className="text-sm leading-relaxed">
-                <Trans
-                  i18nKey="pages.security.adminTokens.guideDescription"
-                  components={{
-                    guide: (
-                      <a
-                        href="/llms.txt"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="underline underline-offset-2 hover:text-primary"
-                      />
-                    ),
-                  }}
-                />
+                {label("guideDescription", {
+                  productName: branding.product_name,
+                })}
               </p>
+              <pre className="max-h-72 select-text overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-muted/50 p-3 font-mono text-xs leading-relaxed">
+                {highlightParts(agentPrompt, [tokenPlaceholder])}
+              </pre>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => void copyPrompt()}>
+                  <HugeiconsIcon
+                    icon={Copy01Icon}
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                  {label("copyPrompt")}
+                </Button>
+                <DialogClose render={<Button type="button" />}>
+                  {t("common.close")}
+                </DialogClose>
+              </DialogFooter>
             </DialogContent>
           </Dialog>
           <Button
-            size="sm"
             ref={opener}
             disabled={!rows || busy}
             onClick={() => {
@@ -296,7 +344,7 @@ export function AdminTokenCard() {
       <CardContent>
         <ItemGroup aria-label="API Token">
           {rows?.map((row) => (
-            <Item key={row.id} role="listitem" variant="outline" size="sm">
+            <Item key={row.id} role="listitem" variant="outline">
               <ItemContent className="min-w-0 basis-48">
                 <ItemTitle className="max-w-full">
                   <bdi className="break-all">{row.name}</bdi>
