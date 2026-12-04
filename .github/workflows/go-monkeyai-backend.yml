@@ -1,0 +1,86 @@
+name: Go CI - MonkeyAI backend
+
+on:
+  pull_request:
+    paths:
+      - "monkeyai/backend/**"
+      - ".github/workflows/go-monkeyai-backend.yml"
+  push:
+    branches: [main]
+    paths:
+      - "monkeyai/backend/**"
+      - ".github/workflows/go-monkeyai-backend.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: go-monkeyai-backend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Vet and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: monkeyai/backend/go.mod
+          cache-dependency-path: monkeyai/backend/go.sum
+      - name: Vet
+        working-directory: monkeyai/backend
+        run: go vet ./...
+      - name: Unit tests
+        working-directory: monkeyai/backend
+        run: go test ./... -count=1 -timeout=10m
+
+  sqlc:
+    name: sqlc drift check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: monkeyai/backend/go.mod
+          cache-dependency-path: monkeyai/backend/go.sum
+      - name: Check generated SQL and schema
+        working-directory: monkeyai/backend
+        run: make sqlc-check
+
+  migrations:
+    name: Migration checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: monkeyai
+          POSTGRES_PASSWORD: monkeyai
+          POSTGRES_DB: monkeyai_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U monkeyai -d monkeyai_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      MONKEYAI_TEST_DATABASE_URL: postgres://monkeyai:monkeyai@127.0.0.1:5432/monkeyai_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: monkeyai/backend/go.mod
+          cache-dependency-path: monkeyai/backend/go.sum
+      - name: Install migrate
+        run: |
+          go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.19.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Migration tests
+        working-directory: monkeyai/backend
+        run: go test ./migrations -count=1 -timeout=10m

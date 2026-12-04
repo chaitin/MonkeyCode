@@ -1,0 +1,47 @@
+name: Go CI - MonkeyAI engine
+
+on:
+  pull_request:
+    paths:
+      - "monkeyai/engine/**"
+      - ".github/workflows/go-monkeyai-engine.yml"
+  push:
+    branches: [main]
+    paths:
+      - "monkeyai/engine/**"
+      - ".github/workflows/go-monkeyai-engine.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: go-monkeyai-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Build, vet, and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: monkeyai/engine/go.mod
+          cache-dependency-path: monkeyai/engine/go.sum
+      - name: Build
+        working-directory: monkeyai/engine
+        run: go build ./...
+      - name: Vet
+        working-directory: monkeyai/engine
+        run: go vet ./...
+      - name: Go tests
+        working-directory: monkeyai/engine
+        # storage and vmimage tests need root, systemd, or mount privileges.
+        # They stay in the manual acceptance suite until they get build tags.
+        run: |
+          go list ./... | grep -vE '/internal/(storage|vmimage)$' | xargs go test -count=1 -timeout=10m
+      - name: Packaging tests
+        working-directory: monkeyai/engine
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
