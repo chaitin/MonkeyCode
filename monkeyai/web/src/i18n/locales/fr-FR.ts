@@ -467,6 +467,9 @@ export const frFR = {
     "videoUnavailable": "Vidéo indisponible. Vérifiez le fournisseur et le modèle."
   },
   importUi: {
+    clientFiles: "Les ZIP clients non fractionnés (6 GiB maximum) sont détectés automatiquement. Confirmez la publication après la prévisualisation.",
+    clientTooLarge: "Le ZIP client ne doit pas dépasser 6 GiB.",
+    invalidManifest: "Impossible de lire le manifeste. Vérifiez le fichier ZIP.",
     ignoredStatic: "Ressources statiques ignorées",
     historyFailed: "Historique indisponible",
     pendingFailed: "Envois incomplets indisponibles",

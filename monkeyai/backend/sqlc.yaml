@@ -306,6 +306,16 @@ sql:
       omit_unused_structs: true
       query_parameter_limit: 1
 
+- engine: postgresql
+  schema: schema/schema.sql
+  queries: internal/clientdist/query.sql
+  gen:
+    go:
+      package: sqlc
+      out: internal/clientdist/sqlc
+      sql_package: pgx/v5
+      omit_unused_structs: true
+
 overrides:
   go:
     overrides:

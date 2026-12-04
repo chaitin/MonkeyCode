@@ -126,10 +126,27 @@ export function ClientDownloads() {
                   .map((key) =>
                     platforms.find((platform) => platform.key === key)!
                   )
+                  .filter((p) => {
+                    switch (p.key) {
+                      case "kylin":
+                        return "harmony_desktop" in links
+                      case "windows":
+                        return "windows" in links || "windows7" in links
+                      case "macos":
+                        return "macos_x64" in links || "macos_arm64" in links
+                      case "linux":
+                        return Object.keys(links).some((k) =>
+                          k.startsWith("linux_")
+                        )
+                      default:
+                        return p.variants.some((k) => k in links)
+                    }
+                  })
                   .map((platform) => (
                     <div key={platform.key} className="contents">
                       {platform.key === "kylin" ||
-                      platform.key === "harmonyMobile" ||
+                      (platform.key === "harmonyMobile" &&
+                        !downloadUrl(links.harmony)) ||
                       platform.key === "harmonyDesktop" ? (
                         <Dialog>
                           <DialogTrigger
@@ -248,32 +265,34 @@ export function ClientDownloads() {
                                   />
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent className="w-max min-w-40">
-                                  {options.map((format) => {
-                                    const url = downloadUrl(links[format.key])
-                                    return url ? (
-                                      <DropdownMenuItem
-                                        key={format.key}
-                                        nativeButton={false}
-                                        render={
-                                          <a
-                                            href={url}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                          />
-                                        }
-                                      >
-                                        {format.label}
-                                      </DropdownMenuItem>
-                                    ) : (
-                                      <DropdownMenuItem
-                                        key={format.key}
-                                        disabled
-                                      >
-                                        {format.label} ·{" "}
-                                        {t("landing.downloads.unavailable")}
-                                      </DropdownMenuItem>
-                                    )
-                                  })}
+                                  {options
+                                    .filter((format) => format.key in links)
+                                    .map((format) => {
+                                      const url = downloadUrl(links[format.key])
+                                      return url ? (
+                                        <DropdownMenuItem
+                                          key={format.key}
+                                          nativeButton={false}
+                                          render={
+                                            <a
+                                              href={url}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                            />
+                                          }
+                                        >
+                                          {format.label}
+                                        </DropdownMenuItem>
+                                      ) : (
+                                        <DropdownMenuItem
+                                          key={format.key}
+                                          disabled
+                                        >
+                                          {format.label} ·{" "}
+                                          {t("landing.downloads.unavailable")}
+                                        </DropdownMenuItem>
+                                      )
+                                    })}
                                 </DropdownMenuContent>
                               </DropdownMenu>
                             )

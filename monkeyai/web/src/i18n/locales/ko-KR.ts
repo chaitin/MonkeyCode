@@ -467,6 +467,9 @@ export const koKR = {
     "videoUnavailable": "동영상 기능을 사용할 수 없습니다. 공급자와 모델을 확인하세요."
   },
   importUi: {
+    clientFiles: "단일 클라이언트 ZIP(최대 6 GiB)은 자동으로 인식됩니다. 미리보기 후 게시를 확인하세요.",
+    clientTooLarge: "클라이언트 ZIP은 6 GiB 이하여야 합니다.",
+    invalidManifest: "매니페스트를 읽을 수 없습니다. ZIP 파일을 확인하세요.",
     ignoredStatic: "정적 리소스 제외",
     historyFailed: "기록 로드 실패",
     pendingFailed: "미완료 업로드 로드 실패",

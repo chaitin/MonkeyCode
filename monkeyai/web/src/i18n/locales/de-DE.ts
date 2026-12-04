@@ -467,6 +467,9 @@ export const deDE = {
     "videoUnavailable": "Videofunktionen nicht verfügbar. Anbieter und Modell prüfen."
   },
   importUi: {
+    clientFiles: "Einzelne Client-ZIP-Dateien bis 6 GiB werden automatisch erkannt. Die Veröffentlichung muss nach der Vorschau bestätigt werden.",
+    clientTooLarge: "Client-ZIP-Dateien dürfen 6 GiB nicht überschreiten.",
+    invalidManifest: "Das Paketmanifest kann nicht gelesen werden. Prüfen Sie die ZIP-Datei.",
     ignoredStatic: "Statische Ressourcen ignoriert",
     historyFailed: "Verlauf nicht verfügbar",
     pendingFailed: "Unfertige Uploads nicht verfügbar",
