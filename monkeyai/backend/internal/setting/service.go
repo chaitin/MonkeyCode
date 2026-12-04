@@ -18,6 +18,8 @@ var Keys = []string{"branding", "authentication", "email", "billing", "session_r
 
 var defaultSessionReporting = json.RawMessage(`{"enabled":true,"level":"stats"}`)
 
+const emptyNetworkPolicy = `{"blocked_cidrs":[]}`
+
 type Record struct {
 	Key             string          `json:"key"`
 	Value           json.RawMessage `json:"value"`
@@ -52,9 +54,14 @@ func (s *Service) Get(ctx context.Context, key string) (Record, error) {
 		return Record{}, ErrUnknownKey
 	}
 	record, err := s.store.Get(ctx, key)
-	if key == memberpolicy.Key && errors.Is(err, ErrNotFound) {
-		b, e := json.Marshal(memberpolicy.Default())
-		return Record{Key: key, Value: b, SchemaVersion: 1}, e
+	if errors.Is(err, ErrNotFound) {
+		switch key {
+		case "model_network":
+			return Record{Key: key, Value: json.RawMessage(emptyNetworkPolicy), SchemaVersion: 1}, nil
+		case memberpolicy.Key:
+			b, e := json.Marshal(memberpolicy.Default())
+			return Record{Key: key, Value: b, SchemaVersion: 1}, e
+		}
 	}
 	return record, err
 }
@@ -68,8 +75,8 @@ func (s *Service) GetValue(ctx context.Context, key string) (json.RawMessage, er
 		switch key {
 		case "branding", "authentication":
 			return json.RawMessage(`{}`), nil
-		case "mcp", "model_network":
-			return json.RawMessage(`{"blocked_cidrs":[]}`), nil
+		case "mcp":
+			return json.RawMessage(emptyNetworkPolicy), nil
 		case "session_reporting":
 			return append(json.RawMessage(nil), defaultSessionReporting...), nil
 		}

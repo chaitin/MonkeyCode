@@ -1412,7 +1412,7 @@ paths:
   /api/admin/v1/settings/model_network:
     get:
       summary: 读取模型网络访问设置
-      description: 仅管理员可用。未配置时返回 404，运行时使用空黑名单；默认允许公网和私网。
+      description: 仅管理员可用。未配置时返回版本为 1 的默认设置，blocked_cidrs 为空数组，不创建数据库记录；默认允许公网和私网。
       responses:
         "200":
           description: 模型网络访问设置
@@ -1420,8 +1420,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ModelNetworkSetting"
-        "404":
-          description: 尚未配置黑名单
     put:
       summary: 保存模型 IP 段黑名单
       description: 完整替换 blocked_cidrs，空数组表示清空黑名单。仅接受 IPv4/IPv6 CIDR，单个地址使用 /32 或 /128。黑名单优先于默认放行及 MONKEYAI_MCP_ALLOWED_CIDRS；保存后对新的模型请求、发现及测试生效，包括直连和代理请求，无需重启。配置读取失败时拒绝访问。
@@ -9503,8 +9501,12 @@ components:
         value:
           $ref: "#/components/schemas/MCPNetworkValue"
         schema_version: {type: integer}
-        updated_by_user_id: {type: string, format: uuid}
-        updated_at: {type: string, format: date-time}
+        updated_by_user_id:
+          description: 未配置时为空字符串。
+          oneOf:
+            - {type: string, format: uuid, minLength: 1}
+            - {const: ""}
+        updated_at: {type: string, format: date-time, description: 未配置时为零值时间。}
     ProxySetting:
       type: object
       properties:
