@@ -245,7 +245,9 @@ export function EmailAuthForm({
                       </TabsTrigger>
                     )}
                     {methods.ldap_enabled && (
-                      <TabsTrigger value="ldap">企业目录账号</TabsTrigger>
+                      <TabsTrigger value="ldap">
+                        {t("pages.otherSettings.ldap.account")}
+                      </TabsTrigger>
                     )}
                     {methods.email_code_enabled && (
                       <TabsTrigger value="login">
@@ -257,7 +259,9 @@ export function EmailAuthForm({
               )}
             <Field>
               <FieldLabel htmlFor="auth-email">
-                {mode === "ldap" ? "企业目录登录名" : t("login.email")}
+                {mode === "ldap"
+                  ? t("pages.otherSettings.ldap.login")
+                  : t("login.email")}
               </FieldLabel>
               <Input
                 id="auth-email"
