@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/directory"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/identity/sqlc"
 	"github.com/jackc/pgx/v5"
 )
@@ -29,6 +30,12 @@ func issueClientToken(ctx context.Context, q *sqlc.Queries, token sqlc.CreateTok
 }
 
 func (s *Service) redeemCodeAndStoreToken(ctx context.Context, code AuthorizationCode, accessHash, refreshHash string, accessExpiry, refreshExpiry time.Time) (sqlc.OauthGrant, error) {
+	if err := s.directoryAccess(ctx, code.UserID, ""); err != nil {
+		if !errors.Is(err, directory.ErrDenied) {
+			return sqlc.OauthGrant{}, err
+		}
+		return sqlc.OauthGrant{}, errInvalidGrant
+	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return sqlc.OauthGrant{}, err
@@ -67,6 +74,21 @@ func (s *Service) redeemCodeAndStoreToken(ctx context.Context, code Authorizatio
 }
 
 func (s *Service) rotateToken(ctx context.Context, oldRefreshHash, clientID, accessHash, refreshHash string, accessExpiry, refreshExpiry time.Time) (sqlc.OauthGrant, error) {
+	{
+		old, e := sqlc.New(s.db).GetRefreshToken(ctx, sqlc.GetRefreshTokenParams{RefreshTokenHash: oldRefreshHash, ClientID: clientID})
+		if errors.Is(e, pgx.ErrNoRows) {
+			return sqlc.OauthGrant{}, errInvalidGrant
+		}
+		if e != nil {
+			return sqlc.OauthGrant{}, e
+		}
+		if e = s.directoryAccess(ctx, old.UserID, ""); e != nil {
+			if !errors.Is(e, directory.ErrDenied) {
+				return sqlc.OauthGrant{}, e
+			}
+			return sqlc.OauthGrant{}, errInvalidGrant
+		}
+	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return sqlc.OauthGrant{}, err
@@ -183,6 +205,9 @@ func (s *Service) VerifyGrant(ctx context.Context, p Principal) (bool, error) {
 		return false, nil
 	}
 	if err != nil {
+		return false, err
+	}
+	if err := s.directoryAccess(ctx, g.UserID, ""); err != nil {
 		return false, err
 	}
 	if g.UserID != p.UserID || g.ClientID != p.ClientID || g.Audience != p.Audience || g.Purpose != p.Purpose || g.RevocationVersion != p.RevocationVersion {

@@ -30,6 +30,7 @@ type EmailSender interface {
 func (s *Service) WithEmailSender(sender EmailSender) *Service { s.email = sender; return s }
 
 type loginMethods struct {
+	LDAPEnabled                      bool `json:"ldap_enabled"`
 	PasswordEnabled                  bool `json:"password_enabled"`
 	EmailCodeEnabled                 bool `json:"email_code_enabled"`
 	EmailCodeAutoRegistrationEnabled bool `json:"email_code_auto_registration_enabled"`
@@ -76,6 +77,12 @@ func (s *Service) methods(w http.ResponseWriter, r *http.Request) {
 		logging.Event(r.Context(), slog.Default(), slog.LevelError, "identity.request.failed", "读取邮件认证设置失败", "module", "identity", "operation", "methods", "error", err)
 		writeError(r.Context(), w, 503, "settings_unavailable", "认证配置不可用")
 		return
+	}
+	methods.LDAPEnabled = false
+	if s.ldapDir != "" {
+		if err := s.db.QueryRow(r.Context(), "SELECT enabled FROM ldap_connection").Scan(&methods.LDAPEnabled); err != nil {
+			methods.LDAPEnabled = false
+		}
 	}
 	writeJSON(r.Context(), w, 200, methods)
 }
@@ -171,6 +178,12 @@ func (s *Service) sendCode(w http.ResponseWriter, r *http.Request) {
 		logging.Event(r.Context(), slog.Default(), slog.LevelError, "identity.request.failed", "查询验证码接收用户失败", "module", "identity", "operation", "sendCode", "purpose", input.Purpose, "error", lookupErr)
 		writeError(r.Context(), w, 500, "server_error", "发送验证码失败")
 		return
+	}
+	if eligible && lookupErr == nil && s.ldapDir != "" {
+		var managed bool
+		if err := s.db.QueryRow(r.Context(), "SELECT ldap_managed($1)", user.ID).Scan(&managed); err != nil || managed {
+			eligible = false
+		}
 	}
 	if eligible {
 		labels := map[string]string{"login": "登录", "reset": "重置密码"}
@@ -315,6 +328,13 @@ func (s *Service) completeEmail(w http.ResponseWriter, r *http.Request, purpose 
 	}
 	q := sqlc.New(tx)
 	var user User
+	if s.ldapDir != "" {
+		var managed bool
+		if e := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM users WHERE lower(email)=$1 AND deleted_at IS NULL AND ldap_managed(id))", input.Email).Scan(&managed); e != nil || managed {
+			writeError(ctx, w, 401, "invalid_credentials", "账号不可用于此登录入口")
+			return
+		}
+	}
 	switch purpose {
 	case "reset":
 		hash, hashErr := hashPassword(input.Password)

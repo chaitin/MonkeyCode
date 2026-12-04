@@ -174,11 +174,17 @@ func (s *Service) userByBrowserToken(ctx context.Context, hash string) (User, st
 		user.ID, user.Name, user.Email, user.AvatarURL, user.Role, user.Status, user.JoinedAt, user.LastLoginAt, authenticationMethod = record.ID, record.Name, record.Email, record.AvatarUrl, record.Role, record.Status, record.JoinedAt, record.LastLoginAt, record.AuthenticationMethod
 	}
 
+	if err == nil {
+		err = s.directoryAccess(ctx, user.ID, authenticationMethod)
+	}
 	return user, authenticationMethod, err
 }
 
 func (s *Service) userByAccessToken(ctx context.Context, hash string) (User, error) {
 	row, queryErr := sqlc.New(s.db).GetTokenUser(ctx, hash)
+	if queryErr == nil {
+		queryErr = s.directoryAccess(ctx, row.ID, "")
+	}
 	return User{ID: row.ID, Name: row.Name, Email: row.Email, AvatarURL: row.AvatarUrl, Role: row.Role, Status: row.Status, JoinedAt: row.JoinedAt, LastLoginAt: row.LastLoginAt}, queryErr
 }
 
@@ -287,6 +293,17 @@ func (s *Service) updateUser(ctx context.Context, id, name, role, status, passwo
 	}
 	if err != nil {
 		return User{}, err
+	}
+	if status == "disabled" && s.ldapDir != "" {
+		tag, e := tx.Exec(ctx, "UPDATE user_identities SET directory_valid_until=NULL WHERE user_id=$1 AND provider='ldap' AND deleted_at IS NULL", id)
+		if e != nil {
+			return User{}, e
+		}
+		if tag.RowsAffected() > 0 {
+			if e = revokeDirectoryAccess(ctx, tx, id, result.Email); e != nil {
+				return User{}, e
+			}
+		}
 	}
 	user, err := readProfileUser(ctx, sqlc.New(tx), result.ID)
 	if err != nil {

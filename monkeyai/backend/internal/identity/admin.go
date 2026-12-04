@@ -38,6 +38,12 @@ func (s *Service) RegisterSharedAdminReads(get func(string, http.HandlerFunc)) {
 }
 
 func (s *Service) RegisterAdmin(router chi.Router) {
+	router.Get("/ldap", s.ldapAdmin)
+	router.Post("/ldap/test", s.ldapAdmin)
+	router.Post("/ldap/save", s.ldapAdmin)
+	router.Post("/ldap/disable", s.ldapAdmin)
+	router.Post("/ldap/lookup", s.ldapBind)
+	router.Post("/ldap/bind", s.ldapBind)
 	router.Get("/me", func(w http.ResponseWriter, r *http.Request) {
 		user, _ := UserFromContext(r.Context())
 		writeJSON(r.Context(), w, http.StatusOK, user)

@@ -147,6 +147,10 @@ func (s *Service) RequireAgent(next http.Handler) http.Handler {
 			return
 		}
 		user := User{ID: row.ID, Name: row.Name, Email: row.Email, AvatarURL: row.AvatarUrl, Role: row.Role, Status: row.Status, JoinedAt: row.JoinedAt, LastLoginAt: row.LastLoginAt}
+		if err := s.directoryAccess(r.Context(), row.ID, ""); err != nil {
+			writeError(r.Context(), w, 401, "invalid_token", "账号不可用")
+			return
+		}
 		logging.Bind(r.Context(), slog.String("user_id", row.ID))
 		ctx = context.WithValue(r.Context(), userContextKey{}, user)
 		ctx = context.WithValue(ctx, credentialKey{}, AccessCredential{UserID: row.ID, Reference: reference, ExpiresAt: row.AccessExpiresAt})
