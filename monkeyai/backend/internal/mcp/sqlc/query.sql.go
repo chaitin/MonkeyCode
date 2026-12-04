@@ -410,10 +410,14 @@ const listToolRefreshTargets = `-- name: ListToolRefreshTargets :many
 SELECT c.id AS connector_id, ''::text AS credential_id, c.url, c.tools_synced_at
 FROM connectors c
 WHERE c.enabled AND c.deleted_at IS NULL AND c.authorization_mode = 'none'
+    AND (c.snapshot_expert_id IS NULL OR EXISTS (SELECT 1 FROM expert_connectors x JOIN experts e ON e.id=x.expert_id
+        WHERE x.connector_id=c.id AND e.enabled AND e.deleted_at IS NULL))
 UNION ALL
 SELECT c.id, cr.id::text, c.url, cr.tools_synced_at
 FROM connectors c JOIN connector_credentials cr ON cr.connector_id = c.id
 WHERE c.enabled AND c.deleted_at IS NULL AND cr.revoked_at IS NULL AND cr.config_revision = c.config_revision
+    AND (c.snapshot_expert_id IS NULL OR EXISTS (SELECT 1 FROM expert_connectors x JOIN experts e ON e.id=x.expert_id
+        WHERE x.connector_id=c.id AND e.enabled AND e.deleted_at IS NULL))
     AND ((c.authorization_mode = 'centralized' AND cr.user_id IS NULL)
         OR (c.authorization_mode = 'independent' AND EXISTS (
             SELECT 1 FROM users u WHERE u.id = cr.user_id AND u.status = 'active' AND u.deleted_at IS NULL)))

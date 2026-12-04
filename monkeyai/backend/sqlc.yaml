@@ -62,7 +62,7 @@ sql:
       query_parameter_limit: 1
 - engine: postgresql
   schema: schema/schema.sql
-  queries: internal/expert/query.sql
+  queries: [internal/expert/query.sql, internal/expert/snapshots.sql]
   gen:
     go:
       package: sqlc

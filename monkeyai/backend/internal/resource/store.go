@@ -945,6 +945,10 @@ func (c *CRUD) Register(r chi.Router) {
 		w.WriteHeader(204)
 	})
 }
+func IsSystemResource(o Object) bool {
+	return o.String("ownership_type") == "system" || o.String("ownership_type") == "system_expert"
+}
+
 func Accessible(ctx context.Context, q Queryer, kind string, o Object, user string) (bool, error) {
 	if o == nil || o["deleted_at"] != nil {
 		return false, nil
@@ -952,7 +956,7 @@ func Accessible(ctx context.Context, q Queryer, kind string, o Object, user stri
 	if v, ok := o["enabled"].(bool); ok && !v {
 		return false, nil
 	}
-	if o.String("ownership_type") == "system" {
+	if IsSystemResource(o) {
 		ok, err := CanUseSystem(ctx, q, user)
 		if err != nil || !ok {
 			return false, err

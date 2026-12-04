@@ -6,7 +6,7 @@ WHERE id = $1;
 -- name: LockKbResource :one
 SELECT to_jsonb(t)
 FROM knowledge_bases t
-WHERE id = $1
+WHERE id = $1 AND snapshot_expert_id IS NULL
 FOR UPDATE;
 
 -- name: ListKbResources :many
@@ -18,6 +18,7 @@ ORDER BY lower(name), id;
 SELECT to_jsonb(t)
 FROM knowledge_bases t
 WHERE ($1::jsonb ->> 'ownership' = '' OR t.ownership_type = $1::jsonb ->> 'ownership')
+    AND t.snapshot_expert_id IS NULL
     AND (strpos(lower(name), lower($1::jsonb ->> 'search')) > 0
         OR strpos(lower(description), lower($1::jsonb ->> 'search')) > 0)
     AND ($1::jsonb ->> 'cursor' = '' OR (lower(t.name), t.id) > (
@@ -587,7 +588,7 @@ LEFT JOIN models m ON m.id = k.embedding_model_id
     AND m.enabled
     AND m.deleted_at IS NULL
     AND (m.embedding_config ->> 'dimension')::integer > 0
-WHERE k.enabled AND (
+WHERE k.enabled AND k.snapshot_expert_id IS NULL AND (
     (
         k.embedding_model_id IS NULL
         AND EXISTS (
@@ -667,6 +668,12 @@ SELECT EXISTS(SELECT 1 FROM knowledge_base_documents WHERE storage_key=sqlc.arg(
 -- name: KbLockImageImport :one
 SELECT pg_try_advisory_xact_lock(hashtextextended(sqlc.arg(import_lock)::text, 0))::boolean;
 
+-- name: SnapshotAssetNamespace :one
+SELECT object_namespace::text FROM expert_snapshot_assets WHERE kb_id=$1 AND name=$2;
+
+-- name: SnapshotUsesAssets :one
+SELECT EXISTS(SELECT 1 FROM expert_snapshot_assets WHERE object_namespace=$1);
+
 -- name: ListKnowledgeModels :many
 SELECT to_jsonb(m) FROM knowledge_base_models m
 UNION ALL
@@ -692,7 +699,7 @@ ON CONFLICT(kind) DO UPDATE SET id=EXCLUDED.id,model_id=EXCLUDED.model_id,base_u
 RETURNING to_jsonb(knowledge_base_models.*);
 
 -- name: ListKnowledgeModelAffectedBases :many
-SELECT id::text FROM knowledge_bases WHERE embedding_model_id=$1::uuid OR embedding_model_id IS NULL ORDER BY id;
+SELECT id::text FROM knowledge_bases WHERE snapshot_expert_id IS NULL AND (embedding_model_id=$1::uuid OR embedding_model_id IS NULL) ORDER BY id;
 
 -- name: SaveKnowledgeEmbeddingModel :one
 INSERT INTO models(id,kind,ownership_type,owner_user_id,model_id,display_name,base_url,api_key,protocol,proxy_id,embedding_config,advanced_config,enabled)

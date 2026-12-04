@@ -261,7 +261,7 @@ func (s *Service) Connector(ctx context.Context, q resource.Queryer, id, user st
 		return nil, err
 	}
 	if admin {
-		if o.String("ownership_type") == "user" {
+		if o.String("ownership_type") != "system" {
 			return nil, resource.NotFound
 		}
 	} else {

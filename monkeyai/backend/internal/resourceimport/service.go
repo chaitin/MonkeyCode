@@ -18,6 +18,7 @@ import (
 
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/logging"
 
+	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/expert"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/identity"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/resource"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/resourceimport/sqlc"
@@ -675,7 +676,8 @@ func writeResource(ctx context.Context, tx pgx.Tx, r Resources, change Change, i
 				return err
 			}
 		}
-		return nil
+		_, err := expert.FreezeLinks(ctx, tx, id)
+		return err
 	}
 	return fmt.Errorf("资源类型不支持: %s", change.Type)
 }

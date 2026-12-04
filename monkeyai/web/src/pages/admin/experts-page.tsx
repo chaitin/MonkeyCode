@@ -97,6 +97,7 @@ import type { AuthorizationSelection } from "@/lib/authorization-groups"
 import { cn, getCreatorInitial } from "@/lib/utils"
 
 type Expert = {
+  snapshots: NonNullable<ResourceRow["snapshots"]>
   origin?: ResourceRow["origin"]
   publisher?: string
   retired?: boolean
@@ -130,6 +131,7 @@ type ExpertForm = Omit<
   | "owner"
   | "grants"
   | "avatarPath"
+  | "snapshots"
 >
 type AssociationKey = "knowledgeBaseIds" | "toolIds" | "ruleIds" | "skillIds"
 
@@ -144,6 +146,7 @@ function toExpert(row: ResourceRow, language: string): Expert {
   const text = localized(row, language)
   return {
     id: row.id,
+    snapshots: row.snapshots ?? [],
     origin: row.origin,
     publisher: row.publisher,
     retired: row.retired,
@@ -384,11 +387,13 @@ export function ExpertsPage() {
                 description: text.description ?? r.content ?? "",
               }
             })
+        const snapshots = (kind: Expert["snapshots"][number]["kind"]) =>
+          (editingExpert?.snapshots ?? []).filter((s) => s.kind === kind)
         setOptions({
-          knowledgeBaseIds: map(books.items, true),
-          ruleIds: map(rules.items),
-          skillIds: map(skills.items),
-          toolIds: map(connectors.items),
+          knowledgeBaseIds: [...snapshots("kb"), ...map(books.items, true)],
+          ruleIds: [...snapshots("rule"), ...map(rules.items)],
+          skillIds: [...snapshots("skill"), ...map(skills.items)],
+          toolIds: [...snapshots("connector"), ...map(connectors.items)],
         })
       })
       .catch((e) => {
@@ -404,7 +409,7 @@ export function ExpertsPage() {
     return () => {
       cancelled = true
     }
-  }, [editorOpen, optionRevision, showToast, i18n.language])
+  }, [editorOpen, editingExpert, optionRevision, showToast, i18n.language])
 
   const openCreateDialog = () => {
     batch.exit()
