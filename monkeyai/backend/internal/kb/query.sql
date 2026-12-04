@@ -624,6 +624,9 @@ WHERE c.kb_id = sqlc.arg(kb_id)
     )
 ORDER BY c.chunk_index, c.id;
 
+-- name: ExpertBindsKnowledge :one
+SELECT EXISTS(SELECT 1 FROM expert_knowledge_bases WHERE expert_id=sqlc.arg(expert_id)::uuid AND kb_id=sqlc.arg(kb_id)::uuid);
+
 -- name: KbContentAccess :one
 WITH RECURSIVE user_groups(id) AS (
     SELECT g.id FROM groups g JOIN group_users gu ON gu.group_id = g.id

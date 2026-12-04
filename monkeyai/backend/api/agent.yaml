@@ -2835,7 +2835,7 @@ paths:
       summary: 批量分享自己的资源给指定用户或分组
       parameters:
         - {in: header, name: Prefer, schema: {type: string, enum: [return=representation]}, description: 全部立即生效时也返回包含 results 的 200 JSON；省略时保留原 204。}
-      description: 支持 model、rule、skill、connector、expert、kb；个人规则共享后接收者可选择使用，但不能强制应用。个人 Connector 的接收方使用自己的独立凭证。分享个人专家时，其所有者持有的个人 skill、connector、知识库 自动随专家授予只读使用权限，新增或移除依赖即时生效；规则、系统资源及他人资源仍需单独授权，不允许借专家转分享。个人知识库分享可指定 access_level=read_only 或 read_write，读写包含内容删除，不包含转授权。省略权限的新授权默认只读，重复分享保留已有权限；明确权限可更新对应主体的权限。每批资源 1—100 项，用户与分组 ID 合计 1—100 项；任一资源非本人所有、任一接收用户无效或分组不存在时整批回滚。禁止直接分享给自己，不允许接收方转分享。组授权覆盖其后代组成员并随成员关系变化即时生效；全零 UUID 根组表示全员授权，包括后续新增用户。 同一批同时包含降权与新增接收人时，降权立即生效。新增或升权按策略执行。接收方只能使用已发布的正式内容。
+      description: 支持 model、rule、skill、connector、expert、kb；个人规则共享后接收者可选择使用，但不能强制应用。个人 Connector 的接收方使用自己的独立凭证。分享个人专家时，仅通过专家提供绑定的规则、技能、连接和只读知识库，不向个人目录新增授权；执行期网关还须校验当前会话的专家授权版本。个人知识库分享可指定 access_level=read_only 或 read_write，读写包含内容删除，不包含转授权。省略权限的新授权默认只读，重复分享保留已有权限；明确权限可更新对应主体的权限。每批资源 1—100 项，用户与分组 ID 合计 1—100 项；任一资源非本人所有、任一接收用户无效或分组不存在时整批回滚。禁止直接分享给自己，不允许接收方转分享。组授权覆盖其后代组成员并随成员关系变化即时生效；全零 UUID 根组表示全员授权，包括后续新增用户。 同一批同时包含降权与新增接收人时，降权立即生效。新增或升权按策略执行。接收方只能使用已发布的正式内容。
       requestBody:
         required: true
         content:
@@ -3494,6 +3494,30 @@ paths:
         schema:
           type: string
           format: uuid
+  /api/v1/resources/expert-scope/{session}:
+    put:
+      summary: 确认会话的专家执行权限
+      description: 独立于会话上报。相同选择版本可幂等重试；切换至非服务端专家时传空 expert_id。仅对解析结果中带 expert_id 的网关发送 X-MAI-Expert-Scope，并继续携带本人的网关凭据。
+      parameters:
+      - {name: session, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expert_id, revision]
+              properties:
+                expert_id: {type: string}
+                revision: {type: integer, format: int64, minimum: 1}
+                scope_id: {type: string, description: 切换意图中预留的随机 UUID，首次激活可省略}
+      responses:
+        '200':
+          description: 已生效的范围编号
+          content:
+            application/json:
+              schema: {type: object, properties: {scope_id: {type: string, format: uuid}}}
+        '409': {$ref: '#/components/responses/ResourceError409'}
   /api/v1/resources/resolve:
     post:
       summary: 解析专家、规则、技能与连接绑定
@@ -8143,6 +8167,7 @@ components:
     ExpertManifest:
       type: object
       properties:
+        expert_scope_version: {type: integer, description: 值为 1 时支持会话内委托；未提供时沿用旧版权限预检。}
         knowledge_base_ids:
           description: 仅包含调用者可读的绑定；有库不可读时返回非阻断的 knowledge_access_missing 问题。
           $ref: '#/components/schemas/ExpertKnowledgeIDs'

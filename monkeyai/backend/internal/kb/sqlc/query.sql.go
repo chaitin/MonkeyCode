@@ -406,6 +406,22 @@ func (q *Queries) DeleteKbResource(ctx context.Context, id string) error {
 	return err
 }
 
+const expertBindsKnowledge = `-- name: ExpertBindsKnowledge :one
+SELECT EXISTS(SELECT 1 FROM expert_knowledge_bases WHERE expert_id=$1::uuid AND kb_id=$2::uuid)
+`
+
+type ExpertBindsKnowledgeParams struct {
+	ExpertID string
+	KbID     string
+}
+
+func (q *Queries) ExpertBindsKnowledge(ctx context.Context, arg ExpertBindsKnowledgeParams) (bool, error) {
+	row := q.db.QueryRow(ctx, expertBindsKnowledge, arg.ExpertID, arg.KbID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const failKbLearningJob = `-- name: FailKbLearningJob :exec
 UPDATE knowledge_base_learning_jobs
 SET status = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'pending' END,

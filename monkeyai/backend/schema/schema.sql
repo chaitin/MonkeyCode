@@ -2328,3 +2328,12 @@ ALTER TABLE knowledge_base_documents DROP CONSTRAINT knowledge_base_documents_fi
 
 ALTER TABLE knowledge_base_documents ADD CONSTRAINT knowledge_base_documents_file_type_check
     CHECK (file_type IS NULL OR file_type IN ('txt','md','html','svg','csv','docx','xls','xlsx','pptx','pdf','jpg','png','webp'));
+
+CREATE TABLE expert_session_scopes (
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    session_id uuid NOT NULL,
+    expert_id uuid REFERENCES experts(id) ON DELETE CASCADE,
+    revision bigint NOT NULL CHECK (revision > 0),
+    scope_id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+    PRIMARY KEY (user_id, session_id)
+);

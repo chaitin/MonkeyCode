@@ -248,6 +248,18 @@ func (q *Queries) DeleteTag(ctx context.Context, id string) ([]byte, error) {
 	return jsonb_build_object, err
 }
 
+const expertScopeTarget = `-- name: ExpertScopeTarget :one
+SELECT jsonb_build_object('id', e.id, 'enabled', e.enabled, 'ownership_type', e.ownership_type, 'owner_user_id', e.owner_user_id)
+FROM experts e WHERE e.id = $1::uuid AND e.deleted_at IS NULL AND e.ownership_type = 'user'
+`
+
+func (q *Queries) ExpertScopeTarget(ctx context.Context, expertID string) ([]byte, error) {
+	row := q.db.QueryRow(ctx, expertScopeTarget, expertID)
+	var jsonb_build_object []byte
+	err := row.Scan(&jsonb_build_object)
+	return jsonb_build_object, err
+}
+
 const getResourceImport = `-- name: GetResourceImport :one
 SELECT publisher, slug, retired_at IS NOT NULL AS retired
 FROM resource_import_bindings
@@ -331,86 +343,6 @@ type HasAccessParams struct {
 
 func (q *Queries) HasAccess(ctx context.Context, arg HasAccessParams) (bool, error) {
 	row := q.db.QueryRow(ctx, hasAccess, arg.ResourceType, arg.ResourceID, arg.UserID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const hasExpertConnectorAccess = `-- name: HasExpertConnectorAccess :one
-WITH RECURSIVE user_groups(group_id) AS (
-    SELECT g.id FROM groups g JOIN group_users gu ON gu.group_id = g.id
-    WHERE gu.user_id = $2::uuid AND gu.removed_at IS NULL AND g.deleted_at IS NULL
-    UNION
-    SELECT parent.id FROM groups g
-    JOIN user_groups ug ON ug.group_id = g.id
-    JOIN groups parent ON parent.id = g.parent_id
-    WHERE g.deleted_at IS NULL AND parent.deleted_at IS NULL
-)
-SELECT EXISTS (
-    SELECT 1 FROM experts e
-    JOIN expert_connectors x ON x.expert_id = e.id
-    JOIN connectors d ON d.id = x.connector_id
-    JOIN resource_access_grants rag ON rag.resource_type = 'expert' AND rag.resource_id = e.id
-    WHERE d.id = $1::uuid
-        AND e.ownership_type = 'user' AND e.enabled AND e.deleted_at IS NULL
-        AND d.ownership_type = 'user' AND d.owner_user_id = e.owner_user_id
-        AND d.enabled AND d.deleted_at IS NULL
-        AND (rag.user_id = $2::uuid
-            OR rag.group_id IN (SELECT group_id FROM user_groups)
-            OR (rag.all_users AND EXISTS (
-                SELECT 1 FROM users u
-                WHERE u.id = $2::uuid AND u.status = 'active' AND u.deleted_at IS NULL
-            )))
-)
-`
-
-type HasExpertConnectorAccessParams struct {
-	ResourceID string
-	UserID     string
-}
-
-func (q *Queries) HasExpertConnectorAccess(ctx context.Context, arg HasExpertConnectorAccessParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasExpertConnectorAccess, arg.ResourceID, arg.UserID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
-const hasExpertSkillAccess = `-- name: HasExpertSkillAccess :one
-WITH RECURSIVE user_groups(group_id) AS (
-    SELECT g.id FROM groups g JOIN group_users gu ON gu.group_id = g.id
-    WHERE gu.user_id = $2::uuid AND gu.removed_at IS NULL AND g.deleted_at IS NULL
-    UNION
-    SELECT parent.id FROM groups g
-    JOIN user_groups ug ON ug.group_id = g.id
-    JOIN groups parent ON parent.id = g.parent_id
-    WHERE g.deleted_at IS NULL AND parent.deleted_at IS NULL
-)
-SELECT EXISTS (
-    SELECT 1 FROM experts e
-    JOIN expert_skills x ON x.expert_id = e.id
-    JOIN skills d ON d.id = x.skill_id
-    JOIN resource_access_grants rag ON rag.resource_type = 'expert' AND rag.resource_id = e.id
-    WHERE d.id = $1::uuid
-        AND e.ownership_type = 'user' AND e.enabled AND e.deleted_at IS NULL
-        AND d.ownership_type = 'user' AND d.owner_user_id = e.owner_user_id
-        AND d.enabled AND d.deleted_at IS NULL
-        AND (rag.user_id = $2::uuid
-            OR rag.group_id IN (SELECT group_id FROM user_groups)
-            OR (rag.all_users AND EXISTS (
-                SELECT 1 FROM users u
-                WHERE u.id = $2::uuid AND u.status = 'active' AND u.deleted_at IS NULL
-            )))
-)
-`
-
-type HasExpertSkillAccessParams struct {
-	ResourceID string
-	UserID     string
-}
-
-func (q *Queries) HasExpertSkillAccess(ctx context.Context, arg HasExpertSkillAccessParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasExpertSkillAccess, arg.ResourceID, arg.UserID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -777,6 +709,37 @@ func (q *Queries) LockShareGroups(ctx context.Context, groupIds []string) ([]str
 	return items, nil
 }
 
+const putExpertScope = `-- name: PutExpertScope :one
+INSERT INTO expert_session_scopes AS s(user_id,session_id,expert_id,revision,scope_id)
+VALUES($1::uuid, $2::uuid, NULLIF($3::text,'')::uuid,
+    $4::bigint, COALESCE(NULLIF($5::text,'')::uuid,gen_random_uuid()))
+ON CONFLICT (user_id,session_id) DO UPDATE SET expert_id=EXCLUDED.expert_id, revision=EXCLUDED.revision,
+    scope_id=CASE WHEN s.revision=EXCLUDED.revision THEN s.scope_id ELSE EXCLUDED.scope_id END
+WHERE s.revision<EXCLUDED.revision OR (s.revision=EXCLUDED.revision AND s.expert_id IS NOT DISTINCT FROM EXCLUDED.expert_id AND ($5::text='' OR s.scope_id=EXCLUDED.scope_id))
+RETURNING scope_id::text
+`
+
+type PutExpertScopeParams struct {
+	Actor     string
+	SessionID string
+	Expert    string
+	Revision  int64
+	Proposed  string
+}
+
+func (q *Queries) PutExpertScope(ctx context.Context, arg PutExpertScopeParams) (string, error) {
+	row := q.db.QueryRow(ctx, putExpertScope,
+		arg.Actor,
+		arg.SessionID,
+		arg.Expert,
+		arg.Revision,
+		arg.Proposed,
+	)
+	var scope_id string
+	err := row.Scan(&scope_id)
+	return scope_id, err
+}
+
 const removeResourceTags = `-- name: RemoveResourceTags :exec
 DELETE FROM resource_tags WHERE resource_type = $1 AND resource_id = $2
 `
@@ -906,36 +869,6 @@ func (q *Queries) SubjectExists(ctx context.Context, arg SubjectExistsParams) (b
 	return exists, err
 }
 
-const unshareableExpertKnowledge = `-- name: UnshareableExpertKnowledge :many
-SELECT DISTINCT jsonb_build_object('id', k.id, 'name', k.name, 'enabled', k.enabled,
-    'ownership_type', k.ownership_type, 'owner_user_id', k.owner_user_id) AS kb
-FROM expert_knowledge_bases x JOIN knowledge_bases k ON k.id = x.kb_id
-JOIN experts e ON e.id = x.expert_id
-WHERE x.expert_id::text = ANY($1::text[])
-    AND NOT (k.ownership_type = 'user' AND k.owner_user_id = e.owner_user_id)
-ORDER BY kb
-`
-
-func (q *Queries) UnshareableExpertKnowledge(ctx context.Context, expertIds []string) ([][]byte, error) {
-	rows, err := q.db.Query(ctx, unshareableExpertKnowledge, expertIds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := [][]byte{}
-	for rows.Next() {
-		var kb []byte
-		if err := rows.Scan(&kb); err != nil {
-			return nil, err
-		}
-		items = append(items, kb)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const updateKbGrant = `-- name: UpdateKbGrant :exec
 UPDATE resource_access_grants SET access_level = $2, updated_at = now()
 WHERE id = $1 AND resource_type = 'kb' AND access_level IS DISTINCT FROM $2
@@ -974,4 +907,21 @@ func (q *Queries) UpdateTag(ctx context.Context, arg UpdateTagParams) ([]byte, e
 	var jsonb_build_object []byte
 	err := row.Scan(&jsonb_build_object)
 	return jsonb_build_object, err
+}
+
+const validExpertScope = `-- name: ValidExpertScope :one
+SELECT EXISTS(SELECT 1 FROM expert_session_scopes WHERE user_id=$1::uuid AND expert_id=$2::uuid AND scope_id=$3::uuid)
+`
+
+type ValidExpertScopeParams struct {
+	Actor  string
+	Expert string
+	Scope  string
+}
+
+func (q *Queries) ValidExpertScope(ctx context.Context, arg ValidExpertScopeParams) (bool, error) {
+	row := q.db.QueryRow(ctx, validExpertScope, arg.Actor, arg.Expert, arg.Scope)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
