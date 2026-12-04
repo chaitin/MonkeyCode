@@ -1,0 +1,840 @@
+.dw-composer {
+  container: remote-composer / inline-size;
+  --composer-inset: 24px;
+  --composer-control: 34px;
+}
+.dw-composer .dw-frame {
+  border: 1px solid rgb(0 0 0 / 4%);
+  border-radius: 24px;
+  background: var(--card);
+  box-shadow:
+    0 4px 16px -4px rgb(0 0 0 / 4%),
+    0 16px 48px -20px rgb(0 0 0 / 10%);
+}
+.dw-composer .dw-frame:focus-within {
+  border-color: rgb(0 0 0 / 6%);
+}
+.dark .dw-composer .dw-frame {
+  background: #343434;
+  border-color: rgb(255 255 255 / 2.5%);
+  box-shadow: 0 16px 40px -24px rgb(0 0 0 / 70%);
+}
+.dark .dw-composer .dw-frame:focus-within {
+  border-color: rgb(255 255 255 / 8.4%);
+}
+/* 光带放在外层，沿卡片上边线移动，不被编辑区的圆角裁掉。 */
+.dark .dw-home .dw-composer:not([data-expanded]) {
+  position: relative;
+}
+.dark .dw-home .dw-composer::before {
+  --dc-edge-peak: 0.62;
+  content: "";
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 40%;
+  width: 20%;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgb(197 214 226 / 0) 14%,
+    rgb(226 236 242 / calc(var(--dc-edge-peak) * 0.4)) 34%,
+    rgb(255 255 255 / var(--dc-edge-peak)) 50%,
+    rgb(226 236 242 / calc(var(--dc-edge-peak) * 0.4)) 66%,
+    transparent
+  );
+  animation: dc-edge-drift 9s ease-in-out infinite;
+}
+.dark .dw-home .dw-composer:focus-within::before {
+  --dc-edge-peak: 0.94;
+}
+@keyframes dc-edge-drift {
+  0%, 18%, 82%, 100% { left: 32%; }
+  50% { left: 48%; }
+}
+.dc-editor:not([data-with-header]) {
+  /* 把部分输入留白移到滚动区域外，让滑块避开外框圆角。 */
+  --dc-scroll-top: 14px;
+  padding-top: var(--dc-scroll-top);
+}
+.dw-composer .dc-editor > textarea {
+  width: calc(100% - 4px);
+  padding: calc(20px - var(--dc-scroll-top, 0px)) calc(var(--composer-inset) + 2rem - 4px) 8px var(--composer-inset);
+  min-height: calc(3.2em + 28px - var(--dc-scroll-top, 0px));
+  max-height: calc(min(26vh, 220px) - var(--dc-scroll-top, 0px));
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--foreground);
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--foreground) 22%, transparent) transparent;
+}
+.dw-composer .dc-editor > textarea::placeholder {
+  color: var(--muted-foreground);
+}
+.dw-composer .dc-editor[data-with-header] > textarea {
+  padding-top: 0;
+  min-height: calc(3.2em + 8px);
+}
+.dc-editor > :is(.dc-editing, .dq-quotes) {
+  padding: 16px calc(var(--composer-inset) + 2.5rem) 8px var(--composer-inset);
+}
+.dc-editing {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted-foreground);
+  font: 330 0.75rem/1.5 var(--device-permission-font);
+}
+@media (max-width: 640px) {
+  .dw-home .dw-composer .dc-editor > textarea {
+    padding-top: calc(14px - var(--dc-scroll-top, 0px));
+    font-size: 14px;
+  }
+}
+.dw-composer .dw-frame > .dw-tools {
+  justify-content: flex-start;
+  border: none;
+  padding: 6px 14px 8px 15px;
+  gap: 8px;
+}
+.dw-composer :is(.dw-folder, .dw-device-label) {
+  margin-right: auto;
+  height: var(--composer-control);
+  max-width: 65%;
+  padding-inline: 8px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: var(--font-weight-normal);
+  color: var(--muted-foreground);
+}
+.dw-composer .dw-folder {
+  position: relative;
+  gap: 4px;
+}
+.dw-composer .dw-folder:hover,
+.dw-composer .dw-folder:focus-within {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.dw-composer .dw-folder select {
+  min-width: 0;
+  height: 100%;
+  appearance: none;
+  padding-right: 16px;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.dw-composer .dw-folder option {
+  color: var(--foreground);
+  background: var(--card);
+}
+.dw-composer .dw-folder > svg:last-child {
+  position: absolute;
+  right: 8px;
+  pointer-events: none;
+}
+.dw-composer .dw-turn-action {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin-inline-start: 4px;
+  padding: 0;
+}
+.dc-stop-icon {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.dw-composer .dw-turn-action:disabled {
+  opacity: 1;
+  background: color-mix(in srgb, var(--primary) 50%, var(--background));
+  color: var(--primary-foreground);
+}
+.dw-composer .dq-header {
+  padding-left: calc(var(--composer-inset) - 6px);
+}
+.dw-composer .dq-list {
+  padding-left: calc(var(--composer-inset) - 3px);
+}
+.dw-composer .dw-footnote,
+.dw-composer .dw-feedback {
+  text-align: start;
+  padding-inline: 14px;
+  line-height: 1.5;
+}
+.dw-composer details.dw-feedback {
+  padding-block: 8px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+@container remote-composer (max-width: 600px) {
+  .dw-frame {
+    --composer-inset: 20px;
+    --composer-control: 30px;
+  }
+  .dw-composer .dw-frame > .dw-tools {
+    padding: 6px 12px 8px 13px;
+  }
+  .dw-composer :is(.dw-folder, .dw-device-label) {
+    font-size: 12px;
+  }
+}
+@container remote-composer (max-width: 420px) {
+  .dw-frame {
+    --composer-inset: 14px;
+    --composer-control: 28px;
+  }
+  .dw-composer .dw-frame > .dw-tools {
+    padding: 4px 8px 8px;
+  }
+}
+.dc-editor {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+}
+.dc-file-drop {
+  position: absolute;
+  inset: 4px;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--ring);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--muted-foreground);
+  font-size: 13px;
+  pointer-events: none;
+}
+.dc-tools-left,
+.dc-actions,
+.dc-composer-footer,
+.dc-chip {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.dc-tools-left {
+  gap: 4px;
+  flex: 0 0 auto;
+}
+.dc-actions {
+  gap: 6px;
+  margin-left: auto;
+  flex: 0 1 auto;
+}
+.dc-chip {
+  height: var(--composer-control);
+  padding: 0 8px;
+  gap: 6px;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.dc-chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.dc-chip:hover:not(:disabled),
+.dc-chip[data-popup-open] {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.dc-chip svg {
+  flex: none;
+}
+.dc-chip span:not(.dc-avatar) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dc-chip[data-trusted] {
+  color: #98601a;
+}
+.dark .dc-chip[data-trusted] {
+  color: #deb57b;
+}
+.dc-plus {
+  justify-content: center;
+  width: var(--composer-control);
+  padding: 0;
+  flex: none;
+}
+.dc-plus .dc-plus-icon {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dc-plus[aria-expanded="true"] .dc-plus-icon {
+  transform: rotate(45deg);
+}
+button.dc-plus:is(:hover, [aria-expanded="true"], [data-popup-open]) {
+  background: transparent;
+}
+.dc-menu.dc-plus-menu {
+  width: max-content;
+  min-width: min(196px, calc(100vw - 24px));
+  max-height: calc(var(--available-height, 100dvh) / var(--workspace-scale, 1));
+  padding-inline: 10px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.dc-plus-menu::-webkit-scrollbar {
+  display: none;
+}
+.dc-plus-menu [role="menuitemcheckbox"] {
+  min-height: 32px;
+  gap: 12px;
+  padding: 6px 36px 6px 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.dc-plus-menu [role="menuitemcheckbox"]:is(:hover, :focus, [data-highlighted]) {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.dc-plus-menu [data-slot="dropdown-menu-separator"] {
+  margin-inline: 12px;
+}
+.dc-plus-menu [data-slot="dropdown-menu-sub-trigger"][data-disabled] {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.dc-plus-menu [data-slot="dropdown-menu-sub-trigger"] > svg:last-child {
+  width: 12px;
+  height: 12px;
+  color: var(--muted-foreground);
+}
+.dc-role {
+  color: color-mix(in oklab, var(--foreground) 55%, var(--muted-foreground));
+  border: 1px solid transparent;
+  line-height: 20px;
+  padding-left: 2px;
+  max-width: 12em;
+}
+.dc-avatar {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--muted);
+  color: var(--foreground);
+  flex: none;
+}
+.dc-menu.dc-expert-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 360px;
+  min-width: 0;
+  max-width: calc(min(var(--available-width, 100vw), 100vw - 24px) / var(--workspace-scale, 1));
+  max-height: min(460px, calc(var(--available-height, 100dvh) / var(--workspace-scale, 1)));
+  padding: 8px;
+  overflow: hidden;
+}
+.dc-expert-search {
+  flex: none;
+  height: 28px;
+  width: 100%;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  font-size: 12px;
+}
+.dc-expert-list {
+  min-height: 0;
+  max-height: 280px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--muted-foreground) transparent;
+  scrollbar-gutter: stable;
+}
+.dc-expert-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+.dc-expert-menu [role="menuitemradio"] {
+  align-items: flex-start;
+  gap: 8px;
+  padding-block: 8px;
+  cursor: pointer;
+}
+.dc-expert-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-top: 1px;
+  flex: none;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.dc-expert-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.dc-expert-copy {
+  min-width: 0;
+  flex: 1;
+}
+.dc-expert-copy > span,
+.dc-expert-copy small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 20px;
+}
+.dc-expert-copy small {
+  margin-top: 2px;
+  min-height: 16px;
+  line-height: 16px;
+}
+.dc-expert-label,
+.dc-expert-empty {
+  padding: 3px 8px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.dc-expert-empty {
+  padding: 18px 8px;
+  text-align: center;
+}
+.dc-expert-footer {
+  flex: none;
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+.dc-expert-footer [role="menuitem"] {
+  padding-inline: 8px;
+}
+@container remote-composer (max-width:420px) {
+  .dc-chip.dc-role {
+    padding-inline: 3px;
+  }
+}
+.dc-expand {
+  position: absolute;
+  z-index: 4;
+  top: 10px;
+  right: 10px;
+  color: var(--muted-foreground);
+  opacity: 0;
+  transition:
+    opacity 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
+}
+.dw-frame:hover .dc-expand,
+.dc-expand:focus-visible,
+.dw-composer[data-expanded] .dc-expand {
+  opacity: 1;
+}
+.dc-composer-footer {
+  gap: 12px;
+  padding: 9px 10px 0;
+  justify-content: flex-end;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.dc-composer-footer .dc-chip {
+  height: 26px;
+  font-size: 12px;
+  max-width: 100%;
+  border-radius: 7px;
+}
+.dc-composer-footer .dc-workspace {
+  max-width: 45%;
+  margin-right: auto;
+}
+.dc-composer-footer.dc-environment {
+  flex: none;
+  justify-content: space-between;
+  min-height: 40px;
+  padding: 0 8px 0 15px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 48%, transparent);
+}
+.dc-environment .dc-chip {
+  height: 28px;
+  gap: 5px;
+  border-radius: 8px;
+  font-weight: var(--font-weight-normal);
+}
+.dc-environment .dc-permission {
+  padding-right: 6px;
+  flex: none;
+  line-height: 16px;
+}
+.dc-environment .dw-footnote:not([data-warning]) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.dc-actions .dc-mode,
+.dc-environment .dc-permission,
+.dc-menu.dc-mode-options {
+  font-family: var(--device-permission-font);
+  font-weight: 330;
+}
+.dc-actions .dc-mode {
+  width: auto;
+  gap: 4px;
+  justify-content: center;
+  line-height: 20px;
+}
+.dw-composer .dc-composer-footer .dw-footnote {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  opacity: 0.65;
+  font-family: var(--device-permission-font);
+  font-weight: 330;
+  white-space: nowrap;
+}
+.dc-menu {
+  width: 256px;
+  max-width: calc(100vw - 24px);
+  max-height: min(55dvh, 380px, var(--available-height, 380px));
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow:
+    0 8px 28px #00000010,
+    0 2px 6px #00000006;
+  overflow: auto;
+}
+.dc-menu.dc-project-options {
+  width: 240px;
+}
+.dc-menu.dc-mode-options {
+  width: 288px;
+}
+:is(.dc-mode-options, .dc-mode-bubble)[data-closed] {
+  pointer-events: none;
+}
+.dc-mode-options [data-slot="dropdown-menu-label"] {
+  line-height: 1.4;
+}
+.dc-menu :is([role="menuitem"], [role="menuitemradio"]) {
+  min-height: 32px;
+  gap: 12px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.dc-menu [role="menuitemradio"] {
+  padding-right: 30px;
+}
+.dc-menu.dc-mode-options [role="menuitemradio"] {
+  align-items: flex-start;
+  font-weight: 330;
+  background: transparent;
+  box-shadow: none;
+  transition: none;
+}
+.dc-menu.dc-mode-options
+  [role="menuitemradio"]:is(:hover, :focus-visible, [data-highlighted]) {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.dc-mode-options [role="menuitemradio"] > svg {
+  margin-top: 2px;
+}
+.dc-mode-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.dc-menu.dc-mode-options .dc-mode-copy small {
+  color: var(--muted-foreground);
+  font-weight: 330;
+  line-height: 1.45;
+  white-space: normal;
+}
+/* 续聊气泡只说明档位，切换动作在按钮上。 */
+.dc-mode-bubble {
+  width: min(280px, calc(100vw - 24px));
+  max-height: none;
+  overflow: visible;
+  border-radius: var(--radius-md);
+  background: var(--foreground);
+  color: var(--background);
+  padding: 6px 12px;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 6%);
+  max-width: min(280px, calc(100vw - 24px));
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font: 330 .75rem/1.6 var(--device-permission-font);
+}
+.dark .dc-mode-bubble {
+  box-shadow: 0 2px 10px rgb(0 0 0 / 16%);
+}
+.dc-mode-bubble dl {
+  display: grid;
+  gap: 8px;
+}
+.dc-mode-bubble dl > div:not([data-current]) {
+  opacity: 0.7;
+}
+.dc-mode-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 380;
+}
+.dc-mode-heading svg {
+  opacity: 0.85;
+}
+.dc-current-mode {
+  margin-left: 2px;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 14px;
+  opacity: 0.85;
+}
+.dc-mode-description {
+  display: block;
+  opacity: 0.8;
+}
+.dc-mode-instruction {
+  margin-top: 12px;
+  opacity: 0.6;
+}
+
+.dc-menu [data-slot="dropdown-menu-label"] {
+  padding: 7px 9px 5px;
+  font-size: 12px;
+  font-weight: var(--font-weight-normal);
+  color: var(--muted-foreground);
+}
+.dc-composer-status {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  gap: 4px;
+  margin-bottom: 6px;
+  font: 330 0.75rem/1.5 var(--device-permission-font);
+  letter-spacing: normal;
+}
+.dc-composer-status-content {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.dc-composer-activity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 6px;
+  font-weight: 380;
+  color: var(--foreground);
+}
+.dc-composer-activity[data-tool-summary] {
+  color: var(--muted-foreground);
+  font-weight: 330;
+  line-height: 18px;
+}
+.dc-background-trigger {
+  max-width: 100%;
+  border-radius: 6px;
+  text-align: start;
+}
+.dc-background-trigger:hover {
+  background: color-mix(in oklab, var(--muted) 40%, transparent);
+}
+.dc-composer-activity > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-composer-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #98601a;
+}
+.dark .dc-composer-dot {
+  background: #deb57b;
+}
+.dc-composer-activity[data-activity="error"] .dc-composer-dot {
+  background: var(--destructive);
+}
+.dc-composer-activity[data-activity="interrupted"] .dc-composer-dot {
+  background: var(--muted-foreground);
+}
+.dc-composer-status .dc-stop-link {
+  flex: none;
+  height: 22px;
+  margin-top: 2px;
+  margin-inline-start: auto;
+  padding-inline: 6px;
+  gap: 4px;
+  color: var(--muted-foreground);
+  font-size: inherit;
+  font-weight: 330;
+}
+.dc-composer-status .dc-stop-link:hover {
+  color: var(--foreground);
+}
+.dc-menu small,
+.dc-menu-note {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: var(--font-weight-normal);
+  white-space: normal;
+  line-height: 1.5;
+}
+.dc-menu-note,
+.dc-resource {
+  padding: 5px 8px;
+  overflow-wrap: anywhere;
+}
+.dc-resource {
+  font-size: 13px;
+}
+.dc-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 20%);
+  z-index: 45;
+}
+.dw-composer[data-expanded] {
+  position: absolute;
+  z-index: 46;
+  inset: 0;
+  margin: auto;
+  width: min(880px, calc(100% - clamp(16px, 4%, 48px)));
+  height: min(640px, calc(100% - clamp(24px, 8%, 96px)));
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: 0 24px 72px -20px rgb(0 0 0 / 32%);
+  padding: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+.dark .dw-composer[data-expanded] {
+  background: var(--popover);
+}
+.dw-composer[data-expanded] .dw-frame {
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  box-shadow: none;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+.dw-composer[data-expanded] .dc-editor {
+  display: flex;
+  flex-direction: column;
+}
+.dw-composer[data-expanded] .dc-editor > textarea {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+.dw-composer[data-expanded] .dc-composer-footer,
+.dw-composer[data-expanded] > .dw-feedback {
+  padding-bottom: 10px;
+}
+@media (hover: none) {
+  .dc-expand {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dw-turn-action > svg {
+    animation: none;
+  }
+  .dark .dw-home .dw-composer::before {
+    animation: none;
+  }
+  .dc-plus .dc-plus-icon,
+  .dc-expand {
+    transition: none;
+  }
+}
+@container remote-composer (max-width:600px) {
+  .dc-environment.dc-composer-footer {
+    padding-left: 11px;
+  }
+  .dc-actions .dc-mode {
+    width: var(--composer-control);
+    padding-inline: 0;
+  }
+  .dc-chip {
+    font-size: 12px;
+  }
+  .dc-mode-label {
+    display: none;
+  }
+  .dc-tools-left,
+  .dc-actions {
+    gap: 2px;
+  }
+}
+@container remote-composer (max-width:480px) {
+  .dc-role-name {
+    display: none;
+  }
+}
+@container remote-composer (max-width:440px) {
+  .dc-composer-footer .dw-footnote:not([data-warning]):not([data-browsing]) {
+    display: none;
+  }
+  .dw-composer .dc-composer-footer .dw-footnote[data-browsing] {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .dc-composer-footer:has([data-warning]) {
+    flex-wrap: wrap;
+  }
+  .dc-composer-footer .dw-footnote[data-warning] {
+    white-space: normal;
+    order: 1;
+    flex-basis: 100%;
+  }
+  .dc-composer-footer .dc-permission {
+    margin-left: auto;
+  }
+  .dc-composer-footer .dc-workspace {
+    max-width: 60%;
+  }
+}
+@container remote-composer (max-width:420px) {
+  .dc-composer-footer.dc-environment {
+    padding-left: 5px;
+  }
+}
+@container remote-composer (max-width:300px) {
+  .dw-composer .dw-frame > .dw-tools { gap: 0; padding-inline: 6px; }
+  .dc-tools-left, .dc-actions { gap: 0; }
+  .dc-composer-footer.dc-environment {
+    padding-left: 3px;
+  }
+}
