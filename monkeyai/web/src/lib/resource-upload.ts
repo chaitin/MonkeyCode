@@ -3,11 +3,13 @@ import { LocalizedError } from "./ui-message.ts"
 import { stageDirectoryZip } from "./stream-zip.ts"
 
 export const maxPackage = 2 * 1024 * 1024 * 1024
+const maxClientPackage = 6 * 1024 ** 3
 export const uploadBase = "/api/admin/v1/resource-import-uploads"
 
 export type UploadFile = { name: string; size: number }
 export type UploadChunk = { index: number; size: number; sha256: string }
 export type ResourceUpload = {
+  purpose?: "resources" | "client"
   id: string
   files: UploadFile[]
   total_size: number
@@ -124,7 +126,7 @@ export async function uploadArchives(
   signal: AbortSignal,
   onProgress: (progress: UploadProgress) => void,
 ): Promise<ResourceUpload> {
-  validateArchives(files)
+  if (upload.purpose !== "client") validateArchives(files)
   if (!matchArchives(files, upload.files)) throw new LocalizedError("importUi.fileMismatch", "文件与当前上传任务不一致，请重新选择原来的全部分卷")
   const chunks = [...upload.chunks]
   const count = Math.ceil(upload.total_size / upload.chunk_size)
@@ -146,9 +148,26 @@ export async function uploadArchives(
   return { ...upload, chunks }
 }
 
+function singleZip(files: UploadFile[]) {
+  return files.length === 1 && /\.zip$/i.test(files[0].name)
+}
+
+export function validateSelection(files: UploadFile[]) {
+  if (!singleZip(files) || files[0].size <= maxPackage) return validateArchives(files)
+  if (files[0].size > maxClientPackage) throw new LocalizedError("importUi.clientTooLarge", "客户端 ZIP 不能超过 6 GiB。")
+}
+
+export function clientChunksComplete(upload: ResourceUpload) {
+  return upload.purpose === "client" && upload.chunks.length === Math.ceil(upload.total_size / upload.chunk_size)
+}
+
 export async function createUpload(files: File[], signal: AbortSignal): Promise<ResourceUpload> {
-  validateArchives(files)
-  return api<ResourceUpload>(uploadBase, { method: "POST", signal, body: JSON.stringify({ files: files.map(({ name, size }) => ({ name, size })) }) })
+  validateSelection(files)
+  const detected = singleZip(files) && await (await import("./package-kind.ts")).isClientPackage(files[0], signal)
+  // 超大中央目录不在浏览器内展开；按可用上传通道暂存，最终仍由服务端检查清单。
+  const client = detected ?? (files[0].size > maxPackage)
+  if (!client) validateArchives(files)
+  return api<ResourceUpload>(uploadBase, { method: "POST", signal, body: JSON.stringify({ purpose: client ? "client" : "resources", files: files.map(({ name, size }) => ({ name, size })) }) })
 }
 
 export async function archiveDirectory(list: FileList): Promise<StagedArchive> {

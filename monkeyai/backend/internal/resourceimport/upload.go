@@ -42,6 +42,7 @@ type Chunk struct {
 }
 
 type Upload struct {
+	Purpose       string       `json:"purpose"`
 	ID            string       `json:"id"`
 	Files         []UploadFile `json:"files"`
 	TotalSize     int64        `json:"total_size"`
@@ -169,10 +170,15 @@ func (s *Service) RegisterUploads(router chi.Router) {
 
 func (s *Service) createUpload(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Files []UploadFile `json:"files"`
+		Purpose string       `json:"purpose"`
+		Files   []UploadFile `json:"files"`
 	}
 	if err := resource.Decode(w, r, &input); err != nil {
 		resource.Fail(r.Context(), w, err)
+		return
+	}
+	if input.Purpose == "client" {
+		s.createClientUpload(w, r, input.Files)
 		return
 	}
 	total, err := validateUpload(input.Files)
@@ -355,6 +361,10 @@ func (s *Service) completeUpload(w http.ResponseWriter, r *http.Request) {
 			slog.Error("回滚事务失败", "module", "resourceimport", "operation", "completeUpload", "error", err)
 		}
 	}()
+	if upload.Purpose == "client" {
+		resource.Fail(r.Context(), w, resource.Invalid("请从客户端分发界面预览并发布"))
+		return
+	}
 	if upload.Status != "uploading" {
 		resource.JSON(r.Context(), w, http.StatusOK, upload)
 		return

@@ -5,7 +5,7 @@ import { api } from "@/lib/api"
 import { translateMessage, uiError, type UiMessage } from "@/lib/ui-message"
 import { TABLE_DATE_TIME_OPTIONS } from "@/lib/date-time"
 import type { ImportResult } from "@/lib/design-import"
-import { uploadBase, type ResourceUpload } from "@/lib/resource-upload"
+import { clientChunksComplete, uploadBase, type ResourceUpload } from "@/lib/resource-upload"
 import { ResourceImportDialog } from "@/components/resource-import-dialog"
 import { TablePagination } from "@/components/table-pagination"
 import { TableLoading } from "@/components/table-loading"
@@ -19,7 +19,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 const base = "/api/admin/v1/resource-imports"
 const counts = [["create", "importUi.create"], ["update", "importUi.update"], ["skip", "importUi.skip"], ["retain", "importUi.retain"], ["retire", "importUi.retire"], ["restore", "importUi.restore"], ["ignored_static", "importUi.ignoredStatic"]] as const
 
-type Batch = { id: string; publisher: string; release_id: string; version: number; status: string; result_counts: Record<string, number>; section_results?: ImportResult["sections"]; created_at: string }
+type Batch = { id: string; publisher: string; release_id: string; version: number; status: string; result_counts: Record<string, number>; section_results?: ImportResult["sections"]; client_release?: {version: string; targets: string[]}; created_at: string }
 type HistoryPage = { items: Batch[]; next_cursor: string | null }
 type HistoryRequest = { key: string; page?: HistoryPage; error?: UiMessage }
 
@@ -79,9 +79,10 @@ export function ResourceImportsPage() {
         <h2 className="text-sm font-medium">{t("importUi.pending")} <span className="font-normal text-muted-foreground">· {t("importUi.retention")}</span></h2>
         {pending.map((upload) => {
           const uploaded = upload.chunks.reduce((sum, chunk) => sum + chunk.size, 0)
+          const ready = upload.status === "ready" || clientChunksComplete(upload)
           return <div key={upload.id} className="flex flex-wrap items-center gap-3 rounded-md bg-muted/40 px-3 py-2 text-sm">
-            <div className="min-w-0 flex-1"><p className="truncate" title={upload.files[0]?.name}>{upload.files.length > 1 ? t("importUi.volumeSummary", { name: upload.files[0]?.name, count: upload.files.length }) : upload.files[0]?.name}</p><p className="text-xs text-muted-foreground">{upload.status === "ready" ? t("importUi.awaitingConfirmation") : t("importUi.uploadPercent", { percent: Math.floor(uploaded / upload.total_size * 100) })} · {t("authUi.expires", { date: dateFormat.format(new Date(upload.expires_at)) })}</p></div>
-            <Button size="sm" variant="outline" disabled={Boolean(discarding)} onClick={() => setDialog({ upload })}>{t(upload.status === "ready" ? "importUi.continueConfirmation" : "importUi.continueUpload")}</Button>
+            <div className="min-w-0 flex-1"><p className="truncate" title={upload.files[0]?.name}>{upload.files.length > 1 ? t("importUi.volumeSummary", { name: upload.files[0]?.name, count: upload.files.length }) : upload.files[0]?.name}</p><p className="text-xs text-muted-foreground">{ready ? t("importUi.awaitingConfirmation") : t("importUi.uploadPercent", { percent: Math.floor(uploaded / upload.total_size * 100) })} · {t("authUi.expires", { date: dateFormat.format(new Date(upload.expires_at)) })}</p></div>
+            <Button size="sm" variant="outline" disabled={Boolean(discarding)} onClick={() => setDialog({ upload })}>{t(ready ? "importUi.continueConfirmation" : "importUi.continueUpload")}</Button>
             <Button size="sm" variant="ghost" disabled={Boolean(discarding)} onClick={() => { void discard(upload) }}>{t(discarding === upload.id ? "importUi.processing" : "importUi.discard")}</Button>
           </div>
         })}
@@ -118,9 +119,9 @@ export function ResourceImportsPage() {
               <TableHeader className="sticky top-0 z-10"><TableRow>{["importUi.importTime", "importUi.version", "importUi.status", "importUi.contents"].map((column) => <TableHead key={column}>{t(column)}</TableHead>)}</TableRow></TableHeader>
               <TableBody className={!history?.items.length ? "h-full" : undefined}>{history?.items.map((batch) => <TableRow key={batch.id}>
                 <TableCell className="whitespace-nowrap text-muted-foreground">{dateFormat.format(new Date(batch.created_at))}</TableCell>
-                <TableCell>{batch.version > 0 ? batch.version : batch.section_results?.knowledge ? t("importUi.knowledge") : t("importUi.design")}</TableCell>
+                <TableCell>{batch.client_release?.version ?? (batch.version > 0 ? batch.version : batch.section_results?.knowledge ? t("importUi.knowledge") : t("importUi.design"))}</TableCell>
                 <TableCell><Badge variant={batch.status === "succeeded" ? "successOutline" : "destructiveOutline"}>{t(batch.status === "succeeded" ? "importUi.succeeded" : batch.status === "partial" ? "importUi.partial" : "conversationUi.failed")}</Badge></TableCell>
-                <TableCell className="text-muted-foreground">{counts
+                <TableCell className="text-muted-foreground">{batch.client_release ? [t("distributionUi.package"), batch.publisher, ...batch.client_release.targets].join(" · ") : counts
                   .filter(([key]) => (batch.result_counts[key] ?? 0) !== 0)
                   .map(([key, label]) => `${t(label)} ${batch.result_counts[key]}`)
                   .join(" · ") || (batch.section_results?.knowledge?.result?.changes?.map((item) => t("importUi.documentsAdded", { name: item.name, count: item.documents })).join(" · ") ?? t("importUi.unchanged"))}</TableCell>

@@ -64,6 +64,9 @@ importers:
       '@tanstack/react-virtual':
         specifier: ^3.14.21
         version: 3.14.21(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@zip.js/zip.js':
+        specifier: ^2.25.1
+        version: 2.25.1
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -2080,6 +2083,10 @@ packages:
         optional: true
       oxc-transform-react:
         optional: true
+
+  '@zip.js/zip.js@2.25.1':
+    resolution: {integrity: sha512-/ZRBU5LNmnmj/4SGnvSmYe5UMavqeOg4MvfoMhAr0CRQGpRITwOJ8QD+9ppCIEkuzXJVDz0pIc8ZHCXoKCio1Q==}
+    engines: {bun: '>=0.7.0', deno: '>=1.0.0', node: '>=18.0.0'}
 
   accepts@2.0.0:
     resolution: {integrity: sha512-5cvg6CtKwfgdmVqY1WIiXKc3Q1bkRqGLi+2W/6ao+6Y7gu/RCwRuAhGEzh5B4KlszSuTLgZYuqFqo5bImjNKng==}
@@ -7030,6 +7037,8 @@ snapshots:
     dependencies:
       '@rolldown/pluginutils': 1.0.1
       vite: 8.2.2(@types/node@24.13.3)(jiti@1.21.7)(yaml@2.9.0)
+
+  '@zip.js/zip.js@2.25.1': {}
 
   accepts@2.0.0:
     dependencies:
