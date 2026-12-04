@@ -27,6 +27,7 @@ import { useAppToast } from "@/components/animated-toast-provider"
 import { LockedFeatureOverlay } from "@/components/locked-feature-overlay"
 import { LocalizedMessage } from "@/components/localized-message"
 import { translateMessage, type UiMessage } from "@/lib/ui-message"
+import { DirectorySettings } from "@/components/directory-settings"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -1083,6 +1084,7 @@ export function OtherSettingsPage() {
         </AlertDialogContent>
       </AlertDialog>
 
+      <DirectorySettings />
       <Card className="order-1">
         <CardHeader>
           <CardTitle>{t("pages.otherSettings.loginMethods.title")}</CardTitle>

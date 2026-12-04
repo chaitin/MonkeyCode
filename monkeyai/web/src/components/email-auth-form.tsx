@@ -21,11 +21,12 @@ import { requestErrorToast } from "@/lib/request-error-toast"
 import type { AuthUser } from "@/lib/auth-context"
 
 type Methods = {
+  ldap_enabled: boolean
   password_enabled: boolean
   email_code_enabled: boolean
   email_code_auto_registration_enabled: boolean
 }
-type Mode = "password" | "login" | "reset"
+type Mode = "password" | "login" | "reset" | "ldap"
 
 export function EmailAuthForm({
   admin = false,
@@ -59,9 +60,17 @@ export function EmailAuthForm({
     api<Methods>("/api/auth/v1/methods", { signal: controller.signal })
       .then((value) => {
         setMethods(value)
-        setMode(value.password_enabled ? "password" : "login")
+        setMode(
+          value.password_enabled
+            ? "password"
+            : value.email_code_enabled
+              ? "login"
+              : "ldap"
+        )
         onLoginMethodsChange?.(
-          value.password_enabled || value.email_code_enabled
+          value.password_enabled ||
+            value.email_code_enabled ||
+            value.ldap_enabled
         )
       })
       .catch((reason: Error) => {
@@ -125,19 +134,27 @@ export function EmailAuthForm({
     if (busy || sending) return
     setBusy(true)
     const path =
-      mode === "password"
+      mode === "ldap"
         ? admin
-          ? "admin/login"
-          : "login"
-        : mode === "login"
+          ? "admin/ldap/login"
+          : "ldap/login"
+        : mode === "password"
           ? admin
-            ? "admin/email/login"
-            : "email/login"
-          : "email/reset-password"
+            ? "admin/login"
+            : "login"
+          : mode === "login"
+            ? admin
+              ? "admin/email/login"
+              : "email/login"
+            : "email/reset-password"
     try {
       const user = await api<AuthUser>(`/api/auth/v1/${path}`, {
         method: "POST",
-        body: JSON.stringify({ email, password, code }),
+        body: JSON.stringify(
+          mode === "ldap"
+            ? { username: email, password }
+            : { email, password, code }
+        ),
       })
       if (mode === "reset") {
         changeMode("password")
@@ -163,7 +180,10 @@ export function EmailAuthForm({
     }
   }
   const locked = disabled || busy || sending
-  const canLogin = methods?.password_enabled || methods?.email_code_enabled
+  const canLogin =
+    methods?.password_enabled ||
+    methods?.email_code_enabled ||
+    methods?.ldap_enabled
   const needsPassword = mode !== "login"
   const title =
     mode === "reset" ? t("login.resetPassword", "重置密码") : t("login.submit")
@@ -207,19 +227,26 @@ export function EmailAuthForm({
           <fieldset disabled={locked} className="space-y-4">
             <legend className="sr-only">{title}</legend>
             {methods &&
-              ((methods.password_enabled && methods.email_code_enabled) ||
+              ([
+                methods.password_enabled,
+                methods.email_code_enabled,
+                methods.ldap_enabled,
+              ].filter(Boolean).length > 1 ||
                 mode === "reset") && (
                 <Tabs
-                  value={mode === "password" || mode === "login" ? mode : ""}
-                  onValueChange={(value) =>
-                    changeMode(value as "password" | "login")
-                  }
+                  value={mode === "reset" ? "" : mode}
+                  onValueChange={(value) => changeMode(value as Mode)}
                   className="w-full"
                 >
                   <TabsList className="grid w-full auto-cols-fr grid-flow-col">
                     {methods.password_enabled && (
                       <TabsTrigger value="password">
                         {t("login.passwordLogin", "密码登录")}
+                      </TabsTrigger>
+                    )}
+                    {methods.ldap_enabled && (
+                      <TabsTrigger value="ldap">
+                        {t("pages.otherSettings.ldap.account")}
                       </TabsTrigger>
                     )}
                     {methods.email_code_enabled && (
@@ -231,10 +258,14 @@ export function EmailAuthForm({
                 </Tabs>
               )}
             <Field>
-              <FieldLabel htmlFor="auth-email">{t("login.email")}</FieldLabel>
+              <FieldLabel htmlFor="auth-email">
+                {mode === "ldap"
+                  ? t("pages.otherSettings.ldap.login")
+                  : t("login.email")}
+              </FieldLabel>
               <Input
                 id="auth-email"
-                type="email"
+                type={mode === "ldap" ? "text" : "email"}
                 autoComplete="username"
                 required
                 maxLength={254}
@@ -245,7 +276,7 @@ export function EmailAuthForm({
                 }}
               />
             </Field>
-            {mode !== "password" && (
+            {(mode === "login" || mode === "reset") && (
               <Field>
                 <FieldLabel htmlFor="auth-code">
                   {t("login.code", "邮箱验证码")}
@@ -301,10 +332,10 @@ export function EmailAuthForm({
                     type={showPassword ? "text" : "password"}
                     className="pe-10"
                     autoComplete={
-                      mode === "password" ? "current-password" : "new-password"
+                      mode === "reset" ? "new-password" : "current-password"
                     }
                     required
-                    minLength={mode === "password" ? undefined : 12}
+                    minLength={mode === "reset" ? 12 : undefined}
                     maxLength={1024}
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
