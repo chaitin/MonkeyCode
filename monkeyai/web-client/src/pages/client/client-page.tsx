@@ -3,6 +3,7 @@ import { useMatch, useNavigate } from "react-router-dom"
 import { DeviceConnectionPage } from "./device-connection-page"
 import { WorkspaceSettings } from "./workspace-settings"
 import { WorkspaceIdentity } from "./workspace-identity"
+import { WorkspacePreferenceMenus } from "./workspace-preference-menus"
 import { useCloudPower } from "./use-cloud-power"
 import { CloudApplication } from "./cloud-application"
 import {
@@ -300,8 +301,9 @@ function Workspace({ user }: { user: string }) {
       </main>
     )
   return (
-    <main className="workspace-device-shell fixed inset-0 grid grid-rows-[minmax(0,1fr)] place-items-center overflow-hidden bg-muted p-4">
-      <Card className="max-h-full w-full min-w-0 max-w-lg py-6 sm:py-8">
+    <main className="workspace-device-shell fixed inset-0 grid grid-cols-[minmax(0,32rem)] grid-rows-[minmax(max-content,1fr)_minmax(0,auto)_minmax(0,1fr)] justify-center overflow-hidden bg-muted p-4">
+      <WorkspacePreferenceMenus />
+      <Card className="min-h-0 min-w-0 py-6 sm:py-8">
         <CardContent className="min-h-0 min-w-0 gap-6 overflow-y-auto overscroll-contain px-6 sm:px-8 [scrollbar-width:thin] [scrollbar-color:color-mix(in_oklab,var(--foreground)_22%,transparent)_transparent]">
           <header className="flex flex-col items-center gap-2 text-center">
             <BrandLogo
