@@ -55,6 +55,23 @@ func (q *Queries) ClearImportExpertSkills(ctx context.Context, dollar_1 string) 
 	return err
 }
 
+const createClientUpload = `-- name: CreateClientUpload :one
+INSERT INTO resource_import_uploads(actor_user_id,files,total_size,purpose) SELECT $1::uuid,$2::jsonb,$3::bigint,'client' WHERE (SELECT count(*) FROM resource_import_uploads WHERE actor_user_id=$1::uuid AND status IN ('uploading','ready') AND expires_at>now())<5 RETURNING to_jsonb(resource_import_uploads)
+`
+
+type CreateClientUploadParams struct {
+	ActorID string
+	Files   []byte
+	Size    int64
+}
+
+func (q *Queries) CreateClientUpload(ctx context.Context, arg CreateClientUploadParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, createClientUpload, arg.ActorID, arg.Files, arg.Size)
+	var to_jsonb []byte
+	err := row.Scan(&to_jsonb)
+	return to_jsonb, err
+}
+
 const createImportBatch = `-- name: CreateImportBatch :exec
 INSERT INTO resource_imports (id,publisher,release_id,version,manifest_sha256,actor_user_id,status,result_counts)
 VALUES (($1::jsonb->>'id')::uuid,$1::jsonb->>'publisher',
@@ -158,6 +175,20 @@ DELETE FROM resource_import_uploads WHERE id=$1::uuid AND NOT EXISTS (SELECT 1 F
 
 func (q *Queries) DeleteImportUpload(ctx context.Context, dollar_1 string) error {
 	_, err := q.db.Exec(ctx, deleteImportUpload, dollar_1)
+	return err
+}
+
+const finishClientUpload = `-- name: FinishClientUpload :exec
+UPDATE resource_import_uploads SET status='imported',package_sha256=$2,expires_at=now() WHERE id=$1
+`
+
+type FinishClientUploadParams struct {
+	ID            string
+	PackageSha256 string
+}
+
+func (q *Queries) FinishClientUpload(ctx context.Context, arg FinishClientUploadParams) error {
+	_, err := q.db.Exec(ctx, finishClientUpload, arg.ID, arg.PackageSha256)
 	return err
 }
 

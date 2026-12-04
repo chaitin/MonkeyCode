@@ -149,6 +149,7 @@ type Service struct {
 	db               *pgxpool.Pool
 	settings         SettingReader
 	brandingProvider PublicBrandingReader
+	clientUpdates    func(context.Context) (any, error)
 	publicLicense    PublicLicenseReader
 	client           *http.Client
 	publicURL        string
