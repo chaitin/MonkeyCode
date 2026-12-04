@@ -178,6 +178,9 @@ UPDATE connectors SET icon_s3_key = $2, revision = revision + 1, updated_at = no
 -- name: GetConnectorIcon :one
 SELECT icon_s3_key FROM connectors WHERE id = $1 AND deleted_at IS NULL;
 
+-- name: ExpertConnectorLink :one
+SELECT to_jsonb(x) FROM expert_connectors x WHERE x.expert_id=sqlc.arg(expert_id)::uuid AND x.connector_id=sqlc.arg(connector_id)::uuid;
+
 -- name: ListConnectorReferences :many
 SELECT jsonb_build_object('id', e.id, 'name', e.name, 'type', 'expert')
 FROM experts e JOIN expert_connectors x ON x.expert_id = e.id

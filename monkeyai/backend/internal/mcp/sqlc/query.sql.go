@@ -84,6 +84,22 @@ func (q *Queries) CreateOAuthRequest(ctx context.Context, data []byte) ([]byte, 
 	return to_jsonb, err
 }
 
+const expertConnectorLink = `-- name: ExpertConnectorLink :one
+SELECT to_jsonb(x) FROM expert_connectors x WHERE x.expert_id=$1::uuid AND x.connector_id=$2::uuid
+`
+
+type ExpertConnectorLinkParams struct {
+	ExpertID    string
+	ConnectorID string
+}
+
+func (q *Queries) ExpertConnectorLink(ctx context.Context, arg ExpertConnectorLinkParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, expertConnectorLink, arg.ExpertID, arg.ConnectorID)
+	var to_jsonb []byte
+	err := row.Scan(&to_jsonb)
+	return to_jsonb, err
+}
+
 const expireCredential = `-- name: ExpireCredential :exec
 UPDATE connector_credentials SET oauth_access_token = '', oauth_refresh_token = '', oauth_expires_at = now(),
     revision = revision + 1, connection_status = 'error', last_error = 'OAuth 已失效，请重新授权',

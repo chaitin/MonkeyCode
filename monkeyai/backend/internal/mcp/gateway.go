@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -94,7 +95,38 @@ func (s *Service) RegisterGateway(router chi.Router, keys KeyAuthenticator, bill
 		if !ok {
 			return
 		}
-		connector, err := s.Connector(r.Context(), s.Store.Pool, chi.URLParam(r, "id"), user, false)
+		requestCtx := r.Context()
+		r, err = resource.ScopeRequest(r, s.Store, user)
+		if err != nil {
+			rpcFail(requestCtx, w, in.ID, err)
+			return
+		}
+		var link resource.Object
+		var connector resource.Object
+		if expert := resource.ScopedExpert(r.Context()); expert != "" {
+			if link, err = resource.DecodeObject(sqlc.New(s.Store.Pool).ExpertConnectorLink(r.Context(), sqlc.ExpertConnectorLinkParams{ExpertID: expert, ConnectorID: chi.URLParam(r, "id")})); err == nil {
+				connector, err = resource.DecodeObject(sqlc.New(s.Store.Pool).GetConnector(r.Context(), chi.URLParam(r, "id")))
+				if err == nil && !connector.Bool("enabled") {
+					err = resource.NotFound
+				}
+				if err == nil {
+					var usable bool
+					usable, err = resource.ScopedDependency(r.Context(), s.Store.Pool, "connector", connector)
+					if err == nil && !usable {
+						err = resource.NotFound
+					}
+				}
+				if err == nil && connector.String("ownership_type") == "system" {
+					var ok bool
+					ok, err = resource.CanUseSystem(r.Context(), s.Store.Pool, user)
+					if err == nil && !ok {
+						err = resource.NotFound
+					}
+				}
+			}
+		} else {
+			connector, err = s.Connector(r.Context(), s.Store.Pool, chi.URLParam(r, "id"), user, false)
+		}
 		if err != nil {
 			rpcFail(r.Context(), w, in.ID, err)
 			return
@@ -144,7 +176,7 @@ func (s *Service) RegisterGateway(router chi.Router, keys KeyAuthenticator, bill
 		case "ping":
 			rpcReply(r.Context(), w, 200, in.ID, resource.Object{}, nil)
 		case "tools/list", "tools/call":
-			s.invoke(w, r, in, connector, credential, user, billing)
+			s.invoke(w, r, in, connector, credential, user, billing, link)
 		default:
 			rpcReply(r.Context(), w, 200, in.ID, nil, &rpcError{Code: -32601, Message: "不支持此方法"})
 		}
@@ -170,7 +202,7 @@ func (s *Service) setCallDuration(ctx context.Context, id string, duration int64
 	}
 }
 
-func (s *Service) invoke(w http.ResponseWriter, r *http.Request, in request, connector, credential resource.Object, user string, billing InvocationBilling) {
+func (s *Service) invoke(w http.ResponseWriter, r *http.Request, in request, connector, credential resource.Object, user string, billing InvocationBilling, link resource.Object) {
 	if in.Method == "tools/list" {
 		var params struct {
 			Cursor string `json:"cursor"`
@@ -184,6 +216,13 @@ func (s *Service) invoke(w http.ResponseWriter, r *http.Request, in request, con
 	if err != nil {
 		rpcFail(r.Context(), w, in.ID, err)
 		return
+	}
+	if link != nil {
+		allow, deny := resource.Strings(link["tool_allowlist"]), resource.Strings(link["tool_denylist"])
+		tools = slices.DeleteFunc(slices.Clone(tools), func(t resource.Object) bool {
+			name := t.String("name")
+			return slices.Contains(deny, name) || len(allow) > 0 && !slices.Contains(allow, name)
+		})
 	}
 	if in.Method == "tools/list" {
 		out := []resource.Object{}
