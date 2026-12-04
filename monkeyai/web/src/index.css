@@ -13,6 +13,25 @@
   }
 }
 
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .skill-scan-shimmer {
+    background-image: linear-gradient(100deg, var(--muted-foreground) 35%, var(--foreground) 50%, var(--muted-foreground) 65%);
+    background-size: 250% 100%;
+    background-clip: text;
+    color: transparent;
+    animation: skill-scan-shimmer 1.5s linear infinite;
+  }
+}
+
+@keyframes skill-scan-shimmer {
+  from {
+    background-position: 100% center;
+  }
+  to {
+    background-position: 0% center;
+  }
+}
+
 @keyframes marquee {
   to {
     transform: translateX(calc(-100% - var(--gap)));

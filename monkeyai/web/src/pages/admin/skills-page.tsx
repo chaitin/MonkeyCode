@@ -34,6 +34,7 @@ import {
   PauseIcon,
   PlayIcon,
   PlusSignIcon,
+  SecurityCheckIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useTranslation } from "react-i18next"
@@ -41,6 +42,8 @@ import { useTranslation } from "react-i18next"
 import { AuthorizationSelect } from "@/components/authorization-select"
 import { SkillImportWizard } from "@/components/skill-import-wizard"
 import { SkillBatchActions } from "@/components/skill-batch-actions"
+import { ResourceSecurityScanDialog } from "@/components/resource-security-scan-dialog"
+import { ResourceScanBadge } from "@/components/resource-scan-badge"
 import { ResourceEditorFooter } from "@/components/resource-editor-footer"
 import { SkillTagSelect } from "@/components/skill-tag-select"
 import {
@@ -74,7 +77,7 @@ import {
 } from "@/components/ui/dialog"
 import {
   DropdownMenu,
-  DropdownMenuContent,
+  DropdownMenuOptionsContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -108,6 +111,7 @@ import {
 type SkillType = "system" | "user"
 
 type AgentSkill = {
+  auditSafe?: boolean | null
   origin?: ResourceRow["origin"]
   publisher?: string
   retired?: boolean
@@ -137,6 +141,7 @@ function toSkill(row: ResourceRow, language: string): AgentSkill {
   const text = localized(row, language)
   return {
     id: row.id,
+    auditSafe: row.audit_safe,
     origin: row.origin,
     publisher: row.publisher,
     retired: row.retired,
@@ -202,6 +207,7 @@ export function SkillsPage() {
   const [editingSkill, setEditingSkill] = useState<AgentSkill | null>(null)
   const [skillPendingDeletion, setSkillPendingDeletion] =
     useState<AgentSkill | null>(null)
+  const [scanSkillId, setScanSkillId] = useState<string | null>(null)
   const [tagsOpen, setTagsOpen] = useState(false)
   const [authorization, setAuthorization] = useState<AuthorizationSelection>({
     groupIds: [],
@@ -502,6 +508,11 @@ export function SkillsPage() {
               key={selectionKey}
               selecting={selecting}
               selectedCount={selectedRows.length}
+              onScanClose={remote.reload}
+              scanTargets={selectedRows.map((row) => ({
+                id: row.id,
+                name: localized(row, i18n.language).name,
+              }))}
               pending={remote.pending}
               progress={batchProgress}
               onApply={handleBatchApply}
@@ -882,7 +893,7 @@ export function SkillsPage() {
                         className="pointer-events-none mt-1 bg-background"
                         tabIndex={-1}
                       />
-                    ) : skill.type === "system" ? (
+                    ) : (
                       <DropdownMenu>
                         <DropdownMenuTrigger
                           render={
@@ -896,49 +907,74 @@ export function SkillsPage() {
                             strokeWidth={2}
                           />
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
+                        <DropdownMenuOptionsContent align="end" className="min-w-40">
                           <DropdownMenuGroup>
+                            {skill.type === "system" ? (
+                              <>
+                                <DropdownMenuItem
+                                  disabled={skill.enabled}
+                                  onClick={() => setSkillEnabled(skill.id, true)}
+                                >
+                                  <HugeiconsIcon
+                                    icon={PlayIcon}
+                                    strokeWidth={2}
+                                  />
+                                  {t("pages.skills.enable")}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  disabled={!skill.enabled}
+                                  onClick={() =>
+                                    setSkillEnabled(skill.id, false)
+                                  }
+                                >
+                                  <HugeiconsIcon
+                                    icon={PauseIcon}
+                                    strokeWidth={2}
+                                  />
+                                  {t("pages.skills.disable")}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() => handleEditSkill(skill)}
+                                >
+                                  <HugeiconsIcon
+                                    icon={Edit02Icon}
+                                    strokeWidth={2}
+                                  />
+                                  {t("pages.skills.edit")}
+                                </DropdownMenuItem>
+                              </>
+                            ) : null}
                             <DropdownMenuItem
-                              disabled={skill.enabled}
-                              onClick={() => setSkillEnabled(skill.id, true)}
-                            >
-                              <HugeiconsIcon icon={PlayIcon} strokeWidth={2} />
-                              {t("pages.skills.enable")}
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              disabled={!skill.enabled}
-                              onClick={() => setSkillEnabled(skill.id, false)}
-                            >
-                              <HugeiconsIcon icon={PauseIcon} strokeWidth={2} />
-                              {t("pages.skills.disable")}
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={() => handleEditSkill(skill)}
+                              onClick={() => setScanSkillId(skill.id)}
                             >
                               <HugeiconsIcon
-                                icon={Edit02Icon}
+                                icon={SecurityCheckIcon}
                                 strokeWidth={2}
                               />
-                              {t("pages.skills.edit")}
+                              {t("pages.skills.securityScan.action")}
                             </DropdownMenuItem>
                           </DropdownMenuGroup>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuGroup>
-                            <DropdownMenuItem
-                              variant="destructive"
-                              disabled={skill.origin === "package"}
-                              onClick={() => setSkillPendingDeletion(skill)}
-                            >
-                              <HugeiconsIcon
-                                icon={Delete02Icon}
-                                strokeWidth={2}
-                              />
-                              {t("pages.skills.delete")}
-                            </DropdownMenuItem>
-                          </DropdownMenuGroup>
-                        </DropdownMenuContent>
+                          {skill.type === "system" ? (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuGroup>
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  disabled={skill.origin === "package"}
+                                  onClick={() => setSkillPendingDeletion(skill)}
+                                >
+                                  <HugeiconsIcon
+                                    icon={Delete02Icon}
+                                    strokeWidth={2}
+                                  />
+                                  {t("pages.skills.delete")}
+                                </DropdownMenuItem>
+                              </DropdownMenuGroup>
+                            </>
+                          ) : null}
+                        </DropdownMenuOptionsContent>
                       </DropdownMenu>
-                    ) : null}
+                    )}
                   </div>
                 </CardHeader>
                 <CardContent>
@@ -962,6 +998,7 @@ export function SkillsPage() {
                             skill.type === "user" ? skill.creator : undefined
                           }
                         />
+                        <ResourceScanBadge safe={skill.auditSafe} />
                         {skill.origin === "package" && (
                           <ResourcePackageBadge kind="skill" />
                         )}
@@ -974,6 +1011,15 @@ export function SkillsPage() {
           })}
         </div>
       </ResourceList>
+
+      {scanSkillId && (
+        <ResourceSecurityScanDialog
+          key={scanSkillId}
+          resourceType="skill"
+          resourceId={scanSkillId}
+          onClose={() => { setScanSkillId(null); void remote.reload() }}
+        />
+      )}
 
       <AlertDialog
         open={skillPendingDeletion !== null}

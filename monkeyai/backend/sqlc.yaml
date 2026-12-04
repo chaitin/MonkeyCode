@@ -2,6 +2,17 @@ version: '2'
 sql:
 - engine: postgresql
   schema: schema/schema.sql
+  queries: internal/promptaudit/query.sql
+  gen:
+    go:
+      package: sqlc
+      out: internal/promptaudit/sqlc
+      sql_package: pgx/v5
+      emit_pointers_for_null_types: true
+      omit_unused_structs: true
+      query_parameter_limit: 1
+- engine: postgresql
+  schema: schema/schema.sql
   queries: internal/audit/query.sql
   gen:
     go:

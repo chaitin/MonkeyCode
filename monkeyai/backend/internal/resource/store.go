@@ -879,6 +879,7 @@ func (c *CRUD) Register(r chi.Router) {
 				Fail(r.Context(), w, err)
 				return
 			}
+			delete(items[i], "audit_reason")
 		}
 		JSON(r.Context(), w, 200, Object{"items": items, "next_cursor": cursor})
 	})

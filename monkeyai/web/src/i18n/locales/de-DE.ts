@@ -907,6 +907,13 @@ export const deDE = {
   },
 
   resources: {
+    scanRiskDetected: "Sicherheitsrisiko erkannt",
+    batchScan: {
+      title: "Sammelprüfung auf Sicherheitsrisiken",
+      selection: "Ausgewählte Einträge: {{count}}. Wählen Sie ein Modell für die Prüfung der Reihe nach.",
+      queued: "Ausstehend",
+      stopAndClose: "Stoppen und schließen",
+    },
     "credentials": "Zugangsdaten",
     "selectCredential": "Zugangsdaten wählen",
     "credentialTestPassed": "Zugangsdaten gespeichert. Verbindungstest erfolgreich.",
@@ -2357,6 +2364,35 @@ export const deDE = {
       deleteDialogTitle: "Fähigkeit löschen?",
       deleteDialogDescription:
         "„{{skill}}“ löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
+      securityScan: {
+        action: "Sicherheitsprüfung",
+        title: "Sicherheitsprüfung",
+        description:
+          "Prüft das Skill auf Prompt-Injection, gefährliche Anweisungen und Risiken bei sensiblen Informationen.",
+        infoTitle: "Skill-Informationen",
+        model: "Prüfmodell",
+        modelPlaceholder: "System-LLM auswählen",
+        modelsLoading: "Systemmodelle werden geladen…",
+        detailError: "Skill-Details oder Prompt konnten nicht geladen werden.",
+        modelsError: "Systemmodelle konnten nicht geladen werden.",
+        retry: "Erneut versuchen",
+        noModels:
+          "Keine System-LLMs verfügbar. Aktivieren Sie zuerst ein Textmodell in der Modellverwaltung.",
+        creator: "Ersteller",
+        fileCount: "Dateianzahl",
+        idleTitle: "Noch nicht geprüft",
+        idleDescription:
+          "Starten Sie eine Prüfung, um Risikostufe und Ergebnisse hier zu sehen.",
+        start: "Prüfung starten",
+        scanning: "Prüfung läuft…",
+        scanningHint:
+          "Skill-Inhalt und Berechtigungen werden analysiert. Bitte warten.",
+        rescan: "Erneut prüfen",
+        completed: "Prüfung abgeschlossen",
+        completedWithRisk: "Prüfung abgeschlossen – Risiko erkannt",
+        safeDescription: "Keine Sicherheitsrisiken gefunden.",
+        failed: "Prüfung fehlgeschlagen",
+      },
     },
     experts: {
       "skillCount": "Skills: {{count}}",
@@ -2496,6 +2532,13 @@ export const deDE = {
         "Konfigurieren Sie MCP-Server, die Clients verbinden und verwenden können.",
     },
     rules: {
+      securityScan: {
+        description: "Prüfen Sie die Regel auf Prompt-Injection, gefährliche Anweisungen und die Offenlegung sensibler Daten.",
+        infoTitle: "Regelinformationen",
+        detailError: "Die Regeldetails oder der Regeltext konnten nicht geladen werden.",
+        scanningHint: "Der Regeltext wird analysiert. Bitte warten.",
+        safeDescription: "Keine Sicherheitsrisiken gefunden.",
+      },
       forcedEnabled: "Verpflichtend",
       notForcedEnabled: "Optional",
       title: "Regeln",

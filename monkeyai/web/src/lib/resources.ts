@@ -31,6 +31,8 @@ export type Credential = {
   last_error: string | null
 }
 export type ResourceRow = {
+  audit_safe?: boolean | null
+  audit_reason?: string | null
   id: string
   name: string
   revision: number

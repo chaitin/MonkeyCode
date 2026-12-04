@@ -906,6 +906,13 @@ export const es419 = {
   },
 
   resources: {
+    scanRiskDetected: "Se detectó un riesgo de seguridad",
+    batchScan: {
+      title: "Análisis de seguridad por lotes",
+      selection: "Elementos seleccionados: {{count}}. Elige un modelo para analizarlos uno por uno.",
+      queued: "En espera",
+      stopAndClose: "Detener y cerrar",
+    },
     "credentials": "Credenciales",
     "selectCredential": "Elegir credencial",
     "credentialTestPassed": "Credencial guardada. Prueba de conexión exitosa.",
@@ -2350,6 +2357,35 @@ export const es419 = {
       deleteDialogTitle: "¿Eliminar habilidad?",
       deleteDialogDescription:
         '¿Eliminar "{{skill}}"? Esta acción no se puede deshacer.',
+      securityScan: {
+        action: "Análisis de seguridad",
+        title: "Análisis de seguridad",
+        description:
+          "Comprueba riesgos de inyección de prompts, instrucciones peligrosas e información sensible.",
+        infoTitle: "Información de la habilidad",
+        model: "Modelo de análisis",
+        modelPlaceholder: "Seleccionar un LLM del sistema",
+        modelsLoading: "Cargando modelos del sistema…",
+        detailError: "No se pudieron cargar los detalles de la habilidad o leer sus instrucciones.",
+        modelsError: "No se pudieron cargar los modelos del sistema.",
+        retry: "Reintentar",
+        noModels:
+          "No hay LLM del sistema disponibles. Activa primero un modelo de texto en la gestión de modelos.",
+        creator: "Creador",
+        fileCount: "Número de archivos",
+        idleTitle: "Aún no analizada",
+        idleDescription:
+          "Inicia un análisis para ver aquí el nivel de riesgo y los resultados.",
+        start: "Iniciar análisis",
+        scanning: "Analizando…",
+        scanningHint:
+          "Se están analizando el contenido y los permisos de la habilidad. Espera un momento.",
+        rescan: "Volver a analizar",
+        completed: "Análisis completado",
+        completedWithRisk: "Análisis completado: riesgo detectado",
+        safeDescription: "No se detectaron riesgos de seguridad.",
+        failed: "Error en el análisis",
+      },
     },
     experts: {
       "skillCount": "Habilidades: {{count}}",
@@ -2489,6 +2525,13 @@ export const es419 = {
         "Configura servidores MCP que los clientes pueden conectar y usar.",
     },
     rules: {
+      securityScan: {
+        description: "Revisa si la regla contiene inyecciones de instrucciones, comandos peligrosos o riesgos de exposición de datos sensibles.",
+        infoTitle: "Información de la regla",
+        detailError: "No se pudieron cargar los detalles de la regla o leer su contenido.",
+        scanningHint: "Se está analizando el contenido de la regla. Espera un momento.",
+        safeDescription: "No se detectaron riesgos de seguridad.",
+      },
       forcedEnabled: "Obligatoria",
       notForcedEnabled: "Opcional",
       title: "Reglas",

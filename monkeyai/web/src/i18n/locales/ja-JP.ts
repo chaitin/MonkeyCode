@@ -906,6 +906,13 @@ export const jaJP = {
   },
 
   resources: {
+    scanRiskDetected: "セキュリティリスクがあります",
+    batchScan: {
+      title: "一括セキュリティスキャン",
+      selection: "選択した {{count}} 件を順番にスキャンします。モデルを選択してください。",
+      queued: "スキャン待ち",
+      stopAndClose: "停止して閉じる",
+    },
     "credentials": "認証情報",
     "selectCredential": "認証情報を選択",
     "credentialTestPassed": "認証情報を保存し、接続テストに成功しました。",
@@ -2339,6 +2346,35 @@ export const jaJP = {
       deleteDialogTitle: "スキルを削除しますか？",
       deleteDialogDescription:
         "「{{skill}}」を削除しますか？この操作は元に戻せません。",
+      securityScan: {
+        action: "セキュリティスキャン",
+        title: "セキュリティスキャン",
+        description:
+          "プロンプトインジェクション、危険な指示、機密情報のリスクを確認します。",
+        infoTitle: "スキル情報",
+        model: "スキャンモデル",
+        modelPlaceholder: "システム LLM を選択",
+        modelsLoading: "システムモデルを読み込み中…",
+        detailError: "スキルの詳細を読み込めないか、プロンプトを取得できません。",
+        modelsError: "システムモデルの読み込みに失敗しました。",
+        retry: "再試行",
+        noModels:
+          "利用可能なシステム LLM がありません。先に「モデル管理」でテキストモデルを有効にしてください。",
+        creator: "作成者",
+        fileCount: "ファイル数",
+        idleTitle: "未スキャン",
+        idleDescription:
+          "スキャンを開始すると、リスクレベルと結果がここに表示されます。",
+        start: "スキャン開始",
+        scanning: "スキャン中…",
+        scanningHint:
+          "スキルの内容と権限を分析しています。しばらくお待ちください。",
+        rescan: "再スキャン",
+        completed: "スキャン完了",
+        completedWithRisk: "スキャン完了 - リスクあり",
+        safeDescription: "セキュリティリスクは見つかりませんでした。",
+        failed: "スキャン失敗",
+      },
     },
     experts: {
       "skillCount": "スキル：{{count}}",
@@ -2476,6 +2512,13 @@ export const jaJP = {
       description: "クライアントが接続して利用する MCP サーバーを設定します。",
     },
     rules: {
+      securityScan: {
+        description: "ルールにプロンプトインジェクション、危険な指示、機密情報の漏えいリスクがないか確認します。",
+        infoTitle: "ルール情報",
+        detailError: "ルールの詳細または本文を読み込めませんでした。",
+        scanningHint: "ルールの内容を分析しています。しばらくお待ちください。",
+        safeDescription: "セキュリティリスクは見つかりませんでした。",
+      },
       forcedEnabled: "必須",
       notForcedEnabled: "任意",
       title: "ルール",

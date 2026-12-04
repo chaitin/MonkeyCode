@@ -920,6 +920,13 @@ export const zhCN = {
   },
 
   resources: {
+    scanRiskDetected: "有安全风险",
+    batchScan: {
+      title: "批量安全扫描",
+      selection: "已选 {{count}} 项，选择一个模型逐项扫描。",
+      queued: "待扫描",
+      stopAndClose: "停止并关闭",
+    },
     credentials: "管理凭证",
     selectCredential: "选择凭证",
     credentialTestPassed: "凭证已保存，连接测试成功。",
@@ -2299,6 +2306,34 @@ export const zhCN = {
       delete: "删除",
       deleteDialogTitle: "删除技能？",
       deleteDialogDescription: "确定删除“{{skill}}”吗？此操作无法撤销。",
+      securityScan: {
+        action: "安全扫描",
+        title: "安全扫描",
+        description:
+          "检查该技能是否存在提示词注入、危险指令或敏感信息风险。",
+        infoTitle: "技能信息",
+        model: "扫描模型",
+        modelPlaceholder: "选择系统大语言模型",
+        modelsLoading: "正在加载系统模型…",
+        detailError: "无法加载技能详情或读取提示词。",
+        modelsError: "系统模型加载失败。",
+        retry: "重试",
+        noModels:
+          "暂无可用的系统大语言模型，请先在“模型管理”中启用文本模型。",
+        creator: "创建者",
+        fileCount: "文件数",
+        idleTitle: "尚未扫描",
+        idleDescription:
+          "开始扫描后，这里会显示风险等级和扫描结果。",
+        start: "开始扫描",
+        scanning: "正在扫描",
+        scanningHint: "正在分析技能内容和权限，请稍候。",
+        rescan: "重新扫描",
+        completed: "扫描完成",
+        completedWithRisk: "扫描完成 - 有风险",
+        safeDescription: "未发现安全风险",
+        failed: "扫描失败",
+      },
     },
     experts: {
       avatar: "头像",
@@ -2440,6 +2475,13 @@ export const zhCN = {
         "确定删除“{{tool}}”吗？客户端将无法继续使用此 MCP。",
     },
     rules: {
+      securityScan: {
+        description: "检查该规则是否存在提示词注入、危险指令或敏感信息风险。",
+        infoTitle: "规则信息",
+        detailError: "无法加载规则详情或读取规则正文。",
+        scanningHint: "正在分析规则内容，请稍候。",
+        safeDescription: "未发现安全风险",
+      },
       title: "规则",
       description: "管理企业级提示词、行为规范与安全约束。",
       add: "添加规则",

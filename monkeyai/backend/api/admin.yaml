@@ -3933,6 +3933,50 @@ paths:
         '409': {$ref: '#/components/responses/ResourceError409'}
         '412': {$ref: '#/components/responses/ResourceError412'}
         '500': {$ref: '#/components/responses/ResourceError500'}
+  /api/admin/v1/prompt-audits:
+    post:
+      summary: 审计规则或技能的提示词
+      description: 仅管理员。请求体最多 1 MiB。正文须与已保存的规则 content 或技能 manifest.content 完全一致。服务端仅使用指定的已启用系统文本模型。写入有效结论后返回 200；失败不覆盖已有结论。修改资源清空结论，不对扫描期间并发编辑做版本冲突检查。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [model_id, prompt]
+              properties:
+                model_id: {type: string, format: uuid, description: 系统文本模型的内部 ID}
+                prompt: {type: string, minLength: 1}
+                rule_id: {type: string, format: uuid}
+                skill_id: {type: string, format: uuid}
+              oneOf:
+                - required: [rule_id]
+                - required: [skill_id]
+      responses:
+        '200':
+          description: 审计完成（包括发现风险）
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [safe, reason]
+                    properties: {safe: {const: true}, reason: {type: 'null'}}
+                  - type: object
+                    required: [safe, reason]
+                    properties: {safe: {const: false}, reason: {type: string, minLength: 1, maxLength: 2000}}
+        '400': {$ref: '#/components/responses/ResourceError400'}
+        '401': {$ref: '#/components/responses/ResourceError401'}
+        '403': {$ref: '#/components/responses/ResourceError403'}
+        '404': {$ref: '#/components/responses/ResourceError404'}
+        '409': {$ref: '#/components/responses/ResourceError409'}
+        '500': {$ref: '#/components/responses/ResourceError500'}
+        '502': {$ref: '#/components/responses/ResourceError502'}
+        '504':
+          description: 审计模型响应超时
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ResourceError'}
   /api/admin/v1/skills:
     get:
       summary: 查询Skill
@@ -10385,6 +10429,8 @@ components:
     RuleResource:
       type: object
       properties:
+        audit_safe: {type: [boolean, 'null'], readOnly: true, description: 最近有效结论；新建或修改后为 null}
+        audit_reason: {type: [string, 'null'], readOnly: true, description: 详情返回；发现风险时为具体原因}
         description:
           type: string
         tags:
@@ -10460,6 +10506,8 @@ components:
     SkillResource:
       type: object
       properties:
+        audit_safe: {type: [boolean, 'null'], readOnly: true, description: 最近有效结论；新建或修改后为 null}
+        audit_reason: {type: [string, 'null'], readOnly: true, description: 详情返回；发现风险时为具体原因}
         shared_users:
           type: array
           readOnly: true

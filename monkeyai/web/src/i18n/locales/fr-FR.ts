@@ -909,6 +909,13 @@ export const frFR = {
   },
 
   resources: {
+    scanRiskDetected: "Risque de sécurité détecté",
+    batchScan: {
+      title: "Analyse de sécurité par lot",
+      selection: "Éléments sélectionnés : {{count}}. Choisissez un modèle pour les analyser un à un.",
+      queued: "En attente",
+      stopAndClose: "Arrêter et fermer",
+    },
     "credentials": "Identifiants",
     "selectCredential": "Choisir un identifiant",
     "credentialTestPassed": "Identifiants enregistrés. Test réussi.",
@@ -2361,6 +2368,35 @@ export const frFR = {
       deleteDialogTitle: "Supprimer la compétence ?",
       deleteDialogDescription:
         "Supprimer « {{skill}} » ? Cette action est irréversible.",
+      securityScan: {
+        action: "Analyse de sécurité",
+        title: "Analyse de sécurité",
+        description:
+          "Vérifie les risques d’injection de prompt, d’instructions dangereuses ou de données sensibles.",
+        infoTitle: "Informations sur la compétence",
+        model: "Modèle d’analyse",
+        modelPlaceholder: "Sélectionner un LLM système",
+        modelsLoading: "Chargement des modèles système…",
+        detailError: "Impossible de charger les détails de la compétence ou de lire ses instructions.",
+        modelsError: "Impossible de charger les modèles système.",
+        retry: "Réessayer",
+        noModels:
+          "Aucun LLM système disponible. Activez d’abord un modèle texte dans la gestion des modèles.",
+        creator: "Créateur",
+        fileCount: "Nombre de fichiers",
+        idleTitle: "Pas encore analysée",
+        idleDescription:
+          "Lancez une analyse pour afficher ici le niveau de risque et les résultats.",
+        start: "Lancer l’analyse",
+        scanning: "Analyse en cours…",
+        scanningHint:
+          "Analyse du contenu et des autorisations de la compétence. Veuillez patienter.",
+        rescan: "Relancer l’analyse",
+        completed: "Analyse terminée",
+        completedWithRisk: "Analyse terminée – risque détecté",
+        safeDescription: "Aucun risque de sécurité détecté.",
+        failed: "Échec de l’analyse",
+      },
     },
     experts: {
       "skillCount": "Compétences : {{count}}",
@@ -2500,6 +2536,13 @@ export const frFR = {
         "Configurez les serveurs MCP auxquels les clients peuvent se connecter.",
     },
     rules: {
+      securityScan: {
+        description: "Vérifiez si la règle présente des risques d’injection de prompt, d’instructions dangereuses ou de divulgation d’informations sensibles.",
+        infoTitle: "Informations sur la règle",
+        detailError: "Impossible de charger les détails de la règle ou de lire son contenu.",
+        scanningHint: "Analyse du contenu de la règle. Veuillez patienter.",
+        safeDescription: "Aucun risque de sécurité détecté.",
+      },
       forcedEnabled: "Obligatoire",
       notForcedEnabled: "Facultative",
       title: "Règles",

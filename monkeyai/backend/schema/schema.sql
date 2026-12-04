@@ -2328,3 +2328,7 @@ ALTER TABLE knowledge_base_documents DROP CONSTRAINT knowledge_base_documents_fi
 
 ALTER TABLE knowledge_base_documents ADD CONSTRAINT knowledge_base_documents_file_type_check
     CHECK (file_type IS NULL OR file_type IN ('txt','md','html','svg','csv','docx','xls','xlsx','pptx','pdf','jpg','png','webp'));
+
+ALTER TABLE rules ADD COLUMN IF NOT EXISTS audit_safe boolean, ADD COLUMN IF NOT EXISTS audit_reason text;
+
+ALTER TABLE skills ADD COLUMN IF NOT EXISTS audit_safe boolean, ADD COLUMN IF NOT EXISTS audit_reason text;

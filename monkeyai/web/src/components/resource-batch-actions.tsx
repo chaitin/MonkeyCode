@@ -7,6 +7,7 @@ import {
   Logout05Icon,
   PauseIcon,
   PlayIcon,
+  SecurityCheckIcon,
   SquareIcon,
   Tag01Icon,
   UserGroupIcon,
@@ -15,6 +16,10 @@ import { useTranslation } from "react-i18next"
 
 import { GroupSelect, type GroupSelectOption } from "@/components/group-select"
 import { SkillTagSelect } from "@/components/skill-tag-select"
+import {
+  BatchSecurityScanDialog,
+  type ScanTarget,
+} from "@/components/batch-security-scan-dialog"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -60,6 +65,8 @@ export type ResourceBatchActionsProps = {
   kind: ResourceBatchKind
   selecting: boolean
   selectedCount: number
+  scanTargets?: ScanTarget[]
+  onScanClose?: () => void
   disabled: boolean
   pending: boolean
   progress: ResourceBatchProgress
@@ -86,6 +93,8 @@ export function ResourceBatchActions({
   kind,
   selecting,
   selectedCount,
+  scanTargets,
+  onScanClose,
   disabled,
   pending,
   progress,
@@ -105,6 +114,7 @@ export function ResourceBatchActions({
     })
   const { tags } = useSkillTags()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [scanSelection, setScanSelection] = useState<ScanTarget[] | null>(null)
   const [action, setAction] = useState<BatchAction | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [tagsOpen, setTagsOpen] = useState(false)
@@ -162,7 +172,10 @@ export function ResourceBatchActions({
               </Button>
             }
           />
-          <DropdownMenuContent align="end" className="w-40 whitespace-nowrap">
+          <DropdownMenuContent
+            align="end"
+            className="w-max min-w-40 max-w-[calc(100vw-2rem)] whitespace-nowrap"
+          >
             <DropdownMenuGroup>
               <DropdownMenuItem onClick={onSelectAll}>
                 <HugeiconsIcon icon={CheckmarkSquare02Icon} strokeWidth={2} />
@@ -175,6 +188,18 @@ export function ResourceBatchActions({
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
+              {scanTargets && (kind === "skill" || kind === "rule") && (
+                <DropdownMenuItem
+                  disabled={!scanTargets.length || disabled}
+                  onClick={() => {
+                    setMenuOpen(false)
+                    setScanSelection(scanTargets)
+                  }}
+                >
+                  <HugeiconsIcon icon={SecurityCheckIcon} strokeWidth={2} />
+                  {t("resources.batchScan.title")}
+                </DropdownMenuItem>
+              )}
               {actions.map(([next, icon]) => (
                 <DropdownMenuItem
                   key={next}
@@ -213,6 +238,16 @@ export function ResourceBatchActions({
         >
           {text("actions")}
         </Button>
+      )}
+      {scanSelection && (kind === "skill" || kind === "rule") && (
+        <BatchSecurityScanDialog
+          type={kind}
+          targets={scanSelection}
+          onClose={() => {
+            setScanSelection(null)
+            onScanClose?.()
+          }}
+        />
       )}
       <Dialog
         open={editing}

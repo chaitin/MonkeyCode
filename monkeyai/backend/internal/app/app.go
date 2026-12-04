@@ -42,6 +42,7 @@ import (
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/kb"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/mcp"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/model"
+	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/promptaudit"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/proxy"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/relay"
 	"github.com/chaitin/MonkeyCode/monkeyai/backend/internal/resource"
@@ -305,6 +306,7 @@ func newApplicationHandlerWithMembers(ctx context.Context, logger *slog.Logger, 
 	admin := chi.NewRouter()
 	admin.Use(identities.RequireAdmin, rootGroup, auditAdmin)
 	console := chi.NewRouter()
+	promptaudit.NewService(pool, skills, models).RegisterAdmin(console.With(identities.RequireAdmin, rootGroup, audits.MetadataMiddleware(adminActor)))
 	identities.RegisterAdminTokens(console.With(identities.RequireAdmin, rootGroup, audits.MetadataMiddleware(adminActor)))
 	shared := console.With(identities.RequireAdminOrGroupSupervisor, rootGroup, auditAdmin)
 	shared.Get("/openapi/admin.yaml", api.ServeAdminSpec)

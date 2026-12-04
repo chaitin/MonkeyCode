@@ -24,6 +24,8 @@ import { useSkillTags } from "@/hooks/use-skill-tags"
 import { ResourceCard } from "@/components/resource-card"
 import { ResourceCardMenuButton } from "@/components/resource-card-menu-button"
 import { ResourceEditorFooter } from "@/components/resource-editor-footer"
+import { ResourceSecurityScanDialog } from "@/components/resource-security-scan-dialog"
+import { ResourceScanBadge } from "@/components/resource-scan-badge"
 import type { RuleType } from "@/hooks/use-rule-page"
 import { useState, type FormEvent } from "react"
 import {
@@ -35,6 +37,7 @@ import {
   PauseIcon,
   PlayIcon,
   PlusSignIcon,
+  SecurityCheckIcon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useTranslation } from "react-i18next"
@@ -71,7 +74,7 @@ import {
 } from "@/components/ui/dialog"
 import {
   DropdownMenu,
-  DropdownMenuContent,
+  DropdownMenuOptionsContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -85,6 +88,7 @@ import { Textarea } from "@/components/ui/textarea"
 import type { AuthorizationSelection } from "@/lib/authorization-groups"
 
 type AgentRule = {
+  auditSafe?: boolean | null
   origin?: ResourceRow["origin"]
   publisher?: string
   retired?: boolean
@@ -106,6 +110,7 @@ function toRule(row: ResourceRow, language: string): AgentRule {
   const text = localized(row, language)
   return {
     id: row.id,
+    auditSafe: row.audit_safe,
     origin: row.origin,
     publisher: row.publisher,
     retired: row.retired,
@@ -141,6 +146,7 @@ export function RulesPage() {
   const [tagsOpen, setTagsOpen] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingRule, setEditingRule] = useState<AgentRule | null>(null)
+  const [scanRuleId, setScanRuleId] = useState<string | null>(null)
   const [copiedRule, setCopiedRule] = useState<AgentRule | null>(null)
   const [rulePendingDeletion, setRulePendingDeletion] =
     useState<AgentRule | null>(null)
@@ -289,6 +295,10 @@ export function RulesPage() {
             <ResourceBatchActions
               key={batch.key}
               {...batch.actions}
+              onScanClose={remote.reload}
+              scanTargets={rules
+                .filter((rule) => batch.isSelected(rule.id))
+                .map(({ id, name }) => ({ id, name }))}
               groups={subjects.groups}
               members={subjects.members}
             />
@@ -541,7 +551,7 @@ export function RulesPage() {
                             strokeWidth={2}
                           />
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
+                        <DropdownMenuOptionsContent align="end" className="min-w-40">
                           <DropdownMenuGroup hidden={rule.type !== "system"}>
                             <DropdownMenuItem
                               disabled={rule.enabled || remote.pending}
@@ -577,9 +587,13 @@ export function RulesPage() {
                               {t("pages.models.copy")}
                             </DropdownMenuItem>
                           </DropdownMenuGroup>
-                          <DropdownMenuSeparator
-                            hidden={rule.type !== "system"}
-                          />
+                          <DropdownMenuGroup>
+                            <DropdownMenuItem onClick={() => setScanRuleId(rule.id)}>
+                              <HugeiconsIcon icon={SecurityCheckIcon} strokeWidth={2} />
+                              {t("pages.skills.securityScan.action")}
+                            </DropdownMenuItem>
+                          </DropdownMenuGroup>
+                          <DropdownMenuSeparator />
                           <DropdownMenuGroup>
                             <DropdownMenuItem
                               variant="destructive"
@@ -593,7 +607,7 @@ export function RulesPage() {
                               {t("pages.rules.delete")}
                             </DropdownMenuItem>
                           </DropdownMenuGroup>
-                        </DropdownMenuContent>
+                        </DropdownMenuOptionsContent>
                       </DropdownMenu>
                     )}
                   </div>
@@ -619,6 +633,7 @@ export function RulesPage() {
                             rule.type === "user" ? rule.creator : undefined
                           }
                         />
+                        <ResourceScanBadge safe={rule.auditSafe} />
                         {rule.origin === "package" && (
                           <ResourcePackageBadge kind="rule" />
                         )}
@@ -645,6 +660,15 @@ export function RulesPage() {
           })}
         </div>
       </ResourceList>
+
+      {scanRuleId && (
+        <ResourceSecurityScanDialog
+          key={scanRuleId}
+          resourceType="rule"
+          resourceId={scanRuleId}
+          onClose={() => { setScanRuleId(null); void remote.reload() }}
+        />
+      )}
 
       <AlertDialog
         open={rulePendingDeletion !== null}

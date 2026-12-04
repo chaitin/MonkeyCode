@@ -70,29 +70,12 @@ func (s *Service) probeModel(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	defer cancel()
-	transport := &http.Transport{
-		DialContext:       (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-		ForceAttemptHTTP2: true, TLSHandshakeTimeout: 5 * time.Second,
-		ResponseHeaderTimeout: time.Minute,
+	transport, err := s.textTransport(ctx, item)
+	if err != nil {
+		modelError(r.Context(), w, http.StatusBadGateway, err.Error())
+		return
 	}
 	defer transport.CloseIdleConnections()
-	if item.ProxyID != "" {
-		if s.proxies == nil {
-			modelError(r.Context(), w, http.StatusBadGateway, "网络代理不可用")
-			return
-		}
-		raw, err := s.proxies.ProxyURL(ctx, item.ProxyID)
-		if err != nil {
-			modelError(r.Context(), w, http.StatusBadGateway, "网络代理不可用")
-			return
-		}
-		proxyURL, err := url.Parse(raw)
-		if err != nil || proxyURL.Hostname() == "" || !slices.Contains([]string{"http", "https", "socks5", "socks5h"}, proxyURL.Scheme) {
-			modelError(r.Context(), w, http.StatusBadGateway, "网络代理地址无效")
-			return
-		}
-		transport.Proxy = http.ProxyURL(proxyURL)
-	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, upstream.URL, bytes.NewReader(upstream.Body))
 	if err != nil {
 		modelError(r.Context(), w, http.StatusBadRequest, "模型地址无效")
@@ -187,7 +170,34 @@ type probeUpstream struct {
 	Body   []byte
 }
 
+func (s *Service) textTransport(ctx context.Context, item Model) (*http.Transport, error) {
+	transport := &http.Transport{
+		DialContext:       (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		ForceAttemptHTTP2: true, TLSHandshakeTimeout: 5 * time.Second,
+		ResponseHeaderTimeout: time.Minute,
+	}
+	if item.ProxyID != "" {
+		if s.proxies == nil {
+			return nil, errors.New("网络代理不可用")
+		}
+		raw, err := s.proxies.ProxyURL(ctx, item.ProxyID)
+		if err != nil {
+			return nil, errors.New("网络代理不可用")
+		}
+		proxyURL, err := url.Parse(raw)
+		if err != nil || proxyURL.Hostname() == "" || !slices.Contains([]string{"http", "https", "socks5", "socks5h"}, proxyURL.Scheme) {
+			return nil, errors.New("网络代理地址无效")
+		}
+		transport.Proxy = http.ProxyURL(proxyURL)
+	}
+	return transport, nil
+}
+
 func probeRequest(item Model, message string) (probeUpstream, error) {
+	return textRequest(item, "", message)
+}
+
+func textRequest(item Model, instructions, message string) (probeUpstream, error) {
 	if strings.ContainsAny(item.APIKey, "\r\n") || item.APIKey == "" {
 		return probeUpstream{}, errors.New("模型密钥无效")
 	}
@@ -196,7 +206,7 @@ func probeRequest(item Model, message string) (probeUpstream, error) {
 		return probeUpstream{}, errors.New("模型地址无效")
 	}
 	var endpoint string
-	var body any
+	var body map[string]any
 	header := make(http.Header)
 	header.Set("Accept", "application/json")
 	header.Set("Content-Type", "application/json")
@@ -205,15 +215,25 @@ func probeRequest(item Model, message string) (probeUpstream, error) {
 		endpoint = "chat/completions"
 		header.Set("Authorization", "Bearer "+item.APIKey)
 		body = map[string]any{"model": item.ModelID, "stream": false, "messages": []map[string]string{{"role": "user", "content": message}}}
+		if instructions != "" {
+			body["messages"] = []map[string]string{{"role": "system", "content": instructions}, {"role": "user", "content": message}}
+		}
 	case ProtocolOpenAIResponses:
 		endpoint = "responses"
 		header.Set("Authorization", "Bearer "+item.APIKey)
 		body = map[string]any{"model": item.ModelID, "stream": false, "input": message}
+		if instructions != "" {
+			body["instructions"] = instructions
+		}
 	case ProtocolAnthropic:
 		endpoint = "messages"
 		header.Set("X-Api-Key", item.APIKey)
 		header.Set("Anthropic-Version", "2023-06-01")
 		body = map[string]any{"model": item.ModelID, "stream": false, "max_tokens": 256, "messages": []map[string]string{{"role": "user", "content": message}}}
+		if instructions != "" {
+			body["system"] = instructions
+			body["max_tokens"] = 1024
+		}
 	default:
 		return probeUpstream{}, errors.New("仅支持测试大语言模型协议")
 	}

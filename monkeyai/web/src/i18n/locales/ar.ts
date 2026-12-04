@@ -905,6 +905,13 @@ export const ar = {
   },
 
   resources: {
+    scanRiskDetected: "تم العثور على خطر أمني",
+    batchScan: {
+      title: "فحص أمني جماعي",
+      selection: "العناصر المحددة: {{count}}. اختر نموذجًا لفحصها بالترتيب.",
+      queued: "بانتظار الفحص",
+      stopAndClose: "إيقاف وإغلاق",
+    },
     "credentials": "بيانات الاعتماد",
     "selectCredential": "اختيار بيانات الاعتماد",
     "credentialTestPassed": "حُفظت البيانات ونجح اختبار الاتصال.",
@@ -2322,6 +2329,33 @@ export const ar = {
       deleteDialogTitle: "حذف المهارة؟",
       deleteDialogDescription:
         "هل تريد حذف «{{skill}}»؟ لا يمكن التراجع عن هذا الإجراء.",
+      securityScan: {
+        action: "فحص الأمان",
+        title: "فحص الأمان",
+        description:
+          "يتحقق من مخاطر حقن التوجيهات أو التعليمات الخطرة أو المعلومات الحساسة في المهارة.",
+        infoTitle: "معلومات المهارة",
+        model: "نموذج الفحص",
+        modelPlaceholder: "اختر نموذج لغة كبير من النظام",
+        modelsLoading: "جارٍ تحميل نماذج النظام…",
+        detailError: "تعذر تحميل تفاصيل المهارة أو قراءة نص التعليمات.",
+        modelsError: "تعذر تحميل نماذج النظام.",
+        retry: "إعادة المحاولة",
+        noModels:
+          "لا تتوفر نماذج لغة كبيرة من النظام. فعّل نموذج نص أولاً في إدارة النماذج.",
+        creator: "المنشئ",
+        fileCount: "عدد الملفات",
+        idleTitle: "لم يتم الفحص بعد",
+        idleDescription: "ابدأ الفحص لعرض مستوى المخاطر والنتائج هنا.",
+        start: "بدء الفحص",
+        scanning: "جارٍ الفحص…",
+        scanningHint: "جارٍ تحليل محتوى المهارة وأذوناتها. يرجى الانتظار.",
+        rescan: "إعادة الفحص",
+        completed: "اكتمل الفحص",
+        completedWithRisk: "اكتمل الفحص - تم اكتشاف خطر",
+        safeDescription: "لم يتم العثور على مخاطر أمنية.",
+        failed: "فشل الفحص",
+      },
     },
     experts: {
       "skillCount": "المهارات: {{count}}",
@@ -2460,6 +2494,13 @@ export const ar = {
         "قم بإعداد خوادم MCP التي يمكن للعملاء الاتصال بها واستخدامها.",
     },
     rules: {
+      securityScan: {
+        description: "افحص القاعدة بحثًا عن حقن التعليمات أو أوامر خطيرة أو مخاطر كشف معلومات حساسة.",
+        infoTitle: "معلومات القاعدة",
+        detailError: "تعذر تحميل تفاصيل القاعدة أو قراءة محتواها.",
+        scanningHint: "جارٍ تحليل محتوى القاعدة. يرجى الانتظار.",
+        safeDescription: "لم يتم العثور على مخاطر أمنية.",
+      },
       forcedEnabled: "إلزامية",
       notForcedEnabled: "اختيارية",
       title: "القواعد",
