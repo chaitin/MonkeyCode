@@ -1,17 +1,15 @@
 import { useId } from "react"
-import { useTheme } from "@/components/theme-provider"
 import {
   ColorSelector,
   ColorSelectorItem,
   ColorSelectorLabel,
   ColorSelectorList,
 } from "@/components/ui/color-selector"
-import { accents, type Accent } from "@/lib/accent"
+import { accents, useAccentPreference, type Accent } from "@/lib/accent"
+import "@/components/accent.css"
 
 export function AccentControl() {
-  const {
-    accentPreference: { accent, color, setAccent },
-  } = useTheme()
+  const { accent, color, setAccent } = useAccentPreference()
   const id = useId()
   return (
     <section className="workspace-theme-group flex min-w-0 flex-col gap-3 rounded-xl p-4 sm:p-5">

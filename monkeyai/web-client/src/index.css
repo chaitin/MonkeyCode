@@ -140,11 +140,16 @@ body > :not(#root) :is(
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
-  --font-heading:
-    "JetBrains Mono Variable", "Noto Sans SC Variable", sans-serif;
-  --font-mono: "JetBrains Mono Variable", "Noto Sans SC Variable", sans-serif;
-  --font-sans: "JetBrains Mono Variable", "Noto Sans SC Variable", sans-serif;
-  --device-permission-font: "MiSans VF", "Noto Sans SC Variable", system-ui, sans-serif;
+  --font-sans: "MiSans VF", "Noto Sans SC Variable", system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+  --font-mono: "JetBrains Mono Variable", "MiSans VF", monospace;
+  --device-permission-font: var(--font-sans);
+  /* MiSans 的 Regular 是 330；JetBrains Mono 保留标准字重 400。 */
+  --font-weight-normal: 330;
+  --font-weight-medium: 380;
+  --font-weight-strong: 415;
+  --font-weight-semibold: 450;
+  --font-weight-bold: 630;
   --secondary-hover-rgb: 231 231 231;
   --ecosystem-ring: rgb(167 167 167);
   --radar-surface: rgb(251 251 251);
@@ -315,12 +320,22 @@ body > :not(#root) :is(
     cursor: pointer;
   }
   html {
-    @apply font-sans;
+    @apply font-sans font-normal;
   }
   html:lang(ar) {
-    --font-sans: "Noto Sans Arabic Variable", "JetBrains Mono Variable", "Noto Sans SC Variable", sans-serif;
-    --font-heading: var(--font-sans);
-    font-family: var(--font-sans);
+    --font-sans: "Noto Sans Arabic Variable", "MiSans VF", "Noto Sans SC Variable", system-ui, sans-serif;
+  }
+  b, strong {
+    font-weight: var(--font-weight-strong);
+  }
+  th {
+    font-weight: var(--font-weight-semibold);
+  }
+  :where(h1, h2, h3, h4, h5, h6, th, b, strong) :is(b, strong) {
+    font-weight: inherit;
+  }
+  code, kbd, samp, pre, .font-mono {
+    font-weight: 400;
   }
 }
 

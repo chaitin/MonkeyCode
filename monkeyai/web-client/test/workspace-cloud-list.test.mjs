@@ -27,6 +27,9 @@ const endpoint = {
   platform: "linux",
   arch: "arm64",
   status: "online",
+  remote_access_state: "enabled",
+  execution_supported: true,
+  protocols: { acp: [1], runtime_api: [1] },
 }
 
 test("云电脑菜单按确认状态决定显示项，只读或忙碌时只禁用变更项", () => {
@@ -108,23 +111,49 @@ test("打开操作记录和版本信息只读取所选实例，不提交变更",
 
 test("申请、绑定设备和就绪始终使用同一张卡片和同一套计数", () => {
   const pending = workspaceDeviceList([], [env])
-  assert.equal(pending.summary, "共 1 台设备 · 1 台申请中")
+  assert.equal(pending.applying, 1)
   assert.equal(pending.rows[0].arch, "arm64")
   const bound = { ...env, machine_id: "m", phase: "starting" }
   const binding = workspaceDeviceList([endpoint], [bound])
-  assert.equal(binding.summary, pending.summary)
+  assert.equal(binding.applying, pending.applying)
   assert.deepEqual(binding.rows, [{ ...pending.rows[0], machine_id: "m" }])
   const ready = workspaceDeviceList(
     [endpoint],
-    [{ ...bound, phase: "running", connectable: true }]
+    [{ ...bound, phase: "running", observed_generation: 1, connectable: true }]
   )
-  assert.equal(ready.summary, "共 1 台设备 · 1 台在线")
+  assert.equal(ready.applying, 0)
   assert.equal(ready.rows[0].key, pending.rows[0].key)
-  assert.equal(
-    workspaceDeviceList([{ ...endpoint, machine_id: "other" }], [bound])
-      .summary,
-    "共 2 台设备 · 1 台在线 · 1 台申请中"
-  )
+  const mixed = workspaceDeviceList([{ ...endpoint, machine_id: "other" }], [bound])
+  assert.equal(mixed.rows.length, 2)
+  assert.equal(mixed.applying, 1)
+})
+
+test("只有确认停止的云电脑有启动入口，过期回报和物理设备不会误获入口", () => {
+  const stopped = { ...env, phase: "stopped", desired: "stopped", generation: 2, observed_generation: 2 }
+  for (const [fields, expected, startable] of [
+    [{}, "stopped", true],
+    [{ phase: "running", observed_generation: 1, connectable: true }, "stopping", false],
+    [{ desired: "running", observed_generation: 1 }, "starting", false],
+    [{ desired: "deleted", observed_generation: 1 }, "deleting", false],
+    [{ phase: "failed" }, "failed", false],
+    [{ desired: "deleted", phase: "deleted" }, undefined, false],
+  ]) {
+    for (const machine_id of [null, endpoint.machine_id]) {
+      const cloud = { ...stopped, ...fields, machine_id }
+      const { rows } = workspaceDeviceList(machine_id ? [endpoint] : [], [cloud])
+      assert.equal(rows[0]?.status, expected)
+      assert.equal(rows[0]?.startTarget ?? null, startable ? cloud : null)
+    }
+  }
+  for (const [fields, expected] of [
+    [{}, "online"], [{ status: "offline" }, "offline"], [{ status: "updating" }, "updating"],
+    [{ remote_access_state: "disabled" }, "disabled"], [{ remote_access_state: "revoked" }, "revoked"],
+    [{ execution_supported: false }, "unsupported"], [{ protocols: { acp: [2], runtime_api: [1] } }, "incompatible"],
+  ]) {
+    const [row] = workspaceDeviceList([{ ...endpoint, ...fields }], []).rows
+    assert.equal(row.status, expected)
+    assert.equal(row.startTarget, null)
+  }
 })
 
 test("只有已确认的创建失败才移除设备；查询失败、运行异常及已停止均保留", async (t) => {
@@ -170,13 +199,14 @@ test("只有已确认的创建失败才移除设备；查询失败、运行异�
   status = "failed"
   assert.equal((await read()).rows.length, 0)
   const count = reads
-  assert.equal((await read()).summary, "共 0 台设备 · 0 台在线")
+  assert.equal((await read()).applying, 0)
   assert.equal(reads, count)
   snapshot = {
     ...snapshot,
     generation: 2,
     desired: "stopped",
     phase: "stopped",
+    observed_generation: 2,
   }
   assert.equal((await read()).rows[0].status, "stopped")
 })

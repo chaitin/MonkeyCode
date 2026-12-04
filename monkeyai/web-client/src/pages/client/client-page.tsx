@@ -3,14 +3,16 @@ import { useMatch, useNavigate } from "react-router-dom"
 import { DeviceConnectionPage } from "./device-connection-page"
 import { WorkspaceSettings } from "./workspace-settings"
 import { WorkspaceIdentity } from "./workspace-identity"
+import { useCloudPower } from "./use-cloud-power"
 import { CloudApplication } from "./cloud-application"
 import {
   environments,
+  isDeviceTransitioning,
   workspaceDeviceList,
   CloudError,
   type Environment,
 } from "@/lib/workspace-cloud"
-import { CloudIcon, LaptopIcon } from "@hugeicons/core-free-icons"
+import { CloudIcon, LaptopIcon, RefreshIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { BrandLogo } from "@/components/brand-logo"
 import { Button } from "@/components/ui/button"
@@ -22,7 +24,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Card, CardContent, CardDescription } from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
 import {
   Item,
   ItemContent,
@@ -89,7 +91,7 @@ function Workspace({ user }: { user: string }) {
       : ""
   )
   const [rows, setRows] = useState<WorkspaceDevice[] | null>(null)
-  const [updated, setUpdated] = useState<Date | null>(null)
+  const [manualRefresh, setManualRefresh] = useState(false)
   const [revision, setRevision] = useState(0)
   const [clouds, setClouds] = useState<Environment[] | null>(null)
   const [cloudIssue, setCloudIssue] = useState<
@@ -104,8 +106,8 @@ function Workspace({ user }: { user: string }) {
       return new Set()
     }
   })
-  const [refreshSeconds, setRefreshSeconds] = useState(30)
   const failedCreates = useRef(new Set<string>())
+  const activePoll = useRef<AbortController | null>(null)
   const list = workspaceDeviceList(rows ?? [], clouds ?? [])
   const canApply =
     rows !== null &&
@@ -114,6 +116,12 @@ function Workspace({ user }: { user: string }) {
     !cloudIssue
   const failures =
     clouds?.filter((c) => c.creationFailed && !dismissed.has(c.id)) ?? []
+  const power = useCloudPower({
+    user, clouds, enabled: canApply && !busy && !!grant && grant.canManageEnvironments !== false,
+    beforeSend: () => activePoll.current?.abort(),
+    onUpdated: updated => setClouds(previous => previous?.map(env => env.id === updated.id && env.generation <= updated.generation ? updated : env) ?? null),
+    refresh: () => setRevision(n => n + 1),
+  })
   function dismissFailures() {
     const next = new Set([...dismissed, ...failures.map((c) => c.id)])
     setDismissed(next)
@@ -202,8 +210,10 @@ function Workspace({ user }: { user: string }) {
   useEffect(() => {
     if (!grant) return
     const controller = new AbortController()
+    activePoll.current = controller
     let timer: ReturnType<typeof setTimeout>
     async function poll(current: DeviceGrant) {
+      if (controller.signal.aborted) return
       setBusy(true)
       let delay = 30_000
       try {
@@ -224,7 +234,7 @@ function Workspace({ user }: { user: string }) {
           setClouds(result)
           setCloudIssue(null)
           const directory = workspaceDeviceList(devices, result)
-          if (directory.applying) delay = 3000
+          if (directory.rows.some(d => d.cloud && isDeviceTransitioning(d.status))) delay = 3000
           if (resumeForm.current) {
             resumeForm.current = false
             setForm(true)
@@ -240,7 +250,6 @@ function Workspace({ user }: { user: string }) {
           )
         }
         setRows(devices)
-        setUpdated(new Date())
         setError("")
       } catch (e) {
         if (controller.signal.aborted) return
@@ -250,7 +259,6 @@ function Workspace({ user }: { user: string }) {
           (e.status === 401 || e.status === 403)
         ) {
           setRows(null)
-          setUpdated(null)
           clearDeviceGrant()
           setGrant(null)
           return
@@ -258,7 +266,7 @@ function Workspace({ user }: { user: string }) {
       } finally {
         if (!controller.signal.aborted) {
           setBusy(false)
-          setRefreshSeconds(delay / 1000)
+          setManualRefresh(false)
         }
       }
       if (!controller.signal.aborted)
@@ -268,6 +276,7 @@ function Workspace({ user }: { user: string }) {
     return () => {
       controller.abort()
       clearTimeout(timer)
+      activePoll.current = null
     }
   }, [grant, revision])
 
@@ -299,12 +308,31 @@ function Workspace({ user }: { user: string }) {
               alt={branding.product_name}
               className="mb-2 size-14 rounded-2xl object-contain shadow-sm"
             />
-            <h1 className="text-xl font-semibold tracking-tight">我的设备</h1>
-            <CardDescription>
-              {grant && rows != null
-                ? list.summary
-                : "查看当前账号已登记的执行设备。"}
-            </CardDescription>
+            <div className="grid min-h-8 w-full grid-cols-[1fr_auto_1fr] items-center gap-x-1">
+              <h1 className="col-start-2 text-xl font-semibold tracking-tight">我的设备</h1>
+              {grant && (rows !== null || error) && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="justify-self-start text-muted-foreground"
+                  title="刷新设备列表"
+                  aria-label="刷新设备列表"
+                  aria-busy={manualRefresh}
+                  disabled={busy || manualRefresh}
+                  onClick={() => {
+                    setManualRefresh(true)
+                    setRevision((n) => n + 1)
+                  }}
+                >
+                  <HugeiconsIcon
+                    icon={RefreshIcon}
+                    aria-hidden="true"
+                    className={manualRefresh ? "motion-safe:animate-spin" : undefined}
+                  />
+                </Button>
+              )}
+            </div>
           </header>
           {grant && error && (
             <p
@@ -433,6 +461,13 @@ function Workspace({ user }: { user: string }) {
                         />
                         {deviceStatus(d.status)}
                       </span>
+                      {d.startTarget && (
+                        <Button size="sm" variant="outline" disabled={!power.canChange}
+                          aria-label={"启动 " + d.display_name}
+                          onClick={event => { if (d.startTarget) power.ask(d.startTarget, "start", event.currentTarget) }}>
+                          启动
+                        </Button>
+                      )}
                       {isDeviceOnline(d) &&
                         (!d.cloud || (!cloudIssue && !error)) &&
                         validMachineId(d.machine_id) && (
@@ -487,24 +522,7 @@ function Workspace({ user }: { user: string }) {
                   )}
                 </ItemGroup>
               )}
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs text-muted-foreground">
-                  {updated && <>上次更新 {updated.toLocaleTimeString()} · </>}每{" "}
-                  {refreshSeconds} 秒自动刷新
-                </p>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => setRevision((n) => n + 1)}
-                >
-                  {busy
-                    ? "正在更新…"
-                    : error || cloudIssue === "error"
-                      ? "重试"
-                      : "刷新"}
-                </Button>
-              </div>
+              {power.dialog}
             </>
           )}
           <footer className="flex min-w-0 items-center justify-between gap-3 border-t pt-3">

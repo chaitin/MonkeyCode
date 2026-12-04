@@ -9,7 +9,7 @@ import {
   restoreDeviceGrant,
   saveDeviceGrant,
 } from "../src/lib/workspace-oauth.ts"
-import { listWorkspaceDevices } from "../src/lib/workspace-devices.ts"
+import { lastDeviceDirectory, listWorkspaceDevices, rememberDeviceDirectory } from "../src/lib/workspace-devices.ts"
 
 const origin = "http://localhost:5173"
 function browser(t) {
@@ -162,6 +162,31 @@ test("远端授权页只返回同源或已登记的本地来源，且须与申�
     origin + "/login",
   ])
     assert.equal(valid(other), false)
+})
+
+test("设备设置重开可恢复同账号列表，空结果也会替换旧列表", (t) => {
+  browser(t)
+  assert.equal(lastDeviceDirectory("alice"), null)
+  const directory = { devices: [{ machine_id: "desktop", status: "online" }], clouds: [{ id: "cloud", name: "云电脑" }] }
+  rememberDeviceDirectory({ user: "alice", ...directory })
+  assert.deepEqual(lastDeviceDirectory("alice"), directory)
+  assert.equal(lastDeviceDirectory("bob"), null)
+  for (const clouds of [[], null]) {
+    rememberDeviceDirectory({ user: "alice", devices: [], clouds })
+    assert.deepEqual(lastDeviceDirectory("alice"), { devices: [], clouds })
+  }
+  clearDeviceGrant()
+  assert.equal(lastDeviceDirectory("alice"), null)
+})
+
+test("损坏的设备列表缓存按首次打开处理", (t) => {
+  const storage = browser(t)
+  rememberDeviceDirectory({ user: "alice", devices: [], clouds: [] })
+  const [key] = storage.keys()
+  for (const broken of ["not-json", JSON.stringify({ user: "alice", devices: [null], clouds: [] })]) {
+    storage.set(key, broken)
+    assert.equal(lastDeviceDirectory("alice"), null)
+  }
 })
 
 test("设备列表分页只发 Bearer、保留离线设备、权限错误不是空列表", async (t) => {

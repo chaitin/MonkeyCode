@@ -2,10 +2,6 @@
 import * as React from "react"
 
 import { isTheme, resolveTheme, type Theme } from "@/lib/themes"
-import "./named-themes.css"
-import { useAccentPreference } from "@/lib/accent"
-import { initInterfaceSize } from "@/lib/interface-size"
-import "./accent.css"
 
 type ThemeProviderProps = {
   children: React.ReactNode
@@ -15,7 +11,6 @@ type ThemeProviderProps = {
 }
 
 type ThemeProviderState = {
-  accentPreference: ReturnType<typeof useAccentPreference>
   theme: Theme
   setTheme: (theme: Theme) => void
 }
@@ -52,8 +47,6 @@ export function ThemeProvider({
   disableTransitionOnChange = true,
   ...props
 }: ThemeProviderProps) {
-  const accentPreference = useAccentPreference()
-  React.useLayoutEffect(initInterfaceSize, [])
   const [theme, setThemeState] = React.useState<Theme>(() => {
     const storedTheme = localStorage.getItem(storageKey)
     if (isTheme(storedTheme)) {
@@ -74,15 +67,14 @@ export function ThemeProvider({
   const applyTheme = React.useCallback(
     (nextTheme: Theme) => {
       const root = document.documentElement
-      const { mode, named } = resolveTheme(nextTheme, window.matchMedia(COLOR_SCHEME_QUERY).matches)
+      const mode = resolveTheme(nextTheme, window.matchMedia(COLOR_SCHEME_QUERY).matches)
       const restoreTransitions = disableTransitionOnChange
         ? disableTransitionsTemporarily()
         : null
 
       root.classList.remove("light", "dark")
       root.classList.add(mode)
-      if (named) root.dataset.theme = named
-      else delete root.dataset.theme
+      delete root.dataset.theme
 
       if (restoreTransitions) {
         restoreTransitions()
@@ -138,10 +130,9 @@ export function ThemeProvider({
   const value = React.useMemo(
     () => ({
       theme,
-      accentPreference,
       setTheme,
     }),
-    [theme, setTheme, accentPreference]
+    [theme, setTheme]
   )
 
   return (

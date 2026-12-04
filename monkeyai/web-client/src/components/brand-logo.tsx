@@ -1,4 +1,5 @@
 import type { ComponentProps, ReactNode } from "react"
+import defaultLogoURL from "/monkeyai-logo.webp?url"
 import { useBranding } from "@/hooks/use-branding"
 
 export function BrandLogo({
@@ -10,7 +11,7 @@ export function BrandLogo({
   return (
     <img
       {...props}
-      src={logoURL || import.meta.env.BASE_URL + "monkeyai-logo.webp"}
+      src={logoURL || defaultLogoURL}
       onError={logoURL ? failLogo : undefined}
     />
   )

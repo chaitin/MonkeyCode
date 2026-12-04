@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import defaultLogoURL from "/monkeyai-logo.webp?url"
 import { api } from "@/lib/api"
 import { LICENSE_STATUS_CHANGED } from "@/lib/license"
 import {
@@ -80,7 +81,7 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
     for (const rel of ["icon", "apple-touch-icon"]) {
       const link = document.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`)
       if (link) {
-        link.href = logoURL || import.meta.env.BASE_URL + "monkeyai-logo.webp"
+        link.href = logoURL || defaultLogoURL
         if (rel === "icon") link.type = logoURL ? "image/png" : "image/webp"
       }
     }

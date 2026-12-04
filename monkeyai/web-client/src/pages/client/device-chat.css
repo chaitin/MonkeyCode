@@ -13,7 +13,7 @@
   border-radius: 6px;
   background: transparent;
   font-size: 14px;
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   line-height: 1.5;
   text-align: left;
 }
@@ -351,7 +351,7 @@
   margin-top: 0.55em;
 }
 .dc-markdown :is(h1, h2, h3, h4, h5, h6) {
-  font-weight: 650;
+  font-weight: var(--font-weight-semibold);
   line-height: 1.45;
 }
 .dc-markdown h1 {
@@ -409,13 +409,12 @@
   padding: 6px 12px;
   background: var(--muted);
   color: var(--muted-foreground);
-  font:
-    500 12px/18px ui-sans-serif,
-    system-ui;
+  font: var(--font-weight-medium) 12px/18px var(--font-sans);
 }
 .dc-code figcaption::before {
   content: "</>";
-  font-family: monospace;
+  font-family: var(--font-mono);
+  font-weight: 400;
 }
 .dc-code-compact figcaption {
   padding: 3px 10px;
@@ -431,9 +430,7 @@
 }
 .dc-code-scroll .dc-lines,
 .dc-code-scroll pre {
-  font:
-    400 14px/22px ui-monospace,
-    monospace;
+  font: 400 14px/22px var(--font-mono);
   white-space: pre;
 }
 .dc-code-scroll .dc-lines {

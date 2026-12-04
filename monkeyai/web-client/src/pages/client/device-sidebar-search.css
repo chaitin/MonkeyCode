@@ -48,7 +48,7 @@
 .dw-search-heading {
   padding: 8px 10px 4px;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   color: var(--muted-foreground);
 }
 .dw-search-option {
@@ -102,7 +102,7 @@
 .dw-search-option mark {
   background: transparent;
   color: var(--primary);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .dw-search-empty,
 .dw-search-more {
@@ -137,5 +137,5 @@
   background: var(--muted);
   padding: 0 4px;
   font: inherit;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }

@@ -7,13 +7,12 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
 import { useAuth } from "@/hooks/use-auth"
 import { CloudError, canPowerChange, changeEnvironmentPower, environments, environmentState, type Environment, type PowerAction } from "@/lib/workspace-cloud"
-import { DirectoryError, deviceStatus, isDeviceOnline, listWorkspaceDevices, type WorkspaceDevice } from "@/lib/workspace-devices"
+import { DirectoryError, deviceStatus, isDeviceOnline, lastDeviceDirectory, listWorkspaceDevices, rememberDeviceDirectory } from "@/lib/workspace-devices"
 import { beginDeviceAuthorization, restoreDeviceGrant, validMachineId } from "@/lib/workspace-oauth"
 import { CloudApplication } from "./cloud-application"
 import { AddWorkspaceDevice } from "./add-workspace-device"
 import { CloudDeviceActions } from "./cloud-device-actions"
 
-type Directory = { devices: WorkspaceDevice[]; clouds: Environment[] | null }
 const labels: Record<string, string> = { starting: "启动中", running: "运行中", stopping: "停止中", stopped: "已停止", deleting: "删除中", deleted: "已删除", failed: "操作失败" }
 
 function DeviceRow({ icon, name, status, onOpen, startButton, disabled, menu }: {
@@ -38,7 +37,8 @@ export function DeviceSettingsPanel({ onClose }: { onClose(): void }) {
 
 function DeviceDirectory({ user, onClose }: { user: string; onClose(): void }) {
   const navigate = useNavigate()
-  const [directory, setDirectory] = useState<Directory | null>(null)
+  const grant = restoreDeviceGrant(user)
+  const [directory, setDirectory] = useState(() => grant ? lastDeviceDirectory(user) : null)
   const [revision, setRevision] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
@@ -71,13 +71,17 @@ function DeviceDirectory({ user, onClose }: { user: string; onClose(): void }) {
           }),
         ])
         if (!controller.signal.aborted && version === readVersion.current) {
+          rememberDeviceDirectory({ user, devices, clouds })
           setDirectory({ devices, clouds }); setDirectoryIssue(false); setError("")
           if (clouds?.some(env => ["starting", "stopping"].includes(environmentState(env)))) timer = setTimeout(load, 3000)
         }
       } catch (reason) {
         if (!controller.signal.aborted && version === readVersion.current) {
           setDirectoryIssue(true)
-          if ((reason instanceof DirectoryError || reason instanceof CloudError) && [401, 403].includes(reason.status)) setDirectory(null)
+          if ((reason instanceof DirectoryError || reason instanceof CloudError) && [401, 403].includes(reason.status)) {
+            rememberDeviceDirectory(null)
+            setDirectory(null)
+          }
           setError(reason instanceof Error && !(reason instanceof TypeError) ? reason.message : "暂时无法读取设备，请刷新状态后重试。")
         }
       } finally { if (!controller.signal.aborted && version === readVersion.current) setLoading(false) }
@@ -86,7 +90,6 @@ function DeviceDirectory({ user, onClose }: { user: string; onClose(): void }) {
     return () => { controller.abort(); clearTimeout(timer) }
   }, [user, revision])
 
-  const grant = restoreDeviceGrant(user)
   const clouds = (directory?.clouds ?? []).filter(env => environmentState(env) !== "deleted")
   const cloudIds = new Set(directory?.clouds?.map(env => env.machine_id))
   const others = directory?.devices.filter(device => !cloudIds.has(device.machine_id)) ?? []

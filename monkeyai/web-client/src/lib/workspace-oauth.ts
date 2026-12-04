@@ -1,4 +1,5 @@
 import { rememberBalance } from "./workspace-balance.ts"
+import { rememberDeviceDirectory } from "./workspace-devices.ts"
 
 export const WEB_CLIENT_ID = "monkeyai-web"
 export const CALLBACK_PATH = "/client/oauth/callback"
@@ -35,6 +36,7 @@ type Pending = {
 
 export function clearDeviceGrant() {
   rememberBalance(null)
+  rememberDeviceDirectory(null)
   try {
     sessionStorage.removeItem(GRANT_KEY)
     sessionStorage.removeItem("monkeyai.web.sidebar-index.v1")

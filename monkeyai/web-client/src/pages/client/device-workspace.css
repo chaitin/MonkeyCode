@@ -14,14 +14,6 @@
   flex-direction: column;
   color: var(--foreground);
 }
-.dw-shell,
-.dw-navigation {
-  font-family:
-    system-ui,
-    -apple-system,
-    "Noto Sans SC Variable",
-    sans-serif;
-}
 .dw-device-label,
 .dw-folder,
 .dw-chat-header {
@@ -82,7 +74,7 @@
 }
 .df-title, .df-toolbar { flex-shrink: 0; min-width: 0; padding: 0 12px; }
 .df-title { height: 48px; padding: 0 8px 0 12px; gap: 6px; background: var(--background); border-bottom: 1px solid var(--border); }
-.df-file-tool { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 28px; min-width: 28px; padding: 0 6.5px; border-radius: 10px; color: var(--foreground); font-size: 12px; font-weight: 400; line-height: 1; cursor: pointer; }
+.df-file-tool { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 28px; min-width: 28px; padding: 0 6.5px; border-radius: 10px; color: var(--foreground); font-size: 12px; font-weight: var(--font-weight-normal); line-height: 1; cursor: pointer; }
 .df-file-tool[aria-pressed="true"] { background: var(--muted); background: color-mix(in oklab, var(--foreground) 12%, var(--background)); }
 .df-file-tool:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .df-chat-restore { display: none; flex: none; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--background); background: color-mix(in oklab, var(--foreground) 6%, var(--background)); color: var(--muted-foreground); font-size: 12px; cursor: pointer; }
@@ -90,7 +82,7 @@
 .df-chat-restore:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .df-toolbar { height: 48px; font-size: 13px; }
 .df-toolbar strong, .df-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.df-toolbar strong { font-weight: 500; }
+.df-toolbar strong { font-weight: var(--font-weight-medium); }
 .df-body, .df-tree, .df-reader { display: flex; min-height: 0; min-width: 0; }
 .df-body, .df-reader { flex: 1; }
 .df-tree, .df-reader { flex-direction: column; }
@@ -110,7 +102,7 @@
 .df-reader .df-toolbar { border-bottom: 1px solid var(--border); }
 .df-back { display: none; }
 .df-detail { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 0; padding: 16px; overflow: auto; color: var(--muted-foreground); text-align: center; font-size: 13px; overflow-wrap: anywhere; }
-.df-detail strong { color: var(--foreground); font-weight: 500; }
+.df-detail strong { color: var(--foreground); font-weight: var(--font-weight-medium); }
 .df-detail small { font-size: 12px; }
 @media (max-width: 1050px) {
   .dw-body[data-files-open] > .dw-main { display: none; }
@@ -160,7 +152,7 @@
 .dw-header-brand strong {
   font-size: 16px;
   line-height: 20px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .dw-header-brand small {
   font-size: 11px;
@@ -296,7 +288,7 @@
   font-size: 12px;
 }
 .dw-nav-scroll h3 {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   margin: 0 9px 6px;
 }
 .dw-empty,
@@ -325,7 +317,7 @@
   background: var(--muted);
 }
 .dw-row[aria-current="page"] {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .dw-row > svg {
   flex: none;
@@ -397,7 +389,7 @@
 .dw-chat-header {
   min-height: 44px;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .dw-chat-header svg,
 .dw-folder svg,
@@ -434,7 +426,7 @@
   justify-content: center;
   gap: 12px;
   font-size: clamp(24px, 3vw, 32px);
-  font-weight: 650;
+  font-weight: var(--font-weight-semibold);
   letter-spacing: -0.02em;
 }
 .dw-home h2 img {
@@ -580,7 +572,7 @@
   padding: 3px 9px 1px;
   color: var(--muted-foreground);
   font-size: 12px;
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   line-height: 1.4;
 }
 .dw-model-row {
@@ -820,7 +812,7 @@
 }
 .dw-depth-option[data-selected] {
   color: var(--foreground);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 .dw-depth-indicator {
   border-radius: 7px;

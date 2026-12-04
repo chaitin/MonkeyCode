@@ -1,8 +1,4 @@
-import {
-  MoonSlowWindIcon,
-  Sun03Icon,
-  SunMoonIcon,
-} from "@hugeicons/core-free-icons"
+import { MoonSlowWindIcon, Sun03Icon, SunMoonIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import type { ComponentProps } from "react"
 import { useTranslation } from "react-i18next"
@@ -20,11 +16,9 @@ import {
 } from "@/components/ui/dropdown-menu"
 
 const themeIcons = {
-  system: SunMoonIcon,
   light: Sun03Icon,
   dark: MoonSlowWindIcon,
-  "century-blue": Sun03Icon,
-  "textured-gray": MoonSlowWindIcon,
+  system: SunMoonIcon,
 } satisfies Record<Theme, typeof Sun03Icon>
 
 type ThemeToggleProps = Pick<ComponentProps<typeof Button>, "variant" | "size">

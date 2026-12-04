@@ -28,6 +28,10 @@ function Application() {
   )
 }
 
+if (location.pathname === "/client/") {
+  history.replaceState(history.state, "", "/client" + location.search + location.hash)
+}
+
 const router = createBrowserRouter([{ path: "/client/*", element: <Application /> }])
 
 createRoot(document.getElementById("root")!).render(

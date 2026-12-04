@@ -9,8 +9,6 @@ const labels: Record<Theme, string> = {
   system: "跟随系统",
   light: "浅色",
   dark: "深色",
-  "century-blue": "冰川蓝",
-  "textured-gray": "磨砂灰",
 }
 
 function revealTheme(event: React.MouseEvent<HTMLElement>, apply: () => void) {

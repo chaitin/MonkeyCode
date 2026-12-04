@@ -108,7 +108,7 @@
   padding-inline: 8px;
   border-radius: 10px;
   font-size: 14px;
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   color: var(--muted-foreground);
 }
 .dw-composer .dw-folder {
@@ -288,7 +288,6 @@ button.dc-plus:is(:hover, [aria-expanded="true"], [data-popup-open]) {
   overflow: hidden auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  font-family: system-ui, sans-serif;
 }
 .dc-plus-menu::-webkit-scrollbar {
   display: none;
@@ -344,7 +343,6 @@ button.dc-plus:is(:hover, [aria-expanded="true"], [data-popup-open]) {
   max-height: min(460px, calc(var(--available-height, 100dvh) / var(--workspace-scale, 1)));
   padding: 8px;
   overflow: hidden;
-  font-family: system-ui, sans-serif;
 }
 .dc-expert-search {
   flex: none;
@@ -474,7 +472,7 @@ button.dc-plus:is(:hover, [aria-expanded="true"], [data-popup-open]) {
   height: 28px;
   gap: 5px;
   border-radius: 8px;
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
 }
 .dc-environment .dc-permission {
   padding-right: 6px;
@@ -626,7 +624,7 @@ button.dc-plus:is(:hover, [aria-expanded="true"], [data-popup-open]) {
 .dc-menu [data-slot="dropdown-menu-label"] {
   padding: 7px 9px 5px;
   font-size: 12px;
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   color: var(--muted-foreground);
 }
 .dc-composer-status {
@@ -704,7 +702,7 @@ button.dc-plus:is(:hover, [aria-expanded="true"], [data-popup-open]) {
   display: block;
   color: var(--muted-foreground);
   font-size: 12px;
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   white-space: normal;
   line-height: 1.5;
 }

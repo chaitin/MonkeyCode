@@ -36,11 +36,6 @@ const semanticColors = [
   "sidebar-border",
   "sidebar-ring",
 ]
-const font = [
-  '"JetBrains Mono Variable"',
-  '"Noto Sans SC Variable"',
-  "sans-serif",
-]
 
 module.exports = {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
@@ -55,8 +50,19 @@ module.exports = {
       ),
       fontFamily: {
         sans: ["var(--font-sans)"],
-        mono: font,
+        mono: ["var(--font-mono)"],
         heading: ["var(--font-heading)"],
+      },
+      fontWeight: {
+        thin: "150",
+        extralight: "200",
+        light: "250",
+        normal: "var(--font-weight-normal)",
+        medium: "var(--font-weight-medium)",
+        semibold: "var(--font-weight-semibold)",
+        bold: "var(--font-weight-bold)",
+        extrabold: "665",
+        black: "700",
       },
       borderRadius: Object.fromEntries(
         ["sm", "md", "lg", "xl", "2xl", "3xl", "4xl"].map((name) => [

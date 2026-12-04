@@ -5,7 +5,7 @@
   "type": "module",
   "packageManager": "pnpm@10.12.4",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --base /client",
     "build": "tsc -b && vite build",
     "test": "node --test test/*.test.mjs",
     "preview": "vite preview"

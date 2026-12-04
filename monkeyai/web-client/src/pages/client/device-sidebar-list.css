@@ -20,7 +20,7 @@
   margin: 0 0 4px;
   color: var(--muted-foreground);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 .dw-sidebar-list .dw-row {
   height: 32px;
@@ -28,7 +28,7 @@
   padding: 6px 8px;
   font-size: 15px;
   line-height: 20px;
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   color: rgb(var(--sidebar-foreground-rgb) / 80%);
 }
 .dw-sidebar-list .dw-row > svg {
@@ -201,12 +201,12 @@
   background: var(--dw-list-pressed);
 }
 .dw-sidebar-list .dw-row[aria-current="page"] {
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
 }
 .dw-sidebar-list .dw-archive-toggle {
   font-size: 13px;
   color: var(--muted-foreground);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
 }
 .dw-sidebar-list .dw-archive-toggle > svg {
   width: 17px;

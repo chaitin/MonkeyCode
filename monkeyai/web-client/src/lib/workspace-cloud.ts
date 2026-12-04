@@ -1,4 +1,4 @@
-import type { WorkspaceDevice } from "./workspace-devices"
+import { endpointStatus, type WorkspaceDevice } from "./workspace-devices.ts"
 
 export type Environment = {
   id: string
@@ -226,6 +226,10 @@ export async function environments(
   )
 }
 
+export function isDeviceTransitioning(status: string) {
+  return ["applying", "starting", "stopping", "deleting"].includes(status)
+}
+
 export function workspaceDeviceList(
   devices: WorkspaceDevice[],
   clouds: Environment[]
@@ -234,23 +238,17 @@ export function workspaceDeviceList(
     clouds.filter((c) => c.machine_id).map((c) => [c.machine_id, c])
   )
   const registered = new Set(devices.map((d) => d.machine_id))
+  const visible = (c: Environment) => !c.creationFailed && environmentState(c) !== "deleted"
+  function cloudStatus(c: Environment, d?: WorkspaceDevice) {
+    const state = environmentState(c)
+    if (state === "starting" && c.generation === 1) return "applying"
+    if (state !== "running") return state
+    if (d && d.status !== "online") return d.status
+    if (c.connectable && c.machine_id) return "online"
+    return c.generation === 1 ? "applying" : "waiting"
+  }
   function cloudRow(c: Environment, d?: WorkspaceDevice) {
-    const pending =
-      c.desired === "running" &&
-      c.generation === 1 &&
-      !c.connectable &&
-      (["pending", "preparing", "starting"].includes(c.phase) ||
-        (c.phase === "running" && (!d || d.status === "online")))
-    const status =
-      c.connectable && c.machine_id
-        ? "online"
-        : pending
-          ? "applying"
-          : c.phase === "running"
-            ? d?.status === "offline"
-              ? "offline"
-              : "waiting"
-            : c.phase
+    const status = cloudStatus(c, d)
     return {
       key: "cloud:" + c.id,
       machine_id: c.machine_id || "",
@@ -259,31 +257,27 @@ export function workspaceDeviceList(
       arch: d?.arch || c.spec?.runtime_package?.architecture || "",
       status,
       cloud: true,
+      startTarget: canPowerChange(c, "start") ? c : null,
       note:
         c.billing_stop_reason === "insufficient_credits"
           ? "积分不足以续费，请联系管理员"
-          : ["stopped", "failed"].includes(c.phase)
+          : status === "failed"
             ? "如需处理，请联系管理员"
             : "",
     }
   }
-  const rows = devices.flatMap((d) => {
+  const rows = devices.flatMap((raw) => {
+    const d = { ...raw, status: endpointStatus(raw) }
     const c = byMachine.get(d.machine_id)
     if (!c)
-      return [{ ...d, key: "device:" + d.machine_id, cloud: false, note: "" }]
-    return c.creationFailed ? [] : [cloudRow(c, d)]
+      return [{ ...d, key: "device:" + d.machine_id, cloud: false, startTarget: null, note: "" }]
+    return visible(c) ? [cloudRow(c, d)] : []
   })
   for (const c of clouds)
-    if (!c.creationFailed && (!c.machine_id || !registered.has(c.machine_id)))
+    if (visible(c) && (!c.machine_id || !registered.has(c.machine_id)))
       rows.push(cloudRow(c))
-  const online = rows.filter((d) => d.status === "online").length
   const applying = rows.filter((d) => d.status === "applying").length
-  const summary = [
-    "共 " + rows.length + " 台设备",
-    ...(online || !applying ? [online + " 台在线"] : []),
-    ...(applying ? [applying + " 台申请中"] : []),
-  ].join(" · ")
-  return { rows, summary, applying }
+  return { rows, applying }
 }
 export async function cloudCatalog(token: string, signal: AbortSignal) {
   const [specs, images, hosts] = await Promise.all([
