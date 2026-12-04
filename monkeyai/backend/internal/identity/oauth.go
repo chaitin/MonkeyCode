@@ -50,6 +50,8 @@ func (s *Service) AuthRouter() chi.Router {
 	router.Get("/branding", s.branding)
 	router.Get("/clients", s.clients)
 	router.Get("/providers", s.providers)
+	router.Post("/ldap/login", s.ldapLogin)
+	router.Post("/admin/ldap/login", s.ldapLogin)
 	router.Post("/admin/login", s.passwordLogin)
 	router.Get("/methods", s.methods)
 	router.Post("/login", s.passwordLogin)
