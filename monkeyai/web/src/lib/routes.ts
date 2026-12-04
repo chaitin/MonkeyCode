@@ -1,5 +1,5 @@
 export const LOGIN_PATH = "/login"
-export const CLIENT_ENTRY_URL = "/client/"
+export const CLIENT_ROUTE = "/client/*"
 export const CONSOLE_PATH = "/admin"
 
 export const CONSOLE_ROUTES = {

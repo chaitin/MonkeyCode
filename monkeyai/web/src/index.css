@@ -1,7 +1,6 @@
 @import "@fontsource-variable/jetbrains-mono";
 @import "@fontsource-variable/noto-sans-sc";
 @import "@fontsource-variable/noto-sans-arabic";
-@import "misans/lib/Normal/MiSansVF.min.css";
 
 @tailwind base;
 @tailwind components;
@@ -12,24 +11,6 @@
   .account-user-link:is(:enabled, :any-link):focus-visible {
     @apply text-blue-600 dark:text-blue-400;
   }
-}
-
-.ui-fade-only {
-  transition: opacity 120ms ease-out;
-}
-.ui-fade-only[data-starting-style],
-.ui-fade-only[data-ending-style] {
-  opacity: 0;
-}
-
-/* A sidebar action dialog can mount already open, without a starting-style frame. */
-@starting-style {
-  .ui-fade-only[data-open] {
-    opacity: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ui-fade-only { transition: none; }
 }
 
 @keyframes marquee {
@@ -75,7 +56,6 @@
     "JetBrains Mono Variable", "Noto Sans SC Variable", sans-serif;
   --font-mono: "JetBrains Mono Variable", "Noto Sans SC Variable", sans-serif;
   --font-sans: "JetBrains Mono Variable", "Noto Sans SC Variable", sans-serif;
-  --device-permission-font: "MiSans VF", "Noto Sans SC Variable", system-ui, sans-serif;
   --secondary-hover-rgb: 231 231 231;
   --ecosystem-ring: rgb(167 167 167);
   --radar-surface: rgb(251 251 251);

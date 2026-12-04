@@ -1164,8 +1164,6 @@ export const ar = {
     light: "فاتح",
     dark: "داكن",
     system: "حسب النظام",
-    "century-blue": "أزرق جليدي",
-    "textured-gray": "رمادي مطفي",
   },
   login: {
     "codeSent": "إذا كان البريد مؤهلًا، فسيُرسل إليه رمز تحقق. راجع صندوق الوارد.",

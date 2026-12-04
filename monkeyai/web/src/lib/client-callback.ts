@@ -10,8 +10,6 @@ export function isLocalRedirect(uri: string, origins: readonly string[] = []) {
   return !!match && !/[?#\\\s]/.test(uri) && origins.includes(match[1])
 }
 
-// Mirror the server's native/loopback destinations, and bind the issued URL to
-// the authorization request's redirect URI. Never navigate arbitrary URLs.
 export function isSafeClientLaunchURL(
   clientID: string,
   redirectURI: string,

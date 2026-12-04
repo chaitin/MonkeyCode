@@ -2,14 +2,16 @@ import { lazy, Suspense, useEffect } from "react"
 import { CloudHostsPage } from "@/pages/admin/cloud-hosts-page"
 import { DirectionProvider } from "@base-ui/react/direction-provider"
 import { useTranslation } from "react-i18next"
-import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom"
+import { Navigate, Outlet, Route, Routes, useLocation, useMatch } from "react-router-dom"
 
-import { ClientEntryRedirect } from "@/components/client-entry-redirect"
+import { ClientPage } from "@/pages/client/client-page"
 import { SkillTagsProvider } from "@/components/skill-tags-provider"
+import { useBranding } from "@/hooks/use-branding"
 import { Dashboard } from "@/components/dashboard"
 import { LicenseGuard } from "@/components/license-guard"
 import { useAuth } from "@/hooks/use-auth"
 import {
+  CLIENT_ROUTE,
   CONSOLE_PAGES,
   CONSOLE_PATH,
   CONSOLE_ROUTES,
@@ -49,12 +51,13 @@ import { ToolsPage } from "@/pages/admin/tools-page"
 const KbDocumentPage = lazy(() => import("@/pages/admin/kb-document-page"))
 const KbDetailPage = lazy(() => import("@/pages/admin/kb-detail-page"))
 
-function RequireAuth() {
+function RequireAuth({ client = false }: { client?: boolean }) {
   const { isLoading, user } = useAuth()
   if (isLoading) return <PageLoading />
   if (!user) return <Navigate to={LOGIN_PATH} replace />
+  if (client) return <Outlet />
   if (user.role === "group_admin") return <SkillTagsProvider><Outlet /></SkillTagsProvider>
-  if (user.role !== "admin") return <ClientEntryRedirect />
+  if (user.role !== "admin") return <Navigate to="/client" replace />
 
   return (
     <LicenseGuard>
@@ -81,11 +84,16 @@ export function App() {
   const { i18n, t } = useTranslation()
   const location = useLocation()
 
+  const isClient = useMatch(CLIENT_ROUTE) !== null
+  const { branding } = useBranding()
+
   useEffect(() => {
-    if (location.pathname !== LOGIN_PATH && location.pathname !== "/") {
+    if (isClient) {
+      document.title = branding.product_name
+    } else if (location.pathname !== LOGIN_PATH && location.pathname !== "/") {
       document.title = t("app.documentTitle")
     }
-  }, [location.pathname, t])
+  }, [branding.product_name, isClient, location.pathname, t])
 
   return (
     <DirectionProvider direction={i18n.dir()}>
@@ -94,6 +102,9 @@ export function App() {
         <Route path={LOGIN_PATH} element={<LoginPage />} />
         <Route path="/device" element={<DeviceAuthorizationPage />} />
         <Route path="/client-login" element={<ClientLoginPage />} />
+        <Route element={<RequireAuth client />}>
+          <Route path={CLIENT_ROUTE} element={<ClientPage />} />
+        </Route>
         <Route element={<RequireAuth />}>
           <Route path={CONSOLE_PATH} element={<Dashboard />}>
             <Route

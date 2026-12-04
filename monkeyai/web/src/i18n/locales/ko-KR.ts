@@ -1164,8 +1164,6 @@ export const koKR = {
     light: "라이트",
     dark: "다크",
     system: "시스템 설정",
-    "century-blue": "글레이셔 블루",
-    "textured-gray": "프로스트 그레이",
   },
   login: {
     "codeSent": "조건에 맞는 이메일이면 인증 코드를 보냅니다. 받은편지함을 확인하세요.",

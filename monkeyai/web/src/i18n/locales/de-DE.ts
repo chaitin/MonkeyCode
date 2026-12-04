@@ -1174,8 +1174,6 @@ export const deDE = {
     light: "Hell",
     dark: "Dunkel",
     system: "System",
-    "century-blue": "Gletscherblau",
-    "textured-gray": "Mattgrau",
   },
   login: {
     "codeSent": "Ist diese E-Mail-Adresse berechtigt, wird ein Code gesendet. Bitte Posteingang prüfen.",

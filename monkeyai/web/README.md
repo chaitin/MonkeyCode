@@ -123,7 +123,7 @@ CHROME_BIN=/path/to/current-chrome pnpm test:browser:client-devices
 
 ## 客户端登录授权
 
-`/client-login` 登录后显示当前账号，用户须点击“确认授权”才会继续，即使权限列表为空也不会自动授权。回调指向已登记的本机地址时，页面会显示返回地址；权限不逐项展示。确认提交始终携带 `X-CSRF-Token` 和 `approved_scopes` 数组。前端仍按客户端回调规则校验最终返回地址，确保它与授权请求中的回调地址一致。
+`/client-login` 登录后必须明确确认当前账号、实际返回地址和附加权限，空权限列表也不会自动完成。确认提交始终携带 `X-CSRF-Token` 和 `approved_scopes` 数组。后台仅允许登记的应用回调，或桌面端固定路径的本机回环动态端口（`localhost`、`127.0.0.1`、`[::1]`）；前端还会核对最终返回地址与确认页展示的地址一致，拒绝外部网站、脚本 URL 和其他未登记目标。
 
 ```sh
 CHROME_BIN=/path/to/chrome86 pnpm test:browser:auth

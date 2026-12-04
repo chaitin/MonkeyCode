@@ -180,8 +180,6 @@ services:
     image: ${ADMIN_IMAGE:-monkeyai-admin:local}
     build:
       context: ./web
-      additional_contexts:
-        web-client: ./web-client
     restart: unless-stopped
     init: true
     read_only: true
