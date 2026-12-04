@@ -7,9 +7,10 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { Link, Navigate, useLocation, useNavigate } from "react-router-dom"
+import { Link, useLocation, useNavigate } from "react-router-dom"
 
 import { useAppToast } from "@/components/animated-toast-provider"
+import { ClientEntryRedirect } from "@/components/client-entry-redirect"
 import { LocalizedMessage } from "@/components/localized-message"
 import { LanguageToggle } from "@/components/language-toggle"
 import { LoginForm, type LoginProvider } from "@/components/login-form"
@@ -17,6 +18,7 @@ import { ThemeToggle } from "@/components/theme-toggle"
 import { useAuth } from "@/hooks/use-auth"
 import { useBranding } from "@/hooks/use-branding"
 import { api } from "@/lib/api"
+import { CLIENT_ENTRY_URL, LOGIN_PATH } from "@/lib/routes"
 import { Button } from "@/components/ui/button"
 import {
   Item,
@@ -109,7 +111,7 @@ export function LoginPage() {
         </Button>
       </main>
     )
-  if (!reauthenticate && user?.role === "user") return <Navigate to="/client" replace />
+  if (!reauthenticate && user?.role === "user") return <ClientEntryRedirect />
   if (!reauthenticate && user)
     return (
       <main className="grid min-h-screen place-items-center bg-muted p-4">
@@ -125,7 +127,7 @@ export function LoginPage() {
             <ItemGroup>
               {[
                 {
-                  path: "/client",
+                  path: CLIENT_ENTRY_URL,
                   icon: LaptopIcon,
                   title: "app.workspaceTitle",
                   description: "app.workspaceDescription",
@@ -161,7 +163,9 @@ export function LoginPage() {
                     <Button
                       size="sm"
                       nativeButton={false}
-                      render={<Link to={path} />}
+                      render={path === CLIENT_ENTRY_URL
+                        ? <a href={CLIENT_ENTRY_URL} target="_blank" rel="noopener" />
+                        : <Link to={path} />}
                       aria-label={t(action)}
                     >
                       {t("app.enterApp")}
@@ -201,7 +205,10 @@ export function LoginPage() {
           teamName={branding.workspace_name}
           toolName={branding.product_name}
           onOAuthLogin={startOAuthLogin}
-          onAuthenticated={(account) => { acceptLogin(account); if (reauthenticate) navigate("/client", { replace: true }) }}
+          onAuthenticated={(account) => {
+            acceptLogin(account)
+            if (reauthenticate) navigate(LOGIN_PATH, { replace: true, state: null })
+          }}
         />
       </div>
     </main>
