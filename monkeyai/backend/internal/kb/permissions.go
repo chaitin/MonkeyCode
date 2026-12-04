@@ -43,6 +43,21 @@ func resolvePermissions(ctx context.Context, q resource.Queryer, item resource.O
 		if err != nil {
 			return p, err
 		}
+		if expert := resource.ScopedExpert(ctx); level == 0 && expert != "" {
+			bound, err := sqlc.New(q).ExpertBindsKnowledge(ctx, sqlc.ExpertBindsKnowledgeParams{ExpertID: expert, KbID: item.String("id")})
+			if err != nil {
+				return p, err
+			}
+			if bound {
+				usable, err := resource.ScopedDependency(ctx, q, "kb", item)
+				if err != nil {
+					return p, err
+				}
+				if usable {
+					level = 1
+				}
+			}
+		}
 	}
 	p.CanRead, p.CanWriteContent = level > 0, level > 1
 	if p.CanWriteContent {

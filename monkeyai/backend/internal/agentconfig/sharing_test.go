@@ -2,6 +2,7 @@ package agentconfig
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -39,30 +40,37 @@ func TestSharedExpertDependencies(t *testing.T) {
 			}
 			kinds := map[string]resource.Shareable{"expert": expert.NewService(r.store).CRUD}
 			handler := catalogHandler(t, r, recipient)
-			etags := map[string]string{}
-			assertAccess := func(want bool) {
+			assertDirect := func(want bool) {
 				t.Helper()
 				for kind, id := range map[string]string{"skill": skillID, "connector": connectorID} {
 					allowed, err := resource.Allowed(ctx, r.store.Pool, kind, id, recipient)
 					if err != nil || allowed != want {
-						t.Fatalf("%s 使用权限=%v want=%v err=%v", kind, allowed, want, err)
+						t.Fatalf("%s 独立权限=%v want=%v err=%v", kind, allowed, want, err)
 					}
-					path := "/" + kind + "s?owner=shared&page_size=1"
-					w := catalogRead(t, handler, recipient, path, etags[kind])
-					etags[kind] = w.Header().Get("ETag")
-					if w.Code == 304 {
-						t.Fatalf("%s 权限变更后仍命中旧缓存", kind)
-					}
-					if strings.Contains(w.Body.String(), id) != want {
-						t.Fatalf("%s 目录未同步权限: %s", kind, w.Body.String())
-					}
-					if strings.Contains(w.Body.String(), credentialID) || strings.Contains(w.Body.String(), "owner-secret") {
-						t.Fatal("共享连接泄露了所有者凭据")
+					w := catalogRead(t, handler, recipient, "/"+kind+"s?owner=shared&page_size=1", "")
+					if strings.Contains(w.Body.String(), id) != want || strings.Contains(w.Body.String(), credentialID) {
+						t.Fatalf("%s 目录权限异常: %s", kind, w.Body.String())
 					}
 				}
 				_, err := r.mcp.Connector(ctx, r.store.Pool, connectorID, recipient, false)
 				if (err == nil) != want {
-					t.Fatalf("MCP 入口授权与目录不一致: %v", err)
+					t.Fatalf("普通网关权限异常: %v", err)
+				}
+			}
+			assertAccess := func(want bool) {
+				t.Helper()
+				assertDirect(false)
+				w := httptest.NewRecorder()
+				req := httptest.NewRequest("GET", "/experts/"+expertID+"/manifest", nil)
+				req.Header.Set("Authorization", "Bearer "+recipient)
+				handler.ServeHTTP(w, req)
+				if w.Code != 200 && (want || w.Code != 404) {
+					t.Fatal(w.Code, w.Body.String())
+				}
+				for _, id := range []string{skillID, connectorID} {
+					if strings.Contains(w.Body.String(), id) != want {
+						t.Fatalf("专家绑定权限异常: %s", w.Body.String())
+					}
 				}
 			}
 			assertAccess(false)
@@ -124,8 +132,8 @@ func TestSharedExpertDependencies(t *testing.T) {
 			// 另一专家仍授予相同权限，目录内容不变。
 			for kind, id := range map[string]string{"skill": skillID, "connector": connectorID} {
 				allowed, err := resource.Allowed(ctx, r.store.Pool, kind, id, recipient)
-				if err != nil || !allowed {
-					t.Fatalf("撤销一个专家误伤另一专家授权: %s %v", kind, err)
+				if err != nil || allowed {
+					t.Fatalf("另一个专家不应授予独立使用权限: %s %v", kind, err)
 				}
 			}
 			if err := r.store.Share(ctx, owner, otherInput, true, kinds); err != nil {
@@ -142,7 +150,7 @@ func TestSharedExpertDependencies(t *testing.T) {
 			if err := r.store.Share(ctx, owner, input, true, kinds); err != nil {
 				t.Fatal(err)
 			}
-			assertAccess(true)
+			assertDirect(true)
 		})
 	}
 }

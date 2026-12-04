@@ -17,7 +17,7 @@ func (c catalog) expertKnowledge(id, user string) ([]string, bool) {
 	books := []string{}
 	links := c.links[id+":expert_knowledge_bases"]
 	for _, kb := range links {
-		if c.allowed("kb", kb, user) {
+		if !kb.Bool("source_denied") && kb.Bool("enabled") && (c.experts[id].String("ownership_type") == "user" || c.allowed("kb", kb, user)) {
 			books = append(books, kb.String("id"))
 		}
 	}
@@ -33,7 +33,7 @@ func (r *Resources) expertSummary(ctx context.Context, q resource.Queryer, c cat
 	if !c.allowed("expert", e, user) {
 		return nil, resource.NotFound
 	}
-	versions := map[string]any{"expert": []any{id, e["revision"]}}
+	versions := map[string]any{"expert": []any{id, e["revision"], "scope-v1"}}
 	issues := []resource.Object{}
 	books, missing := c.expertKnowledge(id, user)
 	if len(books) > 0 {
@@ -56,7 +56,7 @@ func (r *Resources) expertSummary(ctx context.Context, q resource.Queryer, c cat
 	for _, link := range c.links[id+":expert_rules"] {
 		key := link.String("rule_id")
 		rule := c.rules[key]
-		if rule == nil || !rule.Bool("enabled") || (e.String("ownership_type") == "user" && !c.allowed("rule", rule, user)) {
+		if link.Bool("source_denied") || rule == nil || !rule.Bool("enabled") {
 			issue("rule_missing", true, "")
 			continue
 		}
@@ -65,7 +65,7 @@ func (r *Resources) expertSummary(ctx context.Context, q resource.Queryer, c cat
 	for _, link := range c.links[id+":expert_skills"] {
 		key := link.String("skill_id")
 		skill := c.skills[key]
-		if skill == nil || !skill.Bool("enabled") || (e.String("ownership_type") == "user" && !c.allowed("skill", skill, user)) {
+		if link.Bool("source_denied") || skill == nil || !skill.Bool("enabled") {
 			issue("skill_disabled", true, "")
 			continue
 		}
@@ -74,7 +74,7 @@ func (r *Resources) expertSummary(ctx context.Context, q resource.Queryer, c cat
 	for _, link := range c.links[id+":expert_connectors"] {
 		key := link.String("connector_id")
 		conn := c.connectors[key]
-		if !c.allowed("connector", conn, user) {
+		if link.Bool("source_denied") || conn == nil || !conn.Bool("enabled") || (e.String("ownership_type") != "user" && !c.allowed("connector", conn, user)) {
 			issue("missing_connector", link.Bool("required"), key)
 			continue
 		}

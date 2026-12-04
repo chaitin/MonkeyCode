@@ -145,7 +145,10 @@ func (r *Resources) loadCatalog(ctx context.Context, q resource.Queryer, user, k
 	if user != "" && c.connectors != nil && (all || slices.Contains(selected("connectors"), knowledgeBaseConnectorID)) {
 		c.connectors[knowledgeBaseConnectorID] = knowledgeBaseConnector(user)
 	}
-	g, err := r.grants(ctx, q, user, kind)
+	if err := c.checkDependencySources(ctx, q); err != nil {
+		return c, err
+	}
+	g, err := r.grants(ctx, q, user)
 	if err != nil {
 		return c, err
 	}
@@ -163,38 +166,48 @@ func (r *Resources) loadCatalog(ctx context.Context, q resource.Queryer, user, k
 	}
 	return c, nil
 }
-func (r *Resources) grants(ctx context.Context, q resource.Queryer, user, kind string) ([]resource.Object, error) {
-	queries := sqlc.New(q)
-	grants, err := resource.DecodeObjects(queries.ListGrants(ctx, new(user)))
-	if err != nil || kind == "rules" {
-		return grants, err
-	}
-	experts := []string{}
-	for _, grant := range grants {
-		if grant.String("kind") == "expert" {
-			experts = append(experts, grant.String("id"))
-		}
-	}
-	if len(experts) == 0 {
-		return grants, nil
-	}
-	for _, dependency := range []struct {
-		kind string
-		read func(context.Context, []string) ([][]byte, error)
-	}{
-		{"skills", queries.ListSharedExpertSkills},
-		{"connectors", queries.ListSharedExpertConnectors},
-	} {
-		if kind != "" && kind != "experts" && kind != dependency.kind {
+
+// 分享人不能借旧绑定继续分发已经对其撤权的资源。同一所有者的同一依赖只查一次。
+func (c catalog) checkDependencySources(ctx context.Context, q resource.Queryer) error {
+	known := map[[3]string]bool{}
+	for id, e := range c.experts {
+		if e.String("ownership_type") != "user" {
 			continue
 		}
-		inherited, err := resource.DecodeObjects(dependency.read(ctx, experts))
-		if err != nil {
-			return nil, err
+		owner := e.String("owner_user_id")
+		for _, dep := range []struct {
+			kind, table, key string
+			resources        map[string]resource.Object
+		}{{"kb", "expert_knowledge_bases", "id", nil}, {"skill", "expert_skills", "skill_id", c.skills}, {"rule", "expert_rules", "rule_id", c.rules}, {"connector", "expert_connectors", "connector_id", c.connectors}} {
+			for _, link := range c.links[id+":"+dep.table] {
+				rid := link.String(dep.key)
+				item := dep.resources[rid]
+				if dep.kind == "kb" {
+					item = link
+				}
+				if item == nil || item.String("ownership_type") == "user" && item.String("owner_user_id") == owner {
+					continue
+				}
+				key := [3]string{owner, dep.kind, rid}
+				ok, hit := known[key]
+				if !hit {
+					var err error
+					ok, err = resource.Accessible(ctx, q, dep.kind, item, owner)
+					if err != nil {
+						return err
+					}
+					known[key] = ok
+				}
+				if !ok {
+					link["source_denied"] = true
+				}
+			}
 		}
-		grants = append(grants, inherited...)
 	}
-	return grants, nil
+	return nil
+}
+func (r *Resources) grants(ctx context.Context, q resource.Queryer, user string) ([]resource.Object, error) {
+	return resource.DecodeObjects(sqlc.New(q).ListGrants(ctx, new(user)))
 }
 
 func (c catalog) allowed(kind string, o resource.Object, user string) bool {
@@ -351,7 +364,7 @@ func (r *Resources) manifest(ctx context.Context, q resource.Queryer, c catalog,
 	rules, skills, connectors, issues := []resource.Object{}, []resource.Object{}, []resource.Object{}, []resource.Object{}
 	for _, link := range c.links[expert+":expert_rules"] {
 		o := c.rules[link.String("rule_id")]
-		if o == nil || !o.Bool("enabled") || (e.String("ownership_type") == "user" && !c.allowed("rule", o, user)) {
+		if link.Bool("source_denied") || o == nil || !o.Bool("enabled") {
 			issues = append(issues, resource.Object{"code": "rule_missing", "blocking": true})
 			continue
 		}
@@ -359,7 +372,7 @@ func (r *Resources) manifest(ctx context.Context, q resource.Queryer, c catalog,
 	}
 	for _, link := range c.links[expert+":expert_skills"] {
 		o := c.skills[link.String("skill_id")]
-		if o == nil || !o.Bool("enabled") || (e.String("ownership_type") == "user" && !c.allowed("skill", o, user)) {
+		if link.Bool("source_denied") || o == nil || !o.Bool("enabled") {
 			issues = append(issues, resource.Object{"code": "skill_disabled", "blocking": true})
 			continue
 		}
@@ -367,7 +380,7 @@ func (r *Resources) manifest(ctx context.Context, q resource.Queryer, c catalog,
 	}
 	for _, link := range c.links[expert+":expert_connectors"] {
 		o := c.connectors[link.String("connector_id")]
-		if !c.allowed("connector", o, user) {
+		if link.Bool("source_denied") || o == nil || !o.Bool("enabled") || (e.String("ownership_type") != "user" && !c.allowed("connector", o, user)) {
 			issues = append(issues, resource.Object{"code": "missing_connector", "connector_id": link["connector_id"], "blocking": link.Bool("required")})
 			continue
 		}
@@ -393,6 +406,9 @@ func (r *Resources) manifest(ctx context.Context, q resource.Queryer, c catalog,
 	slices.SortFunc(issues, func(a, b resource.Object) int { return strings.Compare(resource.Hash(a), resource.Hash(b)) })
 	out := resource.Object{"expert_id": expert, "name": e["name"], "description": e["description"], "name_i18n": e["name_i18n"], "description_i18n": e["description_i18n"], "prompt": e["prompt"], "rules": rules, "skills": skills, "connectors": connectors, "issues": issues, "available": true}
 	out["knowledge_base_ids"] = books
+	if e.String("ownership_type") == "user" {
+		out["expert_scope_version"] = 1
+	}
 	if key := e.String("avatar_s3_key"); key != "" {
 		out["avatar_path"] = "/api/v1/experts/" + expert + "/avatar?v=" + resource.Hash(key)
 	}
@@ -618,8 +634,28 @@ func (r *Resources) RegisterAgent(router chi.Router) {
 	}
 	router.Get("/experts/{id}/manifest", r.getManifest)
 	router.Post("/resources/resolve", r.resolve)
+	router.Put("/resources/expert-scope/{session}", r.setScope)
 	router.Get("/skills/{id}/package", func(w http.ResponseWriter, req *http.Request) { r.download(w, req, false) })
 	router.Get("/experts/{id}/skills/{skillID}/package", func(w http.ResponseWriter, req *http.Request) { r.download(w, req, true) })
+}
+func (r *Resources) setScope(w http.ResponseWriter, req *http.Request) {
+	var in struct {
+		Expert   string `json:"expert_id"`
+		Revision int64  `json:"revision"`
+		Scope    string `json:"scope_id"`
+	}
+	if err := resource.Decode(w, req, &in); err != nil {
+		resource.Fail(req.Context(), w, err)
+		return
+	}
+	u, _ := identity.UserFromContext(req.Context())
+	scope, err := resource.SetExpertScope(req.Context(), r.store.Pool, u.ID, chi.URLParam(req, "session"), in.Expert, in.Revision, in.Scope)
+	if err != nil {
+		resource.Fail(req.Context(), w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	resource.JSON(req.Context(), w, http.StatusOK, resource.Object{"scope_id": scope})
 }
 func (r *Resources) getManifest(w http.ResponseWriter, req *http.Request) {
 	u, _ := identity.UserFromContext(req.Context())
@@ -675,9 +711,9 @@ func (r *Resources) download(w http.ResponseWriter, req *http.Request, delegated
 		expert := id
 		id = chi.URLParam(req, "skillID")
 		e := c.experts[expert]
-		if c.allowed("expert", e, u.ID) && c.skills[id] != nil && c.skills[id].Bool("enabled") && (e.String("ownership_type") == "system" || c.allowed("skill", c.skills[id], u.ID)) {
+		if c.allowed("expert", e, u.ID) && c.skills[id] != nil && c.skills[id].Bool("enabled") {
 			for _, l := range c.links[expert+":expert_skills"] {
-				if l.String("skill_id") == id {
+				if l.String("skill_id") == id && !l.Bool("source_denied") {
 					allowed = true
 				}
 			}
@@ -896,6 +932,24 @@ func (r *Resources) Resolve(ctx context.Context, user string, in resource.Object
 		resolved = append(resolved, conn)
 	}
 
+	if expert := in.String("expert_id"); c.experts[expert].String("ownership_type") == "user" {
+		for _, conn := range resolved {
+			scoped := conn.String("id") == knowledgeBaseConnectorID && len(resource.Strings(out["knowledge_base_ids"])) > 0
+			for _, link := range c.links[expert+":expert_connectors"] {
+				if link.String("connector_id") == conn.String("id") {
+					scoped = true
+					break
+				}
+			}
+			if scoped {
+				if g, ok := conn["mcp_gateway"].(resource.Object); ok {
+					g = maps.Clone(g)
+					g["url"] = g.String("url") + "?expert_id=" + expert
+					conn["mcp_gateway"] = g
+				}
+			}
+		}
+	}
 	resource.Stable(resolved)
 	out["connectors"] = resolved
 	delete(out, "version")

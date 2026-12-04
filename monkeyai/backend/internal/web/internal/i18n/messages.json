@@ -9,6 +9,7 @@
   "invalid_request": {"zh-CN":"请求参数无效，请检查填写内容。", "en-US":"The request is invalid. Please check the input."},
   "invalid_json": {"zh-CN":"请求格式无效，请提交一个有效的 JSON 对象。", "en-US":"The request must contain one valid JSON object."},
   "not_found": {"zh-CN":"资源不存在或无权访问。", "en-US":"The resource does not exist or you do not have access."},
+  "expert_scope_stale": {"zh-CN":"专家选择版本已失效，请刷新会话。", "en-US":"The expert selection is stale. Refresh the session."},
   "revision_conflict": {"zh-CN":"配置已更新，请刷新后重试。", "en-US":"The configuration has changed. Refresh and try again."},
   "name_conflict": {"zh-CN":"名称或关联已存在，请使用其他名称。", "en-US":"The name or association already exists. Please use a different name."},
   "invalid_reference": {"zh-CN":"关联对象无效或已删除，请重新选择。", "en-US":"A referenced resource is invalid or has been deleted. Please select it again."},

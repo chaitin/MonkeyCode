@@ -82,61 +82,55 @@ func TestExpertKnowledgeLifecycle(t *testing.T) {
 	catalogExec(t, r, "INSERT INTO groups(id,name) VALUES($1,'接收组')", group)
 	catalogExec(t, r, "INSERT INTO group_users(group_id,user_id,assigned_by_user_id) VALUES($1,$2,$3)", group, member, owner)
 	share := resource.ShareInput{Resources: []resource.ShareResource{{Type: "expert", ID: e.String("id")}}, GroupIDs: []string{group}}
-	result := request("POST", "/resources/shares", owner, "", share, 200)
-	skipped := result["unshared_knowledge_bases"].([]any)
-	if len(skipped) != 1 {
-		t.Fatal(result)
+	request("POST", "/resources/shares", owner, "", share, 204)
+	manifest := catalogRead(t, catalog, member, path+"/manifest", "")
+	var out resource.Object
+	if err := json.Unmarshal(manifest.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
 	}
-	item := skipped[0].(map[string]any)
-	if item["id"] != foreign || item["reason"] != "cannot_manage_visibility" || item["name"] != "库-"+foreign {
-		t.Fatal(result)
+	ids := resource.Strings(out["knowledge_base_ids"])
+	if !out.Bool("available") || len(ids) != 2 || !slices.Contains(ids, own) || !slices.Contains(ids, foreign) {
+		t.Fatal(out)
 	}
-	var etag string
-	manifest := func(missing bool, want ...string) {
-		t.Helper()
-		w := catalogRead(t, catalog, member, path+"/manifest", etag)
-		if w.Code != 200 {
-			t.Fatalf("权限变化后使用了旧清单: %d", w.Code)
-		}
-		etag = w.Header().Get("ETag")
-		var out resource.Object
-		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
-			t.Fatal(err)
-		}
-		slices.Sort(want)
-		if !out.Bool("available") || strings.Contains(w.Body.String(), "knowledge_access_missing") != missing || !slices.Equal(resource.Strings(out["knowledge_base_ids"]), want) {
-			t.Fatal(w.Body.String())
+	for _, id := range ids {
+		if _, err := books.GetAccessible(ctx, id, member); err == nil {
+			t.Fatal("普通入口意外获得知识库权限")
 		}
 	}
-	manifest(true, own)
-	list := catalogRead(t, catalog, member, "/experts", "")
-	if !strings.Contains(list.Body.String(), "knowledge_access_missing") || strings.Contains(list.Body.String(), foreign) {
-		t.Fatal(list.Body.String())
-	}
-	access, err := books.GetAccessible(ctx, own, member)
+	sid := resource.ID()
+	token, err := resource.SetExpertScope(ctx, r.store.Pool, member, sid, e.String("id"), 1, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	perm := access["permissions"].(kb.Permissions)
-	if !perm.CanRead || perm.CanWriteContent || perm.CanManagePermissions {
-		t.Fatal(perm)
+	call := httptest.NewRequest("POST", "/mcp/kb?expert_id="+e.String("id"), nil)
+	call.Header.Set(resource.ExpertScopeHeader, token)
+	scoped, err := resource.ScopeRequest(call, r.store, member)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := books.GetAccessible(ctx, foreign, member); err == nil {
-		t.Fatal("专家转授了他人的知识库")
+	for _, id := range ids {
+		item, err := books.GetAccessible(scoped.Context(), id, member)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := item["permissions"].(kb.Permissions)
+		if !p.CanRead || p.CanWriteContent || p.CanManagePermissions {
+			t.Fatal(p)
+		}
 	}
 	shareBook.UserIDs = []string{member}
 	if err := r.store.Share(ctx, third, shareBook, false, map[string]resource.Shareable{"kb": books.CRUD}); err != nil {
 		t.Fatal(err)
 	}
-	manifest(false, own, foreign)
 	request("DELETE", "/resources/shares", owner, "", share, 204)
-	if _, err := books.GetAccessible(ctx, own, member); err == nil {
-		t.Fatal("继承访问权限未撤销")
+	if _, err := resource.ScopeRequest(call, r.store, member); err == nil {
+		t.Fatal("撤销分享后旧调用仍可用")
 	}
-	access, err = books.GetAccessible(ctx, foreign, member)
+	access, err := books.GetAccessible(ctx, foreign, member)
 	if err != nil || !access["permissions"].(kb.Permissions).CanWriteContent {
 		t.Fatal(access, err)
 	}
+
 	e = request("GET", path, owner, "", nil, 200)
 	e = update([]string{}, rev(e), 200)
 	if len(resource.Strings(e["knowledge_base_ids"])) != 0 {

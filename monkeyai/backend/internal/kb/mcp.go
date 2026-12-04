@@ -53,6 +53,12 @@ func (s *Service) RegisterMCP(router chi.Router, keys MCPKeyAuthenticator) {
 			writeMCPReply(r.Context(), w, http.StatusUnauthorized, nil, nil, &mcpError{Code: -32000, Message: "MCP 调用密钥无效或权限不足", Data: json.RawMessage(`{"code":"invalid_key"}`)})
 			return
 		}
+		requestCtx := r.Context()
+		r, err = resource.ScopeRequest(r, s.store, userID)
+		if err != nil {
+			writeMCPReply(requestCtx, w, http.StatusForbidden, nil, nil, &mcpError{Code: -32000, Message: "专家使用权限已失效"})
+			return
+		}
 		media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if err != nil || media != "application/json" {
 			writeMCPReply(r.Context(), w, http.StatusUnsupportedMediaType, nil, nil, &mcpError{Code: -32600, Message: "请求须使用 application/json"})

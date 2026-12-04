@@ -38,7 +38,7 @@ func (r *Resources) page(ctx context.Context, q resource.Queryer, user, kind str
 		return catalogPage{}, err
 	}
 	queries := sqlc.New(q)
-	grants, err := r.grants(ctx, q, user, kind)
+	grants, err := r.grants(ctx, q, user)
 	if err != nil {
 		return catalogPage{}, err
 	}
