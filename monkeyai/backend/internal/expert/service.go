@@ -38,6 +38,9 @@ func NewService(store *resource.Store) *Service {
 			o["avatar_path"] = strings.Replace(path, "/api/admin/v1/", "/api/v1/", 1)
 		}
 	}, OverrideFields: []string{"name", "description"}, AllowImportedEnabled: true, Hidden: []string{"avatar_s3_key"}, Validate: s.validate, Persist: s.links, Decorate: s.decorate})
+	s.CRUD.Def.PersistOverride = func(ctx context.Context, tx pgx.Tx, in resource.Object) (bool, error) {
+		return FreezeLinks(ctx, tx, in.String("id"))
+	}
 	return s
 }
 func (s *Service) validate(ctx context.Context, tx pgx.Tx, in, old resource.Object) error {
@@ -90,12 +93,13 @@ func (s *Service) validate(ctx context.Context, tx pgx.Tx, in, old resource.Obje
 		key, kind string
 		lock      func(context.Context, string) ([]byte, error)
 	}{{"rule_ids", "rule", queries.LockRule}, {"skill_ids", "skill", queries.LockSkill}, {"connectors", "connector", queries.LockConnector}, {"knowledge_base_ids", "kb", queries.LockKnowledgeBase}} {
-		ids := resource.Strings(in[link.key])
+		var ids []string
 		if link.kind == "connector" {
-			ids = nil
 			for _, p := range connectorLinks(in[link.key]) {
 				ids = append(ids, p.String("connector_id"))
 			}
+		} else {
+			ids = resource.Strings(in[link.key])
 		}
 		seen := map[string]bool{}
 		for _, id := range ids {
@@ -110,15 +114,13 @@ func (s *Service) validate(ctx context.Context, tx pgx.Tx, in, old resource.Obje
 				}
 				return err
 			}
-			ok := o.String("ownership_type") == "system" && (link.kind != "kb" || o.Bool("enabled"))
+			ok := resource.IsSystemResource(o) && (link.kind != "kb" || o.Bool("enabled"))
 			if personal {
-				ok, err = resource.Accessible(ctx, tx, link.kind, o, in.String("actor_id"))
-				if err != nil {
-					return err
-				}
+				ok = o.Bool("enabled") && ((o.String("ownership_type") == "user" && o.String("owner_user_id") == in.String("actor_id")) ||
+					(o.String("ownership_type") == "expert" && o.String("snapshot_expert_id") == in.String("id")))
 			}
 			if !ok {
-				return resource.InvalidCode("expert_dependency_unavailable", "专家关联资源不存在或不可用")
+				return resource.InvalidCode("expert_dependency_unavailable", "只能选择自己拥有的可用资源或本专家的快照")
 			}
 		}
 	}
@@ -211,7 +213,8 @@ func (s *Service) links(ctx context.Context, tx pgx.Tx, in resource.Object) erro
 			}
 		}
 	}
-	return nil
+	_, err := FreezeLinks(ctx, tx, in.String("id"))
+	return err
 }
 func (s *Service) decorate(ctx context.Context, q resource.Queryer, o resource.Object) error {
 	queries := sqlc.New(q)
@@ -233,7 +236,11 @@ func (s *Service) decorate(ctx context.Context, q resource.Queryer, o resource.O
 		o["avatar_path"] = "/api/admin/v1/experts/" + o.String("id") + "/avatar?v=" + resource.Hash(key)
 	}
 	p, err := resource.DecodeObjects(sqlc.New(q).ListConnectorLinks(ctx, o.String("id")))
+	if err != nil {
+		return err
+	}
 	o["connectors"] = p
+	o["snapshots"], err = resource.DecodeObjects(queries.SnapshotOptions(ctx, o.String("id")))
 	return err
 }
 func (s *Service) RegisterAdmin(r chi.Router) {

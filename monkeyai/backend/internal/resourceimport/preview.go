@@ -156,14 +156,24 @@ func desiredItems(r Resources, opts Options, existing map[string]binding, ctx co
 				"oauth_mode": map[bool]string{true: "dynamic", false: ""}[method == "oauth"], "oauth_scopes": strings.Join(strings.Fields(c.OAuth.Scope), " "),
 				"avatar_sha256": c.AvatarSHA, "name_i18n": c.Entry.NameI18n, "description_i18n": c.Entry.DescriptionI18n}})
 	}
+	dependencyHashes := map[string]string{}
+	for _, dep := range out {
+		dependencyHashes[dep.Slug] = resource.Hash([]any{dep.Fields, dep.Tags})
+	}
 	for _, e := range r.Experts {
 		skills, rules, connectors := slices.Clone(e.Skills), slices.Clone(e.Rules), slices.Clone(e.Connectors)
 		slices.Sort(skills)
 		slices.Sort(rules)
 		slices.Sort(connectors)
+		snapshots := map[string]string{}
+		for _, refs := range [][]string{skills, rules, connectors} {
+			for _, slug := range refs {
+				snapshots[slug] = dependencyHashes[slug]
+			}
+		}
 		out = append(out, desired{Kind: "expert", Slug: e.Entry.Slug, Name: e.Entry.Name, Source: e.Entry.SHA256, Tags: e.Entry.Tags, Warnings: e.Warnings,
 			Fields: resource.Object{"name": e.Entry.Name, "prompt": e.Prompt, "avatar_sha256": e.AvatarSHA,
-				"skills": skills, "rules": rules, "connectors": connectors,
+				"skills": skills, "rules": rules, "connectors": connectors, "snapshots": snapshots,
 				"name_i18n": e.Entry.NameI18n, "description_i18n": e.Entry.DescriptionI18n}})
 	}
 	for i := range out {

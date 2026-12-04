@@ -54,6 +54,12 @@ export type ResourceRow = {
   rule_ids: string[]
   skill_ids: string[]
   knowledge_base_ids?: string[]
+  snapshots?: {
+    kind: "rule" | "skill" | "kb" | "connector"
+    id: string
+    name: string
+    description: string
+  }[]
   connectors: {
     connector_id: string
     required: boolean

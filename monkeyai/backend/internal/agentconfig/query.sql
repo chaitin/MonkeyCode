@@ -177,7 +177,7 @@ ORDER BY expert_id;
 
 -- name: CatalogKnowledgeLinks :many
 SELECT jsonb_build_object('expert_id', x.expert_id, 'id', k.id, 'owner_user_id', k.owner_user_id,
-    'ownership_type', k.ownership_type, 'enabled', k.enabled AND (k.ownership_type <> 'system' OR sqlc.arg(system_access)::boolean))
+    'ownership_type', k.ownership_type, 'enabled', k.enabled AND (k.ownership_type NOT IN ('system','system_expert') OR sqlc.arg(system_access)::boolean))
 FROM expert_knowledge_bases x JOIN knowledge_bases k ON k.id = x.kb_id
 WHERE sqlc.arg(all_resources)::boolean OR x.expert_id::text = ANY(sqlc.arg(expert_ids)::text[])
 ORDER BY x.expert_id, k.id;
@@ -205,13 +205,13 @@ WITH candidates AS (
     SELECT c.id
     FROM candidates c
     WHERE c.enabled
-        AND (c.ownership_type <> 'system' OR sqlc.arg(system_access)::boolean)
+        AND (c.ownership_type NOT IN ('system','system_expert') OR sqlc.arg(system_access)::boolean)
         AND ((c.ownership_type = 'user' AND c.owner_user_id::text = sqlc.arg(user_id)::text)
             OR c.id::text = ANY(sqlc.arg(granted_ids)::text[]))
         AND (sqlc.arg(owner_filter)::text IN ('', 'all')
-            OR (sqlc.arg(owner_filter)::text = 'team' AND c.ownership_type = 'system')
+            OR (sqlc.arg(owner_filter)::text = 'team' AND c.ownership_type IN ('system','system_expert'))
             OR (sqlc.arg(owner_filter)::text = 'mine' AND c.ownership_type = 'user' AND c.owner_user_id::text = sqlc.arg(user_id)::text)
-            OR (sqlc.arg(owner_filter)::text = 'shared' AND c.ownership_type = 'user' AND c.owner_user_id::text <> sqlc.arg(user_id)::text))
+            OR (sqlc.arg(owner_filter)::text = 'shared' AND c.ownership_type IN ('user','expert') AND c.owner_user_id::text <> sqlc.arg(user_id)::text))
         AND (sqlc.arg(search_query)::text = ''
             OR strpos(lower(c.name || ' ' || COALESCE((
                 SELECT string_agg(value #>> '{}', ' ' ORDER BY key COLLATE "C")
@@ -241,13 +241,13 @@ WITH candidates AS (
     SELECT c.id
     FROM candidates c
     WHERE c.enabled
-        AND (c.ownership_type <> 'system' OR sqlc.arg(system_access)::boolean)
+        AND (c.ownership_type NOT IN ('system','system_expert') OR sqlc.arg(system_access)::boolean)
         AND ((c.ownership_type = 'user' AND c.owner_user_id::text = sqlc.arg(user_id)::text)
             OR c.id::text = ANY(sqlc.arg(granted_ids)::text[]))
         AND (sqlc.arg(owner_filter)::text IN ('', 'all')
-            OR (sqlc.arg(owner_filter)::text = 'team' AND c.ownership_type = 'system')
+            OR (sqlc.arg(owner_filter)::text = 'team' AND c.ownership_type IN ('system','system_expert'))
             OR (sqlc.arg(owner_filter)::text = 'mine' AND c.ownership_type = 'user' AND c.owner_user_id::text = sqlc.arg(user_id)::text)
-            OR (sqlc.arg(owner_filter)::text = 'shared' AND c.ownership_type = 'user' AND c.owner_user_id::text <> sqlc.arg(user_id)::text))
+            OR (sqlc.arg(owner_filter)::text = 'shared' AND c.ownership_type IN ('user','expert') AND c.owner_user_id::text <> sqlc.arg(user_id)::text))
         AND (sqlc.arg(search_query)::text = ''
             OR strpos(lower(c.name || ' ' || COALESCE((
                 SELECT string_agg(value #>> '{}', ' ' ORDER BY key COLLATE "C")
@@ -330,13 +330,13 @@ WITH candidates AS (
     SELECT c.id
     FROM candidates c
     WHERE c.enabled
-        AND (c.ownership_type <> 'system' OR sqlc.arg(system_access)::boolean)
+        AND (c.ownership_type NOT IN ('system','system_expert') OR sqlc.arg(system_access)::boolean)
         AND ((c.ownership_type = 'user' AND c.owner_user_id::text = sqlc.arg(user_id)::text)
             OR c.id::text = ANY(sqlc.arg(granted_ids)::text[]))
         AND (sqlc.arg(owner_filter)::text IN ('', 'all')
-            OR (sqlc.arg(owner_filter)::text = 'team' AND c.ownership_type = 'system')
+            OR (sqlc.arg(owner_filter)::text = 'team' AND c.ownership_type IN ('system','system_expert'))
             OR (sqlc.arg(owner_filter)::text = 'mine' AND c.ownership_type = 'user' AND c.owner_user_id::text = sqlc.arg(user_id)::text)
-            OR (sqlc.arg(owner_filter)::text = 'shared' AND c.ownership_type = 'user' AND c.owner_user_id::text <> sqlc.arg(user_id)::text))
+            OR (sqlc.arg(owner_filter)::text = 'shared' AND c.ownership_type IN ('user','expert') AND c.owner_user_id::text <> sqlc.arg(user_id)::text))
         AND (sqlc.arg(search_query)::text = ''
             OR strpos(lower(c.name || ' ' || COALESCE((
                 SELECT string_agg(value #>> '{}', ' ' ORDER BY key COLLATE "C")

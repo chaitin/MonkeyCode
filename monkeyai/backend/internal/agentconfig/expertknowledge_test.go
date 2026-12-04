@@ -65,7 +65,13 @@ func TestExpertKnowledgeLifecycle(t *testing.T) {
 	if err := r.store.Share(ctx, third, shareBook, false, map[string]resource.Shareable{"kb": books.CRUD}); err != nil {
 		t.Fatal(err)
 	}
+	request("POST", "/experts", owner, "", input, 400)
+	input["knowledge_base_ids"] = []string{own}
 	e := request("POST", "/experts", owner, "", input, 201)
+	snapshot := resource.Strings(e["knowledge_base_ids"])[0]
+	if snapshot == own {
+		t.Fatal("专家仍然引用源知识库")
+	}
 	path := "/experts/" + e.String("id")
 	rev := func(o resource.Object) string { return fmt.Sprintf(`"%v"`, o["revision"]) }
 	update := func(ids any, match string, status int) resource.Object {
@@ -75,9 +81,11 @@ func TestExpertKnowledgeLifecycle(t *testing.T) {
 		update(bad, rev(e), 400)
 	}
 	e = request("PUT", path, owner, rev(e), resource.Object{"name": "新名称"}, 200)
-	if len(resource.Strings(e["knowledge_base_ids"])) != 2 {
+	if !slices.Equal(resource.Strings(e["knowledge_base_ids"]), []string{snapshot}) {
 		t.Fatal(e)
 	}
+	// 升级前已经存在的外部引用，在下次编辑前仍遵循原授权。
+	catalogExec(t, r, "INSERT INTO expert_knowledge_bases(expert_id,kb_id) VALUES($1,$2)", e.String("id"), foreign)
 	group := resource.ID()
 	catalogExec(t, r, "INSERT INTO groups(id,name) VALUES($1,'接收组')", group)
 	catalogExec(t, r, "INSERT INTO group_users(group_id,user_id,assigned_by_user_id) VALUES($1,$2,$3)", group, member, owner)
@@ -108,12 +116,15 @@ func TestExpertKnowledgeLifecycle(t *testing.T) {
 			t.Fatal(w.Body.String())
 		}
 	}
-	manifest(true, own)
+	manifest(true, snapshot)
+	if _, err := books.GetAccessible(ctx, own, member); err == nil {
+		t.Fatal("分享专家不应授权源库")
+	}
 	list := catalogRead(t, catalog, member, "/experts", "")
 	if !strings.Contains(list.Body.String(), "knowledge_access_missing") || strings.Contains(list.Body.String(), foreign) {
 		t.Fatal(list.Body.String())
 	}
-	access, err := books.GetAccessible(ctx, own, member)
+	access, err := books.GetAccessible(ctx, snapshot, member)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,9 +139,9 @@ func TestExpertKnowledgeLifecycle(t *testing.T) {
 	if err := r.store.Share(ctx, third, shareBook, false, map[string]resource.Shareable{"kb": books.CRUD}); err != nil {
 		t.Fatal(err)
 	}
-	manifest(false, own, foreign)
+	manifest(false, snapshot, foreign)
 	request("DELETE", "/resources/shares", owner, "", share, 204)
-	if _, err := books.GetAccessible(ctx, own, member); err == nil {
+	if _, err := books.GetAccessible(ctx, snapshot, member); err == nil {
 		t.Fatal("继承访问权限未撤销")
 	}
 	access, err = books.GetAccessible(ctx, foreign, member)

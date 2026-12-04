@@ -136,7 +136,7 @@ func (r *Resources) loadCatalog(ctx context.Context, q resource.Queryer, user, k
 		}
 		*t.out = map[string]resource.Object{}
 		for _, o := range out {
-			if !systemAccess && o.String("ownership_type") == "system" {
+			if !systemAccess && resource.IsSystemResource(o) {
 				continue
 			}
 			(*t.out)[o.String("id")] = o

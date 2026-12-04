@@ -149,6 +149,7 @@ FROM expert_knowledge_bases x JOIN knowledge_bases k ON k.id = x.kb_id
 JOIN experts e ON e.id = x.expert_id
 WHERE x.expert_id::text = ANY(sqlc.arg(expert_ids)::text[])
     AND NOT (k.ownership_type = 'user' AND k.owner_user_id = e.owner_user_id)
+    AND k.snapshot_expert_id IS DISTINCT FROM e.id
 ORDER BY kb;
 
 -- name: HasAccess :one

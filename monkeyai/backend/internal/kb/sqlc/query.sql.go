@@ -970,7 +970,7 @@ LEFT JOIN models m ON m.id = k.embedding_model_id
     AND m.enabled
     AND m.deleted_at IS NULL
     AND (m.embedding_config ->> 'dimension')::integer > 0
-WHERE k.enabled AND (
+WHERE k.enabled AND k.snapshot_expert_id IS NULL AND (
     (
         k.embedding_model_id IS NULL
         AND EXISTS (
@@ -1043,7 +1043,7 @@ func (q *Queries) ListKbResources(ctx context.Context) ([][]byte, error) {
 }
 
 const listKnowledgeModelAffectedBases = `-- name: ListKnowledgeModelAffectedBases :many
-SELECT id::text FROM knowledge_bases WHERE embedding_model_id=$1::uuid OR embedding_model_id IS NULL ORDER BY id
+SELECT id::text FROM knowledge_bases WHERE snapshot_expert_id IS NULL AND (embedding_model_id=$1::uuid OR embedding_model_id IS NULL) ORDER BY id
 `
 
 func (q *Queries) ListKnowledgeModelAffectedBases(ctx context.Context, dollar_1 string) ([]string, error) {
@@ -1109,7 +1109,7 @@ func (q *Queries) LockKbDocument(ctx context.Context, id string) ([]byte, error)
 const lockKbResource = `-- name: LockKbResource :one
 SELECT to_jsonb(t)
 FROM knowledge_bases t
-WHERE id = $1
+WHERE id = $1 AND snapshot_expert_id IS NULL
 FOR UPDATE
 `
 
@@ -1222,6 +1222,7 @@ const pageKbResources = `-- name: PageKbResources :many
 SELECT to_jsonb(t)
 FROM knowledge_bases t
 WHERE ($1::jsonb ->> 'ownership' = '' OR t.ownership_type = $1::jsonb ->> 'ownership')
+    AND t.snapshot_expert_id IS NULL
     AND (strpos(lower(name), lower($1::jsonb ->> 'search')) > 0
         OR strpos(lower(description), lower($1::jsonb ->> 'search')) > 0)
     AND ($1::jsonb ->> 'cursor' = '' OR (lower(t.name), t.id) > (
@@ -1633,6 +1634,33 @@ WHERE id = ($1::jsonb ->> 'id')::uuid
 func (q *Queries) SetKbResourceEnabled(ctx context.Context, dollar_1 []byte) error {
 	_, err := q.db.Exec(ctx, setKbResourceEnabled, dollar_1)
 	return err
+}
+
+const snapshotAssetNamespace = `-- name: SnapshotAssetNamespace :one
+SELECT object_namespace::text FROM expert_snapshot_assets WHERE kb_id=$1 AND name=$2
+`
+
+type SnapshotAssetNamespaceParams struct {
+	KbID string
+	Name string
+}
+
+func (q *Queries) SnapshotAssetNamespace(ctx context.Context, arg SnapshotAssetNamespaceParams) (string, error) {
+	row := q.db.QueryRow(ctx, snapshotAssetNamespace, arg.KbID, arg.Name)
+	var object_namespace string
+	err := row.Scan(&object_namespace)
+	return object_namespace, err
+}
+
+const snapshotUsesAssets = `-- name: SnapshotUsesAssets :one
+SELECT EXISTS(SELECT 1 FROM expert_snapshot_assets WHERE object_namespace=$1)
+`
+
+func (q *Queries) SnapshotUsesAssets(ctx context.Context, objectNamespace string) (bool, error) {
+	row := q.db.QueryRow(ctx, snapshotUsesAssets, objectNamespace)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const softDeleteKbDocument = `-- name: SoftDeleteKbDocument :execrows

@@ -31,7 +31,7 @@ func resolvePermissions(ctx context.Context, q resource.Queryer, item resource.O
 	if !item.Bool("enabled") {
 		return p, nil
 	}
-	if item.String("ownership_type") == "system" {
+	if resource.IsSystemResource(item) {
 		ok, err := resource.CanUseSystem(ctx, q, actor)
 		if err != nil || !ok {
 			return p, err

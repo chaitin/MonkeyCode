@@ -24,10 +24,12 @@ func (s *Service) describeConvertedImages(ctx context.Context, document, book re
 	}
 	return describeStoredImages(ctx, document.String("content"), document.String("kb_id"), concurrency, func(attempt context.Context, name string) (string, error) {
 		c := importContext{Actor: document.String("created_by_user_id"), KB: document.String("kb_id"), Admin: book.String("ownership_type") == "system"}
-		if err := s.importAccess(attempt, c); err != nil {
+		if book.String("snapshot_expert_id") != "" {
+			c.Actor = book.String("owner_user_id")
+		} else if err := s.importAccess(attempt, c); err != nil {
 			return "", err
 		}
-		data, mime, err := s.readAsset(attempt, c.KB, name)
+		data, mime, err := s.readBookAsset(attempt, book, name)
 		if err != nil {
 			return "", err
 		}

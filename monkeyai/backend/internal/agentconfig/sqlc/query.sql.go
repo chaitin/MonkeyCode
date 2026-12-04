@@ -106,13 +106,13 @@ WITH candidates AS (
     SELECT c.id
     FROM candidates c
     WHERE c.enabled
-        AND (c.ownership_type <> 'system' OR $6::boolean)
+        AND (c.ownership_type NOT IN ('system','system_expert') OR $6::boolean)
         AND ((c.ownership_type = 'user' AND c.owner_user_id::text = $5::text)
             OR c.id::text = ANY($7::text[]))
         AND ($8::text IN ('', 'all')
-            OR ($8::text = 'team' AND c.ownership_type = 'system')
+            OR ($8::text = 'team' AND c.ownership_type IN ('system','system_expert'))
             OR ($8::text = 'mine' AND c.ownership_type = 'user' AND c.owner_user_id::text = $5::text)
-            OR ($8::text = 'shared' AND c.ownership_type = 'user' AND c.owner_user_id::text <> $5::text))
+            OR ($8::text = 'shared' AND c.ownership_type IN ('user','expert') AND c.owner_user_id::text <> $5::text))
         AND ($9::text = ''
             OR strpos(lower(c.name || ' ' || COALESCE((
                 SELECT string_agg(value #>> '{}', ' ' ORDER BY key COLLATE "C")
@@ -303,7 +303,7 @@ func (q *Queries) CatalogExpertsPage(ctx context.Context, arg CatalogExpertsPage
 
 const catalogKnowledgeLinks = `-- name: CatalogKnowledgeLinks :many
 SELECT jsonb_build_object('expert_id', x.expert_id, 'id', k.id, 'owner_user_id', k.owner_user_id,
-    'ownership_type', k.ownership_type, 'enabled', k.enabled AND (k.ownership_type <> 'system' OR $1::boolean))
+    'ownership_type', k.ownership_type, 'enabled', k.enabled AND (k.ownership_type NOT IN ('system','system_expert') OR $1::boolean))
 FROM expert_knowledge_bases x JOIN knowledge_bases k ON k.id = x.kb_id
 WHERE $2::boolean OR x.expert_id::text = ANY($3::text[])
 ORDER BY x.expert_id, k.id
@@ -422,13 +422,13 @@ WITH candidates AS (
     SELECT c.id
     FROM candidates c
     WHERE c.enabled
-        AND (c.ownership_type <> 'system' OR $4::boolean)
+        AND (c.ownership_type NOT IN ('system','system_expert') OR $4::boolean)
         AND ((c.ownership_type = 'user' AND c.owner_user_id::text = $5::text)
             OR c.id::text = ANY($6::text[]))
         AND ($7::text IN ('', 'all')
-            OR ($7::text = 'team' AND c.ownership_type = 'system')
+            OR ($7::text = 'team' AND c.ownership_type IN ('system','system_expert'))
             OR ($7::text = 'mine' AND c.ownership_type = 'user' AND c.owner_user_id::text = $5::text)
-            OR ($7::text = 'shared' AND c.ownership_type = 'user' AND c.owner_user_id::text <> $5::text))
+            OR ($7::text = 'shared' AND c.ownership_type IN ('user','expert') AND c.owner_user_id::text <> $5::text))
         AND ($8::text = ''
             OR strpos(lower(c.name || ' ' || COALESCE((
                 SELECT string_agg(value #>> '{}', ' ' ORDER BY key COLLATE "C")
@@ -576,13 +576,13 @@ WITH candidates AS (
     SELECT c.id
     FROM candidates c
     WHERE c.enabled
-        AND (c.ownership_type <> 'system' OR $4::boolean)
+        AND (c.ownership_type NOT IN ('system','system_expert') OR $4::boolean)
         AND ((c.ownership_type = 'user' AND c.owner_user_id::text = $5::text)
             OR c.id::text = ANY($6::text[]))
         AND ($7::text IN ('', 'all')
-            OR ($7::text = 'team' AND c.ownership_type = 'system')
+            OR ($7::text = 'team' AND c.ownership_type IN ('system','system_expert'))
             OR ($7::text = 'mine' AND c.ownership_type = 'user' AND c.owner_user_id::text = $5::text)
-            OR ($7::text = 'shared' AND c.ownership_type = 'user' AND c.owner_user_id::text <> $5::text))
+            OR ($7::text = 'shared' AND c.ownership_type IN ('user','expert') AND c.owner_user_id::text <> $5::text))
         AND ($8::text = ''
             OR strpos(lower(c.name || ' ' || COALESCE((
                 SELECT string_agg(value #>> '{}', ' ' ORDER BY key COLLATE "C")
