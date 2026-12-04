@@ -9,6 +9,7 @@ import {
 
 export function BrandingProvider({ children }: { children: ReactNode }) {
   const [branding, setBranding] = useState(DEFAULT_BRANDING)
+  const [workspaceLabel, setWorkspaceLabel] = useState("")
   const [failedURL, setFailedURL] = useState("")
   const generation = useRef(0)
   const refreshBranding = useCallback(async (signal?: AbortSignal) => {
@@ -19,6 +20,7 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
       })
       if (signal?.aborted || current !== generation.current) return
       setFailedURL("")
+      setWorkspaceLabel(value.workspace_name?.trim() || "")
       setBranding({
         workspace_name:
           value.workspace_name?.trim() || DEFAULT_BRANDING.workspace_name,
@@ -28,8 +30,10 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
         has_commercial_license: value.has_commercial_license === true,
       })
     } catch {
-      if (!signal?.aborted && current === generation.current)
+      if (!signal?.aborted && current === generation.current) {
         setBranding(DEFAULT_BRANDING)
+        setWorkspaceLabel("")
+      }
     }
   }, [])
   useEffect(() => {
@@ -83,7 +87,7 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
   }, [logoURL])
   return (
     <BrandingContext.Provider
-      value={{ branding, logoURL, refreshBranding, failLogo }}
+      value={{ branding, workspaceLabel, logoURL, refreshBranding, failLogo }}
     >
       {children}
     </BrandingContext.Provider>

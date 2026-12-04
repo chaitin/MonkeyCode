@@ -1169,6 +1169,8 @@ export const jaJP = {
     light: "ライト",
     dark: "ダーク",
     system: "システム設定",
+    "century-blue": "グレイシャーブルー",
+    "textured-gray": "フロストグレー",
   },
   login: {
     "codeSent": "このメールアドレスが条件を満たす場合、確認コードを送信します。受信箱をご確認ください。",

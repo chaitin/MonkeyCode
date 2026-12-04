@@ -16,6 +16,7 @@ export const DEFAULT_BRANDING: Branding = {
 
 export const BrandingContext = createContext<{
   branding: Branding
+  workspaceLabel?: string
   logoURL: string
   refreshBranding: () => Promise<void>
   failLogo: () => void
