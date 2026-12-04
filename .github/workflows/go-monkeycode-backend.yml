@@ -1,0 +1,58 @@
+name: Go CI - MonkeyCode backend
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/go-monkeycode-backend.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/go-monkeycode-backend.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: go-monkeycode-backend-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The unit tests use an in-memory SQLite database through ent.
+  CGO_ENABLED: "1"
+
+jobs:
+  test:
+    name: Vet and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Vet
+        working-directory: backend
+        run: go vet ./...
+      - name: Unit tests
+        working-directory: backend
+        run: go test ./... -count=1 -timeout=15m
+
+  generate:
+    name: Generated code check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Check ent generated code
+        working-directory: backend
+        run: |
+          go generate ./ent
+          git diff --exit-code -- db/
