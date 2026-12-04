@@ -175,6 +175,11 @@ UPDATE resource_import_bindings SET retired_at=now(),retired_import_id=sqlc.arg(
     last_import_id=sqlc.arg(import_id)::uuid,updated_at=now()
 WHERE publisher=sqlc.arg(publisher) AND slug=sqlc.arg(slug);
 
+-- name: CreateClientUpload :one
+INSERT INTO resource_import_uploads(actor_user_id,files,total_size,purpose) SELECT sqlc.arg(actor_id)::uuid,sqlc.arg(files)::jsonb,sqlc.arg(size)::bigint,'client' WHERE (SELECT count(*) FROM resource_import_uploads WHERE actor_user_id=sqlc.arg(actor_id)::uuid AND status IN ('uploading','ready') AND expires_at>now())<5 RETURNING to_jsonb(resource_import_uploads);
+-- name: FinishClientUpload :exec
+UPDATE resource_import_uploads SET status='imported',package_sha256=$2,expires_at=now() WHERE id=$1;
+
 -- name: CreateImportUpload :one
 INSERT INTO resource_import_uploads (id, actor_user_id, files, total_size)
 SELECT (d->>'id')::uuid, (d->>'actor_user_id')::uuid, d->'files', (d->>'total_size')::bigint

@@ -1825,8 +1825,19 @@ paths:
                   - logo_url
                   - machine_code
                   - has_commercial_license
+                  - client_updates
                 additionalProperties: false
                 properties:
+                  client_updates:
+                    type: object
+                    required: [mode, feed_urls]
+                    additionalProperties: false
+                    properties:
+                      mode: {type: string, enum: [online, offline]}
+                      feed_urls:
+                        description: 离线无发布时为空对象，否则包含 desktop、mobile、runtime 三个 HTTPS 目录。
+                        type: object
+                        additionalProperties: {type: string, format: uri}
                   workspace_name:
                     type: string
                     description: 团队名称。

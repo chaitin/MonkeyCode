@@ -1,5 +1,9 @@
 # 数据库迁移
 
+当前 dev 的 69 为专家会话授权（expert_scopes）；70 建立客户端包上传和发布结构，默认使用实例离线源，允许全局对象存储设置，并将成功发布纳入资源包导入历史。已有知识库并发设置和专家授权保持不变。回退到 69 会移除客户端发布记录、更新源状态和对象存储配置；若仍有超出旧版限制的上传数据，回退事务不会生效。
+
+本迁移不用于直接切换旧 PR 或旧 dev 的数据库。例如，PR 曾使用 69 做客户端分发，而旧 dev 的 70 是对象存储、71 是会话统计、72 是导入历史。版本数字相同不代表结构相同。此类测试库请使用独立新库重建；要保留数据时，先备份并制定针对该库的转换方案，不要直接切换迁移目录或用 `migrate force` 跳版本。
+
 迁移 66 为 admin_api_tokens，67 为 kb_concurrency_settings，68 为 kb_models。68 仅负责知识库视觉模型表和 WebP 文件类型约束。升级和回退见 `../../design/knowledge-base-models.md`。
 
 版本 `64` 为已启用推理且未显式配置思考深度的文本模型补齐六档，默认中等。未开启推理、其他类型、已有配置均不修改。回退保留 JSON 属性，旧版本可忽略它。
@@ -22,7 +26,7 @@ migrate -path migrations -database "$MONKEYAI_DATABASE_URL" up
 migrate -path migrations -database "$MONKEYAI_DATABASE_URL" version
 ```
 
-成功后 `schema_migrations` 应为 `version=68, dirty=false`，再次 `up` 返回 `no change`。可丢弃测试库执行 `down -all` 后再 `up`，应能完整重建。
+成功后 `schema_migrations` 应为 `version=70, dirty=false`，再次 `up` 返回 `no change`。可丢弃测试库执行 `down -all` 后再 `up`，应能完整重建。
 
 版本 61 新增专家与知识库的绑定。先迁移再启动新后端。回退会删除绑定并取消由专家继承的只读访问，不删除知识库、内容或已有直接授权。
 

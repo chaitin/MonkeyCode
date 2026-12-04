@@ -56,7 +56,7 @@ try {
   const confirm = page.locator('label[for="import-final"]')
   await confirm.click()
   await page.getByRole("button", { name: "确认导入", exact: true }).click()
-  await page.getByText("所选分区导入成功", { exact: true }).waitFor()
+  await page.getByRole("status").filter({hasText:"所选分区已导入"}).waitFor()
   assert.equal(applied, true)
   assert.deepEqual(errors, [])
   console.log("知识库分区选择、32 篇文档预览、确认请求和成功状态：浏览器验证通过")

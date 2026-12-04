@@ -467,6 +467,9 @@ export const zhTW = {
     "videoUnavailable": "影片能力無法使用，請檢查供應商及型號"
   },
   importUi: {
+    clientFiles: "自動辨識單一用戶端 ZIP（上限 6 GiB）；預覽後須確認發佈。",
+    clientTooLarge: "用戶端 ZIP 不得超過 6 GiB。",
+    invalidManifest: "無法讀取資源包資訊清單，請檢查 ZIP 檔案。",
     ignoredStatic: "忽略靜態資源",
     historyFailed: "讀取紀錄失敗",
     pendingFailed: "讀取未完成任務失敗",

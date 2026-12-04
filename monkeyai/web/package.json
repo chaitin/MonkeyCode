@@ -57,6 +57,7 @@
     "@noble/hashes": "^2.4.0",
     "@paper-design/shaders-react": "^0.0.80",
     "@tanstack/react-virtual": "^3.14.21",
+    "@zip.js/zip.js": "^2.25.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "core-js": "^3.51.0",

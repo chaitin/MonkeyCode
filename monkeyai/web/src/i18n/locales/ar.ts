@@ -467,6 +467,9 @@ export const ar = {
     "videoUnavailable": "قدرات الفيديو غير متاحة. تحقق من المزوّد والنموذج."
   },
   importUi: {
+    clientFiles: "يُكتشف ملف ZIP الواحد لحزمة العميل تلقائيًا (بحد أقصى 6 GiB). أكّد النشر بعد المعاينة.",
+    clientTooLarge: "لا يمكن أن يتجاوز ملف ZIP للعميل 6 GiB.",
+    invalidManifest: "تعذّرت قراءة بيان الحزمة. تحقّق من ملف ZIP.",
     ignoredStatic: "موارد ثابتة متجاهلة",
     historyFailed: "تعذّر تحميل السجل",
     pendingFailed: "تعذّر تحميل عمليات الرفع غير المكتملة",

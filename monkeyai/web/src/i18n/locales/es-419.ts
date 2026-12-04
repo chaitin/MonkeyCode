@@ -467,6 +467,9 @@ export const es419 = {
     "videoUnavailable": "Video no disponible. Revisa el proveedor y modelo."
   },
   importUi: {
+    clientFiles: "Los ZIP de cliente de un solo archivo (hasta 6 GiB) se detectan automáticamente. Confirma la publicación tras la vista previa.",
+    clientTooLarge: "El ZIP del cliente no puede superar los 6 GiB.",
+    invalidManifest: "No se pudo leer el manifiesto. Revisa el ZIP.",
     ignoredStatic: "Recursos estáticos omitidos",
     historyFailed: "No se pudo cargar el historial",
     pendingFailed: "No se pudieron cargar las cargas pendientes",
